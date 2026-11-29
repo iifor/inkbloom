@@ -3,6 +3,7 @@
 // the trip back from the city worker; a scene hands each mesh's geometry here as it loads and
 // the renderer asks every few frames for windows near the camera and chimneys near the player.
 import * as THREE from 'three';
+import { hashAt, unit } from '@/world/math/hash';
 
 /** Lit windows that shine on their surroundings at once (the nearest). */
 export const LAMP_COUNT = 8;
@@ -14,19 +15,35 @@ export const LAMP_REACH = 7;
  * not seen to go. */
 const LAMP_FADE = [32, 46] as const;
 const SMOKE_FADE = [72, 90] as const;
+const MEALTIMES = [[7.5, 9], [11.5, 13.5], [17.5, 19.5]] as const;
+const MEAL_FADE_HOURS = 0.2;
+const ALL_DAY_CHIMNEY_SHARE = 0.18;
+
+function mealSmoke(hour: number): number {
+  for (const [start, end] of MEALTIMES) {
+    if (hour > start && hour < end) {
+      return THREE.MathUtils.smoothstep(hour, start, start + MEAL_FADE_HOURS) *
+        (1 - THREE.MathUtils.smoothstep(hour, end - MEAL_FADE_HOURS, end));
+    }
+  }
+  return 0;
+}
 
 interface Marks {
   /** x, y, z of each lit window's lamp, a little out from the glass. */
   readonly lamps: Float32Array;
   /** x, y, z of each chimney's top. */
   readonly chimneys: Float32Array;
+  readonly allDay: readonly boolean[];
+  readonly hearthsLit?: () => boolean;
 }
 
 /** The lit windows and chimney tops marked in a geometry (in its own coordinates). */
-function marksOf(geometry: THREE.BufferGeometry): Marks {
+function marksOf(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): Marks {
   const pane = geometry.getAttribute('aPane');
   const lamps: number[] = [];
   const chimneys: number[] = [];
+  const allDay: boolean[] = [];
   if (pane) {
     const p = geometry.getAttribute('position');
     const n = geometry.getAttribute('normal');
@@ -44,35 +61,41 @@ function marksOf(geometry: THREE.BufferGeometry): Marks {
       }
       // (a path's edge is marked too, further below zero: neither window nor chimney)
       if (mark < -1.5) continue;
-      if (mark < 0) chimneys.push(x, y, z);
-      else if (Math.floor(pane.getY(i)) < LIT_ROOMS) lamps.push(x + n.getX(i) * 0.6, y, z + n.getZ(i) * 0.6);
+      if (mark < 0) {
+        chimneys.push(x, y, z);
+        const id = hashAt(0, 'chimney-hours', Math.round(x * 4), Math.round(y * 4), Math.round(z * 4));
+        allDay.push(unit(id) < ALL_DAY_CHIMNEY_SHARE);
+      } else if (Math.floor(pane.getY(i)) < LIT_ROOMS) lamps.push(x + n.getX(i) * 0.6, y, z + n.getZ(i) * 0.6);
       i += 3;
     }
   }
-  return { lamps: new Float32Array(lamps), chimneys: new Float32Array(chimneys) };
+  return { lamps: new Float32Array(lamps), chimneys: new Float32Array(chimneys), allDay, hearthsLit };
 }
 
 export class Lamps {
   private readonly sets = new Set<Marks>();
-  private readonly near: { d: number; x: number; y: number; z: number }[] = [];
+  private readonly near: { d: number; x: number; y: number; z: number; activity: number }[] = [];
 
   /** Take a loaded mesh's lit windows and chimneys (its geometry is in world coordinates);
    * returns the call that forgets them again. */
-  add(geometry: THREE.BufferGeometry): () => void {
-    const marks = marksOf(geometry);
+  add(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): () => void {
+    const marks = marksOf(geometry, hearthsLit);
     if (!marks.lamps.length && !marks.chimneys.length) return () => {};
     this.sets.add(marks);
     return () => this.sets.delete(marks);
   }
 
-  private nearest(of: 'lamps' | 'chimneys', origin: THREE.Vector3Like, count: number, reach: number): void {
+  private nearest(of: 'lamps' | 'chimneys', origin: THREE.Vector3Like, count: number, reach: number, meals = 0): void {
     const near = this.near;
     near.length = 0;
     for (const set of this.sets) {
       const a = set[of];
+      if (of === 'chimneys' && a.length && set.hearthsLit?.() === false) continue;
       for (let i = 0; i < a.length; i += 3) {
+        const activity = of === 'lamps' || set.allDay[i / 3] ? 1 : meals;
+        if (activity === 0) continue;
         const d = Math.hypot(a[i]! - origin.x, a[i + 1]! - origin.y, a[i + 2]! - origin.z);
-        if (d < reach) near.push({ d, x: a[i]!, y: a[i + 1]!, z: a[i + 2]! });
+        if (d < reach) near.push({ d, x: a[i]!, y: a[i + 1]!, z: a[i + 2]!, activity });
       }
     }
     near.sort((p, q) => p.d - q.d);
@@ -90,8 +113,10 @@ export class Lamps {
   }
 
   /** Smoke sources follow the player's location, even when the camera orbits them. */
-  chimneysNear(player: THREE.Vector3Like, count: number) {
-    this.nearest('chimneys', player, count, SMOKE_FADE[1]);
-    return this.near.map(({ x, y, z, d }) => ({ x, y, z, r: 0.3, opacity: 1 - THREE.MathUtils.smoothstep(d, ...SMOKE_FADE) }));
+  chimneysNear(player: THREE.Vector3Like, count: number, hour: number) {
+    this.nearest('chimneys', player, count, SMOKE_FADE[1], mealSmoke(hour));
+    return this.near.map(({ x, y, z, d, activity }) => ({
+      x, y, z, r: 0.3, opacity: activity * (1 - THREE.MathUtils.smoothstep(d, ...SMOKE_FADE)),
+    }));
   }
 }

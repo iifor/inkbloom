@@ -12,6 +12,7 @@ import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { CountrysideProps } from './countryside';
+import { RiverBoats } from './river-boats';
 import { disposeTree } from '@/engine/resources';
 import type { GameContext, GameScene } from '@/game/types';
 import { calendarAt, calendarClock, grassCoverAt, seasonBlend } from '@/world/climate/calendar';
@@ -37,7 +38,7 @@ import { WildInkWells } from './ink-wells';
 import { WindFlags } from '@/engine/render/wind-flags';
 import { lookoutFlag } from './build-landmarks';
 import { DistantTerrain } from './distant-terrain';
-import { buildFarmstead } from './build-farmstead';
+import { buildFarmstead, buildFeedTrough } from './build-farmstead';
 import { Residents, farmPopulation } from '@/systems/city/residents';
 import { farmActivities } from '@/world/city/resident-sites';
 import type { Homecomings } from '@/world/city/homecoming';
@@ -72,6 +73,7 @@ export class WildScene implements GameScene {
   readonly physics = new PhysicsWorld(8);
   private readonly material = makeInkMaterial();
   private readonly countryside = new CountrysideProps(this.root, this.material, this.physics);
+  private readonly boats: RiverBoats;
   private readonly trees = new WildTrees(this.root);
   private readonly landscape: DistantTerrain;
   private readonly households = new Set<Residents>();
@@ -86,6 +88,7 @@ export class WildScene implements GameScene {
   private lastX = NaN;
   private lastZ = NaN;
   private drainT = 0;
+  private cityColours: { id: string; shown: number; target: number }[] = [];
   private readonly sources: WildSources;
   readonly monsters: WildMonsterCamps;
   private readonly ruins: WildRuins;
@@ -123,6 +126,7 @@ export class WildScene implements GameScene {
       (x, z) => this.lawnAt(x, z),
       (x, z) => this.countryside.cultivated(x, z),
     );
+    this.boats = new RiverBoats(ctx, this.root, this.material, this.physics);
     this.sources = new WildSources(ctx, this.material, this.root, this.grass.windMap);
     this.flags = new WindFlags(this.root, ctx.wilderness.seed, this.grass.windMap);
     this.monsters = new WildMonsterCamps(ctx, this.physics, this.root, this.material);
@@ -300,7 +304,6 @@ export class WildScene implements GameScene {
     this.trees.update(p);
     this.updateGrass(p);
     const t = this.ctx.state.clock;
-    this.fish.update(t, p, dt);
     this.weed.update(p);
     this.riverDrift.update(t, p);
     this.riverSpray.update();
@@ -311,7 +314,9 @@ export class WildScene implements GameScene {
     }
     this.updateRivers(p);
     this.sources.update(dt);
-    this.countryside.update(this.ctx.state.clock);
+    this.countryside.update(this.ctx.state.clock, p);
+    this.boats.update(dt);
+    this.fish.update(t, p, dt, this.boats.movingHulls);
     this.flags.update(dt);
     this.monsters.update(dt);
     this.ruins.update(dt);
@@ -336,6 +341,11 @@ export class WildScene implements GameScene {
         this.grass.invalidate();
       }
     }
+    const blend = -Math.expm1(-dt / 1.3);
+    this.cityColours.forEach((city, i) => {
+      city.shown += (city.target - city.shown) * blend;
+      shared.uCities.value[i]!.z = city.shown;
+    });
   }
 
   /** The renderer's table of where the rivers run (for the water's current), redone when the
@@ -359,9 +369,12 @@ export class WildScene implements GameScene {
       .entrancesNear(p.x, p.z, 1)
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
       .slice(0, TUNING.drain.maxCities);
-    near.forEach((e, i) =>
-      shared.uCities.value[i]!.set(e.x, e.z, this.ctx.cities.progress(e.cityId), e.size / 2),
-    );
+    this.cityColours = near.map((e, i) => {
+      const target = this.ctx.cities.progress(e.cityId);
+      const shown = this.cityColours.find(city => city.id === e.cityId)?.shown ?? target;
+      shared.uCities.value[i]!.set(e.x, e.z, shown, e.size / 2);
+      return { id: e.cityId, target, shown };
+    });
     shared.uCityCount.value = near.length;
     shared.uSceneSat.value = 1;
   }
@@ -391,13 +404,29 @@ export class WildScene implements GameScene {
     let mesh: THREE.Mesh | undefined;
     let committed = false;
     try {
-      addChunkColliders(chunk, this.physics, group);
+      addChunkColliders(chunk, this.ctx.wilderness, this.physics, group);
+      const fauna = habitatAnimals(this.ctx.wilderness, chunk);
+      const sites = countrysideSites(this.ctx.wilderness, chunk);
+      const bareGround = (x: number, z: number, hw: number, hd: number) => {
+        release.push(this.countryside.clearFootprint(x, z, hw, hd));
+        this.grass.refreshFootprint(x, z, hw, hd);
+      };
+      for (const animal of fauna) {
+        if (!animal.feeder) continue;
+        const { x, z } = animal.feeder;
+        buildFeedTrough(g, this.ctx.wilderness, x, z, (min, max) => this.physics.addBox(group, min, max));
+        bareGround(x, z, 0.85, 1.45);
+      }
       if (chunk.farmstead) {
+        for (const site of sites) {
+          if (site.counter) bareGround(site.x, site.z, 1.65, 1.55);
+        }
+        for (const b of chunk.farmstead.buildings) bareGround(b.x, b.z, b.hw + 0.65, b.hd + 0.65);
         const household = new Residents(
           this.ctx,
           farmPopulation(this.ctx, chunk.farmstead, this.homecomings),
           this.root,
-          () => farmActivities(this.ctx.wilderness, chunk, chunk.farmstead!),
+          () => farmActivities(this.ctx.wilderness, chunk, chunk.farmstead!, sites, fauna),
           this.physics,
         );
         this.households.add(household);
@@ -422,15 +451,17 @@ export class WildScene implements GameScene {
                 door,
               ),
             ),
+          bareGround,
         );
         yield;
       }
       release.push(this.trees.add(chunk, this.ctx.player.position));
       for (const l of chunk.lookouts) release.push(this.flags.add(lookoutFlag(l, this.ctx.wilderness)));
       for (const r of chunk.ruins) buildRuin(r, g, this.physics, group);
+      release.push(this.boats.addChunk(chunk, sites.filter(site => site.model.startsWith('sea_'))));
       release.push(
         this.countryside.add(
-          countrysideSites(this.ctx.wilderness, chunk),
+          sites,
           group,
           g,
           this.ctx.wilderness.heightAt,
@@ -453,7 +484,7 @@ export class WildScene implements GameScene {
         mesh,
         release,
         trails: chunk.trails,
-        fauna: habitatAnimals(this.ctx.wilderness, chunk),
+        fauna,
       });
       committed = true;
     } finally {
@@ -491,6 +522,7 @@ export class WildScene implements GameScene {
     this.offWaterLand();
     for (const [key, item] of [...this.loaded]) this.unload(key, item);
     this.sources.dispose();
+    this.boats.dispose();
     this.monsters.dispose();
     this.marks.dispose();
     this.deer.dispose();

@@ -28,6 +28,7 @@ import { WeaponSlot } from '@/systems/tools/weapons';
 import { Marker } from '@/systems/tools/marker';
 import { InfectionSystem } from '@/systems/combat/infection';
 import { CombatSystem } from '@/systems/combat/combat';
+import { npcBattles } from '@/systems/combat/npc-combat';
 import { InkDropSystem } from '@/systems/combat/ink-drop';
 import { ToolBelt } from '@/systems/tools/tool';
 import { WildScene } from '@/systems/wilderness/wild-scene';
@@ -113,6 +114,7 @@ export async function startOpenWorld(opts: {
       return e ? ctx.cities.layout(e) : null;
     },
     (id) => ctx.cities.progress(id),
+    (id) => [...ctx.state.wildOccupations.values()].some(a => a.members.includes(id)),
   );
   ctx.apply = (patch) => {
     // Only the host can see every nearby player, including spectators outside the render budget.
@@ -240,7 +242,8 @@ export async function startOpenWorld(opts: {
     player,
     combat,
     scenes,
-    new InfectionSystem(ctx),
+    npcBattles(ctx),
+    new InfectionSystem(ctx, () => player.currentLook),
     ...(remote ? [remote] : []),
     ...(arena ? [arena] : []),
     interactions,

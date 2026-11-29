@@ -15,11 +15,15 @@ const { lines, voices } = JSON.parse(
   (await readFile(new URL('../src/content/npc-voices.json', import.meta.url), 'utf8')).replace(/^\uFEFF/, ''),
 );
 await mkdir(output, { recursive: true });
+const only = process.argv.find(arg => arg.startsWith('--only='))?.slice(7);
+if (only && !lines.some(line => line.id === only)) throw new Error('Unknown voice line');
 for (const [index, profile] of voices.entries()) {
   const voice = profile.name;
   for (const { id, text, style: requestedStyle } of lines) {
+    if (only && id !== only) continue;
     const style = profile.styles[requestedStyle];
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN"><voice name="${voice}"><mstts:express-as style="${style}" styledegree="1.15"><prosody rate="-5%">${text}</prosody></mstts:express-as></voice></speak>`;
+    const alarm = requestedStyle === 'alarm';
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN"><voice name="${voice}"><mstts:express-as style="${style}" styledegree="${alarm ? '1.7' : '1.15'}"><prosody rate="${alarm ? '+12%' : '-5%'}" volume="${alarm ? 'loud' : 'default'}">${text}</prosody></mstts:express-as></voice></speak>`;
     const response = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
       method: 'POST',
       signal: AbortSignal.timeout(30000),

@@ -5,6 +5,8 @@
 // they hold (the motion says what), sight down a gun or work a wall with the brush, and act out
 // their attacks and skills as the gestures come in. In the arena they also flinch when hit and
 // go down in ink, and wear their team's colour.
+import { InkTransition, humanMelt, monsterSize } from '@/systems/figures/ink-transition';
+import { inkForm } from '@/world/infection';
 import * as THREE from 'three';
 import { ENEMIES } from '@/content/enemies';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
@@ -53,6 +55,7 @@ interface Sample {
 interface Remote {
   info: PlayerInfo;
   readonly samples: Sample[];
+  morph?: InkTransition;
   walk: number;
   readonly flight: FlightMotion;
   /** 1 just hit, easing to 0. */
@@ -61,7 +64,7 @@ interface Remote {
   dying: number;
   /** The attack or skill being acted out: when it starts (this system's clock; a gesture is
    * played as late as the motion is drawn) and what it was done with. */
-  action: { readonly kind: Gesture; readonly item: HeldItem | null; readonly start: number } | null;
+  action: { readonly kind: Gesture; readonly item: HeldItem | null; readonly start: number; inkSwing?: boolean } | null;
   /** When they last fired, for keeping the gun up. */
   fired: number;
   aim: number;
@@ -98,10 +101,12 @@ export function interpolate(samples: readonly Sample[], t: number): Motion | nul
           lying: lerp(ar?.lying ?? 0, br?.lying ?? 0),
           groundPitch: lerp(ar?.groundPitch ?? br!.groundPitch, br?.groundPitch ?? ar!.groundPitch),
           groundRoll: lerp(ar?.groundRoll ?? br!.groundRoll, br?.groundRoll ?? ar!.groundRoll),
+          ...((br ?? ar)?.bench ? { bench: true } : {}),
           yaw: angle(ar?.yaw ?? a.m.yaw, br?.yaw ?? b.m.yaw),
         }
       : undefined;
   return {
+    inkKills: b.m.inkKills,
     ...(rest ? { rest } : {}),
     p: [lerp(a.m.p[0], b.m.p[0]), lerp(a.m.p[1], b.m.p[1]), lerp(a.m.p[2], b.m.p[2])],
     v: [lerp(a.m.v[0], b.m.v[0]), lerp(a.m.v[1], b.m.v[1]), lerp(a.m.v[2], b.m.v[2])],
@@ -178,6 +183,26 @@ export class RemotePlayers implements System {
     }
   }
 
+  inkTarget(cure: boolean, range: number): number | null {
+    const { player, scenes } = this.ctx;
+    let result: number | null = null;
+    const origin = player.position.clone();
+    origin.y += 1;
+    const dir = new THREE.Vector3();
+    for (const [id, r] of this.players) {
+      const sample = r.samples.at(-1);
+      if (!sample || !r.drawn || this.t - sample.t >= STALE || sample.m.f & DOWNED ||
+          !!(sample.m.f & INFECTED) !== cure) continue;
+      dir.set(r.at.x, r.at.y + 1, r.at.z).sub(origin);
+      const d = dir.length();
+      if (d < 0.001 || d > range || dir.divideScalar(d).dot(player.forward) < 0.75 ||
+          scenes.active.physics.raycast(origin, dir, d)) continue;
+      range = d;
+      result = id;
+    }
+    return result;
+  }
+
   avoidPlayers(body: Body, dt: number, me: number): void {
     for (const [id, r] of this.players) {
       const sample = r.samples.at(-1);
@@ -193,6 +218,7 @@ export class RemotePlayers implements System {
     const r = this.players.get(id);
     if (r) r.hurt = 1;
   }
+  anchor(id: number): { x: number; y: number; z: number } | undefined { return this.players.get(id)?.at; }
 
   /** They attacked or used a skill: act it out. With `item`, it is done with that (the arena
    * says which weapon) rather than whatever their motion last said was in hand. */
@@ -235,6 +261,14 @@ export class RemotePlayers implements System {
   push(id: number, m: Motion): void {
     const r = this.players.get(id);
     if (!r) return;
+    const wasDown = !!(r.samples.at(-1)?.m.f! & DOWNED);
+    if (m.f & DOWNED) {
+      if (r.dying < 0) this.fall(id);
+    } else if (wasDown) {
+      r.dying = -1;
+      r.hurt = 0;
+      r.action = null;
+    }
     r.samples.push({ t: this.t, m });
     if (r.samples.length > KEEP) r.samples.shift();
   }
@@ -250,6 +284,7 @@ export class RemotePlayers implements System {
       const m = newest && this.t - newest.t < STALE ? interpolate(r.samples, this.t - DELAY) : null;
       r.drawn = m !== null;
       if (!m) {
+        r.morph = undefined;
         r.flight.reset();
         this.tags.remove(id);
         continue;
@@ -284,7 +319,9 @@ export class RemotePlayers implements System {
       const a = r.action;
       if (a && this.t >= a.start) {
         const item = a.item ?? held;
-        const seconds = item ? ACTION_SECONDS[item]?.[a.kind] : undefined;
+        const seconds = (m.f & INFECTED) && a.kind === 'attack'
+          ? TUNING.combat.feel.inkAttack.animation
+          : item ? ACTION_SECONDS[item]?.[a.kind] : undefined;
         const k = seconds ? (this.t - a.start) / seconds : 1;
         if (k >= 1) r.action = null;
         else {
@@ -296,13 +333,27 @@ export class RemotePlayers implements System {
       const ease = 1 - Math.exp(-EASE * dt);
       r.aim += ((sighted ? 1 : 0) - r.aim) * ease;
       r.paint += (((m.f & PAINTING) !== 0 ? 1 : 0) - r.paint) * ease;
-      if(m.f & INFECTED){
+      const infected = !!(m.f & INFECTED);
+      const morph = r.morph ??= new InkTransition(infected);
+      morph.step(infected, dt);
+      if (infected) morph.kills = m.inkKills ?? 0;
+      const melt = humanMelt(morph.amount);
+      const emergence = monsterSize(morph.amount);
+      if (emergence > 0) {
         if(!this.inkFigures){this.inkFigures=new MonsterFigures(this.group,this.material);this.inkFigures.begin();}
-        this.inkFigures.draw(ENEMIES[0],{x:r.at.x,y:r.at.y,z:r.at.z,yaw:m.yaw,walk:r.walk,stride,air:!(m.f&GROUNDED),
-          hurt:r.hurt,attack:-1,dying:r.dying,t:this.t,colors:[ENEMIES[0].eyes]});
+        const form = ENEMIES[inkForm(morph.kills)];
+        const phase = action?.kind === 'attack' ? action.t : -1;
+        const contact = form.attack.kind === 'lunge' ? TUNING.combat.feel.inkAttack.lungeContact : TUNING.combat.feel.inkAttack.slamContact;
+        if (infected && a?.kind === 'attack' && !a.inkSwing && this.t >= a.start + contact * TUNING.combat.feel.inkAttack.animation) {
+          a.inkSwing = true;
+          this.ctx.events.emit('ink:attack', { at: { x: r.at.x, y: r.at.y + Math.min(1.2, form.height * 0.65), z: r.at.z },
+            yaw: m.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage: 'swing', remote: true });
+        }
+        this.inkFigures.draw(form,{x:r.at.x,y:r.at.y,z:r.at.z,yaw:m.yaw,walk:r.walk,stride,air:!(m.f&GROUNDED),
+          hurt:r.hurt,attack:phase,dying:r.dying,t:this.t,colors:[form.eyes], emergence, washing: !infected});
         this.head.set(r.at.x,r.at.y+1.65,r.at.z);
-        this.tags.place(id,r.info.name+' · 墨怪',this.head,r.accent);
-        continue;
+        this.tags.place(id,r.info.name+' · '+form.name,this.head,r.accent);
+        if (melt >= 1) continue;
       }
       this.figures.draw(
         look,
@@ -310,6 +361,7 @@ export class RemotePlayers implements System {
           x: m.p[0],
           y: m.p[1],
           z: m.p[2],
+          ground: this.ctx.scenes.active.physics.ground ?? undefined,
           yaw: rest?.yaw ?? m.yaw,
           pitch: m.pitch * (1 - resting),
           walk: r.walk,
@@ -320,10 +372,10 @@ export class RemotePlayers implements System {
           flight: r.flight,
           ...(rest ? { rest } : {}),
           hurt: r.hurt,
-          dying: r.dying,
+          dying: morph.changing ? melt : r.dying,
           t: this.t,
-          held,
-          action,
+          held: morph.changing ? null : held,
+          action: morph.changing ? null : action,
           aim: r.aim,
           paint: r.paint,
         },

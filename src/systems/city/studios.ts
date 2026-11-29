@@ -11,6 +11,8 @@ import type { GameContext } from '@/game/types';
 import { type CityLayout, groundAt } from '@/world/city/layout';
 import { studioStockSince } from '@/world/city/blocks';
 import { studioOpen } from '@/world/city/features';
+import { studioBench } from '@/world/city/studio-bench';
+import type { PhysicsWorld } from '@/engine/physics/world';
 import { WindFlags } from '@/engine/render/wind-flags';
 
 export class Studios {
@@ -25,6 +27,7 @@ export class Studios {
     private readonly chunkProgress: (chunk: number) => number,
     material: THREE.Material,
     root: THREE.Object3D,
+    physics: PhysicsWorld,
   ) {
     const g = new GeometryBuilder();
     this.flags = new WindFlags(root, ctx.wilderness.seed);
@@ -32,7 +35,11 @@ export class Studios {
     const pole = color('brown');
     const solid = (c: number) => ({ px: c, nx: c, pz: c, nz: c, py: c, ny: c });
     const always = solid(ALWAYS_COLOR);
-    for (const s of layout.studios) {
+    const benches = layout.studios.map((s) => studioBench(layout, layout.buildings[s.building]!));
+    const vessel = new THREE.CylinderGeometry(1, 0.78, 1, 9);
+    const group = 'studio-benches:' + layout.id;
+    this.release.push(() => physics.removeGroup(group));
+    for (const [i, s] of layout.studios.entries()) {
       const b = layout.buildings[s.building]!;
       // built in the house's own frame (front +z, floor at 0), then turned with it
       const h = new GeometryBuilder();
@@ -58,16 +65,78 @@ export class Studios {
         surface: ALWAYS_COLOR,
       });
       g.append(h, new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z));
+      const bench = benches[i];
+      if (bench) {
+        const { x, z, top, floor, halfWidth, halfDepth } = bench;
+        const table = new GeometryBuilder();
+        const surface = b.walls.pz;
+        const board = (cx: number, cz: number, y: number, width: number, depth: number, height: number) =>
+          table.box(
+            { x: cx - width / 2, y, z: cz - depth / 2 },
+            { x: cx + width / 2, y: y + height, z: cz + depth / 2 },
+            solid(color('brown')),
+            solid(surface),
+          );
+        board(0, 0, -0.08, halfWidth * 2, halfDepth * 2, 0.08);
+        for (const side of [-1, 1])
+          for (const end of [-1, 1])
+            board(
+              side * (halfWidth - 0.09),
+              end * (halfDepth - 0.08),
+              floor - top - 0.06,
+              0.11,
+              0.11,
+              top - floor,
+            );
+        // Glazed pigment pots with visible pigment, a grinding slab and its stone muller.
+        for (const [j, tint] of (['red', 'yellow', 'teal'] as const).entries()) {
+          const u = -0.57 + j * 0.25;
+          table.mesh(
+            vessel,
+            new THREE.Matrix4().makeScale(0.105, 0.17, 0.105).setPosition(u, 0.085, -0.06),
+            color('clayTile'),
+            surface,
+          );
+          table.mesh(
+            vessel,
+            new THREE.Matrix4().makeScale(0.086, 0.012, 0.086).setPosition(u, 0.17, -0.06),
+            color(tint),
+            surface,
+          );
+        }
+        table.box(
+          { x: 0.16, y: 0, z: -0.2 },
+          { x: 0.66, y: 0.06, z: 0.2 },
+          solid(color('slateTile')),
+          solid(surface),
+        );
+        table.mesh(
+          vessel,
+          new THREE.Matrix4().makeScale(0.1, 0.14, 0.1).setPosition(0.4, 0.13, 0),
+          color('stone'),
+          surface,
+        );
+        g.append(table, new THREE.Matrix4().makeRotationY(b.angle).setPosition(x, top, z));
+        physics.addBox(
+          group,
+          { x: x - halfWidth, y: floor - 0.06, z: z - halfDepth },
+          { x: x + halfWidth, y: top + 0.17, z: z + halfDepth },
+          {},
+          b.angle,
+        );
+      }
     }
+    vessel.dispose();
     this.mesh = new THREE.Mesh(g.build(), material);
     root.add(this.mesh);
 
     const scene = `city:${layout.id}`;
     layout.studios.forEach((s, i) => {
+      const at = benches[i]?.stand ?? s.door;
       this.release.push(
         ctx.interactions.add({
           scene,
-          pos: new THREE.Vector3(s.door.x, groundAt(layout, s.door.x, s.door.z), s.door.z),
+          pos: new THREE.Vector3(at.x, groundAt(layout, at.x, at.z), at.z),
           radius: 3,
           label: () => this.label(i),
           activate: () => this.refine(i),

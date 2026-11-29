@@ -12,6 +12,7 @@ export interface ResidentHome extends Waypoint {
 }
 export interface ActivitySite extends Waypoint {
   facing?: number;
+  task?: 'farm' | 'fish' | 'chop';
 }
 export interface Neighbourhood {
   grid: NavGrid;
@@ -22,9 +23,9 @@ export interface Neighbourhood {
 
 const jobs = {
   guard: { range: 180, speed: 2.1, work: 10, motion: 'idle' },
-  woodcutter: { range: 140, speed: 1.65, work: 22, motion: 'slash' },
+  woodcutter: { range: 175, speed: 1.65, work: 22, motion: 'slash' },
   mage: { range: 120, speed: 1.5, work: 18, motion: 'interact' },
-  villager: { range: 90, speed: 1.55, work: 12, motion: 'interact' },
+  villager: { range: 145, speed: 1.55, work: 22, motion: 'interact' },
 } as const;
 export const MAX_ROAM = Math.max(...Object.values(jobs).map((j) => j.range));
 const SHIFT = 240;
@@ -36,6 +37,7 @@ export function outingTime(home: ResidentHome, clock: number) {
 }
 
 export interface Outing {
+  task?: ActivitySite['task'];
   points: Waypoint[];
   lengths: number[];
   distance: number;
@@ -85,11 +87,16 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
   if (!startPoint) return resting;
   // Rotate through nearby destinations; a resident without a reachable workplace takes a street walk.
   for (const [pass, sites] of [area.sites[job], area.streets].entries()) {
-    const choices = sites.filter((p) => {
+    let choices = sites.filter((p) => {
       const d = Math.hypot(p.x - home.x, p.z - home.z);
       return d >= 3 && d <= spec.range;
     });
     if (!choices.length) continue;
+    // Give civilian outings a recurring work shift; leave every fourth shift for visiting.
+    if (job === 'villager' && pass === 0 && (home.seed + shift) % 4 !== 0) {
+      const work = choices.filter(p => p.task);
+      if (work.length) choices = work;
+    }
     const start = hashInts(home.seed, shift, pass) % choices.length;
     for (let i = 0; i < Math.min(choices.length, 4); i++) {
       const goal = choices[(start + i) % choices.length]!;
@@ -97,6 +104,7 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
       const path = findPath(grid, startPoint, { x: target.x, z: target.z }, 4500);
       const end = path?.at(-1);
       if (!path || !end || Math.hypot(end.x - goal.x, end.z - goal.z) > 3) continue;
+      if (goal.task && (end.x !== target.x || end.z !== target.z)) continue;
       // Path smoothing tests lines between cell centres. Stay on those lines except
       // for the short stretches inside the doorway and destination cells.
       const origin = cellCentre(grid, startPoint);
@@ -113,13 +121,15 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
       const distance = lengths[lengths.length - 1]!;
       if (distance < 2 || distance > spec.range || (2 * distance) / spec.speed + spec.work + 8 > SHIFT)
         continue;
-      return { points, lengths, distance, facing: goal.facing ?? home.angle, working: pass === 0 };
+      return { points, lengths, distance, facing: goal.facing ?? home.angle, working: pass === 0,
+        task: pass === 0 ? goal.task : undefined };
     }
   }
   return resting;
 }
 
-export function residentPose(home: ResidentHome, job: Occupation, outing: Outing, phase: number) {
+export function residentPose(home: ResidentHome, job: Occupation, outing: Outing, phase: number):
+  Waypoint & { angle: number; motion: ResidentMotion; task?: ActivitySite['task'] } {
   const spec = jobs[job];
   const trip = outing.distance / spec.speed;
   // A short outing can be repeated; each shift ends at home before the next destination is chosen.
@@ -136,7 +146,10 @@ export function residentPose(home: ResidentHome, job: Occupation, outing: Outing
       x: at.x,
       z: at.z,
       angle: outing.facing + (job === 'guard' ? Math.sin(workTime * 0.5) * 0.8 : 0),
-      motion: outing.working && workTime % 5 < 2 ? spec.motion : ('idle' as const),
+      task: outing.task,
+      motion: outing.task === 'farm' || outing.task === 'chop'
+        ? (workTime % 3 < 1.7 ? 'slash' as const : 'idle' as const)
+        : outing.working && workTime % (outing.task === 'fish' ? 8 : 5) < 2 ? spec.motion : ('idle' as const),
     };
   }
   const back = local >= 4 + trip + spec.work;

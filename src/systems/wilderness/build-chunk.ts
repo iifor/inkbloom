@@ -148,9 +148,9 @@ export function* buildTerrainSteps(
   }
 }
 
-export function addChunkColliders(chunk: WildChunk, physics: PhysicsWorld, group: string): void {
+export function addChunkColliders(chunk: WildChunk, w: Wilderness, physics: PhysicsWorld, group: string): void {
   for (const t of chunk.trees) addTrunk(physics, group, t);
-  addBridgeColliders(chunk, physics, group);
+  addBridgeColliders(chunk, w, physics, group);
   addLandmarkColliders(chunk, physics, group);
   for (const prop of chunk.groundProps) addPropCollider(physics, group, prop);
 }

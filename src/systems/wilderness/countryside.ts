@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WheelWater } from '../effects/wheel-water';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { color, PALETTE, type ColorKey } from '@/content/palette';
@@ -52,7 +53,7 @@ function pigment(r: number, g: number, b: number) {
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** Immutable templates share painted geometry. Scene-specific material is applied on cloning. */
 const templates = new Map<CountryProp, Promise<THREE.Group>>();
-function template(key: CountryProp) {
+export function countryTemplate(key: CountryProp) {
   let loaded = templates.get(key);
   if (!loaded) {
     loaded = loader
@@ -108,13 +109,106 @@ function template(key: CountryProp) {
   return loaded;
 }
 
+function buildMarket(
+  ground: GeometryBuilder,
+  site: CountrySite,
+  counter: NonNullable<CountrySite['counter']>,
+  heightAt: (x: number, z: number) => number,
+  physics: PhysicsWorld,
+  group: string,
+): void {
+  const { x, z, top, produce } = counter;
+  const plank = color('brown'),
+    leg = color('bark');
+  const timber = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tint: number) =>
+    ground.box(
+      { x: x0, y: y0, z: z0 },
+      { x: x1, y: y1, z: z1 },
+      { px: tint, nx: tint, py: tint, ny: tint, pz: tint, nz: tint },
+    );
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1]) {
+      const lx = x + sx * 0.93,
+        lz = z + sz * 0.27;
+      timber(lx - 0.055, heightAt(lx, lz) - 0.08, lz - 0.055, lx + 0.055, top - 0.07, lz + 0.055, leg);
+    }
+  timber(x - 1.1, top - 0.08, z - 0.41, x + 1.1, top, z + 0.41, plank);
+  const ridge = top + 2.05,
+    eave = top + 1.52;
+  for (const side of [-1.5, 1.5])
+    for (const end of [-1.25, 1.25]) {
+      const px = site.x + side,
+        pz = site.z + end,
+        base = heightAt(px, pz) - 0.08;
+      timber(px - 0.065, base, pz - 0.065, px + 0.065, eave, pz + 0.065, leg);
+      physics.addBox(
+        group,
+        { x: px - 0.065, y: base, z: pz - 0.065 },
+        { x: px + 0.065, y: eave, z: pz + 0.065 },
+        {},
+      );
+    }
+  for (const end of [-1.25, 1.25])
+    timber(x - 1.56, eave - 0.09, site.z + end - 0.06, x + 1.56, eave, site.z + end + 0.06, leg);
+  for (let i = 0; i < 8; i++) {
+    const left = x - 1.8 + i * 0.45,
+      right = left + 0.45;
+    const tint = color(i % 2 ? 'cream' : 'forest');
+    for (const end of [-1, 1]) {
+      const outer = site.z + end * 1.55;
+      const frontZ = end > 0 ? outer : site.z,
+        backZ = end > 0 ? site.z : outer;
+      const frontY = end > 0 ? eave : ridge,
+        backY = end > 0 ? ridge : eave;
+      const a = { x: left, y: frontY, z: frontZ },
+        b = { ...a, x: right };
+      const d = { x: left, y: backY, z: backZ },
+        c = { ...d, x: right };
+      ground.quad(a, b, c, d, { x: 0, y: 0.95, z: end * 0.32 }, tint);
+      ground.quad(d, c, b, a, { x: 0, y: -0.95, z: -end * 0.32 }, tint);
+      timber(left, eave - 0.16, outer - 0.015, right, eave, outer + 0.015, tint);
+    }
+  }
+  const fruit = new THREE.SphereGeometry(1, 7, 4);
+  const transform = new THREE.Matrix4();
+  const pumpkin = produce === 'Pumpkin';
+  for (const tray of [-0.68, 0, 0.68]) {
+    const cx = x + tray;
+    for (const edge of [-0.29, 0.29]) {
+      timber(cx + edge - 0.02, top, z - 0.3, cx + edge + 0.02, top + 0.09, z + 0.3, leg);
+      timber(cx - 0.28, top, z + edge - 0.02, cx + 0.28, top + 0.09, z + edge + 0.02, plank);
+    }
+    for (const row of [-1, 1])
+      for (const col of [-1, 1]) {
+        const px = cx + col * 0.135,
+          pz = z + row * 0.13;
+        const ry = pumpkin ? 0.115 : 0.055;
+        transform.makeScale(pumpkin ? 0.13 : 0.055, ry, 0.13).setPosition(px, top + ry, pz);
+        ground.mesh(fruit, transform, color(pumpkin ? 'orange' : produce === 'Corn' ? 'yellow' : 'sand'));
+        if (pumpkin)
+          timber(px - 0.013, top + ry * 1.9, pz - 0.013, px + 0.013, top + ry * 2.22, pz + 0.013, leg);
+      }
+  }
+  fruit.dispose();
+  physics.addBox(group, { x: x - 1.1, y: top - 1.1, z: z - 0.41 }, { x: x + 1.1, y: top, z: z + 0.41 }, {});
+}
+
+type MillMotion = { site: CountrySite; rotor: THREE.Object3D; water?: WheelWater };
+
 export class CountrysideProps {
   private readonly plots = new Set<{ x0: number; x1: number; z0: number; z1: number }>();
+  clearFootprint(x: number, z: number, hw: number, hd: number) {
+    const plot = { x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd };
+    this.plots.add(plot);
+    return () => {
+      this.plots.delete(plot);
+    };
+  }
   cultivated(x: number, z: number): boolean {
     for (const p of this.plots) if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) return true;
     return false;
   }
-  private readonly motion = new Set<{ root: THREE.Group; site: CountrySite; rotor?: THREE.Object3D }>();
+  private readonly motion = new Set<MillMotion>();
   constructor(
     private readonly root: THREE.Group,
     private readonly material: THREE.Material,
@@ -127,6 +221,54 @@ export class CountrysideProps {
     ground: GeometryBuilder,
     heightAt: (x: number, z: number) => number,
   ): () => void {
+    for (const site of sites) {
+      if (site.counter) buildMarket(ground, site, site.counter, heightAt, this.physics, group);
+      if (!site.landing) continue;
+      const { dx, dz, deck } = site.landing;
+      const timber = (
+        along: number,
+        side: number,
+        length: number,
+        width: number,
+        bottom: number,
+        top: number,
+        tint: number,
+      ) => {
+        const x = site.x + dx * along + dz * side,
+          z = site.z + dz * along - dx * side;
+        const hx = (Math.abs(dx) * length + Math.abs(dz) * width) / 2;
+        const hz = (Math.abs(dz) * length + Math.abs(dx) * width) / 2;
+        ground.box(
+          { x: x - hx, y: bottom, z: z - hz },
+          { x: x + hx, y: top, z: z + hz },
+          { px: tint, nx: tint, py: tint, ny: tint, pz: tint, nz: tint },
+        );
+      };
+      for (let i = 0; i < 13; i++)
+        timber(1.8 + i * 0.28, 0, 0.27, 1.35, deck - 0.13, deck, color(i % 4 ? 'brown' : 'bark'));
+      for (const along of [1.9, 4.65])
+        for (const side of [-0.52, 0.52]) {
+          const bed = heightAt(site.x + dx * along + dz * side, site.z + dz * along - dx * side);
+          const bollard = along === 1.9 && side === 0.52;
+          const top = deck + (bollard ? 0.38 : 0.04);
+          timber(along, side, 0.17, 0.17, Math.min(bed - 0.12, deck - 0.2), top, color('bark'));
+          if (bollard) {
+            const x = site.x + dx * along + dz * side, z = site.z + dz * along - dx * side;
+            this.physics.addBox(group, { x: x - 0.085, y: deck, z: z - 0.085 },
+              { x: x + 0.085, y: top, z: z + 0.085 });
+          }
+        }
+      const x = site.x + dx * 3.48,
+        z = site.z + dz * 3.48;
+      const hx = Math.abs(dx) * 1.82 + Math.abs(dz) * 0.675,
+        hz = Math.abs(dz) * 1.82 + Math.abs(dx) * 0.675;
+      this.physics.addBox(
+        group,
+        { x: x - hx, y: deck - 0.15, z: z - hz },
+        { x: x + hx, y: deck, z: z + hz },
+        { tag: 'walk-surface' },
+      );
+    }
     const crops = sites.filter((s) => /_[1-4]$/.test(s.model));
     const rowWidth = crops[0]?.model.startsWith('Wheat') ? 0.2 : 0.43;
     const plot = crops.length
@@ -161,11 +303,12 @@ export class CountrysideProps {
       }
     }
     const batch = new THREE.Group();
-    const active: { root: THREE.Group; site: CountrySite; rotor?: THREE.Object3D }[] = [];
+    const active: MillMotion[] = [];
     let released = false;
     if (sites.length) this.root.add(batch);
     for (const site of sites) {
-      void template(site.model)
+      if (site.counter || site.model.startsWith('sea_')) continue;
+      void countryTemplate(site.model)
         .then((base) => {
           if (released) return;
           const root = new THREE.Group(),
@@ -179,20 +322,26 @@ export class CountrysideProps {
           });
           root.scale.setScalar(site.width);
           root.position.set(site.x, site.y, site.z);
-          const boat = site.model.startsWith('sea_');
-          if (rotor || boat) {
-            const item = { root, site, rotor };
-            this.motion.add(item);
-            active.push(item);
-          }
-          if (rotor || boat || ['market', 'Column_Broken', 'Column', 'Statue_Horse'].includes(site.model)) {
+          if (rotor || ['market', 'Column_Broken', 'Column', 'Statue_Horse'].includes(site.model)) {
             const box = new THREE.Box3().setFromObject(root, true);
-            // Boats have thin masts. Only the hull blocks the swimmer.
-            if (boat) box.max.y = Math.min(box.max.y, site.y + 0.68);
             this.physics.addBox(group, box.min, box.max, {}, site.yaw);
           }
           root.rotation.y = site.yaw;
           batch.add(root);
+          if (rotor) {
+            const item: MillMotion = { site, rotor };
+            if (site.model === 'watermill' && rotor instanceof THREE.Mesh) {
+              rotor.geometry.computeBoundingBox();
+              const size = rotor.geometry.boundingBox!.getSize(new THREE.Vector3());
+              const scale = rotor.getWorldScale(new THREE.Vector3()).x;
+              const center = rotor.getWorldPosition(new THREE.Vector3());
+              // The imported blades are offset half a pitch around the local Z axle.
+              item.water = new WheelWater(center, site.yaw - Math.PI / 2, size.y * scale / 2, size.z * scale, Math.PI / 16);
+              batch.add(item.water.mesh);
+            }
+            this.motion.add(item);
+            active.push(item);
+          }
         })
         .catch((error) => console.warn('Unable to place countryside model', site.model, error));
     }
@@ -200,19 +349,18 @@ export class CountrysideProps {
       released = true;
       if (plot) this.plots.delete(plot);
       batch.removeFromParent();
-      for (const m of active) this.motion.delete(m);
+      for (const m of active) {
+        m.water?.dispose();
+        this.motion.delete(m);
+      }
     };
   }
-  update(time: number) {
-    for (const { root, site, rotor } of this.motion) {
+  update(time: number, viewer: THREE.Vector3) {
+    for (const { site, rotor, water } of this.motion) {
       const phase = time + site.x * 0.21 + site.z * 0.34;
-      if (rotor)
-        rotor.rotation.z = phase * (site.model === 'watermill' ? 0.38 * (site.wheelDirection ?? 1) : 0.54);
-      else {
-        root.position.y = site.y + 0.032 * Math.sin(phase * 1.4);
-        root.rotation.z = 0.017 * Math.sin(phase * 1.1);
-        root.rotation.x = 0.008 * Math.cos(phase * 0.9);
-      }
+      const speed = site.model === 'watermill' ? 0.38 * (site.wheelDirection ?? 1) : 0.54;
+      rotor.rotation.z = phase * speed;
+      water?.update(rotor.rotation.z, speed, viewer);
     }
   }
 }

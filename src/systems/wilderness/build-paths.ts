@@ -154,6 +154,22 @@ const POLE = new THREE.CylinderGeometry(1, 1, 1, 7);
  * round posts leaning a touch with braces between the pairs where the water is deep, and a pole
  * rail along each side sagging between the posts.
  */
+function* bridgePostPairs(b: Bridge, w: Wilderness) {
+  const len = b.x1 - b.x0;
+  const count = Math.max(2, Math.round(len / 5) + 1);
+  for (let i = 0; i < count; i++) {
+    const x = b.x0 + 0.2 + ((len - 0.4) * i) / (count - 1);
+    const posts = [-1, 1].map(side => {
+      const z = b.z + side * (b.half - 0.12);
+      const r = (k: number) => speck(x, z, k + 10);
+      const foot = new THREE.Vector3(x, Math.min(w.heightAt(x, z), b.y - 0.3) - 0.4, z);
+      const top = new THREE.Vector3(x + (r(1) - 0.5) * 0.08, b.y + 0.9 + (r(2) - 0.5) * 0.12, z + side * r(3) * 0.05);
+      return { foot, top, radius: 0.1 + 0.025 * r(4) };
+    });
+    yield { x, posts };
+  }
+}
+
 function appendBridge(b: Bridge, w: Wilderness, g: GeometryBuilder): void {
   const woods = [color('brown'), color('brown'), color('bark'), color('rock')];
   const dark = color('bark');
@@ -215,20 +231,10 @@ function appendBridge(b: Bridge, w: Wilderness, g: GeometryBuilder): void {
     );
   }
   // posts, a pair every few metres, each leaning its own way
-  const posts = Math.max(2, Math.round(len / 5) + 1);
   const tops: THREE.Vector3[][] = [[], []];
-  for (let i = 0; i < posts; i++) {
-    const x = b.x0 + 0.2 + ((len - 0.4) * i) / (posts - 1);
-    [-1, 1].forEach((side, s) => {
-      const z = b.z + side * (b.half - 0.12);
-      const r = (k: number) => speck(x, z, k + 10);
-      const foot = new THREE.Vector3(x, Math.min(w.heightAt(x, z), b.y - 0.3) - 0.4, z);
-      const top = new THREE.Vector3(
-        x + (r(1) - 0.5) * 0.08,
-        b.y + 0.9 + (r(2) - 0.5) * 0.12,
-        z + side * r(3) * 0.05,
-      );
-      pole(foot, top, 0.1 + 0.025 * r(4), dark);
+  for (const { x, posts } of bridgePostPairs(b, w)) {
+    posts.forEach(({ foot, top, radius }, s) => {
+      pole(foot, top, radius, dark);
       tops[s]!.push(top);
     });
     // a brace across the pair below the deck, where there is water under it
@@ -258,10 +264,18 @@ function appendBridge(b: Bridge, w: Wilderness, g: GeometryBuilder): void {
 /** Colliders for the chunk's bridges: the deck to walk on, the rails to keep you on it. */
 export function addBridgeColliders(
   chunk: WildChunk,
+  w: Wilderness,
   physics: { addBox(group: string, min: Vec3Like, max: Vec3Like): unknown },
   group: string,
 ): void {
   for (const b of chunk.bridges) {
+    for (const { posts } of bridgePostPairs(b, w)) {
+      for (const { foot, top, radius } of posts) {
+        physics.addBox(group,
+          { x: Math.min(foot.x, top.x) - radius, y: foot.y, z: Math.min(foot.z, top.z) - radius },
+          { x: Math.max(foot.x, top.x) + radius, y: top.y, z: Math.max(foot.z, top.z) + radius });
+      }
+    }
     physics.addBox(group, { x: b.x0, y: b.y - 0.22, z: b.z - b.half }, { x: b.x1, y: b.y, z: b.z + b.half });
     for (const side of [-1, 1]) {
       const z = b.z + side * (b.half - 0.12);

@@ -212,7 +212,8 @@ export function placeFeatures(c: FeatureInput): Omit<CitySkeleton, 'surfaces' | 
 
   // Populate households in rounds so people share houses without crowding a single doorway.
   const families = new Rng(hashInts(c.seed, 0x721c));
-  const targetResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
+  const originalResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
+  const targetResidents = originalResidents + Math.ceil(houses * 0.5);
   const occupiedHomes = new Set(residents.map((r) => r.building));
   let homes = c.buildings.filter((b) => !studioBuildings.has(b.id));
   if (!homes.length) homes = [...c.buildings];
@@ -235,6 +236,11 @@ export function doorFront(
   out: number,
 ): { x: number; z: number } {
   return { x: b.x + Math.sin(b.angle) * (b.hd + out), z: b.z + Math.cos(b.angle) * (b.hd + out) };
+}
+
+/** Local centre of the kitchen garden, beside the path from the gate. */
+export function vegetablePlot(b: { hw: number; hd: number; garden: number }) {
+  return b.garden >= 2 && b.hw >= 2.6 ? { x: b.hw - 0.75, z: b.hd + b.garden / 2 } : undefined;
 }
 
 /** Whether a studio can be used: the home studio always, others once their chunk has colour. */

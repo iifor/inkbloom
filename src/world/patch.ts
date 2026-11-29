@@ -21,9 +21,18 @@ import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
 
 import { areaKey, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
+import { occupationAmount } from './wilderness/occupation';
 import type { AltarSite } from './city/travel-altar';
 
 export type Patch =
+  | {
+      readonly kind: 'occupyWild';
+      readonly area: string;
+      readonly x: number;
+      readonly z: number;
+      readonly members: readonly string[];
+    }
+  | { readonly kind: 'baptize'; readonly city: string }
   | { readonly kind: 'infectNpc' | 'overrun'; readonly person: string; readonly site: InkSite }
   | { readonly kind: 'defeatInfected'; readonly person: string }
   | { readonly kind: 'restore'; readonly city: string; readonly surface: number }
@@ -46,6 +55,7 @@ export type Patch =
   /** The player died here: drop a share of held ink at this spot. */
   | {
       readonly kind: 'death';
+      readonly inkBlow?: number;
       readonly inkMonster?: true;
       readonly scene: SceneRef;
       readonly x: number;
@@ -82,6 +92,7 @@ export type Patch =
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface PatchContext {
+  canOccupyWild?(x: number, z: number, radius: number): boolean;
   /** A city's skeleton, or null when the city is unknown. */
   cityOf(city: string): CitySkeleton | null;
   /** A real, reachable altar; absent in rule fixtures that have no altar. */
@@ -194,6 +205,45 @@ export function unlockWeapons(state: WorldState): string[] {
 function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchResult {
   const inv = state.inventory;
   switch (patch.kind) {
+    case 'occupyWild': {
+      const rule = TUNING.occupation;
+      if (!rule.enabled) return fail('野外抽色已关闭');
+      const old = state.wildOccupations.get(patch.area);
+      const existing = old?.clearedAt === undefined ? old : undefined;
+      if (old?.clearedAt !== undefined && occupationAmount(old, state.clock) > 0)
+        return fail('这里正在恢复颜色');
+      const radius = existing?.radius ?? rule.radius;
+      if (
+        !Number.isFinite(patch.x) || !Number.isFinite(patch.z) ||
+        ctx.canOccupyWild?.(patch.x, patch.z, radius) === false
+      ) return fail('这里不是可占领的野外');
+      if (existing && (existing.x !== patch.x || existing.z !== patch.z))
+        return fail('占领区域不能移动');
+      const members = [...new Set(patch.members)];
+      if (!existing && !members.includes(patch.area)) return fail('缺少持续驻留的墨怪');
+      if (!existing && [...state.wildOccupations.values()].some((a) =>
+        (a.clearedAt === undefined || occupationAmount(a, state.clock) > 0) &&
+        Math.hypot(a.x - patch.x, a.z - patch.z) <= a.radius))
+        return fail('这里已被墨怪占领');
+      if (!members.length || members.length > 64 || (!existing && members.length < rule.monsters))
+        return fail('驻留墨怪不足');
+      for (const id of members) {
+        const m = ctx.wildMonsterOf(id);
+        if (
+          !m || !wildMonsterBack(state, id) || Math.hypot(m.x - patch.x, m.z - patch.z) > radius + 24 ||
+          (wellOfGuard(id) && state.cleansed.has(wellOfGuard(id)!))
+        ) return fail('这里没有这些墨怪');
+      }
+      const combined = [...new Set([...(existing?.members ?? []), ...members])];
+      if (combined.length > 64) return fail('这个区域的墨怪太多');
+      for (const [id, a] of state.wildOccupations)
+        if (a.clearedAt !== undefined && occupationAmount(a, state.clock) === 0)
+          state.wildOccupations.delete(id);
+      state.wildOccupations.set(patch.area,
+        existing ? { ...existing, members: combined }
+          : { x: patch.x, z: patch.z, radius, startedAt: state.clock, members: combined });
+      return OK;
+    }
     case 'grant': {
       for (const c of patch.unlock ?? []) if (!PALETTE[c]?.paintable) return fail(`未知颜色 ${c}`);
       if (patch.generic) inv.generic = Math.max(0, inv.generic + patch.generic);
@@ -219,6 +269,13 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const kept = wellOfGuard(m.id);
       if (kept && state.cleansed.has(kept)) return fail('这里没有墨怪');
       state.hunted.set(m.id, state.clock);
+      for (const [id, a] of state.wildOccupations) {
+        if (!a.members.includes(m.id)) continue;
+        const members = a.members.filter((id) => id !== m.id);
+        state.wildOccupations.set(id, {
+          ...a, members, ...(members.length ? {} : { clearedAt: state.clock }),
+        });
+      }
       if (!patch.npc) inv.ink += ENEMIES[m.type]?.ink ?? 0;
       if (!patch.npc) state.growth.xp += XP.monster;
       return OK;
@@ -256,8 +313,15 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       state.inkAreas.set(areaKey(site), site);
       return OK;
     }
+    case 'baptize': {
+      const village = state.cities.get(patch.city);
+      if (!state.infectedAt || !(village?.peaceful || village?.completed))
+        return fail('只有正常村庄的祭坛可以洗礼');
+      state.infectedAt = null;
+      return OK;
+    }
     case 'death': {
-      if (patch.inkMonster) state.infectedAt = {scene:patch.scene, x:patch.x, y:patch.y, z:patch.z};
+      if (patch.inkMonster && !state.infectedAt) state.infectedAt = {scene:patch.scene, x:patch.x, y:patch.y, z:patch.z};
       const lost = Math.floor(inv.ink * TUNING.combat.deathInkShare);
       inv.ink -= lost;
       state.drop = { scene: patch.scene, x: patch.x, y: patch.y, z: patch.z, ink: lost };

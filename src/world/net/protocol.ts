@@ -11,7 +11,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 13;
+export const PROTOCOL = 16;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -63,6 +63,7 @@ export interface PlayerInfo {
 }
 
 export interface Motion {
+  readonly inkKills?: number;
   /** Rest blends and anchored body heading, including the get-up transition. */
   readonly rest?: RestMotion;
   readonly p: Vec3;
@@ -76,6 +77,7 @@ export interface Motion {
 }
 
 export interface RestMotion {
+  readonly bench?: boolean;
   readonly sitting: number;
   readonly lying: number;
   readonly groundPitch: number;
@@ -101,6 +103,7 @@ export function validRest(value: unknown): RestMotion | null {
     groundPitch: r.groundPitch,
     groundRoll: r.groundRoll,
     yaw: r.yaw % (Math.PI * 2),
+    ...(r.bench === true ? { bench: true } : {}),
   };
 }
 
@@ -115,6 +118,8 @@ export interface RoomInfo {
 export const ROOM_CODE = /^[A-F0-9]{6}$/;
 
 export type ClientMessage =
+  | { readonly t: 'inkReceipt'; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number }
+  | { readonly t: 'inkTouch'; readonly target: number; readonly cure: boolean }
   | { readonly t: 'profile'; readonly name: string; readonly look: Look }
   | { readonly t: 'traveller'; readonly trail: string }
   | { readonly t: 'listRooms'; readonly v: number; readonly password: string }
@@ -162,6 +167,9 @@ export const WEAPON_ACTS: Readonly<Record<WeaponKey, readonly [attack: ActKind, 
 };
 
 export type ServerMessage =
+  | { readonly t: 'inkResult'; readonly attacker: number; readonly target: number; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number; readonly at: Vec3 }
+  | { readonly t: 'inkBlow'; readonly serial: number; readonly damage: number; readonly from: Vec3 }
+  | { readonly t: 'inkStatus'; readonly kills: number | null }
   | { readonly t: 'profile'; readonly player: PlayerInfo }
   | { readonly t: 'traveller'; readonly trail: string; readonly leg: TravelLeg }
   | { readonly t: 'rooms'; readonly rooms: readonly RoomInfo[] }
@@ -245,6 +253,7 @@ export type ServerMessage =
 /** Patches that change the shared world, so other players need them. The rest only touch the
  * sender's own things. */
 export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
+  'occupyWild',
   'restore',
   'paint',
   'drain',
@@ -358,6 +367,12 @@ export function parseClientMessage(text: string): ClientMessage | null {
       } as const;
       return h ? { ...move, h } : move;
     }
+    case 'inkTouch':
+      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure } : null;
+    case 'inkReceipt':
+      return Number.isSafeInteger(m.serial) && (m.serial as number) > 0 &&
+        [m.amount, m.absorbed, m.hp].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0) && (m.hp as number) <= 1
+        ? { t: 'inkReceipt', serial: m.serial as number, amount: m.amount as number, absorbed: m.absorbed as number, hp: m.hp as number } : null;
     case 'gesture':
       return m.g === 'attack' || m.g === 'skill' ? { t: 'gesture', g: m.g } : null;
     case 'patch': {

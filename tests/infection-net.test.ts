@@ -6,11 +6,56 @@ import { GROUNDED, type Motion } from '@/world/net/protocol';
 import { validPatch } from '@/world/net/validate';
 import { createWorldState } from '@/world/state';
 
+import { inkForm } from '@/world/infection';
+import { deserializeSlice } from '@/world/net/slices';
+
 const wild = { kind: 'wild' } as const;
 const town = { kind: 'city', id: 'c0_0' } as const;
 const motion = (x: number): Motion => ({ p: [x, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED });
 const site = { scene: wild, x: 0, y: 0, z: 0 };
 const defeat = { kind: 'defeatInfected', person: 'resident:7' } as const;
+
+it('credits only lethal peer blows, persists evolution, and requires another player with a brush to cure', () => {
+  const host = new WorldHost(createWorldState('ink-evolution', 7));
+  const join = (key: string) => {
+    const result = host.join(key, key, defaultLook('courier'));
+    if (!result.ok) throw new Error(result.reason);
+    return result.id;
+  };
+  const monster = join('monster-token'), friend = join('friend-token');
+  const death = { ...site, kind: 'death', inkMonster: true } as const;
+  const move = (id: number, z: number, yaw: number, brush = false) =>
+    host.move(id, { ...motion(0), p: [0, 0, z], yaw, ...(brush ? { h: 'brush' as const } : {}) }, wild, null);
+  move(monster, 0, 0);
+  expect(host.patch(monster, death).ok).toBe(true);
+  for (let kills = 1; kills <= 5; kills++) {
+    host.tick(1);
+    move(monster, 0, 0);
+    move(friend, -2, Math.PI);
+    const blow = host.inkTouch(monster, friend, false)[0]?.m;
+    if (blow?.t !== 'inkBlow') throw new Error('expected a confirmed blow');
+    expect(host.inkTouch(monster, friend, false)).toEqual([]);
+    expect(host.patch(friend, { ...death, z: -2, inkBlow: blow.serial }).ok).toBe(true);
+    host.patch(friend, { ...death, z: -2, inkBlow: blow.serial });
+    const saved = deserializeSlice(host.sliceOf(monster)!).infectedAt;
+    expect(saved?.kills).toBe(kills);
+    expect(inkForm(saved?.kills)).toBe(kills >= 5 ? 2 : kills >= 2 ? 3 : 0);
+    const helper = join('helper-token');
+    move(helper, -4, Math.PI);
+    expect(host.inkTouch(helper, friend, true)).toEqual([]);
+    move(helper, -20, Math.PI, true);
+    expect(host.inkTouch(helper, friend, true)).toEqual([]);
+    move(helper, -4, Math.PI, true);
+    expect(host.inkTouch(helper, helper, true)).toEqual([]);
+    expect(host.inkTouch(helper, friend, true)[0]?.m).toEqual({ t: 'inkStatus', kills: null });
+    expect(deserializeSlice(host.sliceOf(friend)!).infectedAt).toBeNull();
+    host.leave(helper);
+  }
+  const loaded = WorldHost.load(host.save());
+  const returning = loaded.join('monster-token', 'monster', defaultLook('courier'));
+  if (!returning.ok) throw new Error(returning.reason);
+  expect(deserializeSlice(loaded.sliceOf(returning.id)!).infectedAt?.kills).toBe(5);
+});
 
 function setup() {
   const host = new WorldHost(createWorldState('infection-net', 7));

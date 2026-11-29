@@ -9,7 +9,8 @@
 // A client is not trusted beyond what it may do (messages are checked in protocol.ts and
 // validate.ts first): it may only act near where it stands, only a town's keeper may drain it or
 // claim its tide, and a patch that fails leaves nothing behind.
-import { areaKey, inInfectionArea } from '../infection';
+import { ENEMIES } from '@/content/enemies';
+import { inkForm, areaKey, inInfectionArea } from '../infection';
 import { pathsOf } from '../wilderness/paths';
 import { journeyOn, travellerPose } from '../wilderness/travellers';
 import { travelOptions, commitTravellerStop, decisionDue } from '../wilderness/traveller-talk';
@@ -67,6 +68,7 @@ const GESTURE_RATE = 12;
 const TOWN_BUDGET = 8;
 const TOWN_WINDOW = 60;
 
+type Vec3 = readonly [number, number, number];
 interface Member {
   readonly id: number;
   readonly token: string;
@@ -76,6 +78,9 @@ interface Member {
   motion: Motion | null;
   motionAt: number;
   visitAt: number;
+  inkTouchAt: number;
+  blows: Map<number, { attacker: number; at: number }>;
+  inkReceipts: Map<number, { attacker: number; at: number; damage: number; position: Vec3 }>;
   town: string | null;
   /** When they came into `town` (host clock), for picking keepers. */
   townSince: number;
@@ -119,6 +124,7 @@ export class WorldHost {
   /** Town id -> world clock when its last tide was held. */
   private readonly tidesHeld = new Map<string, number>();
   private nextId = 1;
+  private blowSerial = 0;
   /** Seconds the host has run, for ordering arrivals. */
   private uptime = 0;
   /** Something worth saving changed since the last save. */
@@ -137,8 +143,9 @@ export class WorldHost {
     this.players = players;
     const wilderness = createWilderness(state.seed, state.legacyTowns, state.terrainVersion);
     this.wilderness = wilderness;
-    this.patchContext = worldPatchContext(wilderness, layoutCache(wilderness), (id) =>
-      savedProgress(this.state, id),
+    this.patchContext = worldPatchContext(wilderness, layoutCache(wilderness),
+      (id) => savedProgress(this.state, id),
+      (id) => [...this.state.wildOccupations.values()].some(a => a.members.includes(id)),
     );
     this.arena = new ArenaHost(wilderness, () => this.state.clock);
   }
@@ -261,6 +268,9 @@ export class WorldHost {
       motion: null,
       motionAt: -Infinity,
       visitAt: -Infinity,
+      inkTouchAt: -Infinity,
+      blows: new Map(),
+      inkReceipts: new Map(),
       town: null,
       townSince: 0,
       drains: DRAIN_BURST,
@@ -310,7 +320,7 @@ export class WorldHost {
       )
         return;
     }
-    m.motion = { ...motion, f: (motion.f & ~INFECTED) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
+    m.motion = { ...motion, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~INFECTED) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
     m.motionAt = this.uptime;
     // a town a player claims to be in has to be where they stand (it makes them its keeper)
     const inTown =
@@ -351,6 +361,8 @@ export class WorldHost {
   private truth(patch: Patch): Fix | null {
     const city = 'city' in patch ? this.state.cities.get(patch.city) : undefined;
     const fix: { -readonly [K in keyof Fix]?: Fix[K] } = {};
+    if (patch.kind === 'occupyWild') fix.wildOccupations = [[patch.area, this.state.wildOccupations.get(patch.area) ?? null]];
+    if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];
     if (patch.kind === 'infectNpc' || patch.kind === 'defeatInfected')
       fix.infectedPerson = [patch.person, this.state.infectedPeople.get(patch.person) ?? null];
@@ -365,6 +377,48 @@ export class WorldHost {
     return Object.keys(fix).length ? fix : null;
   }
 
+  inkTouch(id: number, target: number, cure: boolean): Outgoing[] {
+    const a = this.members.get(id), b = this.members.get(target);
+    if (!a?.motion || !b?.motion || a === b || this.arena.has(id) || this.arena.has(target) ||
+        (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 ||
+        this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure ||
+        !!b.slice.infectedAt !== cure || (cure && a.motion.h !== 'brush')) return [];
+    const dx = b.motion.p[0] - a.motion.p[0], dy = b.motion.p[1] - a.motion.p[1], dz = b.motion.p[2] - a.motion.p[2];
+    const d = Math.hypot(dx, dy, dz);
+    const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch)
+      + dy * Math.sin(a.motion.pitch);
+    if (d > (cure ? 3.4 : 2.6) || forward < d * 0.5) return [];
+    a.inkTouchAt = this.uptime;
+    if (cure) {
+      b.slice.infectedAt = null;
+      b.blows.clear();
+      this.dirty = true;
+      return [{ to: target, m: { t: 'inkStatus', kills: null } }];
+    }
+    for (const [key, blow] of b.blows)
+      if (this.uptime - blow.at > 3) b.blows.delete(key);
+    const serial = ++this.blowSerial;
+    b.blows.set(serial, { attacker: id, at: this.uptime });
+    const damage = ENEMIES[inkForm(a.slice.infectedAt?.kills)].attack.damage;
+    for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
+    b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
+    return [{ to: target, m: { t: 'inkBlow', from: a.motion.p, damage, serial } }];
+  }
+
+  /** Outdoor health belongs to the victim client; accept only one bounded result for a real blow. */
+  inkReceipt(id: number, serial: number, amount: number, absorbed: number, hp: number): Outgoing[] {
+    const victim = this.members.get(id), receipt = victim?.inkReceipts.get(serial);
+    if (!victim || !receipt || this.uptime - receipt.at > 3 ||
+        ![amount, absorbed, hp].every(n => Number.isFinite(n) && n >= 0) || hp > 1 ||
+        amount + absorbed > receipt.damage + 0.001) return [];
+    victim.inkReceipts.delete(serial);
+    if (amount + absorbed <= 0) return [];
+    const at: Vec3 = [receipt.position[0], receipt.position[1] + 1.1, receipt.position[2]];
+    const viewers = new Set([id, receipt.attacker, ...this.nearby(id).map(p => p.id)]);
+    return [...viewers].filter(to => this.members.has(to)).map(to => ({ to,
+      m: { t: 'inkResult', attacker: receipt.attacker, target: id, serial, amount, absorbed, hp, at } }));
+  }
+
   /** Judge a player's patch against their own things and the shared world. */
   patch(id: number, patch: Patch): PatchOutcome {
     const fail = (reason: string): PatchOutcome => ({
@@ -375,6 +429,10 @@ export class WorldHost {
     });
     const m = this.members.get(id);
     if (!m) return fail('不在这个世界里');
+    if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
+        Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
+      return fail('竞技场不受野外抽色影响');
+    if (patch.kind === 'baptize') return fail('联机时需要伙伴用画笔恢复');
     if (
       patch.kind === 'infectNpc' || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
       (patch.kind === 'death' && patch.inkMonster)
@@ -412,8 +470,21 @@ export class WorldHost {
       const last = this.tidesHeld.get(patch.city);
       if (last !== undefined && this.state.clock - last < TIDE_GAP) return fail('刚守住过一波墨潮');
     }
+    const firstInfection = !m.slice.infectedAt;
     const { result, cityBefore } = this.attempt(m, patch);
     if (!result.ok) return fail(result.reason);
+    if (patch.kind === 'death') {
+      const blow = patch.inkBlow && m.blows.get(patch.inkBlow);
+      m.blows.clear();
+      if (firstInfection && patch.inkMonster && blow && this.uptime - blow.at <= 3) {
+        const attacker = this.members.get(blow.attacker);
+        if (attacker?.slice.infectedAt) {
+          const kills = (attacker.slice.infectedAt.kills ?? 0) + 1;
+          attacker.slice.infectedAt = { ...attacker.slice.infectedAt, kills };
+          this.outbox.push({ to: attacker.id, m: { t: 'inkStatus', kills } });
+        }
+      }
+    }
     if (patch.kind === 'tideHeld') this.tidesHeld.set(patch.city, this.state.clock);
     this.dirty = true;
     // what the shared world ended with (stamped with the server's clock, where it matters)
@@ -426,7 +497,7 @@ export class WorldHost {
     if (patch.kind === 'harvest') fix.harvested = [[patch.source, this.state.harvested.get(patch.source)!]];
     if (patch.kind === 'hunt') fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)!]];
     if (patch.kind === 'cleanse') fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)!]];
-    if (patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected')
+    if (patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
       Object.assign(fix, this.truth(patch));
     return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
   }

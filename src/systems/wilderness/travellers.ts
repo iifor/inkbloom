@@ -1,3 +1,4 @@
+import { humanMelt, npcInk } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
 import * as THREE from 'three';
@@ -138,17 +139,18 @@ export class WildTravellers {
       const id = 'traveller:'+hashString(j.trail.id);
       let actor = this.actors.get(j);
       if (this.ctx.state.infectedPeople.has(id)) {
-        if (actor) actor.root.visible = false;
+        actor?.showInfection(humanMelt(npcInk(this.ctx, id)));
         this.fighters.get(j)?.dispose(); this.fighters.delete(j);
         continue;
       }
-      if (actor) actor.root.visible = true;
+      if (actor) { actor.showInfection(0); actor.root.visible = true; }
       if (!actor) {
         actor = new KayKitVillager(
           this.source,
           j.offset,
           undefined,
           hashAt(this.ctx.wilderness.seed, 'traveller', hashString(j.trail.id)),
+          (x, z) => this.physics.ground?.(x, z) ?? -Infinity,
         );
         actor.model.getObjectByName('chest')?.add(bedroll(this.material));
         actor.root.name = '野外旅行者';

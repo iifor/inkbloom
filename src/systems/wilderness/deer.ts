@@ -27,10 +27,10 @@ const FLEE_SPEED = 10;
 const FLEE_TIME = 4;
 
 /** Where the head and neck hinge on the body (local, deer facing +z). */
-const SHOULDER = new THREE.Vector3(0, 1.08, 0.42);
+const SHOULDER = new THREE.Vector3(0, 0.92, 0.42);
 
 /** Body and legs; and the neck and head, built round the shoulder so they can bow to graze. */
-function deerGeometry(stag: boolean): { body: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+function deerGeometry(stag: boolean) {
   const brown = color('brown');
   const cream = color('cream');
   const ball = new THREE.SphereGeometry(1, 10, 7);
@@ -49,35 +49,35 @@ function deerGeometry(stag: boolean): { body: THREE.BufferGeometry; head: THREE.
   // the white rump and a short tail
   b.meshSmooth(ball, at(0, 1.04, -0.56, 0.16, 0.17, 0.08), cream);
   b.meshSmooth(cone, at(0, 1.12, -0.62, 0.05, 0.14, 0.05, -2.3), brown);
-  for (const [x, z] of [
-    [0.12, 0.38],
-    [-0.12, 0.38],
-    [0.12, -0.4],
-    [-0.12, -0.4],
-  ] as const)
-    b.meshSmooth(leg, at(x, 0.42, z, 0.045, 0.86, 0.045), brown);
+  const upper = new GeometryBuilder();
+  upper.meshSmooth(leg, at(0, -0.22, 0, 0.062, 0.46, 0.065), brown);
+  const lower = new GeometryBuilder();
+  lower.meshSmooth(leg, at(0, -0.21, 0, 0.033, 0.42, 0.034), brown);
+  lower.meshSmooth(ball, at(0, -0.44, 0.018, 0.042, 0.04, 0.065), color('charcoal'));
   const h = new GeometryBuilder();
   // neck up and forward from the shoulder, the head at its end (relative to the shoulder)
-  h.meshSmooth(leg, at(0, 0.2, 0.1, 0.09, 0.5, 0.1, 0.5), brown);
-  h.meshSmooth(ball, at(0, 0.45, 0.26, 0.1, 0.11, 0.2, 0.35), brown);
-  h.meshSmooth(ball, at(0, 0.4, 0.42, 0.055, 0.05, 0.06), color('charcoal'));
+  h.meshSmooth(leg, at(0, 0.31, 0.24, 0.095, 0.86, 0.1, 0.66), brown);
+  h.meshSmooth(ball, at(0, 0.63, 0.50, 0.1, 0.11, 0.2, 0.35), brown);
+  h.meshSmooth(ball, at(0, 0.58, 0.66, 0.055, 0.05, 0.06), color('charcoal'));
   for (const side of [-1, 1]) {
-    h.meshSmooth(cone, at(side * 0.08, 0.58, 0.16, 0.035, 0.12, 0.02, -0.4), brown);
+    h.meshSmooth(cone, at(side * 0.08, 0.76, 0.40, 0.035, 0.12, 0.02, -0.4), brown);
     if (stag) {
       // a small pair of branching antlers
-      h.meshSmooth(leg, at(side * 0.05, 0.68, 0.2, 0.015, 0.28, 0.015, -0.25), color('bark'));
-      h.meshSmooth(leg, at(side * 0.07, 0.74, 0.29, 0.012, 0.14, 0.012, 0.6), color('bark'));
+      h.meshSmooth(leg, at(side * 0.05, 0.86, 0.44, 0.015, 0.28, 0.015, -0.25), color('bark'));
+      h.meshSmooth(leg, at(side * 0.07, 0.92, 0.53, 0.012, 0.14, 0.012, 0.6), color('bark'));
     }
   }
   ball.dispose();
   leg.dispose();
   cone.dispose();
-  return { body: b.build(), head: h.build() };
+  return { body: b.build(), head: h.build(), upper: upper.build(), lower: lower.build() };
 }
 
 interface Deer {
   readonly root: THREE.Group;
   readonly neck: THREE.Object3D;
+  readonly upper: THREE.InstancedMesh;
+  readonly lower: THREE.InstancedMesh;
   x: number;
   z: number;
   yaw: number;
@@ -91,6 +91,44 @@ interface Deer {
   flee: number;
   away: number;
   stride: number;
+  slopeX: number;
+  slopeZ: number;
+  sampledX: number;
+  sampledZ: number;
+}
+
+const joint = new THREE.Object3D();
+function poseLegs(d: Deer, speed: number): void {
+  const running = speed > 3;
+  for (let i = 0; i < 4; i++) {
+    const hind = i >= 2;
+    const side = i % 2;
+    const phase = d.stride + (running
+      ? side * 0.35 + (hind ? Math.PI : 0)
+      : side * Math.PI + (hind ? Math.PI / 2 : 0));
+    const reach = speed ? Math.sin(phase) * (running ? 0.43 : 0.19) : 0;
+    const lift = speed ? Math.max(0, Math.cos(phase)) * (running ? 0.22 : 0.08) : 0;
+    const drop = 0.80 - lift;
+    // Equal-length segments meet at the knee (foreleg) or hock (hind leg).
+    const bend = (hind ? 1 : -1) * Math.acos(Math.min(1, Math.hypot(reach, drop) / 0.88));
+    const angle = -Math.atan2(reach, drop) + bend;
+    joint.position.set(side ? 0.14 : -0.14, 0.84, hind ? -0.36 : 0.36);
+    joint.rotation.x = angle;
+    joint.updateMatrix();
+    d.upper.setMatrixAt(i, joint.matrix);
+    joint.position.y -= 0.44 * Math.cos(angle);
+    joint.position.z -= 0.44 * Math.sin(angle);
+    joint.rotation.x -= 2 * bend;
+    joint.updateMatrix();
+    d.lower.setMatrixAt(i, joint.matrix);
+  }
+  d.upper.instanceMatrix.needsUpdate = d.lower.instanceMatrix.needsUpdate = true;
+}
+
+function removeDeer(d: Deer): void {
+  d.root.removeFromParent();
+  d.upper.dispose();
+  d.lower.dispose();
 }
 
 interface Out {
@@ -99,6 +137,12 @@ interface Out {
   /** Where the herd grazes now: home at first, wherever it last stopped running after. */
   ax: number;
   az: number;
+}
+
+// Space for the torso and lowered head, including the larger stags.
+const herdSpacing = 1.7;
+function closeDeer(herd: Deer[], x: number, z: number, self?: Deer) {
+  return herd.find(other => other !== self && (other.x - x) ** 2 + (other.z - z) ** 2 < herdSpacing ** 2);
 }
 
 export class WildDeer {
@@ -130,7 +174,7 @@ export class WildDeer {
       }
       for (const [id, o] of this.out)
         if (Math.hypot(o.ax - p.x, o.az - p.z) > HIDE) {
-          for (const d of o.deer) d.root.removeFromParent();
+          for (const d of o.deer) removeDeer(d);
           this.out.delete(id);
           // however far it was chased, it drifts back toward its own meadow
           const dx = o.ax - o.herd.x;
@@ -153,6 +197,19 @@ export class WildDeer {
     return sat >= TUNING.combat.wild.greyBelow;
   }
 
+  private dryGround(x: number, z: number): boolean {
+    const w = this.ctx.wilderness;
+    return w.heightAt(x, z) >= WATER_LEVEL + 0.3 && !w.townAt(x, z, 3);
+  }
+
+  private supportedStance(x: number, z: number, floor: number): boolean {
+    // Leave room for the hooves as the animal turns between terrain samples.
+    const w = this.ctx.wilderness;
+    const supports = (y: number) => y >= WATER_LEVEL + 0.15 && Math.abs(y - floor) <= 0.85;
+    return supports(w.heightAt(x - 1, z)) && supports(w.heightAt(x + 1, z)) &&
+      supports(w.heightAt(x, z - 1)) && supports(w.heightAt(x, z + 1));
+  }
+
   private put(herd: Herd, at: { x: number; z: number }): void {
     const deer: Deer[] = [];
     for (let i = 0; i < herd.count; i++) {
@@ -160,6 +217,20 @@ export class WildDeer {
         const v = Math.sin(herd.seed * 0.0001 + i * 12.9898 + k * 78.233) * 43758.5453;
         return v - Math.floor(v);
       };
+      const d = 2 + r(3) * 7;
+      let x = at.x, z = at.z;
+      let placed = false;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const a = r(2) * Math.PI * 2 + attempt * Math.PI / 4;
+        x = at.x + Math.cos(a) * d;
+        z = at.z + Math.sin(a) * d;
+        if (!closeDeer(deer, x, z) && this.dryGround(x, z) &&
+          this.supportedStance(x, z, this.ctx.wilderness.heightAt(x, z))) {
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) continue;
       const look = this.looks[i === 0 && r(0) < 0.6 ? 1 : 0]!;
       const root = new THREE.Group();
       root.name = `deer:${herd.id}:${i}`;
@@ -167,17 +238,21 @@ export class WildDeer {
       const neck = new THREE.Group();
       neck.position.copy(SHOULDER);
       neck.add(new THREE.Mesh(look.head, this.material));
-      root.add(body, neck);
+      const upper = new THREE.InstancedMesh(look.upper, this.material, 4);
+      const lower = new THREE.InstancedMesh(look.lower, this.material, 4);
+      for (const limbs of [upper, lower]) {
+        limbs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        limbs.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1.2);
+      }
+      root.add(body, neck, upper, lower);
       // fawns and hinds a little smaller than the stag
       root.scale.setScalar(0.8 + 0.25 * r(1));
       this.root.add(root);
-      const a = r(2) * Math.PI * 2;
-      const d = 2 + r(3) * 7;
-      const x = at.x + Math.cos(a) * d;
-      const z = at.z + Math.sin(a) * d;
       deer.push({
         root,
         neck,
+        upper,
+        lower,
         x,
         z,
         yaw: r(4) * Math.PI * 2,
@@ -188,9 +263,14 @@ export class WildDeer {
         flee: 0,
         away: 0,
         stride: r(6) * 6,
+        slopeX: 0,
+        slopeZ: 0,
+        sampledX: Infinity,
+        sampledZ: Infinity,
       });
     }
-    this.out.set(herd.id, { herd, deer, ax: at.x, az: at.z });
+    if (deer.length) this.out.set(herd.id, { herd, deer, ax: at.x, az: at.z });
+    else this.spots.delete(herd.id);
   }
 
   private move(o: Out, dt: number, p: THREE.Vector3, running: boolean): void {
@@ -215,7 +295,7 @@ export class WildDeer {
         const open = (a: number): boolean => {
           const x = d.x + Math.cos(a) * 6;
           const z = d.z + Math.sin(a) * 6;
-          return w.heightAt(x, z) >= WATER_LEVEL + 0.3 && !w.townAt(x, z, 3);
+          return this.dryGround(x, z);
         };
         if (!open(d.away)) d.away += open(d.away + 0.8) ? 0.8 : open(d.away - 0.8) ? -0.8 : Math.PI;
         face = d.away;
@@ -244,20 +324,58 @@ export class WildDeer {
         // mostly nose down, now and then a look round
         bowTo = Math.sin(d.next * 0.9 + d.stride) > -0.6 ? 1 : 0.1;
       }
+      if (speed > 0) {
+        const dx = Math.cos(face), dz = Math.sin(face);
+        const neighbour = closeDeer(o.deer, d.x + dx * herdSpacing, d.z + dz * herdSpacing, d);
+        if (neighbour) {
+          const side = dx * (neighbour.z - d.z) - dz * (neighbour.x - d.x);
+          face += side >= 0 ? -Math.PI / 3 : Math.PI / 3;
+        }
+      }
       // turn toward where it is headed, quickly when running
       let turn = face - d.yaw;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       d.yaw += turn * Math.min(1, dt * (d.flee > 0 ? 8 : 2.5));
-      d.x += Math.cos(d.yaw) * speed * dt;
-      d.z += Math.sin(d.yaw) * speed * dt;
+      const ground = w.heightAt(d.x, d.z);
+      let floor = ground;
+      if (speed > 0) {
+        const step = speed * dt;
+        const x = d.x + Math.cos(d.yaw) * step;
+        const z = d.z + Math.sin(d.yaw) * step;
+        const nextFloor = w.heightAt(x, z);
+        if (nextFloor >= WATER_LEVEL + 0.3 && Math.abs(nextFloor - ground) <= step * 0.85
+          && !closeDeer(o.deer, x, z, d) && !w.townAt(x, z, 3) && (Math.hypot(x - d.sampledX, z - d.sampledZ) < 0.35 ||
+            this.supportedStance(x, z, nextFloor))) {
+          d.x = x;
+          d.z = z;
+          floor = nextFloor;
+        } else {
+          speed = 0;
+          if (d.flee > 0) d.away = d.yaw + Math.PI / 2;
+          else d.next = 0;
+        }
+      }
       d.bow += (bowTo - d.bow) * Math.min(1, dt * 2.5);
       // a bounding gait: up off all four, a stretch, down again
-      d.stride += dt * (speed > 3 ? 7 : speed * 3);
-      const hop = speed > 3 ? Math.abs(Math.sin(d.stride)) * 0.55 : 0;
-      d.root.position.set(d.x, w.heightAt(d.x, d.z) + hop, d.z);
-      // the body faces +z: turn it to its heading
-      d.root.rotation.set(speed > 3 ? Math.cos(d.stride) * 0.18 : 0, Math.PI / 2 - d.yaw, 0, 'YXZ');
-      d.neck.rotation.x = d.bow * 1.25 - (speed > 3 ? 0.3 : 0);
+      d.stride += dt * (speed > 3 ? 7 + speed * 0.6 : speed * 5.2);
+      poseLegs(d, speed);
+      const hop = speed > 3 ? (1 - Math.cos(d.stride)) * 0.14 : 0;
+      d.root.position.set(d.x, floor + hop, d.z);
+      // Measure the ground across the stance. Turning on the spot reuses the same gradient.
+      if (Math.hypot(d.x - d.sampledX, d.z - d.sampledZ) >= 0.35) {
+        d.slopeX = w.heightAt(d.x + 0.5, d.z) - w.heightAt(d.x - 0.5, d.z);
+        d.slopeZ = w.heightAt(d.x, d.z + 0.5) - w.heightAt(d.x, d.z - 0.5);
+        d.sampledX = d.x;
+        d.sampledZ = d.z;
+      }
+      const cos = Math.cos(d.yaw), sin = Math.sin(d.yaw);
+      const forwardSlope = d.slopeX * cos + d.slopeZ * sin;
+      const sideSlope = d.slopeX * sin - d.slopeZ * cos;
+      const pitch = -Math.atan(THREE.MathUtils.clamp(forwardSlope, -0.85, 0.85));
+      const roll = Math.atan(THREE.MathUtils.clamp(sideSlope, -0.85, 0.85) * Math.cos(pitch));
+      const boundPitch = speed > 3 ? Math.sin(d.stride) * 0.10 : 0;
+      d.root.rotation.set(pitch + boundPitch, Math.PI / 2 - d.yaw, roll, 'YXZ');
+      d.neck.rotation.x = d.bow * 2.10 - (speed > 3 ? 0.3 : 0);
       sx += d.x;
       sz += d.z;
     }
@@ -269,11 +387,13 @@ export class WildDeer {
   }
 
   dispose(): void {
-    for (const o of this.out.values()) for (const d of o.deer) d.root.removeFromParent();
+    for (const o of this.out.values()) for (const d of o.deer) removeDeer(d);
     this.out.clear();
     for (const l of this.looks) {
       l.body.dispose();
       l.head.dispose();
+      l.upper.dispose();
+      l.lower.dispose();
     }
   }
 }

@@ -9,6 +9,7 @@ import { weaponModel } from '@/systems/figures/player-props';
 import type { PlayerPose } from '@/systems/figures/player-pose';
 import { HELD_ITEMS } from '@/world/net/protocol';
 import { CourierViewArms } from '@/systems/player/courier-view-arms';
+import { oarGrip } from '@/systems/figures/rowing';
 
 let source: THREE.Group;
 const rest: PlayerPose = {
@@ -35,6 +36,30 @@ beforeAll(async () => {
 });
 
 describe('imported Quaternius courier', () => {
+  it.each(['courier', 'mason', 'apprentice', 'ranger', 'boatman', 'gardener'] as const)(
+    '%s holds the moving oars with its imported hands',
+    async key => {
+      const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
+      const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+      const material = makeInkMaterial({ cloth: true });
+      const actor = new CourierActor(model.scene, material);
+      for (let i = 0; i < 24; i++) {
+        const phase = i * Math.PI / 12;
+        actor.pose(defaultLook(key), {
+          ...rest, x: 2, z: -3, yaw: 1.3, t: i / 30,
+          rest: { sitting: 1, lying: 0, groundPitch: 0, groundRoll: 0 },
+          rowing: { left: phase, right: -phase },
+        });
+        for (const sign of [-1, 1]) {
+          const socket = actor.model.getObjectByName(sign < 0 ? 'grip_l' : 'grip_r')!;
+          const target = actor.rig.root.localToWorld(oarGrip(new THREE.Vector3(), sign, sign < 0 ? phase : -phase));
+          expect(pos(socket ?? actor.rig[sign<0?'palmL':'palmR']).distanceTo(target)).toBeLessThan(0.04);
+        }
+      }
+      actor.dispose();
+      material.dispose();
+    },
+  );
   it.each(['courier', 'ranger', 'casual', 'witch'] as const)(
     '%s reaches both glider handles with its own limb proportions',
     async (key) => {

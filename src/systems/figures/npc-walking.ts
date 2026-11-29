@@ -32,6 +32,7 @@ export function walkNpc(
   ground: (x: number, z: number) => number,
   visitors: readonly Vec3Like[],
   dt: number,
+  speed = 2.8,
 ): number | undefined {
   const at = fighter.position,
     physics = fighter.physics;
@@ -39,7 +40,7 @@ export function walkNpc(
     dz = goal.z - at.z;
   const length = Math.hypot(dx, dz);
   if (length < 1e-5 || dt <= 0) return;
-  const step = Math.min(length, 2.8 * dt);
+  const step = Math.min(length, speed * dt);
   const heading = Math.atan2(dx, dz);
   for (const turn of turns) {
     const yaw = heading + turn;

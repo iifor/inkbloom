@@ -9,12 +9,19 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
 import { BIOMES } from '@/content/biomes';
 import { MonsterGroup } from '@/systems/combat/monsters';
+import { shared } from '@/engine/render/ink-material';
+import { OccupationWatch, occupationAmount } from '@/world/wilderness/occupation';
 import { stolenColors } from '@/world/paint/stolen';
 import { terrainNav } from '@/world/nav/grids';
 import { wildMonsterBack } from '@/world/state';
 import { chunkKey, type WildChunk } from '@/world/wilderness/chunk';
 import { inkWellInChunk, wellGuards } from '@/world/wilderness/ink-wells';
-import { chunkSaturation, type WildMonster, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
+import {
+  chunkSaturation,
+  type WildMonster,
+  wildMonstersInChunk,
+  occupiedMonsterById,
+} from '@/world/wilderness/wild-monsters';
 
 export class WildMonsterCamps {
   readonly group: MonsterGroup;
@@ -24,6 +31,7 @@ export class WildMonsterCamps {
   private readonly colors = new Map<string, readonly number[]>();
   private guardT = 0;
   private readonly blocked = new Set<string>();
+  private readonly occupation = new OccupationWatch();
 
   constructor(
     private readonly ctx: GameContext,
@@ -86,6 +94,12 @@ export class WildMonsterCamps {
     const cleansed = this.ctx.state.cleansed.has(`w${chunk.cx}_${chunk.cz}`);
     for (const m of wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, sat, cleansed))
       if (wildMonsterBack(this.ctx.state, m.id)) this.spawn(m, key);
+    for (const a of this.ctx.state.wildOccupations.values())
+      for (const id of a.members) {
+        if (!id.startsWith(`${key}:`) || this.group.has(id) || !wildMonsterBack(this.ctx.state, id)) continue;
+        const m = occupiedMonsterById(this.ctx.wilderness, id);
+        if (m) this.spawn(m, key);
+      }
     return () => {
       this.group.clear(key);
       this.chunks.delete(key);
@@ -124,6 +138,7 @@ export class WildMonsterCamps {
 
   update(dt: number): void {
     this.group.update(dt);
+    this.updateOccupation(dt);
     this.guardT -= dt;
     if (this.guardT <= 0) {
       this.guardT = 3;
@@ -131,7 +146,45 @@ export class WildMonsterCamps {
     }
   }
 
+  private updateOccupation(dt: number): void {
+    const { state, player, wilderness } = this.ctx;
+    const rule = TUNING.occupation;
+    const arena = this.ctx.arena?.site;
+    const allowed = (x: number, z: number) =>
+      !wilderness.townAt(x, z, rule.radius + 4) &&
+      (!arena || Math.hypot(x - arena.x, z - arena.z) >= arena.radius + rule.radius + 4);
+    const claims = this.occupation.update(dt, this.group.occupants(), state.wildOccupations, state.clock);
+    for (const claim of claims) {
+      if (!allowed(claim.x, claim.z)) continue;
+      const fresh =
+        !state.wildOccupations.has(claim.area) ||
+        state.wildOccupations.get(claim.area)!.clearedAt !== undefined;
+      if (
+        this.ctx.apply({ kind: 'occupyWild', ...claim }).ok &&
+        fresh &&
+        Math.hypot(claim.x - player.position.x, claim.z - player.position.z) < 100
+      )
+        this.ctx.events.emit('toast', { text: '墨怪正在抽走这一带的颜色，清除它们就能恢复', seconds: 4 });
+    }
+    const nearest =
+      rule.enabled && !this.ctx.arena?.inside
+        ? [...state.wildOccupations.values()]
+            .map((a) => ({ a, amount: occupationAmount(a, state.clock) }))
+            .filter((v) => v.amount > 0)
+            .sort(
+              (a, b) =>
+                Math.hypot(a.a.x - player.position.x, a.a.z - player.position.z) -
+                Math.hypot(b.a.x - player.position.x, b.a.z - player.position.z),
+            )
+            .slice(0, shared.uWildOccupations.value.length)
+        : [];
+    shared.uWildOccupationCount.value = nearest.length;
+    nearest.forEach(({ a, amount }, i) => shared.uWildOccupations.value[i]!.set(a.x, a.z, a.radius, amount));
+  }
+
   dispose(): void {
+    this.occupation.clear();
+    shared.uWildOccupationCount.value = 0;
     this.release();
     this.group.dispose();
   }

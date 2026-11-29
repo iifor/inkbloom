@@ -101,6 +101,10 @@ export function command(id: number, raw: string) {
               : host.arena.vote(id, m.mode),
         ),
       );
+    case 'inkTouch':
+      return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure)));
+    case 'inkReceipt':
+      return JSON.stringify(arena(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp)));
     case 'act':
       return JSON.stringify(arena(host.arena.act(id, m)));
     case 'gesture':

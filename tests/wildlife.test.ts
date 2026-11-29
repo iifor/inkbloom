@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { createWilderness } from '@/world/wilderness/generator';
+import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import * as wildlife from '@/world/wilderness/wildlife';
+import * as monsters from '@/world/wilderness/wild-monsters';
+import { WildDeer } from '@/systems/wilderness/deer';
+import { headless } from './support/headless';
 import { pathsOf } from '@/world/wilderness/paths';
 import { herdInCell, herdsNear } from '@/world/wilderness/wildlife';
 
@@ -27,5 +32,117 @@ describe('deer herds', () => {
   it('are found nearest first', () => {
     const d = herds.map((h) => Math.hypot(h.x, h.z));
     expect(d).toEqual([...d].sort((a, b) => a - b));
+  });
+
+  it.each([[0, 0], [0.48, 0], [0, -0.55], [0.4, 0.35]])(
+    'plants four hooves and bounds on terrain with gradient (%s, %s)', (dx, dz) => {
+    const { ctx } = headless();
+    const floor = WATER_LEVEL + 15;
+    const heightAt = (x: number, z: number) => floor + dx * x + dz * z;
+    Object.assign(ctx, { wilderness: { ...w, heightAt, townAt: () => null } });
+    const group = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial();
+    const scene = new WildDeer(ctx, group, material);
+    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'gait', x: 0, z: 0, count: 1, seed: 42 }]);
+    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
+    try {
+      ctx.player.position.set(25, floor, 0);
+      scene.update(0);
+      const deer = group.children[0]!;
+      const lower = deer.children[3] as THREE.InstancedMesh;
+      const hoof = (index: number) => {
+        const transform = new THREE.Matrix4();
+        lower.getMatrixAt(index, transform);
+        return new THREE.Vector3(0, -0.44, 0).applyMatrix4(transform);
+      };
+      for (let i = 0; i < 4; i++) {
+        const transform = new THREE.Matrix4();
+        lower.getMatrixAt(i, transform);
+        const vertices = lower.geometry.getAttribute('position');
+        let clearance = Infinity;
+        for (let j = 0; j < vertices.count; j++) {
+          const v = lower.localToWorld(new THREE.Vector3().fromBufferAttribute(vertices, j).applyMatrix4(transform));
+          clearance = Math.min(clearance, v.y - heightAt(v.x, v.z));
+        }
+        expect(Math.abs(clearance)).toBeLessThan(0.025);
+      }
+      ctx.player.position.copy(deer.position);
+      let foreAhead = false, hindAhead = false, lifted = false;
+      for (let frame = 0; frame < 45; frame++) {
+        scene.update(1 / 60);
+        const front = hoof(0), hind = hoof(2);
+        const spacing = front.z - hind.z;
+        foreAhead ||= spacing > 1;
+        hindAhead ||= spacing < 0.45;
+        lifted ||= Math.abs(front.y - hind.y) > 0.12;
+      }
+      expect(foreAhead && hindAhead && lifted).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+      scene.dispose();
+      material.dispose();
+    }
+  });
+
+  it('keeps individual deer on the bank when startled beside a narrow stream and a ledge', () => {
+    const { ctx } = headless();
+    // The opposite bank is within the six-metre lookahead of a fleeing deer.
+    const height = (x: number, z: number) => WATER_LEVEL + (x > 0 && x < 4 ? -1 : z > 10 ? 5 : 1);
+    Object.assign(ctx, { wilderness: { ...w, heightAt: height, townAt: () => null } });
+    const group = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial();
+    const scene = new WildDeer(ctx, group, material);
+    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'bank', x: -6, z: 0, count: 6, seed: 42 }]);
+    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      ctx.player.position.set(-14, WATER_LEVEL + 1, -6);
+      let travelled = false;
+      let start: THREE.Vector3[] = [];
+      for (let frame = 0; frame < 300; frame++) {
+        scene.update(1 / 30);
+        expect(group.children).toHaveLength(6);
+        if (!frame) start = group.children.map(deer => deer.position.clone());
+        group.children.forEach((deer, i) => {
+          // Even between terrain probes there is room for the legs on this bank.
+          expect(deer.position.x).toBeLessThanOrEqual(-0.6);
+          expect(deer.position.z).toBeLessThanOrEqual(9.4);
+          if (deer.position.distanceTo(start[i]!) > 3) travelled = true;
+        });
+      }
+      expect(travelled).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+      scene.dispose();
+      material.dispose();
+    }
+  });
+
+  it('keeps room between herd mates at spawn, at a shared grazing spot and while fleeing', () => {
+    const { ctx } = headless();
+    const floor = WATER_LEVEL + 2;
+    Object.assign(ctx, { wilderness: { ...w, heightAt: () => floor, townAt: () => null } });
+    const group = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const scene = new WildDeer(ctx, group, material);
+    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'crowded', x: 0, z: 0, count: 6, seed: 3 }]);
+    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      ctx.player.position.set(35, floor, 0);
+      for (let frame = 0; frame < 720; frame++) {
+        if (frame === 540) ctx.player.position.copy(group.children[0]!.position);
+        scene.update(1 / 30);
+        expect(group.children).toHaveLength(6);
+        for (const [i, a] of group.children.entries()) {
+          for (const b of group.children.slice(i + 1)) {
+            expect(Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z)).toBeGreaterThanOrEqual(1.699);
+          }
+        }
+      }
+    } finally {
+      vi.restoreAllMocks();
+      scene.dispose();
+      material.dispose();
+    }
   });
 });

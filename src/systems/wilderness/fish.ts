@@ -41,7 +41,9 @@ export function shoalsInChunk(chunk: WildChunk, w: Wilderness): Shoal[] {
   return shoals;
 }
 
-function schoolMotion(s: Shoal, cell: number, w: Wilderness) {
+const largestMember = 0.8 + 3 * 0.09;
+const maxTailSwing = 0.105 + 0.014 * 4;
+function schoolMotion(s: Shoal, cell: number, w: Wilderness, shape: THREE.Box3) {
   // Grow a rectangle of submerged terrain cells. Any path between two points inside it stays in water.
   let left = -cell,
     right = cell,
@@ -63,13 +65,19 @@ function schoolMotion(s: Shoal, cell: number, w: Wilderness) {
   let bed = -Infinity;
   for (let x = left; x <= right; x += cell)
     for (let z = back; z <= front; z += cell) bed = Math.max(bed, w.heightAt(s.x + x, s.z + z));
+  // A turning tail sweeps sideways, even when the fish's centre stays in the channel.
+  const reach = Math.hypot(Math.max(-shape.min.x, shape.max.x) * s.species.length,
+    Math.max(-shape.min.z, shape.max.z) + maxTailSwing) * largestMember;
+  const finLift = maxTailSwing * 0.15;
   return {
     ...s,
     left,
     right,
     back,
     front,
-    floor: bed + 0.28,
+    clearance: reach + 0.04,
+    floor: bed + Math.max(0.28, (finLift - shape.min.y) * largestMember + 0.04),
+    ceiling: WATER_LEVEL - (shape.max.y + finLift) * largestMember - 0.04,
     alarm: false,
     nextBurst: 0,
     members: Array.from({ length: 4 }, (_, i) => ({
@@ -115,7 +123,8 @@ export class WildFish {
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count * 3), 3).setUsage(
         THREE.DynamicDrawUsage,
       );
-      const schools = selected.map((s) => schoolMotion(s, chunk.cell, w));
+      if (!shape.boundingBox) shape.computeBoundingBox();
+      const schools = selected.map((s) => schoolMotion(s, chunk.cell, w, shape.boundingBox!));
       // Instance matrices move every frame. Bound the full swimming area once,
       // including the tail stroke, so turning the camera never clips a fleeing fish.
       const bounds = new THREE.Box3();
@@ -138,7 +147,7 @@ export class WildFish {
     };
   }
 
-  update(t: number, player: THREE.Vector3, dt: number): void {
+  update(t: number, player: THREE.Vector3, dt: number, hulls?: readonly THREE.Vector3[]): void {
     for (const [mesh, shoals] of this.batches) {
       mesh.visible = shoals.some((s) => Math.hypot(s.x - player.x, s.z - player.z) < 110);
       if (!mesh.visible) continue;
@@ -148,7 +157,21 @@ export class WildFish {
         const px = player.x - s.x,
           pz = player.z - s.z,
           py = player.y - (WATER_LEVEL - species.depth);
-        const nearest = Math.min(...s.members.map((f) => Math.hypot(px - f.x, py, pz - f.z)));
+        let threatX = px, threatZ = pz;
+        let nearest = Infinity;
+        for (const f of s.members) nearest = Math.min(nearest, Math.hypot(px - f.x, py, pz - f.z));
+        if (hulls) for (const hull of hulls) {
+          const hx = hull.x - s.x, hz = hull.z - s.z;
+          if (hx < s.left - 11 || hx > s.right + 11 || hz < s.back - 11 || hz > s.front + 11) continue;
+          for (const f of s.members) {
+            const distance = Math.hypot(hx - f.x, hz - f.z);
+            if (distance < nearest) {
+              nearest = distance;
+              threatX = hx;
+              threatZ = hz;
+            }
+          }
+        }
         if (nearest > 9 && Math.hypot(px, py, pz) > 11) s.alarm = false;
         const burst = (!s.alarm && nearest < 5.5) || (s.alarm && nearest < 2.8 && t >= s.nextBurst);
         if (burst) {
@@ -161,7 +184,7 @@ export class WildFish {
           const rx = 2.5 - k * 0.2;
           const rz = 1.6 + k * 0.14;
           if (burst) {
-            const away = Math.hypot(f.x - px, f.z - pz) < 0.1 ? a : Math.atan2(f.z - pz, f.x - px);
+            const away = Math.hypot(f.x - threatX, f.z - threatZ) < 0.1 ? a : Math.atan2(f.z - threatZ, f.x - threatX);
             const heading = away + (k - 1.5) * 0.56;
             f.retreatX = THREE.MathUtils.clamp(f.x + 8 * Math.cos(heading), s.left + 1.2, s.right - 1.2);
             f.retreatZ = THREE.MathUtils.clamp(f.z + 8 * Math.sin(heading), s.back + 1.2, s.front - 1.2);
@@ -170,8 +193,8 @@ export class WildFish {
           f.offsetX = THREE.MathUtils.damp(f.offsetX, s.alarm ? f.retreatX : 0, rate, dt);
           f.offsetZ = THREE.MathUtils.damp(f.offsetZ, s.alarm ? f.retreatZ : 0, rate, dt);
           const orbit = 1 - 0.8 * Math.min(1, Math.hypot(f.offsetX, f.offsetZ) / 2.5);
-          const x = THREE.MathUtils.clamp(f.offsetX + orbit * rx * Math.cos(a), s.left + 0.7, s.right - 0.7);
-          const z = THREE.MathUtils.clamp(f.offsetZ + orbit * rz * Math.sin(a), s.back + 0.7, s.front - 0.7);
+          const x = THREE.MathUtils.clamp(f.offsetX + orbit * rx * Math.cos(a), s.left + s.clearance, s.right - s.clearance);
+          const z = THREE.MathUtils.clamp(f.offsetZ + orbit * rz * Math.sin(a), s.back + s.clearance, s.front - s.clearance);
           const yaw = Math.atan2(f.z - z, x - f.x);
           const speed = Math.min(4, Math.hypot(x - f.x, z - f.z) / Math.max(dt, 0.001));
           f.beat = (f.beat + dt * (5.4 * species.pace + 2.1 * speed)) % (2 * Math.PI);
@@ -182,7 +205,8 @@ export class WildFish {
           f.z = z;
           this.pose.position.set(
             s.x + x,
-            Math.max(s.floor, WATER_LEVEL - species.depth + 0.07 * Math.sin(a * 2 + k) - 0.1 * (1 - orbit)),
+            THREE.MathUtils.clamp(WATER_LEVEL - species.depth + 0.07 * Math.sin(a * 2 + k) - 0.1 * (1 - orbit),
+              s.floor, s.ceiling),
             s.z + z,
           );
           this.pose.rotation.y = f.yaw;

@@ -258,6 +258,28 @@ export class GrassField {
     }
   }
 
+  /** Terrain can finish streaming after the meadow covering a new building has been planted. */
+  refreshFootprint(x: number, z: number, hw: number, hd: number): void {
+    for (const grid of this.grids) {
+      const width = grid.step * grid.cells;
+      for (let i = Math.floor((x - hw) / width); i <= Math.floor((x + hw) / width); i++) {
+        for (let k = Math.floor((z - hd) / width); k <= Math.floor((z + hd) / width); k++) {
+          const key = `${i},${k}`;
+          if (this.building?.grid === grid && this.building.key === key) {
+            this.cancelPlanting();
+            grid.lastI = Infinity;
+          }
+          const patch = grid.patches.get(key);
+          if (!patch) continue;
+          grid.patches.delete(key);
+          patch.mesh.visible = false;
+          grid.spare.push(patch);
+          grid.lastI = Infinity;
+        }
+      }
+    }
+  }
+
   private stream(grid: Grid, at: THREE.Vector3): void {
     const ci = Math.floor(at.x / grid.step),
       ck = Math.floor(at.z / grid.step);

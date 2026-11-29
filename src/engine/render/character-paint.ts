@@ -11,6 +11,7 @@ export const characterPaintUniforms = {
 };
 let requested = false;
 export function enableCharacterPaint(material: THREE.ShaderMaterial): void {
+  material.uniforms.uInfectionHeight = { value: -1e8 };
   material.defines.CHARACTER_PAINT = '';
   Object.assign(material.uniforms, characterPaintUniforms);
   material.needsUpdate = true;

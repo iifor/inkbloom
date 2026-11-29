@@ -26,6 +26,8 @@ export interface CountrySite {
   /** Longest horizontal dimension in metres. */
   width: number;
   wheelDirection?: number;
+  counter?: { x: number; z: number; top: number; front: number; produce: Crop };
+  landing?: { dx: number; dz: number; deck: number };
 }
 
 /** Placement uses the completed chunk, so props can respect its yards, roads and ecology. */
@@ -96,11 +98,11 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
       const x = farm.x + sign * (farm.hw + 6),
         z = farm.z + farm.front * (farm.hd - 1);
       if (!land(x, z, 3.8)) continue;
+      const counterZ = z + farm.front * 0.65;
       place(building, x, z, building === 'market' ? 4.7 : 5.6, farm.front === 1 ? 0 : Math.PI);
       if (building === 'market') {
-        const produce = rng.pick(crops);
-        for (let i = 0; i < 3; i++)
-          place(`${produce}_Crop`, x + i * 0.44 - 0.44, z + farm.front * 2.35, 0.4, rng.next() * 3);
+        const top = w.heightAt(x, counterZ) + 0.9;
+        sites[sites.length - 1]!.counter = { x, z: counterZ, top, front: farm.front, produce: rng.pick(crops) };
       }
       break;
     }
@@ -121,6 +123,51 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
         );
       if (sites.filter((s) => s.model.startsWith('Column') || s.model === 'Statue_Horse').length >= 2) break;
     }
+  }
+  function withStartingBerth() {
+    if (!chunk.hasWater || cz !== 0 || sites.some((site) => site.landing)) return sites;
+
+    const middle = w.riverAt(0, z0 + (n * cell) / 2);
+    if (middle.x < x0 || middle.x >= x0 + n * cell) return sites;
+    for (const fraction of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+      const z = z0 + n * cell * fraction;
+      const river = w.riverAt(0, z);
+      const yaw = Math.atan2(w.riverAt(0, z + 2).x - w.riverAt(0, z - 2).x, 4);
+      if (Math.abs(Math.sin(yaw)) > 0.55) continue;
+      for (const dx of [-1, 1]) {
+        for (let offset = 3; offset <= river.half + 6; offset += 0.5) {
+          const x = river.x + dx * offset;
+          const bankX = x + dx * 5;
+          const bank = w.heightAt(bankX, z);
+          if (bank < WATER_LEVEL + 0.12 || bank > WATER_LEVEL + 0.7) continue;
+          if (
+            ![-1.8, 0, 1.8].every((along) =>
+              [-0.65, 0.65].every(
+                (side) =>
+                  w.heightAt(
+                    x + along * Math.sin(yaw) + side * Math.cos(yaw),
+                    z + along * Math.cos(yaw) - side * Math.sin(yaw),
+                  ) <
+                  WATER_LEVEL - 0.21,
+              ),
+            )
+          )
+            continue;
+          if (!clear(x, z, 2.6) || !clear(x + dx * 3.4, z, 1.6) || !clear(bankX, z, 1)) continue;
+          sites.push({
+            model: 'sea_rowboat_large',
+            x,
+            y: WATER_LEVEL - 0.18,
+            z,
+            yaw,
+            width: 4,
+            landing: { dx, dz: 0, deck: bank + 0.09 },
+          });
+          return sites;
+        }
+      }
+    }
+    return sites;
   }
   if (chunk.hasWater && rng.chance(0.48)) {
     const start = rng.int(0, n * n - 1);
@@ -175,10 +222,17 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
           )
             continue;
           place(rng.chance(0.35) ? 'sea_boat_sail_a' : 'sea_rowboat_large', x, z, 4, yaw, WATER_LEVEL - 0.18);
+          const bank = w.heightAt(bx, bz);
+          if (
+            bank < WATER_LEVEL + 0.7 &&
+            clear(bx, bz, 0.9) &&
+            Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < 0.55
+          )
+            sites[sites.length - 1]!.landing = { dx, dz, deck: bank + 0.09 };
         }
-        return sites;
+        return withStartingBerth();
       }
     }
   }
-  return sites;
+  return withStartingBerth();
 }

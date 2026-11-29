@@ -6,17 +6,20 @@
 // crouch and spring straight through where the player stood. Out of sight,
 // a monster follows an A* path over the scene's NavGrid (re-planned every ~1 s, a few plans
 // per frame at most). A monster dragged too far from its post gives up and paths home.
+// With no target it strolls between nearby spots, pausing independently between walks.
 // Without a NavGrid it falls back to sidestepping along walls. A monster that runs into a ledge
 // no higher than `combat.monsterJump`, with room on top, jumps up onto it.
 //
 // Hits: a big enough hit during the wind-up breaks the attack (破招) and leaves it reeling;
 // blades and shells shove it back; a heavy hit freezes its drawn pose for a moment.
 // design: docs/game-design.md section 8
+import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
 import { ENEMIES, type EnemyDef } from '@/content/enemies';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { type Body, type PhysicsWorld, makeBody } from '@/engine/physics/world';
+import { avoidPerson, entersPerson } from '@/engine/physics/character-contact';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { Point3 } from '@/game/events';
 import type { GameContext, HitOptions, TargetHit, TargetSource } from '@/game/types';
@@ -64,9 +67,12 @@ const JUMP_MARGIN = 0.35;
 const LEDGE_PROBE = 0.35;
 const DROWN_TIME = 1.3;
 const KNOCK_TIME = 0.3;
+const ROAM_RADIUS = 6;
 
 /** Ids are unique across every group, so overlays can track one monster. */
 let nextId = 1;
+// City, tide, infection and wilderness groups share the same physical space.
+const contacts = new WeakMap<PhysicsWorld, Set<Monster>>();
 
 interface Monster {
   victim?: NpcFighter;
@@ -108,9 +114,15 @@ interface Monster {
   path: Waypoint[] | null;
   repathT: number;
   jumpT: number;
+  roamGoal: Waypoint | null;
+  roamWait: number;
+  roamTime: number;
+  roamBlocked: number;
+  returning: boolean;
 }
 
 interface Spit {
+  readonly attacker?: NpcEnemy;
   readonly victim?: NpcFighter;
   readonly pos: THREE.Vector3;
   readonly vel: THREE.Vector3;
@@ -157,6 +169,8 @@ export class MonsterGroup implements TargetSource {
   private readonly release: () => void;
   private plans = 0;
   private readonly figures: MonsterFigures;
+  private readonly contacts: Set<Monster>;
+  private readonly nearby: Monster[] = [];
   /** Walkability of the scene; null falls back to sidestepping along walls. */
   nav: NavGrid | null = null;
 
@@ -168,6 +182,9 @@ export class MonsterGroup implements TargetSource {
   ) {
     this.release = ctx.combat.addTargets(this);
     this.figures = new MonsterFigures(root, material);
+    let bodies = contacts.get(physics);
+    if (!bodies) contacts.set(physics, (bodies = new Set()));
+    this.contacts = bodies;
   }
 
   spawn(type: number, pos: THREE.Vector3, opts: SpawnOptions): void {
@@ -204,11 +221,18 @@ export class MonsterGroup implements TargetSource {
       seeT: Math.random() * SIGHT_INTERVAL,
       path: null,
       repathT: 0,
+      roamGoal: null,
+      roamWait: 1.2 + Math.random() * 2.5,
+      roamTime: 0,
+      roamBlocked: 0,
+      returning: false,
     };
     this.monsters.push(m);
+    this.contacts.add(m);
     m.foe = {
       position: m.body.pos,
       radius: def.halfWidth,
+      height: def.height,
       physics: this.physics,
       alive: () => !m.dead,
       damage: (amount, from) => this.hitOn(m, 0).damage(amount, from, { byNpc: true }),
@@ -218,6 +242,12 @@ export class MonsterGroup implements TargetSource {
   /** Living monsters, for objectives and the HUD. */
   living(tag?: string): THREE.Vector3[] {
     return this.monsters.filter((m) => !m.dead && (!tag || m.tag === tag)).map((m) => m.body.pos);
+  }
+
+  /** Stable identities and actual positions, used to observe wilderness occupation. */
+  occupants(): { id: string; x: number; z: number }[] {
+    return this.monsters.filter(m => !m.dead && m.key !== undefined)
+      .map(m => ({ id: m.key!, x: m.body.pos.x, z: m.body.pos.z }));
   }
 
   /** Remove every monster with this tag (no rewards): a tide's monsters dissolve with it. */
@@ -334,6 +364,7 @@ export class MonsterGroup implements TargetSource {
 
   private remove(m: Monster): void {
     m.dead = true;
+    this.contacts.delete(m);
     if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
     // it stays drawn while it melts away
     m.melt = 0;
@@ -398,6 +429,71 @@ export class MonsterGroup implements TargetSource {
     if (_dir.lengthSq() > 1e-6) _dir.normalize();
   }
 
+  private pauseRoam(m: Monster): void {
+    m.roamGoal = null;
+    m.roamWait = 1.2 + Math.random() * 2.5;
+    m.roamBlocked = 0;
+    m.path = null;
+    m.repathT = 0;
+  }
+
+  /** Choose a destination occasionally, not a new heading on every frame. */
+  private roam(m: Monster, dt: number): void {
+    const p = m.body.pos;
+    const homeDistance = Math.hypot(p.x - m.home.x, p.z - m.home.z);
+    if (homeDistance > ROAM_RADIUS + 1 && !m.returning) {
+      m.returning = true;
+      this.pauseRoam(m);
+    }
+    if (m.returning) {
+      if (homeDistance > 1.2) {
+        this.follow(m, m.home);
+        return;
+      }
+      m.returning = false;
+      this.pauseRoam(m);
+    }
+    if (m.roamGoal) {
+      m.roamTime -= dt;
+      if (Math.hypot(p.x - m.roamGoal.x, p.z - m.roamGoal.z) < 0.45 || m.roamTime <= 0 || m.roamBlocked > 0.9)
+        this.pauseRoam(m);
+    }
+    if (!m.roamGoal) {
+      m.roamWait -= dt;
+      if (m.roamWait > 0) return;
+      // Bound the work when a post is cramped, flooded or surrounded by walls.
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 1.5 + Math.random() * (ROAM_RADIUS - 1.5);
+        const x = m.home.x + Math.cos(angle) * radius;
+        const z = m.home.z + Math.sin(angle) * radius;
+        const distance = Math.hypot(x - p.x, z - p.z);
+        if (distance < 1 || this.waterAhead(m.body, x - p.x, z - p.z, distance)) continue;
+        if (
+          this.nav &&
+          !this.nav.walkable(
+            Math.floor((x - (this.nav.ox ?? 0)) / this.nav.cell),
+            Math.floor((z - (this.nav.oz ?? 0)) / this.nav.cell),
+          )
+        )
+          continue;
+        const floor = this.physics.groundBelow(x, p.y + m.body.stepHeight, z, 2);
+        if (floor === null || floor < p.y - 1.2) continue;
+        m.roamGoal = { x, z };
+        m.roamTime = 5 + Math.random() * 4;
+        m.roamBlocked = 0;
+        m.path = null;
+        m.repathT = 0;
+        break;
+      }
+      if (!m.roamGoal) {
+        this.pauseRoam(m);
+        return;
+      }
+    }
+    this.follow(m, m.roamGoal);
+  }
+
   /** Check the next stretch of bank. A bridge deck within stepping reach counts as dry support. */
   private waterAhead(b: Body, dx: number, dz: number, distance: number): boolean {
     const ground = this.physics.ground;
@@ -434,8 +530,59 @@ export class MonsterGroup implements TargetSource {
     b.vel.x *= Math.exp(-5 * dt);
     b.vel.z *= Math.exp(-5 * dt);
     b.vel.y = Math.max(-2.2, b.vel.y - GRAVITY * dt);
-    this.physics.moveBody(b, dt);
+    this.move(m, dt);
     return true;
+  }
+
+  /** Constrain the motion before terrain physics, including lunges and knockback. */
+  private move(m: Monster, dt: number): void {
+    if (dt <= 0) return;
+    const b = m.body;
+    const travel = b.vel.length() * dt + 5 * dt;
+    this.nearby.length = 0;
+    for (const other of this.contacts) {
+      if (other === m) continue;
+      const reach = b.halfW + other.body.halfW + travel;
+      if ((b.pos.x - other.body.pos.x) ** 2 + (b.pos.z - other.body.pos.z) ** 2 < reach ** 2)
+        this.nearby.push(other);
+    }
+    const steps = Math.max(1, Math.ceil((b.vel.length() * dt) / Math.max(0.1, b.halfW * 0.5)));
+    const step = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      // Revisit contacts because one correction can point into a second neighbour.
+      for (let pass = 0; pass < 8; pass++) {
+        for (const other of this.nearby) {
+          const at = other.body.pos;
+          avoidPerson(
+            b,
+            at.x,
+            at.y,
+            at.z,
+            other.body.height,
+            step,
+            m.id < other.id ? -1 : 1,
+            b.halfW + other.body.halfW,
+          );
+        }
+      }
+      // In a tight crowd the contact planes may conflict. Waiting is safer than
+      // accepting the last projection and stepping through a different neighbour.
+      for (const other of this.nearby) {
+        const at = other.body.pos;
+        if (b.pos.y >= at.y + other.body.height || b.pos.y + b.height <= at.y) continue;
+        const dx = b.pos.x - at.x,
+          dz = b.pos.z - at.z;
+        const spacing = b.halfW + other.body.halfW;
+        if (
+          Math.hypot(dx, dz) >= spacing - 1e-6 &&
+          entersPerson(dx, dz, b.vel.x * step, b.vel.z * step, spacing - 1e-6)
+        ) {
+          b.vel.x = b.vel.z = 0;
+          break;
+        }
+      }
+      this.physics.moveBody(b, step);
+    }
   }
 
   update(dt: number): void {
@@ -455,7 +602,10 @@ export class MonsterGroup implements TargetSource {
         !m.aggro &&
         !m.act &&
         b.pos.distanceToSquared(playerPos) > DRAW_RANGE ** 2 &&
-        b.pos.distanceToSquared(m.home) < 1
+        b.onGround &&
+        m.knockT <= 0 &&
+        !m.returning &&
+        b.pos.distanceToSquared(m.home) < (ROAM_RADIUS + 1) ** 2
       )
         continue;
       if (b.pos.y < -50) {
@@ -490,7 +640,9 @@ export class MonsterGroup implements TargetSource {
       const eye = m.victim?.eye ?? player.eye;
       const targetAlive = m.victim ? m.victim.alive : combat.alive && !combat.infected;
       const damageTarget = (amount: number) =>
-        m.victim ? m.victim.damage(amount) : combat.damagePlayer(amount, b.pos, { melee: true, inkMonster: true });
+        m.victim
+          ? m.victim.damage(amount, m.foe)
+          : combat.damagePlayer(amount, b.pos, { melee: true, inkMonster: true });
       _to.set(pp.x - b.pos.x, 0, pp.z - b.pos.z);
       const dist = _to.length();
       if (dist > 1e-3) _to.divideScalar(dist);
@@ -499,12 +651,18 @@ export class MonsterGroup implements TargetSource {
         m.canSee = targetAlive && dist < def.aggro * 2.5 && this.sees(m, eye);
       }
 
+      const wasAggro = m.aggro;
       if (!m.aggro && m.canSee && dist < def.aggro) m.aggro = true;
       if (
         m.aggro &&
         (!targetAlive || b.pos.distanceTo(m.home) > TUNING.combat.leash || dist > def.aggro * 2.5)
       )
         m.aggro = false;
+      if (m.aggro !== wasAggro) {
+        this.pauseRoam(m);
+        m.returning = !m.aggro;
+        if (!m.aggro) m.act = null;
+      }
 
       // where it wants to go, as a unit vector times a speed factor
       _dir.set(0, 0, 0);
@@ -570,11 +728,8 @@ export class MonsterGroup implements TargetSource {
           }
         }
       } else if (!reeling) {
-        const h = Math.hypot(m.home.x - b.pos.x, m.home.z - b.pos.z);
-        if (h > 6) this.follow(m, m.home);
-        else if (h > 2) _dir.set(m.home.x - b.pos.x, 0, m.home.z - b.pos.z).divideScalar(h);
-        else m.path = null;
-        speed *= 0.5;
+        this.roam(m, dt);
+        speed = Math.min(1.5, speed * 0.4);
       }
       const att = def.attack;
       if (m.act?.kind === 'spit' && !m.act.done && m.act.t >= SPIT_LEAVES && att.kind === 'spit') {
@@ -601,12 +756,13 @@ export class MonsterGroup implements TargetSource {
       }
       if (m.act && m.act.t >= 1) m.act = null;
       // keep apart from each other
-      for (const o of this.monsters) {
+      for (const o of this.contacts) {
         if (o === m || o.dead) continue;
+        if (b.pos.y >= o.body.pos.y + o.body.height || b.pos.y + b.height <= o.body.pos.y) continue;
         const dx = b.pos.x - o.body.pos.x;
         const dz = b.pos.z - o.body.pos.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 0.0001 && d2 < 1.6) {
+        if (d2 > 0.0001 && d2 < (b.halfW + o.body.halfW + 0.35) ** 2) {
           _dir.x += (dx / Math.sqrt(d2)) * 0.6;
           _dir.z += (dz / Math.sqrt(d2)) * 0.6;
         }
@@ -618,7 +774,7 @@ export class MonsterGroup implements TargetSource {
       // Direct pursuit can see across a river even though the navigation grid can't cross it.
       const lookAhead = speed * 0.2;
       if (speed > 0 && this.waterAhead(b, _dir.x, _dir.z, lookAhead)) {
-        if (!m.aggro || _dir.dot(_to) > 0.25) this.follow(m, m.aggro ? pp : m.home);
+        if (!m.aggro || _dir.dot(_to) > 0.25) this.follow(m, m.aggro ? pp : (m.roamGoal ?? m.home));
         if (this.waterAhead(b, _dir.x, _dir.z, lookAhead)) _dir.set(0, 0, 0);
       }
       const tx = _dir.x * speed;
@@ -633,10 +789,33 @@ export class MonsterGroup implements TargetSource {
       // Brake at the bank, but let a shove carry them into the water.
       const travel = Math.hypot(b.vel.x, b.vel.z) * dt;
       if (m.knockT <= 0 && this.waterAhead(b, b.vel.x, b.vel.z, travel)) b.vel.x = b.vel.z = 0;
+      // A leisurely stroll should not step off a roof, terrace or cliff.
+      const strollSpeed = Math.hypot(b.vel.x, b.vel.z);
+      if (!m.aggro && m.knockT <= 0 && b.onGround && strollSpeed > 0) {
+        const ahead = (strollSpeed * dt + b.halfW + 0.2) / strollSpeed;
+        const floor = this.physics.groundBelow(
+          b.pos.x + b.vel.x * ahead,
+          b.pos.y + b.stepHeight,
+          b.pos.z + b.vel.z * ahead,
+          b.stepHeight + 0.65,
+        );
+        if (floor === null) {
+          b.vel.x = b.vel.z = 0;
+          this.pauseRoam(m);
+        }
+      }
+      const beforeX = b.pos.x,
+        beforeZ = b.pos.z;
       b.vel.y -= GRAVITY * dt;
-      this.physics.moveBody(b, dt);
+      this.move(m, dt);
+      if (!m.aggro && m.roamGoal && !reeling) {
+        const moved = Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ);
+        m.roamBlocked = moved < speed * dt * 0.15 ? m.roamBlocked + dt : 0;
+      }
       const rise =
-        b.hitWall && b.onGround && m.jumpT <= 0 && _dir.lengthSq() > 0.04 ? this.ledgeAhead(m) : null;
+        m.aggro && b.hitWall && b.onGround && m.jumpT <= 0 && _dir.lengthSq() > 0.04
+          ? this.ledgeAhead(m)
+          : null;
       if (rise !== null) {
         // jumping is the answer to this wall, not sidestepping round it
         b.vel.y = Math.sqrt(2 * GRAVITY * (rise + JUMP_MARGIN));
@@ -686,17 +865,20 @@ export class MonsterGroup implements TargetSource {
       }
       // a heavy hit holds the drawn pose still for a moment (the body still moves underneath)
       // a hit flashes the body in the colour it stole for a blink (also through the hitstop)
+      const emergence = m.tag === 'infected' && m.key ? monsterSize(npcInk(this.ctx, m.key)) : 1;
+      if (emergence <= 0) continue;
       const flash = !m.dead && m.hurtT > FLASH_AFTER;
       if (m.freezeT > 0 && m.pose && !m.dead) {
-        this.figures.draw(m.def, { ...m.pose, flash });
+        this.figures.draw(m.def, { ...m.pose, flash, emergence });
         continue;
       }
       // reeling from a broken attack: it rocks back and forth
       const reel = m.stunT > 0 ? 0.55 + 0.35 * Math.sin(t * 30) : 0;
+      const site = emergence < 1 && m.key ? this.ctx.state.infectedPeople.get(m.key) : undefined;
       m.pose = {
-        x: b.pos.x,
-        y: b.pos.y,
-        z: b.pos.z,
+        x: site ? site.x + (b.pos.x - site.x) * emergence : b.pos.x,
+        y: site ? site.y + (b.pos.y - site.y) * emergence : b.pos.y,
+        z: site ? site.z + (b.pos.z - site.z) * emergence : b.pos.z,
         yaw: m.yaw,
         walk: m.walk,
         stride: m.dead ? 0 : Math.min(1, Math.hypot(b.vel.x, b.vel.z) / m.def.speed),
@@ -706,7 +888,7 @@ export class MonsterGroup implements TargetSource {
         dying: m.dead ? m.melt : -1,
         t,
         colors: m.colors,
-        flash,
+        flash, emergence,
       };
       this.figures.draw(m.def, m.pose);
     }
@@ -723,7 +905,7 @@ export class MonsterGroup implements TargetSource {
     const mesh = new THREE.Mesh(spitGeo(), this.material);
     mesh.position.copy(from);
     this.root.add(mesh);
-    this.spits.push({ pos: from, vel, damage, mesh, life: SPIT_LIFE, victim: m.victim });
+    this.spits.push({ pos: from, vel, damage, mesh, life: SPIT_LIFE, victim: m.victim, attacker: m.foe });
     this.ctx.events.emit('monster:spit', { at: from });
   }
 
@@ -742,7 +924,7 @@ export class MonsterGroup implements TargetSource {
       const y = THREE.MathUtils.clamp(s.pos.y, pp.y, s.victim?.eye.y ?? player.eye.y);
       const hitPlayer = Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
       if (hitPlayer && !wall) {
-        if (s.victim) s.victim.damage(s.damage);
+        if (s.victim) s.victim.damage(s.damage, s.attacker);
         else combat.damagePlayer(s.damage, s.pos, { inkMonster: true });
       }
       if (hitPlayer || wall || s.life <= 0) {
@@ -756,7 +938,10 @@ export class MonsterGroup implements TargetSource {
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();
-    for (const m of this.monsters) if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
+    for (const m of this.monsters) {
+      this.contacts.delete(m);
+      if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
+    }
     this.monsters.length = 0;
     this.spits.length = 0;
   }

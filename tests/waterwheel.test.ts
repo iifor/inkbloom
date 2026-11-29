@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { Matrix4, Vector3 } from 'three';
+import { WheelWater } from '@/systems/effects/wheel-water';
 import { buildWaterwheel } from '@/systems/city/waterwheel';
 import { generateCity, placeCity } from '@/world/city/layout';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
@@ -7,6 +9,24 @@ import { PhysicsWorld } from '@/engine/physics/world';
 const city = generateCity('mill-test', 11, 3, 'nx', (x, z) =>
   Math.abs(x - 192) < 20 ? -3 : 2 + Math.sin(z / 80),
 );
+
+it.each([-0.38, 0.45])('lifts water on the emerging side at angular speed %s', (speed) => {
+  const center = new Vector3(0, WATER_LEVEL + 1, 0);
+  const water = new WheelWater(center, 0, 2, 1);
+  const matrix = new Matrix4();
+  for (let frame = 0; frame < 100; frame++) {
+    water.update(speed * frame / 10, speed, center);
+    expect(water.mesh.count).toBeGreaterThan(0);
+    for (let i = 0; i < water.mesh.count; i++) {
+      water.mesh.getMatrixAt(i, matrix);
+      expect(matrix.elements[13]! + center.y).toBeGreaterThan(WATER_LEVEL);
+      expect(matrix.elements[14]! * speed).toBeLessThan(0);
+    }
+  }
+  water.update(0, speed, new Vector3(100, 0, 0));
+  expect(water.mesh.count).toBe(0);
+  water.dispose();
+});
 
 it('builds a grounded waterwheel assembly without changing saved town surfaces or placement', () => {
   expect(city.wheel).not.toBeNull();

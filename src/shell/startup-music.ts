@@ -1,4 +1,5 @@
 import type { Settings } from '@/world/settings';
+import { LOADING_MUSIC } from '@/content/sounds';
 
 /** Loading music lives outside the world and never holds up its preparation. */
 export class StartupMusic {
@@ -15,7 +16,7 @@ export class StartupMusic {
   ) {
     const volume = settings.volume * settings.music * 0.65;
     if (volume <= 0) return;
-    const audio = new Audio(`${import.meta.env.BASE_URL}sounds/music/inkbloom-loading.mp3`);
+    const audio = new Audio(`${import.meta.env.BASE_URL}${LOADING_MUSIC}`);
     audio.preload = 'auto';
     audio.loop = true;
     audio.volume = volume;

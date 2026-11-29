@@ -19,6 +19,8 @@ export interface FarmBuilding {
 export const OUTSKIRTS_RANGE = 180;
 
 export interface Farmstead {
+  /** End of the walk from the yard gate to a nearby trail, in world Z. */
+  approachZ?: number;
   /** Original village of displaced households. Peaceful outlying farms stay occupied. */
   refugeFor?: string;
   x: number;
@@ -118,11 +120,28 @@ export function farmsteadInChunk(
         base: range.high + 0.08,
         height: (index === 2 ? 2.8 : 3.25) + unit(hashInts(h, 40 + index)) * 0.65,
         barn: original && index === 1,
-        residents: original && index === 1 ? 0 : (refuge ? 2 : 1) + (hashInts(h, 50, index) % 2),
+        residents: original && index === 1 ? 0 : 2 + (hashInts(h, 50, index) % 2),
       };
     });
     if (buildings.some((b) => b.base - b.foot > 1.05)) continue;
+    const gate = z + front * hd;
+    let approachZ: number | undefined;
+    // Keep the approach within the same streamed chunk. Only lay it if it reaches dry road.
+    if (paths.edgeDistance(x, gate) <= 16) {
+      let previous = w.heightAt(x, gate);
+      for (let d = 1; d <= 16; d++) {
+        const pz = gate + front * d, ground = w.heightAt(x, pz);
+        if (ground < WATER_LEVEL + 0.25 || Math.abs(ground - previous) > 0.45 ||
+          obstacles.some(o => Math.hypot(x - o.x, pz - o.z) < o.room + 1)) break;
+        if (paths.edgeDistance(x, pz) <= -0.15 && !paths.bridgeAt(x, pz)) {
+          approachZ = pz;
+          break;
+        }
+        previous = ground;
+      }
+    }
     return {
+      approachZ,
       refugeFor: refuge ? nearest!.cityId : undefined,
       x,
       z,
@@ -135,6 +154,12 @@ export function farmsteadInChunk(
     };
   }
   return null;
+}
+
+export function onFarmApproach(yard: Farmstead, x: number, z: number, margin: number): boolean {
+  if (yard.approachZ === undefined || Math.abs(x - yard.x) > margin) return false;
+  const gate = yard.z + yard.front * yard.hd;
+  return z >= Math.min(gate, yard.approachZ) - margin && z <= Math.max(gate, yard.approachZ) + margin;
 }
 
 /** Include all grid corners of the terrain triangles that touch the footprint. */

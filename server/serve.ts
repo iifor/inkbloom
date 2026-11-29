@@ -294,6 +294,12 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           else if (m.a === 'leave') deliver(host.arena.leave(id));
           else if (m.mode) deliver(host.arena.vote(id, m.mode));
           break;
+        case 'inkTouch':
+          deliver(host.inkTouch(id, m.target, m.cure));
+          break;
+        case 'inkReceipt':
+          deliver(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp));
+          break;
         case 'act':
           deliver(host.arena.act(id, m));
           break;

@@ -35,6 +35,8 @@ export interface Pose {
   readonly colors: readonly number[];
   /** Just hit: for a blink the whole body shows the colour it stole. */
   readonly flash?: boolean;
+  readonly emergence?: number;
+  readonly washing?: boolean;
 }
 
 /** ink = the body; a = first stolen colour; b = second (or the first again). */
@@ -387,17 +389,20 @@ export class MonsterFigures {
           pool.instances.push(animal);
           this.parent.add(animal.root);
         }
-        animal.pose(p, def.height);
+        animal.pose(p, def.height * (p.emergence ?? 1));
         return;
       }
     }
     const r = this.rig(def);
     pose(r, p);
+    r.root.scale.multiplyScalar(p.emergence ?? 1);
     r.root.updateMatrixWorld(true);
     const a = p.colors[0] ?? INK;
     const b = p.colors[1] ?? a;
     this.figures.add(r.parts, (part) => {
       const paint = part.paint as Paint;
+      if (p.washing && paint === 'ink' && part.node.matrixWorld.elements[13]! >
+          p.y + def.height * (p.emergence ?? 1) ** 2) return color('slateTile');
       return paint === 'ink' ? (p.flash ? a : INK) : paint === 'a' ? a : b;
     });
   }

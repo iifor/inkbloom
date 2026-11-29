@@ -11,7 +11,9 @@ import {
 import { farmActivities, villageActivities } from '@/world/city/resident-sites';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { farmsteadInChunk } from '@/world/wilderness/farmsteads';
-import { createWilderness } from '@/world/wilderness/generator';
+import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import { habitatAnimals } from '@/world/wilderness/ambient-life';
+import { countrysideSites } from '@/world/wilderness/countryside';
 
 const roles = ['guard', 'woodcutter', 'mage', 'villager'] as const;
 const home = { x: 0.5, z: 0.5, angle: 0, seed: 12, since: 100 };
@@ -52,11 +54,39 @@ it('takes a local walk when a workplace is unreachable and stays home when there
   expect(residentPose(home, 'woodcutter', stroll, 8).motion).toBe('idle');
 });
 
+it('reaches planted gardens, timber and fishing banks and works only on arrival', () => {
+  const river = (x: number, z: number) =>
+    2 + 0.8 * Math.sin(z / 60) - 4.5 * Math.exp(-(((x - 230 - 12 * Math.sin(z / 90)) / 11) ** 2));
+  const city = generateCity('work', 11, 3, 'nx', river);
+  const area = villageActivities(city);
+  const homes = townResidents(city);
+  for (const task of ['farm','chop','fish'] as const) {
+    const role = task === 'chop' ? 'woodcutter' : 'villager';
+    const workplaces = area.sites[role].filter(s => s.task === task);
+    expect(workplaces.length, task).toBeGreaterThan(0);
+    const local = { ...area, sites: { ...area.sites, [role]: workplaces } };
+    const found = homes.some(h => {
+      const trip = planOuting(local, h, role, 0);
+      if (trip.task !== task) return false;
+      const pose = residentPose(h, role, trip, 4.5 + trip.distance / (role === 'woodcutter' ? 1.65 : 1.55));
+      expect(pose.task).toBe(task);
+      expect(pose.motion).toBe(task === 'fish' ? 'interact' : 'slash');
+      expect(residentPose(h, role, trip, 0).task).toBeUndefined();
+      if (task === 'fish') {
+        expect(area.ground(pose.x, pose.z)).toBeGreaterThan(WATER_LEVEL);
+        expect(area.ground(pose.x + 2.8*Math.sin(pose.angle), pose.z + 2.8*Math.cos(pose.angle))).toBeLessThan(WATER_LEVEL);
+      }
+      return true;
+    });
+    expect(found, task).toBe(true);
+  }
+});
+
 it('routes the four professions through walkable cells in a generated village', () => {
   const layout = generateCity('test', 4242, 3);
   const area = villageActivities(layout);
   const homes = townResidents(layout);
-  const limits: Record<Occupation, number> = { guard: 180, woodcutter: 140, mage: 120, villager: 90 };
+  const limits: Record<Occupation, number> = { guard: 180, woodcutter: 175, mage: 120, villager: 145 };
   for (const role of roles) {
     let furthest = 0;
     for (const h of homes.filter((_, i) => i % 5 === 0).slice(0, 35)) {
@@ -102,4 +132,31 @@ it('lets a farm household leave its fenced yard through the gate', () => {
       return;
     }
   throw new Error('Expected a farm');
+});
+
+it('walks from a real farmhouse to tend the feeder facing the trough and keeps paths off the crop rows', () => {
+  const w = createWilderness(173);
+  const chunk = generateWildChunk(w, -1, -1);
+  const farm = chunk.farmstead!;
+  const feeder = habitatAnimals(w, chunk).find((s) => s.feeder)!.feeder!;
+  const area = farmActivities(w, chunk, farm);
+  const clear = (x: number, z: number) =>
+    area.grid.walkable(
+      Math.floor((x - area.grid.ox!) / area.grid.cell),
+      Math.floor((z - area.grid.oz!) / area.grid.cell),
+    );
+  expect(clear(feeder.x, feeder.z)).toBe(false);
+  const crops = countrysideSites(w, chunk).filter((p) => /_[1-4]$/.test(p.model));
+  expect(crops.length).toBeGreaterThan(0);
+  expect(crops.every((p) => !clear(p.x, p.z))).toBe(true);
+  const stand = area.sites.villager.find((p) => p.x === feeder.x && Math.abs(p.z - feeder.z) < 2)!;
+  expect(stand).toBeDefined();
+  const building = farm.buildings.find((b) => b.residents)!;
+  const start = { ...home, x: building.x + 1.8, z: building.z + farm.front * (building.hd + 1.3) };
+  const trip = planOuting({ ...area, sites: { ...area.sites, villager: [stand] } }, start, 'villager', 0);
+  expect(trip.working).toBe(true);
+  expect(trip.points.at(-1)).toMatchObject({ x: stand.x, z: stand.z });
+  const work = residentPose(start, 'villager', trip, 4.5 + trip.distance / 1.55);
+  expect(work.motion).toBe('interact');
+  expect((feeder.z - work.z) * Math.cos(work.angle)).toBeGreaterThan(1.8);
 });

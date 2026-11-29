@@ -15,6 +15,58 @@ const world = {
 };
 const chunk = { hasWater: true, n: 32, cell: 4, x0: 0, z0: 0 } as WildChunk;
 
+it('moves the school away from a passing hull while the player stays on the distant bank', () => {
+  const root = new THREE.Group(), fish = new WildFish(root, () => {});
+  const single = { ...chunk, n: 5 };
+  fish.add(single, world);
+  const mesh = root.children[0] as THREE.InstancedMesh;
+  const matrix = new THREE.Matrix4(), player = new THREE.Vector3(55, WATER_LEVEL, 8);
+  const averageX = () => {
+    let x = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      x += matrix.elements[12]!;
+    }
+    return x / mesh.count;
+  };
+  for (let t = 0; t < 60; t++) fish.update(t / 60, player, 1 / 60);
+  const before = averageX();
+  const hull = new THREE.Vector3(4, WATER_LEVEL - 0.18, 8);
+  for (let t = 60; t < 240; t++) fish.update(t / 60, player, 1 / 60, [hull]);
+  expect(averageX()).toBeGreaterThan(before + 3);
+  for (let t = 240; t < 840; t++) fish.update(t / 60, player, 1 / 60);
+  expect(Math.abs(averageX() - 8)).toBeLessThan(2.5);
+  fish.dispose();
+});
+
+it('keeps animated fins and tails inside a shallow channel while the school flees toward its bank', () => {
+  const shoal = { ...world, heightAt: (x: number) => WATER_LEVEL + (x >= 4 && x <= 12 ? -1.01 : 0.5) };
+  const root = new THREE.Group();
+  const fish = new WildFish(root, () => {});
+  fish.add(chunk, shoal);
+  const transform = new THREE.Matrix4(), player = new THREE.Vector3(5, WATER_LEVEL, 8);
+  expect(root.children.length).toBeGreaterThan(0);
+  let closest = Infinity;
+  for (let tick = 0; tick < 300; tick++) {
+    fish.update(tick / 30, player, 1 / 30);
+    if (tick % 5) continue;
+    for (const mesh of root.children as THREE.InstancedMesh[]) {
+      const local = mesh.geometry.boundingBox!.clone();
+      local.expandByVector(new THREE.Vector3(0, 0.025, 0.161));
+      for (let k = 0; k < mesh.count; k++) {
+        mesh.getMatrixAt(k, transform);
+        const bounds = local.clone().applyMatrix4(transform);
+        closest = Math.min(closest, 12 - bounds.max.x, bounds.min.x - 4);
+        expect(bounds.min.y).toBeGreaterThan(WATER_LEVEL - 1.01);
+        expect(bounds.max.y).toBeLessThan(WATER_LEVEL);
+      }
+    }
+  }
+  expect(closest).toBeGreaterThan(0);
+  expect(closest).toBeLessThan(1.5);
+  fish.dispose();
+});
+
 it('keeps species stable across loads and gives shallows, channels and lakes different populations', () => {
   const shallow = { ...world, heightAt: () => WATER_LEVEL - 1.2 };
   const river = { ...world, riverAt: () => ({ x: 64, half: 12 }) };

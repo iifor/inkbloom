@@ -9,7 +9,7 @@ import type { Entrance, Wilderness } from '../wilderness/generator';
 import { ruinById } from '../wilderness/ruins';
 import { sourceById } from '../wilderness/sources';
 import { inkWellById, wellGuards, wellSeeping } from '../wilderness/ink-wells';
-import { chunkSaturation, wildMonsterById } from '../wilderness/wild-monsters';
+import { chunkSaturation, wildMonsterById, occupiedMonsterById } from '../wilderness/wild-monsters';
 import { travelAltar } from '../city/travel-altar';
 
 /** A town's entrance from its id ("c<cx>_<cz>", the chunk its tower stands in). */
@@ -28,8 +28,10 @@ export function worldPatchContext(
   wilderness: Wilderness,
   layoutOf: (id: string) => CityLayout | null,
   progressOf: (id: string) => number,
+  occupied: (id: string) => boolean = () => false,
 ): PatchContext {
   return {
+    canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
     cityOf: layoutOf,
     altarOf: (id) => {
       const layout = layoutOf(id);
@@ -41,7 +43,9 @@ export function worldPatchContext(
       const m = /^(-?\d+),(-?\d+):/.exec(id);
       if (!m) return null;
       const sat = chunkSaturation(wilderness, Number(m[1]), Number(m[2]), progressOf);
-      return wildMonsterById(wilderness, id, sat);
+      return (
+        wildMonsterById(wilderness, id, sat) ?? (occupied(id) ? occupiedMonsterById(wilderness, id) : null)
+      );
     },
     inkWellOf: (id) => {
       const well = inkWellById(wilderness, id);

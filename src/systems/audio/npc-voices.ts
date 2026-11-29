@@ -2,6 +2,9 @@ import catalogue from '@/content/npc-voices.json';
 import type { GameContext } from '@/game/types';
 import type { Synth } from '@/engine/audio/synth';
 import { npcBattles, type NpcFighter } from '@/systems/combat/npc-combat';
+import type { GameEvents } from '@/game/events';
+
+const greetings = catalogue.lines.filter((line) => line.id !== 'alarm');
 
 /** Short local greetings; no queue of stale dialogue when walking through a crowd. */
 export class NpcVoices {
@@ -12,9 +15,13 @@ export class NpcVoices {
   private time = 0;
   private scan = 0;
   private next = 0;
+  private alarmSerial = 0;
+  private readonly alarmReady: Promise<unknown>;
+  private readonly releaseAlarm: () => void;
 
   private stop: (() => void) | null = null;
   private readonly cancel = () => {
+    this.alarmSerial++;
     this.stop?.();
     this.stop = null;
   };
@@ -25,14 +32,51 @@ export class NpcVoices {
     private readonly ctx: GameContext,
     private readonly synth: Synth,
   ) {
+    const alarmLoads: Promise<unknown>[] = [];
     for (let voice = 0; voice < catalogue.voices.length; voice++)
       for (const { id: line } of catalogue.lines) {
         const name = 'npc-' + voice + '-' + line;
-        void synth.load(name, [import.meta.env.BASE_URL + 'sounds/voices/' + voice + '-' + line + '.mp3']);
+        const loaded = synth.load(name, [
+          import.meta.env.BASE_URL + 'sounds/voices/' + voice + '-' + line + '.mp3',
+        ]);
+        if (line === 'alarm') alarmLoads.push(Promise.resolve(loaded));
       }
+    this.alarmReady = Promise.all(alarmLoads);
+    this.releaseAlarm = ctx.events.on('npc:alarm', (event) => this.alarm(event));
     window.addEventListener('blur', this.cancel);
     document.addEventListener('visibilitychange', this.visibility);
     synth.ctx?.addEventListener('statechange', this.cancel);
+  }
+
+  private alarm(event: GameEvents['npc:alarm']): void {
+    if (
+      document.hidden ||
+      this.synth.speechVolume === 0 ||
+      this.ctx.arena?.inside ||
+      Math.hypot(event.at.x - this.ctx.player.position.x, event.at.z - this.ctx.player.position.z) >
+        event.radius
+    )
+      return;
+    this.cancel();
+    const serial = this.alarmSerial,
+      started = this.time;
+    this.next = this.time + 8;
+    const play = () => {
+      if (
+        serial !== this.alarmSerial ||
+        this.time - started > 3 ||
+        document.hidden ||
+        this.synth.speechVolume === 0
+      )
+        return false;
+      this.stop = this.synth.dialogue(
+        `npc-${Math.abs(event.voice) % catalogue.voices.length}-alarm`,
+        event.at,
+        { range: event.radius, gain: 1 },
+      );
+      return !!this.stop;
+    };
+    if (!play()) void this.alarmReady.then(play);
   }
   update(dt: number): void {
     this.time += dt;
@@ -76,19 +120,20 @@ export class NpcVoices {
     }
     if (!chosen || this.time < this.next || document.hidden || this.synth.speechVolume === 0) return;
     const visit = this.visits.get(chosen)!;
-    const options = catalogue.lines.filter((_, i) => i !== visit.last);
+    const options = greetings.filter((_, i) => i !== visit.last);
     const line = options[Math.floor(Math.random() * options.length)]!;
     const name = `npc-${visit.voice}-${line.id}`;
     const stop = this.synth.dialogue(name, chosen.eye);
     if (!stop) return;
     this.cancel();
     this.stop = stop;
-    visit.last = catalogue.lines.indexOf(line);
+    visit.last = greetings.indexOf(line);
     visit.inside = true;
     visit.next = this.time + 60;
     this.next = this.time + 8;
   }
   dispose(): void {
+    this.releaseAlarm();
     this.cancel();
     window.removeEventListener('blur', this.cancel);
     document.removeEventListener('visibilitychange', this.visibility);

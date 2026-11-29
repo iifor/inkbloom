@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BEDS, MUSIC_BEDS, SOUNDS, TRACKS } from '@/content/sounds';
+import { BEDS, LOADING_MUSIC, MUSIC_BEDS, SOUNDS, TRACKS } from '@/content/sounds';
 
 const PUBLIC = join(__dirname, '..', 'public');
 
@@ -14,7 +14,7 @@ describe('recorded sounds', () => {
   });
 
   it('every ambience bed and music track is in public/', () => {
-    for (const url of [...Object.values(BEDS), ...TRACKS, ...Object.values(MUSIC_BEDS)])
+    for (const url of [...Object.values(BEDS), ...TRACKS, ...Object.values(MUSIC_BEDS), LOADING_MUSIC])
       expect(existsSync(join(PUBLIC, url)), url).toBe(true);
   });
 
@@ -24,6 +24,7 @@ describe('recorded sounds', () => {
       ...Object.values(BEDS),
       ...TRACKS,
       ...Object.values(MUSIC_BEDS),
+      LOADING_MUSIC,
     ]);
     for (const dir of ['kenney', 'ambience', 'music'])
       for (const file of readdirSync(join(PUBLIC, 'sounds', dir)))

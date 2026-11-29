@@ -10,7 +10,7 @@ import { type Lookout, lookoutsInChunk, type Spring, springsInChunk, prepareLand
 import { type Bridge, type Trail, pathsOf } from './paths';
 import { type PigmentSource, sourcesInChunk } from './sources';
 import { type Ruin, ruinsInChunk } from './ruins';
-import { type Farmstead, farmsteadInChunk } from './farmsteads';
+import { type Farmstead, farmsteadInChunk, onFarmApproach } from './farmsteads';
 import { groundPropsInChunk, type GroundProp } from './ground-props';
 
 export interface Tree {
@@ -180,7 +180,7 @@ export function* generateWildChunkSteps(
         Math.abs(t.x - farmstead.x) < farmstead.hw + 2.5 &&
         Math.abs(t.z - farmstead.z) < farmstead.hd + 2.5
       ) &&
-      offPath(t.x, t.z),
+      !(farmstead && onFarmApproach(farmstead, t.x, t.z, 2.5)) && offPath(t.x, t.z),
   );
   if (great) clearTrees.push(great);
   const groundProps = groundPropsInChunk(
@@ -194,8 +194,8 @@ export function* generateWildChunkSteps(
       !marks.some((p) => Math.hypot(x - p.x, z - p.z) < p.room + 4) &&
       !(
         farmstead &&
-        Math.abs(x - farmstead.x) < farmstead.hw + 5 &&
-        Math.abs(z - farmstead.z) < farmstead.hd + 5
+        ((Math.abs(x - farmstead.x) < farmstead.hw + 5 &&
+        Math.abs(z - farmstead.z) < farmstead.hd + 5) || onFarmApproach(farmstead, x, z, 2))
       ),
   );
   const bridges: Bridge[] = [];

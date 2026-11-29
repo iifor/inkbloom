@@ -104,6 +104,25 @@ function scene() {
 }
 
 describe('recorded weather ambience', () => {
+  it('plays a stroke at the hands, scales its gain with effort, and uses a separate entry splash', () => {
+    const h = scene();
+    const sample = vi.spyOn(h.audio.synth, 'sample').mockReturnValue(true);
+    const noise = vi.spyOn(h.audio.synth, 'noise');
+    const hands = [{ x: 1, y: 0, z: 5 }, { x: 2, y: 0, z: 5 }];
+    h.emit('player:stroke', { hands, power: 0.3 });
+    const soft = sample.mock.lastCall![1]!;
+    h.emit('player:stroke', { hands, power: 1 });
+    expect(sample.mock.lastCall![0]).toBe('swimStroke');
+    expect(sample.mock.lastCall![1]!.pos).toEqual({ x: 1.5, y: 0, z: 5 });
+    expect(sample.mock.lastCall![1]!.gain).toBeGreaterThan(soft.gain!);
+    h.emit('player:land', { impact: 0.7, water: true });
+    expect(sample.mock.lastCall![0]).toBe('waterEntry');
+    expect(noise).not.toHaveBeenCalled();
+    sample.mockReturnValue(false);
+    h.emit('player:stroke', { hands, power: 0.5 });
+    expect(noise).toHaveBeenCalled();
+    h.audio.dispose();
+  });
   it('uses wind recording when ready, falls back on failure, and attenuates under shelter', () => {
     const h = scene();
     h.audio.start();

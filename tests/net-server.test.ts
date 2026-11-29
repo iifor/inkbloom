@@ -72,6 +72,28 @@ async function start(max = 10): Promise<number> {
 }
 
 describe('world server over WebSockets', () => {
+  it('delivers an infected player swing and one authorized blow to a real second client', async () => {
+    const host = new WorldHost(createWorldState('ink-wire', SEED));
+    server = await serve(host, { port: 0, bind: '127.0.0.1' });
+    const a = await client(server.port, '墨怪', 'ink-wire-a');
+    const b = await client(server.port, '旅人', 'ink-wire-b');
+    clients.push(a, b);
+    const wa = await a.waitFor('welcome'), wb = await b.waitFor('welcome');
+    if (wa.t !== 'welcome' || wb.t !== 'welcome') throw new Error('welcome');
+    const scene = { kind: 'wild' } as const;
+    const move = (c: Client, z: number) => c.send({ t: 'move', p: [0,0,z], v: [0,0,0], yaw: 0, pitch: 0, f: GROUNDED, scene, town: null });
+    move(a, 0); move(b, -1.5);
+    await b.waitFor('snap', m => m.t === 'snap' && m.players.some(p => p.id === wa.id));
+    expect(host.patch(wa.id, { kind: 'death', inkMonster: true, scene, x: 0, y: 0, z: 0 }).ok).toBe(true);
+    a.send({ t: 'gesture', g: 'attack' });
+    expect(await b.waitFor('gesture')).toMatchObject({ from: wa.id, g: 'attack' });
+    a.send({ t: 'inkTouch', target: wb.id, cure: false });
+    expect(await b.waitFor('inkBlow')).toMatchObject({ damage: 12, from: [0,0,0] });
+    a.send({ t: 'inkTouch', target: wb.id, cure: false });
+    a.send({ t: 'gesture', g: 'skill' });
+    await b.waitFor('gesture', m => m.t === 'gesture' && m.g === 'skill');
+    expect(b.got.filter(m => m.t === 'inkBlow')).toHaveLength(1);
+  });
   it('broadcasts profile changes without reconnecting and includes them for late arrivals', async () => {
     const port = await start();
     const a = await client(port, '甲', 'profile-a');

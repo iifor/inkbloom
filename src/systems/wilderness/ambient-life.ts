@@ -1,3 +1,4 @@
+import { humanMelt, npcInk } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
 import * as THREE from 'three';
@@ -8,7 +9,7 @@ import { KayKitVillager, loadVillager, type VillagerModel } from '@/systems/figu
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { NpcAttention, attentionYaw } from '@/world/npc-attention';
 import { hashInts, unit } from '@/world/math/hash';
-import { lifeInChunk, lifeGround, type LifeSite } from '@/world/wilderness/ambient-life';
+import { lifeInChunk, lifeGround, RIDGE_ORBIT, type LifeSite } from '@/world/wilderness/ambient-life';
 import { chunkSaturation } from '@/world/wilderness/wild-monsters';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
@@ -16,6 +17,7 @@ import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
 import { ruinById } from '@/world/wilderness/ruins';
 import { spiderWeb } from './spider-web';
+import { feedSurfaceY } from './build-farmstead';
 import type { Box } from '@/engine/physics/world';
 
 const ANIMALS: Record<string, { key: InkAnimalKey; height: number; speed: number }> = {
@@ -57,6 +59,32 @@ const stockCoat = {
   Eye_Dark: color('ink'),
   Eye_White: color('cream'),
 };
+const feedReach = { cow: 1.30, horse: 1.34, donkey: 1.13 } as const;
+const isLivestock = (kind: string) => kind === 'cow' || kind === 'horse' || kind === 'donkey';
+const stockMin = new THREE.Vector3(), stockMax = new THREE.Vector3();
+const stockHits: Box[] = [];
+
+/** Check the shoulders, belly and hindquarters as the animal walks or turns. */
+export function livestockFits(physics: PhysicsWorld, x: number, y: number, z: number, yaw: number, kind: keyof typeof feedReach) {
+  const height = ANIMALS[kind]!.height;
+  const radius = height * 0.22;
+  const dx = Math.sin(yaw) * height * 0.31, dz = Math.cos(yaw) * height * 0.31;
+  for (let part = -1; part <= 1; part++) {
+    const px = x + part * dx, pz = z + part * dz;
+    stockMin.set(px - radius, y + 0.08, pz - radius);
+    stockMax.set(px + radius, y + height * 0.84, pz + radius);
+    if (physics.query(stockMin, stockMax, stockHits).length) return false;
+  }
+  // The neck reaches past the shoulders, above the low rim of a feeding trough.
+  const headRadius = height * 0.13;
+  const from = height * 0.4, to = feedReach[kind] - headRadius;
+  const sx = Math.sin(yaw), sz = Math.cos(yaw);
+  stockMin.set(x + Math.min(from * sx, to * sx) - headRadius, y + height * 0.48,
+    z + Math.min(from * sz, to * sz) - headRadius);
+  stockMax.set(x + Math.max(from * sx, to * sx) + headRadius, y + height,
+    z + Math.max(from * sz, to * sz) + headRadius);
+  return physics.query(stockMin, stockMax, stockHits).length === 0;
+}
 const LOCAL_COATS: Record<string, Record<string, number>> = {
   fox: {
     Main: color('clayTile'),
@@ -232,12 +260,13 @@ export class WildAmbientLife {
       a.elapsed = 0;
       if (a.animal && this.habitatPose(a, step, clock, distance)) continue;
       if (a.person) {
-        a.person.root.visible = !this.ctx.state.infectedPeople.has(id);
-        if (!a.person.root.visible) {
+        if (this.ctx.state.infectedPeople.has(id)) {
+          a.person.showInfection(humanMelt(npcInk(this.ctx, id)));
           a.fighter?.dispose();
           a.fighter = undefined;
           continue;
         }
+        a.person.showInfection(0);
         a.fighter ??= inkFighter(this.ctx, this.physics, a.at, id);
         a.fighter.update(step, this.physics.ground, this.visitors.people);
         if (a.fighter.busy) {
@@ -271,7 +300,7 @@ export class WildAmbientLife {
         panda = a.site.kind === 'panda',
         penguin = a.site.kind === 'penguin';
       const watching = dog && distance < 4 && Math.abs(player.position.y - a.at.y) < 2.5;
-      const stock = a.site.kind === 'cow' || a.site.kind === 'horse' || a.site.kind === 'donkey';
+      const stock = isLivestock(a.site.kind) ? a.site.kind : undefined;
       const forager = a.site.kind === 'chick' || a.site.kind === 'berrybird';
       const burrowing = a.site.kind === 'fieldMouse' || a.site.kind === 'grassSnake';
       const flee =
@@ -295,7 +324,11 @@ export class WildAmbientLife {
           const z =
             a.site.z + Math.cos(angle) * (a.site.kind === 'fieldMouse' ? 0.3 : radius) * unit(hashInts(h, 1));
           const y = w.heightAt(x, z);
-          if (crab ? crabShore(y) : lifeGround(w, x, z, 1)) a.target.set(x, y, z);
+          if (stock && a.site.feeder && Math.floor((clock + unit(a.site.seed)*20) / 16) % 2 === 0) {
+            const reach = feedReach[stock];
+            const fx = a.site.feeder.x + Math.sign(a.site.x - a.site.feeder.x) * reach;
+            a.target.set(fx, w.heightAt(fx, a.site.feeder.z), a.site.feeder.z);
+          } else if (crab ? crabShore(y) : lifeGround(w, x, z, 1)) a.target.set(x, y, z);
           a.next = clock + 7 + unit(hashInts(h, 2)) * 7;
         }
         if (flee && burrowing && a.site.shelter) {
@@ -315,7 +348,7 @@ export class WildAmbientLife {
         const dx = a.target.x - a.at.x,
           dz = a.target.z - a.at.z;
         const remaining = Math.hypot(dx, dz);
-        if (remaining > 0.2) {
+        if (remaining > (stock ? 0.025 : 0.2)) {
           speed = flee || panda ? def!.speed : a.site.person ? 0.85 : 0.55;
           const travel = Math.min(remaining, speed * step);
           const x = a.at.x + (dx / remaining) * travel,
@@ -323,21 +356,35 @@ export class WildAmbientLife {
           const y = w.heightAt(x, z);
           this.ray.copy(a.at).y += 0.35;
           this.direction.set(dx / remaining, 0, dz / remaining);
-          if (
+          const yaw = attentionYaw(a.yaw, Math.atan2(dx, dz) + (crab ? Math.PI / 2 : 0), step);
+          if (a.site.kind === 'chick' && (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / remaining < 0.8) {
+            a.yaw = yaw;
+            speed = 0;
+          } else if (
             Math.abs(y - a.at.y) < Math.max(0.12, travel * 0.6) &&
             (crab ? crabShore(y) : y > WATER_LEVEL + (a.site.kind === 'grassSnake' ? 0.12 : 0.6)) &&
-            this.freeAt(x, y, z, a.site.person) &&
+            (stock ? livestockFits(this.physics, x, y, z, yaw, stock) : this.freeAt(x, y, z, a.site.person)) &&
+            (a.site.kind !== 'chick' || this.roomForChick(x, z, a)) &&
             !this.ctx.scenes.active.physics.raycast(this.ray, this.direction, travel + 0.35)
           ) {
             a.at.set(x, y, z);
-            a.yaw = attentionYaw(a.yaw, Math.atan2(dx, dz) + (crab ? Math.PI / 2 : 0), step);
+            a.yaw = yaw;
             a.walk += travel * 7;
           } else {
             a.target.copy(a.at);
+            if (a.site.kind === 'chick') a.next = clock + 0.5 + unit(hashInts(a.site.seed, Math.floor(a.walk)));
             speed = 0;
           }
         }
       } else a.yaw = attentionYaw(a.yaw, Math.atan2(visitor.x - a.at.x, visitor.z - a.at.z), step);
+      let foodY: number | undefined;
+      const feeder = a.site.feeder;
+      if (stock && feeder && speed === 0 && Math.hypot(a.at.x-feeder.x, a.at.z-feeder.z) < 1.6) {
+        const heading = Math.atan2(feeder.x-a.at.x, feeder.z-a.at.z);
+        const yaw = attentionYaw(a.yaw, heading, step);
+        if (livestockFits(this.physics, a.at.x, a.at.y, a.at.z, yaw, stock)) a.yaw = yaw;
+        if (Math.cos(heading - a.yaw) > 0.98) foodY = feedSurfaceY(w, feeder.x, feeder.z);
+      }
       if (a.person) {
         a.person.root.position.copy(a.at);
         a.person.root.rotation.y = a.yaw;
@@ -353,7 +400,7 @@ export class WildAmbientLife {
             x: a.at.x,
             y: a.at.y,
             z: a.at.z,
-            yaw: dog || panda || penguin || a.site.kind === 'berrybird' ? a.yaw + Math.PI : a.yaw,
+            yaw: dog || panda || penguin || forager ? a.yaw + Math.PI : a.yaw,
             walk: a.walk,
             stride: stock || a.site.kind === 'fox' ? speed : speed ? 1 : 0,
             attack: -1,
@@ -364,10 +411,12 @@ export class WildAmbientLife {
             colors: [],
           },
           def!.height,
+          foodY,
         );
         if (forager && speed === 0) {
           const peck = Math.max(0, Math.sin(clock * 3.8 + a.walk)) ** 6;
-          a.animal!.root.rotateX((a.site.kind === 'berrybird' ? 0.42 : -0.34) * peck);
+          if (a.site.kind === 'chick') a.animal!.peck(peck);
+          else a.animal!.root.rotateX(0.42 * peck);
         }
         if (panda && speed === 0) a.animal!.root.rotateX(0.12 * (0.5 + 0.5 * Math.sin(clock * 1.9 + a.walk)));
         if (penguin && speed > 0) a.animal!.root.rotateZ(0.12 * Math.sin(a.walk * 2));
@@ -435,7 +484,7 @@ export class WildAmbientLife {
       const angle = phase * 1.4,
         x = site.x + 3 * Math.sin(angle),
         z = site.z + 1.8 * Math.cos(angle);
-      const y = w.heightAt(x, z) + 3.2 + 0.6 * Math.sin(angle * 2);
+      const y = Math.max(WATER_LEVEL, w.heightAt(x, z)) + 3.2 + 0.6 * Math.sin(angle * 2);
       if (this.freeAt(x, y, z, false)) {
         at.set(x, y, z);
         a.yaw = Math.atan2(3 * Math.cos(angle), -1.8 * Math.sin(angle));
@@ -443,7 +492,7 @@ export class WildAmbientLife {
     } else if (site.kind === 'bee') {
       const x = site.x + 1.3 * Math.sin(phase * 1.3),
         z = site.z + 0.75 * Math.sin(phase * 2.6);
-      const y = w.heightAt(x, z) + 0.75 + 0.22 * Math.cos(phase * 2.4);
+      const y = Math.max(WATER_LEVEL, w.heightAt(x, z)) + 0.75 + 0.22 * Math.cos(phase * 2.4);
       if (this.freeAt(x, y, z, false)) {
         a.yaw = Math.atan2(1.3 * 1.3 * Math.cos(phase * 1.3), 0.75 * 2.6 * Math.cos(phase * 2.6));
         at.set(x, y, z);
@@ -523,6 +572,15 @@ export class WildAmbientLife {
     return true;
   }
 
+  private roomForChick(x: number, z: number, self?: Resident): boolean {
+    for (const bird of this.actors.values()) {
+      if (bird === self || bird.site.kind !== 'chick') continue;
+      const dx = x - bird.at.x, dz = z - bird.at.z;
+      if (dx * dx + dz * dz < 0.38 ** 2) return false;
+    }
+    return true;
+  }
+
   private spawn(id: string, site: LifeSite, index: number): boolean {
     const person = PEOPLE[site.kind],
       animal = ANIMALS[site.kind];
@@ -544,8 +602,8 @@ export class WildAmbientLife {
         // The post is a modelled support. Only its exact position is a valid perch.
         if (attempt) break;
         y += 1.08;
-      } else if (site.kind === 'bee') y += 0.75;
-      else if (site.kind === 'bat') y += 3.2;
+      } else if (site.kind === 'bee') y = Math.max(WATER_LEVEL, y) + 0.75;
+      else if (site.kind === 'bat') y = Math.max(WATER_LEVEL, y) + 3.2;
       else if (site.kind === 'oreSpirit') y += 1.8;
       else if (site.kind === 'ruinGhost') y += 0.6;
       if (site.kind === 'silkSpider' && attempt) return false;
@@ -561,7 +619,9 @@ export class WildAmbientLife {
               site.kind === 'bee' ||
               site.kind === 'bat' ||
               lifeGround(this.ctx.wilderness, x, z, 1);
-      if (valid && this.freeAt(x, y, z, site.person)) {
+      if (valid && (site.kind !== 'chick' || this.roomForChick(x, z)) && (isLivestock(site.kind)
+        ? livestockFits(this.physics, x, y, z, angle, site.kind)
+        : this.freeAt(x, y, z, site.person))) {
         at = new THREE.Vector3(x, y, z);
         break;
       }
@@ -663,8 +723,8 @@ function crabShore(y: number): boolean {
 function landmarkFlight(site: LifeSite, height: number, phase: number, out: THREE.Vector3): number {
   const dragon = site.kind === 'ridgeDragon';
   const angle = phase * (dragon ? 0.62 : 0.9);
-  const rx = dragon ? 5.6 : 0.95,
-    rz = dragon ? 4.2 : 0.7;
+  const rx = dragon ? RIDGE_ORBIT.x : 0.95,
+    rz = dragon ? RIDGE_ORBIT.z : 0.7;
   out.set(
     site.x + rx * Math.sin(angle),
     height + (dragon ? 0.55 : 0.38) * Math.sin(2 * angle),

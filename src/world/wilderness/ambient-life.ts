@@ -34,6 +34,8 @@ export type AnimalSpecies =
   | 'silkSpider'
   | 'ruinGhost';
 export type OutdoorRole = 'gatherer' | 'ranger' | 'walker';
+export const RIDGE_ORBIT = { x: 5.6, z: 4.2 } as const;
+
 export interface LifeSite {
   readonly id: string;
   readonly seed: number;
@@ -46,6 +48,7 @@ export interface LifeSite {
   readonly flightY?: number;
   readonly landmarkId?: string;
   readonly shelter?: { x: number; z: number };
+  readonly feeder?: { x: number; z: number };
 }
 
 /** Use the props in the finished chunk, including the farm's actual gate and the painted flowers. */
@@ -58,7 +61,7 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
     z: number,
     count: number,
     flightY?: number,
-    details?: Pick<LifeSite, 'landmarkId' | 'shelter'>,
+    details?: Pick<LifeSite, 'landmarkId' | 'shelter' | 'feeder'>,
   ) {
     const seed = hashAt(w.seed, kind, cx, cz);
     sites.push({
@@ -81,7 +84,10 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
       if (farm.buildings.some((b) => Math.abs(penX - b.x) < b.hw + 2 && Math.abs(penZ - b.z) < b.hd + 2))
         continue;
       if (lifeGround(w, penX, penZ, 1.5)) {
-        add(stock, penX, penZ, 1);
+        const feeder = { x: penX + sign * 2.1, z: penZ };
+        const clear = lifeGround(w, feeder.x, feeder.z, 1) && farm.buildings.every(b =>
+          Math.abs(feeder.x - b.x) > b.hw + 1 || Math.abs(feeder.z - b.z) > b.hd + 1.6);
+        add(stock, penX, penZ, 1, undefined, clear ? { feeder } : undefined);
         break;
       }
     }
@@ -134,8 +140,19 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
   for (const ruin of chunk.ruins) add('ruinGhost', ruin.x, ruin.z + 4, 1, undefined, { landmarkId: ruin.id });
   for (const spring of chunk.springs)
     add('springSpirit', spring.x, spring.z, 1, springLevel(spring, w) + 0.95);
-  for (const lookout of chunk.lookouts)
-    add('ridgeDragon', lookout.x, lookout.z, 1, w.heightAt(lookout.x, lookout.z) + 4.8);
+  for (const lookout of chunk.lookouts) {
+    let flightY = w.heightAt(lookout.x, lookout.z) + 4.8;
+    // Survey the flight path and the ground under either wing once when the habitat loads.
+    for (let i = 0; i < 24; i++) {
+      const angle = i * Math.PI / 12;
+      for (const side of [-1, 0, 1]) {
+        const x = lookout.x + (RIDGE_ORBIT.x + side) * Math.sin(angle);
+        const z = lookout.z + (RIDGE_ORBIT.z + side) * Math.cos(angle);
+        flightY = Math.max(flightY, w.heightAt(x, z) + 1.8);
+      }
+    }
+    add('ridgeDragon', lookout.x, lookout.z, 1, flightY);
+  }
   const berries = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'berries');
   if (berries) {
     const start = unit(hashAt(w.seed, 'berry-perch', cx, cz)) * Math.PI * 2;

@@ -601,12 +601,12 @@ export class InkRenderer {
     if (this.lampFrame++ % 6 === 0) {
       const eye = this.camera.getWorldPosition(_eye);
       this.lamps.lampsNear(eye, u.uLamps!.value as THREE.Vector4[]);
-      // hearths are lit where the town has its colour back; more smoke in the cold and at dusk
-      const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS);
-      const cold = THREE.MathUtils.smoothstep(this.atmosphere.seaTemp, 22, 4);
+      // The town and its hearth schedules control smoke independently of the viewer's surroundings.
+      const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS, this.atmosphere.hour);
+      const cold = 1 - THREE.MathUtils.smoothstep(this.atmosphere.seaTemp, 4, 22);
       this.smoke.set(
         chimneys,
-        this.atmosphere.colour * (0.45 + 0.35 * cold + 0.2 * this.day.night) * 1.4,
+        (0.45 + 0.35 * cold + 0.2 * this.day.night) * 1.4,
         w.windX,
         w.windZ,
       );

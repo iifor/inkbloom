@@ -3,6 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { PhysicsWorld, makeBody, surfaceAt } from '@/engine/physics/world';
 
 describe('physics', () => {
+  it('keeps the chase camera clear when only the edge of the view grazes a wall', () => {
+    const w = new PhysicsWorld();
+    w.addBox('house', { x: 0.1, y: 0, z: 1 }, { x: 3, y: 4, z: 2 });
+    const eye = new THREE.Vector3(0, 1, 0), back = new THREE.Vector3(0, 0, 1);
+    expect(w.raycast(eye, back, 3)).toBeNull();
+    expect(w.cameraTravel(eye, back, 3, 0.2)).toBeCloseTo(0.8, 3);
+    eye.z = 1.1;
+    expect(w.cameraTravel(eye, back, 3, 0.2)).toBe(0);
+  });
+
+  it('makes room for a transformed body beside a house corner', () => {
+    const w = new PhysicsWorld();
+    w.addBox('house', {x: 0, y: 0, z: -4}, {x: 3, y: 4, z: 3});
+    w.addBox('wall', {x: -4, y: 0, z: 0}, {x: 0, y: 4, z: 3});
+    const body = makeBody(new THREE.Vector3(-0.35, 0, -0.35), 0.35, 1.8);
+    w.resizeFootprint(body, 0.85);
+    expect(body.halfW).toBe(0.85);
+    expect(w.overlapsBody(body)).toBe(false);
+    expect(body.pos.y).toBe(0);
+  });
   it('raycasts across grid cells and reports the nearest face', () => {
     const w = new PhysicsWorld(8);
     w.addBox('a', { x: 40, y: 0, z: -1 }, { x: 42, y: 4, z: 1 }, { faces: { nx: 7 } });

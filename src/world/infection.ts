@@ -12,6 +12,12 @@ export interface InfectedPerson extends InkSite {
   readonly defeated?: boolean;
 }
 
+export type PlayerInfection = InkSite & { readonly kills?: number };
+export function inkForm(kills = 0) {
+  if (kills >= 5) return 2;
+  if (kills >= 2) return 3;
+  return 0;
+}
 export const INFECTION_RADIUS = 36;
 export function sameScene(a: SceneRef, b: SceneRef): boolean {
   return a.kind === b.kind && (a.kind === 'wild' || (b.kind === 'city' && a.id === b.id));

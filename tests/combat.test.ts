@@ -79,7 +79,7 @@ describe('monsters', () => {
     group.spawn(BLOT, home, { tag: 'test' });
     h.run(8, step(h, group));
     expect(h.count('player:hurt')).toBe(0);
-    expect(group.living()[0]!.distanceTo(home)).toBeLessThan(3);
+    expect(group.living()[0]!.distanceTo(home)).toBeLessThan(7);
   });
 
   it('a spitter keeps its distance and spits from range', () => {

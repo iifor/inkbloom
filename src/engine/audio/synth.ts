@@ -40,6 +40,7 @@ export interface ToneOptions {
 }
 
 export interface SampleOptions {
+  avoidRepeat?: boolean;
   gain?: number;
   /** Playback speed (and pitch), 1 = as recorded. */
   rate?: number;
@@ -82,6 +83,7 @@ export class Synth {
   private volumes = { master: 0.8, sfx: 1, music: 0.6 };
   /** Decoded recordings by name, each a few takes. */
   private readonly samples = new Map<string, AudioBuffer[]>();
+  private readonly lastTake = new Map<string, AudioBuffer>();
   private readonly streamStops = new Set<() => void>();
 
   /** Must run from a user gesture (browsers block audio until then). Safe to call again. */
@@ -179,7 +181,7 @@ export class Synth {
   }
 
   /** Output node for a sound: distance falloff and stereo pan when it has a position. */
-  private out(pos: Vec3 | null | undefined, bus: string): AudioNode {
+  private out(pos: Vec3 | null | undefined, bus: string, range?: number): AudioNode {
     const ctx = this.ctx!;
     const dest = this.buses.get(bus)!;
     if (!pos) return dest;
@@ -189,7 +191,10 @@ export class Synth {
     const dz = pos.z - l.pos.z;
     const dist = Math.hypot(dx, dy, dz);
     const g = ctx.createGain();
-    g.gain.value = 1 / (1 + dist * 0.08);
+    const edge = range ? Math.max(0, Math.min(1, (range - dist) / (range * 0.3))) : 1;
+    g.gain.value = range
+      ? (edge * edge * (3 - 2 * edge)) / (1 + Math.max(0, dist - 12) * 0.025)
+      : 1 / (1 + dist * 0.08);
     const p = ctx.createStereoPanner();
     p.pan.value = dist > 0.5 ? Math.max(-1, Math.min(1, (dx * l.right.x + dz * l.right.z) / dist)) * 0.75 : 0;
     g.connect(p);
@@ -324,9 +329,13 @@ export class Synth {
   sample(name: string, o: SampleOptions = {}): boolean {
     const ctx = this.ctx;
     const takes = this.samples.get(name);
-    if (!ctx || !takes) return false;
+    if (!ctx || !takes?.length) return false;
     const src = ctx.createBufferSource();
-    src.buffer = takes[Math.floor(Math.random() * takes.length)]!;
+    const previous = o.avoidRepeat && takes.length > 1 ? takes.indexOf(this.lastTake.get(name)!) : -1;
+    let index = Math.floor(Math.random() * (takes.length - Number(previous >= 0)));
+    if (previous >= 0 && index >= previous) index++;
+    src.buffer = takes[index]!;
+    if (o.avoidRepeat) this.lastTake.set(name, src.buffer);
     src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? 0.06));
     const g = ctx.createGain();
     g.gain.value = o.gain ?? 0.5;
@@ -337,16 +346,16 @@ export class Synth {
   }
 
   /** Recorded dialogue, with an explicit stop handle for focus loss and scene changes. */
-  dialogue(name: string, pos: Vec3): (() => void) | null {
+  dialogue(name: string, pos: Vec3, options: { range?: number; gain?: number } = {}): (() => void) | null {
     const ctx = this.ctx,
       buffer = this.samples.get(name)?.[0];
     if (!ctx || ctx.state !== 'running' || !buffer) return null;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = 0.8;
+    gain.gain.value = options.gain ?? 0.8;
     source.connect(gain);
-    gain.connect(this.out(pos, 'sfx'));
+    gain.connect(this.out(pos, 'sfx', options.range));
     let ended = false;
     source.onended = () => {
       ended = true;

@@ -276,6 +276,11 @@ body {
   margin: -1.5px 0 0 -20px;
   background: linear-gradient(to right, var(--red) 0 34%, transparent 34% 66%, var(--red) 66% 100%);
 }
+.hud-cross.blocked::before,
+.hud-cross.blocked::after {
+  opacity: 1;
+  background: linear-gradient(to right, #edc36a 0 32%, transparent 32% 68%, #edc36a 68% 100%);
+}
 /* low health: ink seeping in from the edges; opacity set by the HUD */
 .hud-lowhp {
   position: absolute;

@@ -34,7 +34,11 @@ export const shared = {
   uCities: { value: Array.from({ length: TUNING.drain.maxCities }, () => new THREE.Vector4()) },
   uCityCount: { value: 0 },
   uInkAreas: { value: Array.from({length: 12}, () => new THREE.Vector2()) },
+  uInkAreaStrength: { value: new Float32Array(12) },
   uInkAreaCount: { value: 0 },
+  /** Wilderness occupation: centre x/z, radius, drained fraction. */
+  uWildOccupations: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+  uWildOccupationCount: { value: 0 },
   /** Cleansed ink wells near by (x, z, radius of the colour round it): the land there keeps its
    * colour however grey the town (see world/wilderness/ink-wells.ts). */
   uWells: { value: Array.from({ length: MAX_WELLS }, () => new THREE.Vector4()) },
@@ -133,6 +137,7 @@ varying vec3 vCloth;
 varying float vClothDepth;
 #endif
 #ifdef CHARACTER_PAINT
+varying float vInkHeight;
 attribute float aCharacterMaterial;
 varying float vCharacterMaterial;
 varying vec3 vPaintNormal;
@@ -308,6 +313,9 @@ void main() {
     press *= 1.0 - smoothstep(0.35, 0.65, abs(plantRoot.y - uRestArea.y));
     world.y = mix(world.y, plantRoot.y + (world.y - plantRoot.y) * 0.025, press);
   #endif
+  #ifdef CHARACTER_PAINT
+    vInkHeight = world.y;
+  #endif
   float idx = aColor;
   #if defined(USE_INSTANCING_COLOR) && !defined(FISH)
     // instanced particles carry their palette index in the red channel
@@ -334,6 +342,11 @@ void main() {
   vCode = idx < 0.0 || idx >= ${MAX_COLORS}.0 ? idx : idx + 0.9 * clamp(sat, 0.0, 1.0);
   vNormalV = normalize(normalMatrix * objectNormal);
   vPane = aPane;
+  #ifdef BOAT
+    // Metres on the moving part, before translation, yaw or hull roll.
+    vec3 local = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+    vPane = vec2(local.x + local.y * 0.65, local.z + local.y * 0.75);
+  #endif
   vGroundAt = world.xz;
   #ifdef BLADES
     vCardUv = uv;
@@ -379,6 +392,8 @@ varying vec3 vCloth;
 varying float vClothDepth;
 #endif
 #ifdef CHARACTER_PAINT
+varying float vInkHeight;
+uniform float uInfectionHeight;
 uniform sampler2D uCharacterPaint;
 uniform float uCharacterPaintReady;
 varying float vCharacterMaterial;
@@ -585,8 +600,23 @@ void main() {
     // which keeps building treatments (painted walls, paving) off people
     gl_FragColor = vec4(shade, vCode, n.x + 4.0, n.y);
   #else
-    gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y);
+    #ifdef BOAT
+      gl_FragColor = vec4(shade, vCode, -8.0 + atan(vPane.x), vPane.y);
+    #else
+      gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y);
+    #endif
   #endif
+    #ifdef LOCAL_TRANSFORM_BODY
+      float coverage = smoothstep(0.25, 0.85, vClothDepth);
+      float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (coverage <= grain) discard;
+    #endif
+    #ifdef CHARACTER_PAINT
+      if (uInfectionHeight > -1e6) {
+        float edge = 0.065 * sin(vGroundAt.x * 11.0) + 0.035 * sin(vGroundAt.y * 17.0);
+        if (vInkHeight + edge < uInfectionHeight) gl_FragColor.g = ${color('ink')}.9;
+      }
+    #endif
 }`;
 
 /** A 1×1 all-zero state texture for meshes that never use surfaces. */
@@ -600,6 +630,7 @@ function empty(): THREE.DataTexture {
 }
 
 export interface InkMaterialOptions {
+  boat?: boolean;
   tree?: boolean;
   fishPaint?: THREE.Texture;
   state?: SurfaceStateTexture;
@@ -680,6 +711,7 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       ...(opts.field ? { FIELD: '' } : {}),
       ...(opts.field?.uBloom ? { SEA: '' } : {}),
       ...(opts.cloth ? { CLOTH: '' } : {}),
+      ...(opts.boat ? { BOAT: '' } : {}),
       ...(opts.viewModel ? { VIEW_MODEL: '' } : {}),
       ...(opts.plants ? { PLANTS: '', PLANT_ROW: opts.plants === 'tufts' ? 0 : 1 } : {}),
     },
@@ -693,13 +725,15 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
  */
 export class SurfaceStateTexture {
   static readonly WIDTH = 256;
-  private static readonly FADE_SECONDS = 1.8;
+  private static readonly FADE_SECONDS = 2.4;
   readonly width = SurfaceStateTexture.WIDTH;
   readonly texture: THREE.DataTexture;
   private readonly data: Uint8Array;
-  private readonly fading = new Map<number, number>();
+  private readonly states: Uint8Array;
+  private readonly fading = new Map<number, { from: number; to: number; age: number }>();
 
   constructor(states: Uint8Array) {
+    this.states = states.slice();
     const rows = Math.max(1, Math.ceil(states.length / this.width));
     this.data = new Uint8Array(this.width * rows * 2);
     states.forEach((state, i) => {
@@ -716,35 +750,45 @@ export class SurfaceStateTexture {
     this.texture.needsUpdate = true;
   }
 
-  /** The state last uploaded for a surface (lags the save until set() is called). */
+  /** Gameplay sees the target immediately while the displayed pigment catches up. */
   get(surface: number): number {
-    return this.data[2 * surface] ?? 0;
+    return this.states[surface] ?? 0;
   }
 
-  set(surface: number, state: number, fadeDelay?: number): void {
-    this.data[2 * surface] = state;
-    if (fadeDelay !== undefined && state !== 0) {
-      this.fading.set(surface, -fadeDelay);
-      this.data[2 * surface + 1] = 0;
-    } else {
-      this.fading.delete(surface);
-      this.data[2 * surface + 1] = state ? 255 : 0;
+  set(surface: number, state: number, fadeDelay = 0): void {
+    if (this.states[surface] === state) return;
+    this.states[surface] = state;
+    const index = surface * 2;
+    const from = this.data[index + 1]!;
+    const to = state ? 255 : 0;
+    // Keep a painted surface's hue until its last trace of colour disappears.
+    if ((state || from === 0) && this.data[index] !== state) {
+      this.data[index] = state;
+      this.texture.needsUpdate = true;
     }
-    this.texture.needsUpdate = true;
+    if (from === to) this.fading.delete(surface);
+    else if (this.fading.get(surface)?.to !== to)
+      this.fading.set(surface, { from, to, age: from === 0 ? -fadeDelay : 0 });
   }
 
   update(dt: number): void {
-    for (const [surface, elapsed] of this.fading) {
-      const age = elapsed + dt;
-      const t = THREE.MathUtils.smoothstep(age, 0, SurfaceStateTexture.FADE_SECONDS);
-      const value = Math.round(t * 255);
-      if (value !== this.data[2 * surface + 1]) {
-        this.data[2 * surface + 1] = value;
-        this.texture.needsUpdate = true;
+    let changed = false;
+    for (const [surface, fade] of this.fading) {
+      fade.age += dt;
+      const t = THREE.MathUtils.smoothstep(fade.age, 0, SurfaceStateTexture.FADE_SECONDS);
+      const index = surface * 2;
+      const value = Math.round(THREE.MathUtils.lerp(fade.from, fade.to, t));
+      if (value !== this.data[index + 1]) {
+        this.data[index + 1] = value;
+        changed = true;
       }
-      if (t === 1) this.fading.delete(surface);
-      else this.fading.set(surface, age);
+      if (t === 1) {
+        this.data[index] = this.states[surface]!;
+        this.fading.delete(surface);
+        changed = true;
+      }
     }
+    if (changed) this.texture.needsUpdate = true;
   }
 
   dispose(): void {

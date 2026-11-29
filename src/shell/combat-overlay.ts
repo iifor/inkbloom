@@ -45,7 +45,7 @@ export class CombatOverlay implements System {
   readonly id = 'combat-overlay';
   private readonly root: HTMLElement;
   private readonly floaters: Floater[] = [];
-  private readonly bars = new Map<number, Bar>();
+  private readonly bars = new Map<number | string, Bar>();
   private readonly arrows: Arrow[] = [];
   private readonly release: (() => void)[] = [];
   private readonly top = new THREE.Vector3();
@@ -59,6 +59,16 @@ export class CombatOverlay implements System {
     parent.append(this.root);
     const on = ctx.events.on.bind(ctx.events);
     this.release.push(
+      on('ink:impact', ({ at, result }) => {
+        if (result !== 'hit') this.number({ ...at, y: at.y + 0.55 }, result === 'down' ? '击倒' : '格挡', result === 'down' ? 'kill' : 'interrupt');
+      }),
+      on('villager:healed', (e) => this.bar('npc:' + e.id, e.anchor, PLAYER_HEIGHT, e.hp)),
+      on('villager:hit', (e) => {
+        const key = 'npc:' + e.id;
+        this.number({ ...e.anchor, y: e.anchor.y + 1.2 }, e.amount, e.hp ? '' : 'kill');
+        if (e.hp) this.bar(key, e.anchor, PLAYER_HEIGHT, e.hp);
+        else this.dropBar(key);
+      }),
       on('monster:hit', (e) => {
         this.number(e.at, e.amount, e.amount >= BIG_HIT ? 'big' : '');
         this.bar(e.id, e.anchor, e.height, e.hp);
@@ -76,8 +86,9 @@ export class CombatOverlay implements System {
       }),
       // other players in the arena (ids apart from monsters'): a head hit reads big
       on('rival:hit', (e) => {
-        this.number(e.at, e.amount, e.head ? 'big' : '');
-        this.bar(RIVAL - e.id, e.anchor, PLAYER_HEIGHT, e.hp);
+        if (e.amount > 0) this.number(e.at, e.amount, e.hp === 0 ? 'kill' : e.head ? 'big' : '');
+        if (e.hp > 0) this.bar(RIVAL - e.id, e.anchor, PLAYER_HEIGHT, e.hp);
+        else this.dropBar(RIVAL - e.id);
       }),
       on('rival:down', (e) => {
         this.number(e.at, '击倒', 'kill');
@@ -101,7 +112,7 @@ export class CombatOverlay implements System {
     });
   }
 
-  private bar(id: number, anchor: Point3, height: number, hp: number): void {
+  private bar(id: number | string, anchor: Point3, height: number, hp: number): void {
     let b = this.bars.get(id);
     if (!b) {
       const el = document.createElement('div');
@@ -117,7 +128,7 @@ export class CombatOverlay implements System {
     b.el.classList.toggle('low', hp < 0.3);
   }
 
-  private dropBar(id: number): void {
+  private dropBar(id: number | string): void {
     this.bars.get(id)?.el.remove();
     this.bars.delete(id);
   }

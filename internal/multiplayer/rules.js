@@ -8,7 +8,7 @@ var Rules = (() => {
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
+  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);
   var __typeError = (msg) => {
     throw TypeError(msg);
   };
@@ -86,7 +86,383 @@ var Rules = (() => {
     validate: () => validate
   });
 
+  // src/content/wild-models.ts
+  var WILD_MODELS = [
+    { key: "skeleton/Skeleton_Mage", name: "\u9AB7\u9AC5\u6CD5\u5E08", halfWidth: 0.55, height: 1.6 },
+    { key: "skeleton/Skeleton_Minion", name: "\u9AB7\u9AC5\u55BD\u5570", halfWidth: 0.49, height: 1.6 },
+    { key: "skeleton/Skeleton_Rogue", name: "\u9AB7\u9AC5\u6E38\u8361\u8005", halfWidth: 0.46, height: 1.6 },
+    { key: "skeleton/Skeleton_Warrior", name: "\u9AB7\u9AC5\u6218\u58EB", halfWidth: 0.47, height: 1.6 },
+    { key: "cute/Alien", name: "\u6797\u5730\u661F\u5BA2", halfWidth: 0.57, height: 1.08 },
+    { key: "cute/Alien_Tall", name: "\u6797\u5730\u957F\u8EAB\u661F\u5BA2", halfWidth: 0.52, height: 1.08 },
+    { key: "cute/Bat", name: "\u6797\u5730\u8759\u8760", halfWidth: 0.72, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Bee", name: "\u6797\u5730\u8702", halfWidth: 0.58, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Cactus", name: "\u6797\u5730\u638C\u7403", halfWidth: 0.57, height: 1.08 },
+    { key: "cute/Chicken", name: "\u6797\u5730\u96CF\u9E21", halfWidth: 0.75, height: 1.08 },
+    { key: "cute/Crab", name: "\u6797\u5730\u8783\u87F9", halfWidth: 0.88, height: 1.08 },
+    { key: "cute/Cthulhu", name: "\u6797\u5730\u89E6\u987B\u517D", halfWidth: 0.81, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Cyclops", name: "\u6797\u5730\u72EC\u773C\u602A", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/Deer", name: "\u6797\u5730\u6797\u9E7F", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/Demon", name: "\u6797\u5730\u89D2\u9B54", halfWidth: 0.65, height: 1.08 },
+    { key: "cute/Ghost", name: "\u6797\u5730\u5E7D\u7075", halfWidth: 0.56, height: 1.08 },
+    { key: "cute/GreenDemon", name: "\u6797\u5730\u7EFF\u89D2\u9B54", halfWidth: 0.55, height: 1.08 },
+    { key: "cute/Mushroom", name: "\u6797\u5730\u8611\u83C7", halfWidth: 0.5, height: 1.08 },
+    { key: "cute/Panda", name: "\u6797\u5730\u718A\u732B", halfWidth: 0.6, height: 1.08 },
+    { key: "cute/Penguin", name: "\u6797\u5730\u4F01\u9E45", halfWidth: 0.75, height: 1.08 },
+    { key: "cute/Pig", name: "\u6797\u5730\u91CE\u732A", halfWidth: 0.62, height: 1.08 },
+    { key: "cute/Skull", name: "\u6797\u5730\u9AB7\u9AC5\u5934", halfWidth: 0.51, height: 1.08 },
+    { key: "cute/Tree", name: "\u6797\u5730\u6811\u7CBE", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/YellowDragon", name: "\u6797\u5730\u9EC4\u9F99", halfWidth: 0.77, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Yeti", name: "\u6797\u5730\u96EA\u602A", halfWidth: 0.54, height: 1.08 },
+    { key: "big/Alien", name: "\u5DE8\u578B\u661F\u5BA2", halfWidth: 0.89, height: 1.85 },
+    { key: "big/Birb", name: "\u5DE8\u578B\u5706\u96C0", halfWidth: 0.96, height: 1.85 },
+    { key: "big/BlueDemon", name: "\u5DE8\u578B\u84DD\u89D2\u9B54", halfWidth: 1.1, height: 1.85 },
+    { key: "big/Bunny", name: "\u5DE8\u578B\u91CE\u5154", halfWidth: 0.86, height: 1.85 },
+    { key: "big/Cactoro", name: "\u5DE8\u578B\u4ED9\u4EBA\u638C", halfWidth: 0.79, height: 1.85 },
+    { key: "big/Demon", name: "\u5DE8\u578B\u89D2\u9B54", halfWidth: 1.15, height: 1.85 },
+    { key: "big/Dino", name: "\u5DE8\u578B\u6050\u9F99", halfWidth: 0.99, height: 1.85 },
+    { key: "big/Fish", name: "\u5DE8\u578B\u9C7C\u517D", halfWidth: 0.84, height: 1.85 },
+    { key: "big/Frog", name: "\u5DE8\u578B\u86D9\u517D", halfWidth: 1.19, height: 1.85 },
+    { key: "big/Monkroose", name: "\u5DE8\u578B\u957F\u8033\u602A", halfWidth: 1.07, height: 1.85 },
+    { key: "big/MushroomKing", name: "\u5DE8\u578B\u8611\u83C7\u738B", halfWidth: 0.91, height: 1.85 },
+    { key: "big/Ninja", name: "\u5DE8\u578B\u5FCD\u8005", halfWidth: 1, height: 1.85 },
+    { key: "big/Orc", name: "\u5DE8\u578B\u517D\u4EBA", halfWidth: 0.99, height: 1.85 },
+    { key: "big/Orc_Skull", name: "\u5DE8\u578B\u9AA8\u9762\u517D\u4EBA", halfWidth: 0.95, height: 1.85 },
+    { key: "big/Tribal", name: "\u5DE8\u578B\u9762\u5177\u602A", halfWidth: 0.81, height: 1.85 },
+    { key: "big/Yeti", name: "\u5DE8\u578B\u96EA\u602A", halfWidth: 1.13, height: 1.85 },
+    { key: "blob/Alien", name: "\u56E2\u5B50\u661F\u5BA2", halfWidth: 0.51, height: 0.85 },
+    { key: "blob/Birb", name: "\u56E2\u5B50\u5706\u96C0", halfWidth: 0.45, height: 0.85 },
+    { key: "blob/Cactoro", name: "\u56E2\u5B50\u4ED9\u4EBA\u638C", halfWidth: 0.48, height: 0.85 },
+    { key: "blob/Cat", name: "\u56E2\u5B50\u5C71\u732B", halfWidth: 0.46, height: 0.85 },
+    { key: "blob/Chicken", name: "\u56E2\u5B50\u96CF\u9E21", halfWidth: 0.42, height: 0.85 },
+    { key: "blob/Dog", name: "\u56E2\u5B50\u730E\u72AC", halfWidth: 0.5, height: 0.85 },
+    { key: "blob/Fish", name: "\u56E2\u5B50\u9C7C\u517D", halfWidth: 0.44, height: 0.85 },
+    { key: "blob/GreenBlob", name: "\u56E2\u5B50\u7EFF\u56E2", halfWidth: 0.51, height: 0.85 },
+    { key: "blob/GreenSpikyBlob", name: "\u56E2\u5B50\u523A\u56E2", halfWidth: 0.42, height: 0.85 },
+    { key: "blob/Mushnub", name: "\u56E2\u5B50\u83CC\u83C7", halfWidth: 0.35, height: 0.85 },
+    { key: "blob/Mushnub_Evolved", name: "\u56E2\u5B50\u83CC\u83C7\xB7\u8FDB\u5316", halfWidth: 0.34, height: 0.85 },
+    { key: "blob/Ninja", name: "\u56E2\u5B50\u5FCD\u8005", halfWidth: 0.38, height: 0.85 },
+    { key: "blob/Orc", name: "\u56E2\u5B50\u517D\u4EBA", halfWidth: 0.48, height: 0.85 },
+    { key: "blob/Pigeon", name: "\u56E2\u5B50\u5CA9\u9E3D", halfWidth: 0.55, height: 0.85 },
+    { key: "blob/PinkBlob", name: "\u56E2\u5B50\u7C89\u56E2", halfWidth: 0.39, height: 0.85 },
+    { key: "blob/Wizard", name: "\u56E2\u5B50\u5DEB\u5E08", halfWidth: 0.38, height: 0.85 },
+    { key: "blob/Yeti", name: "\u56E2\u5B50\u96EA\u602A", halfWidth: 0.45, height: 0.85 },
+    { key: "flying/Alpaking", name: "\u98DE\u7A7A\u9A7C\u738B", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Alpaking_Evolved", name: "\u98DE\u7A7A\u9A7C\u738B\xB7\u8FDB\u5316", halfWidth: 0.67, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Armabee", name: "\u98DE\u7A7A\u7532\u8702", halfWidth: 1.12, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Armabee_Evolved", name: "\u98DE\u7A7A\u7532\u8702\xB7\u8FDB\u5316", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Demon", name: "\u98DE\u7A7A\u89D2\u9B54", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Dragon", name: "\u98DE\u7A7A\u7FFC\u9F99", halfWidth: 1.43, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Dragon_Evolved", name: "\u98DE\u7A7A\u7FFC\u9F99\xB7\u8FDB\u5316", halfWidth: 0.76, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Ghost", name: "\u98DE\u7A7A\u5E7D\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Ghost_Skull", name: "\u98DE\u7A7A\u9AA8\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Glub", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D", halfWidth: 0.9, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Glub_Evolved", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D\xB7\u8FDB\u5316", halfWidth: 0.57, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Goleling", name: "\u98DE\u7A7A\u77F3\u7075", halfWidth: 1.4, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Goleling_Evolved", name: "\u98DE\u7A7A\u77F3\u7075\xB7\u8FDB\u5316", halfWidth: 0.84, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Hywirl", name: "\u98DE\u7A7A\u65CB\u98CE\u517D", halfWidth: 0.53, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Pigeon", name: "\u98DE\u7A7A\u5CA9\u9E3D", halfWidth: 1.49, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Squidle", name: "\u98DE\u7A7A\u5C0F\u9C7F", halfWidth: 0.91, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Tribal", name: "\u98DE\u7A7A\u9762\u5177\u602A", halfWidth: 0.38, height: 1.35, hitBottom: 0.365 },
+    { key: "outbreak/Zombie_Basic", name: "\u6E38\u8361\u50F5\u5C38", halfWidth: 0.79, height: 1.45 },
+    { key: "outbreak/Zombie_Arm", name: "\u5DE8\u81C2\u50F5\u5C38", halfWidth: 1.12, height: 1.55 },
+    { key: "outbreak/Zombie_Chubby", name: "\u80D6\u50F5\u5C38", halfWidth: 0.96, height: 1.72 },
+    { key: "outbreak/Zombie_Ribcage", name: "\u67AF\u9AA8\u50F5\u5C38", halfWidth: 0.32, height: 1.18 },
+    { key: "dinosaurs/Apatosaurus", name: "\u8FF7\u60D1\u9F99", halfWidth: 0.43, halfLength: 3.48, height: 1.65 },
+    { key: "dinosaurs/Parasaurolophus", name: "\u526F\u6809\u9F99", halfWidth: 0.27, halfLength: 1.35, height: 1.45 },
+    { key: "dinosaurs/Stegosaurus", name: "\u5251\u9F99", halfWidth: 0.4, halfLength: 1.65, height: 1.6 },
+    { key: "dinosaurs/Trex", name: "\u9738\u738B\u9F99", halfWidth: 0.52, halfLength: 1.8, height: 1.95 },
+    { key: "dinosaurs/Triceratops", name: "\u4E09\u89D2\u9F99", halfWidth: 0.49, halfLength: 1.7, height: 1.5 },
+    { key: "dinosaurs/Velociraptor", name: "\u8FC5\u731B\u9F99", halfWidth: 0.25, halfLength: 0.93, height: 1 },
+    { key: "cube/Demon", name: "\u65B9\u5757\u89D2\u9B54", halfWidth: 0.82, height: 1.6 },
+    { key: "cube/Giant", name: "\u65B9\u5757\u5DE8\u4EBA", halfWidth: 0.8, height: 2.1 },
+    { key: "cube/Goblin", name: "\u65B9\u5757\u5730\u7CBE", halfWidth: 0.44, height: 1.2 },
+    { key: "cube/Skeleton", name: "\u65B9\u5757\u9AB7\u9AC5", halfWidth: 0.47, height: 1.5 },
+    { key: "cube/Skeleton_Armor", name: "\u65B9\u5757\u91CD\u7532\u9AB7\u9AC5", halfWidth: 0.53, height: 1.72 },
+    { key: "cube/Wizard", name: "\u65B9\u5757\u5DEB\u5E08", halfWidth: 0.44, height: 1.8 },
+    { key: "cube/Yeti", name: "\u65B9\u5757\u96EA\u602A", halfWidth: 0.91, height: 1.85 },
+    { key: "cube/Zombie", name: "\u65B9\u5757\u50F5\u5C38", halfWidth: 0.45, height: 1.5 },
+    { key: "cyber/Enemy_2Legs", name: "\u53CC\u8DB3\u5DE1\u903B\u673A", halfWidth: 0.82, height: 0.9 },
+    { key: "cyber/Enemy_Flying", name: "\u60AC\u6D6E\u5DE1\u903B\u673A", halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
+    { key: "cyber/Enemy_Large", name: "\u91CD\u88C5\u5DE1\u903B\u673A", halfWidth: 1.32, height: 1.7 }
+  ];
+
+  // src/content/palette.ts
+  var PALETTE = [
+    { key: "blue", name: "\u5B9D\u84DD", rgb: [0.27, 0.43, 0.74], paintable: true },
+    { key: "red", name: "\u6731\u7EA2", rgb: [0.84, 0.34, 0.33], paintable: true },
+    { key: "orange", name: "\u6A59", rgb: [0.94, 0.6, 0.27], paintable: true },
+    { key: "yellow", name: "\u9E45\u9EC4", rgb: [0.96, 0.84, 0.43], paintable: true },
+    { key: "green", name: "\u7FE0\u7EFF", rgb: [0.36, 0.64, 0.37], paintable: true, texture: 0.4 },
+    { key: "teal", name: "\u9752", rgb: [0.2, 0.55, 0.54], paintable: true },
+    { key: "sky", name: "\u5929\u84DD", rgb: [0.48, 0.73, 0.88], paintable: true },
+    { key: "purple", name: "\u7D2B\u7F57\u5170", rgb: [0.56, 0.44, 0.71], paintable: true },
+    { key: "pink", name: "\u73AB\u7C89", rgb: [0.92, 0.6, 0.66], paintable: true },
+    { key: "brown", name: "\u6817\u68D5", rgb: [0.58, 0.39, 0.25], paintable: true },
+    { key: "cream", name: "\u7C73\u767D", rgb: [0.97, 0.93, 0.81], paintable: true },
+    { key: "charcoal", name: "\u70AD\u7070", rgb: [0.34, 0.35, 0.39], paintable: true },
+    // natural colours, not offered by the brush
+    { key: "grass", name: "\u8349\u5730", rgb: [0.47, 0.74, 0.3], paintable: false, texture: 1, season: "meadow" },
+    { key: "forest", name: "\u6797\u5730", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "meadow" },
+    { key: "rock", name: "\u5CA9\u77F3", rgb: [0.62, 0.58, 0.52], paintable: false, texture: 0.7 },
+    { key: "water", name: "\u6C34\u9762", rgb: [0.36, 0.7, 0.78], paintable: false, texture: 0.35 },
+    { key: "sand", name: "\u6C99\u571F", rgb: [0.86, 0.78, 0.6], paintable: false, texture: 0.5 },
+    { key: "stone", name: "\u77F3\u677F\u8DEF", rgb: [0.77, 0.75, 0.71], paintable: false, texture: 0.45 },
+    { key: "bark", name: "\u6811\u76AE", rgb: [0.4, 0.3, 0.22], paintable: false, texture: 0.6 },
+    { key: "snow", name: "\u96EA", rgb: [0.96, 0.97, 1], paintable: false, texture: 0.3 },
+    // the ink tide's own black, darker than any paint
+    { key: "ink", name: "\u58A8", rgb: [0.06, 0.06, 0.09], paintable: false, solid: true },
+    // window glass: blue-grey with the sky in it
+    { key: "glass", name: "\u73BB\u7483", rgb: [0.33, 0.46, 0.56], paintable: false, texture: 0.05 },
+    // plants that change with the seasons; the paintable 翠绿 stays put on walls and graffiti
+    { key: "leaf", name: "\u9614\u53F6", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "leaf" },
+    { key: "canopy", name: "\u6797\u51A0", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "leaf" },
+    { key: "cedar", name: "\u6749", rgb: [0.18, 0.42, 0.29], paintable: false, texture: 1 },
+    { key: "sprout", name: "\u5AE9\u8349", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "meadow" },
+    // player characters' skin, smooth: content/characters.ts
+    { key: "skinLight", name: "\u6D45\u80A4", rgb: [0.96, 0.82, 0.71], paintable: false, texture: 0.1 },
+    { key: "skinWarm", name: "\u6696\u80A4", rgb: [0.87, 0.67, 0.51], paintable: false, texture: 0.1 },
+    { key: "skinDeep", name: "\u6DF1\u80A4", rgb: [0.55, 0.36, 0.27], paintable: false, texture: 0.1 },
+    { key: "clayTile", name: "\u9676\u74E6", rgb: [0.68, 0.36, 0.26], paintable: false, texture: 0.38 },
+    { key: "slateTile", name: "\u9752\u74E6", rgb: [0.32, 0.43, 0.45], paintable: false, texture: 0.35 },
+    { key: "limewash", name: "\u7070\u6CE5", rgb: [0.9, 0.82, 0.66], paintable: false, texture: 0.26 }
+  ];
+  var INDEX = new Map(PALETTE.map((c, i) => [c.key, i]));
+  function color(key) {
+    const i = INDEX.get(key);
+    if (i === void 0) throw new Error(`Unknown colour: ${key}`);
+    return i;
+  }
+  var PAINTABLE = PALETTE.flatMap((c, i) => c.paintable ? [i] : []);
+  var MAX_COLORS = 32;
+  if (PALETTE.length > MAX_COLORS) throw new Error("Palette exceeds shader capacity");
+
+  // src/content/enemies.ts
+  var ENEMIES = [
+    {
+      key: "blot",
+      name: "\u58A8\u56E2",
+      hp: 60,
+      speed: 4.4,
+      halfWidth: 0.45,
+      height: 1.2,
+      aggro: 22,
+      ink: 5,
+      attack: { kind: "melee", range: 1.8, damage: 12, cooldown: 0.9 },
+      body: color("ink"),
+      eyes: color("red")
+    },
+    {
+      key: "spitter",
+      name: "\u58A8\u5410",
+      hp: 45,
+      speed: 3.2,
+      halfWidth: 0.4,
+      height: 1.7,
+      aggro: 28,
+      ink: 6,
+      attack: { kind: "spit", keepAway: [9, 16], range: 26, damage: 10, cooldown: 2.2, speed: 18 },
+      body: color("ink"),
+      eyes: color("yellow")
+    },
+    {
+      // a blot that has swallowed a street's worth of colour: slow, heavy, only the sniper and
+      // the launcher break its slam. Never in strongholds (saves fingerprint their types): it
+      // roams the greyest wilderness and leads some ink tides
+      key: "giant",
+      name: "\u58A8\u5DE8",
+      hp: 240,
+      speed: 3.1,
+      halfWidth: 0.85,
+      height: 2.5,
+      aggro: 24,
+      ink: 20,
+      attack: { kind: "melee", range: 3, damage: 26, cooldown: 1.7 },
+      poise: 50,
+      elite: true,
+      body: color("ink"),
+      eyes: color("orange")
+    },
+    {
+      // a low, quick slick of ink that circles in, crouches, and springs straight through where
+      // the player stood: step aside as it crouches. Wild and tide only, like the 墨巨
+      key: "weasel",
+      name: "\u58A8\u9F2C",
+      hp: 35,
+      speed: 5.6,
+      halfWidth: 0.35,
+      height: 0.8,
+      aggro: 26,
+      ink: 4,
+      attack: { kind: "lunge", range: 7, damage: 14, cooldown: 2.6, dash: 15 },
+      body: color("ink"),
+      eyes: color("green")
+    },
+    {
+      key: "frog",
+      name: "\u58A8\u86D9",
+      hp: 40,
+      speed: 3.6,
+      halfWidth: 0.78,
+      height: 0.66,
+      aggro: 20,
+      ink: 5,
+      attack: { kind: "lunge", range: 6, damage: 12, cooldown: 2.8, dash: 12 },
+      body: color("ink"),
+      eyes: color("green")
+    },
+    {
+      key: "rat",
+      name: "\u58A8\u9F20",
+      hp: 30,
+      speed: 5.1,
+      halfWidth: 0.34,
+      height: 0.7,
+      aggro: 20,
+      ink: 4,
+      attack: { kind: "melee", range: 1.5, damage: 8, cooldown: 0.8 },
+      body: color("ink"),
+      eyes: color("pink")
+    },
+    {
+      key: "snake",
+      name: "\u58A8\u86C7",
+      hp: 40,
+      speed: 3.3,
+      halfWidth: 0.32,
+      height: 1.12,
+      aggro: 20,
+      ink: 5,
+      attack: { kind: "melee", range: 1.7, damage: 12, cooldown: 1.3 },
+      body: color("ink"),
+      eyes: color("green")
+    },
+    {
+      key: "snake-angry",
+      name: "\u6012\u58A8\u86C7",
+      hp: 55,
+      speed: 4,
+      halfWidth: 0.34,
+      height: 1.22,
+      aggro: 24,
+      ink: 6,
+      attack: { kind: "lunge", range: 5, damage: 14, cooldown: 2.6, dash: 12 },
+      body: color("ink"),
+      eyes: color("red")
+    },
+    {
+      key: "spider",
+      name: "\u58A8\u86DB",
+      hp: 38,
+      speed: 4.5,
+      halfWidth: 0.74,
+      height: 0.6,
+      aggro: 22,
+      ink: 5,
+      attack: { kind: "melee", range: 1.7, damage: 10, cooldown: 1 },
+      body: color("ink"),
+      eyes: color("purple")
+    },
+    {
+      key: "wasp",
+      name: "\u58A8\u8702",
+      hp: 32,
+      speed: 4.8,
+      halfWidth: 0.44,
+      height: 1.2,
+      aggro: 23,
+      ink: 5,
+      attack: { kind: "lunge", range: 5.5, damage: 11, cooldown: 2.3, dash: 13 },
+      body: color("ink"),
+      eyes: color("yellow")
+    },
+    {
+      key: "star-mote",
+      name: "\u58A8\u661F\u5E7C\u4F53",
+      hp: 28,
+      speed: 5.2,
+      halfWidth: 0.31,
+      height: 0.72,
+      hitBottom: 0.16,
+      aggro: 22,
+      ink: 4,
+      attack: { kind: "lunge", range: 4, damage: 8, cooldown: 2.1, dash: 12 },
+      body: color("ink"),
+      eyes: color("sky")
+    },
+    {
+      key: "star-orb",
+      name: "\u58A8\u661F\u6D6E\u7403",
+      hp: 44,
+      speed: 3.7,
+      halfWidth: 0.4,
+      height: 1.05,
+      hitBottom: 0.24,
+      aggro: 23,
+      ink: 5,
+      attack: { kind: "melee", range: 1.65, damage: 11, cooldown: 1.1 },
+      body: color("ink"),
+      eyes: color("teal")
+    },
+    {
+      key: "star-wing",
+      name: "\u58A8\u661F\u98DE\u7FFC",
+      hp: 36,
+      speed: 5.1,
+      halfWidth: 0.53,
+      height: 1.24,
+      hitBottom: 0.3,
+      aggro: 24,
+      ink: 5,
+      attack: { kind: "lunge", range: 5.5, damage: 12, cooldown: 2.5, dash: 13 },
+      body: color("ink"),
+      eyes: color("purple")
+    },
+    {
+      key: "star-brute",
+      name: "\u58A8\u661F\u91CD\u517D",
+      hp: 95,
+      speed: 3.2,
+      halfWidth: 0.59,
+      height: 1.8,
+      aggro: 22,
+      ink: 9,
+      attack: { kind: "melee", range: 2.1, damage: 16, cooldown: 1.5 },
+      body: color("ink"),
+      eyes: color("orange")
+    },
+    ...WILD_MODELS.map((model) => {
+      const bulky = model.key.startsWith("big/") || "halfLength" in model && model.height >= 1.5 || model.key === "outbreak/Zombie_Chubby" || model.key === "cube/Giant" || model.key === "cube/Yeti" || model.key === "cyber/Enemy_Large";
+      const ranged = model.key === "skeleton/Skeleton_Mage" || model.key === "blob/Wizard" || model.key === "cube/Wizard";
+      const lunges = "hitBottom" in model || model.key === "skeleton/Skeleton_Rogue" || model.key === "dinosaurs/Velociraptor";
+      const attack = ranged ? { kind: "spit", keepAway: [6, 12], range: 20, damage: 10, cooldown: 2.1, speed: 15 } : lunges ? { kind: "lunge", range: 5, damage: 11, cooldown: 2.5, dash: 11 } : {
+        kind: "melee",
+        range: 1.3 + ("halfLength" in model ? model.halfLength : model.halfWidth),
+        damage: bulky ? 17 : 10,
+        cooldown: bulky ? 1.5 : 1
+      };
+      return __spreadProps(__spreadValues({}, model), {
+        hp: bulky ? 85 : 40,
+        speed: bulky ? 3.1 : 4,
+        aggro: 22,
+        ink: bulky ? 8 : 5,
+        attack,
+        body: color("ink"),
+        eyes: color("teal")
+      });
+    })
+  ];
+  function enemyIndex(key) {
+    const i = ENEMIES.findIndex((e) => e.key === key);
+    if (i < 0) throw new Error(`Unknown enemy: ${key}`);
+    return i;
+  }
+
   // src/world/infection.ts
+  function inkForm(kills = 0) {
+    if (kills >= 5) return 2;
+    if (kills >= 2) return 3;
+    return 0;
+  }
   var INFECTION_RADIUS = 36;
   function sameScene(a, b) {
     return a.kind === b.kind && (a.kind === "wild" || b.kind === "city" && a.id === b.id);
@@ -156,6 +532,30 @@ var Rules = (() => {
       outerRadius: 170,
       /** Shader uniform capacity for nearby cities. */
       maxCities: 8
+    },
+    /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
+    villageAlarm: {
+      /** 声音和第一批援军的听见范围，米。 */
+      shoutRadius: 90,
+      /** 祭坛报信传遍村庄的范围，米。 */
+      altarRadius: 260,
+      runners: [1, 3],
+      runSpeed: 4.4,
+      helpSpeed: 3.6,
+      /** 一次警报处理的入侵范围；不追到很远的野外。 */
+      defenceRadius: 90,
+      maxSeconds: 180,
+      /** 相邻两场入侵的首次呼喊间隔；不阻止村民支援。 */
+      cooldownSeconds: 20
+    },
+    /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */
+    occupation: {
+      enabled: true,
+      monsters: 3,
+      dwellSeconds: 60,
+      radius: 24,
+      drainSeconds: 20,
+      recoverSeconds: 8
     },
     city: {
       /** City side length in chunks (design: 5×5). */
@@ -291,6 +691,8 @@ var Rules = (() => {
       wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4 },
       /** How hits feel. design: docs/game-design.md section 8 */
       feel: {
+        /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
+        inkAttack: { cycle: 0.85, animation: 0.5, slamContact: 0.65, lungeContact: 0.43, hitstop: 0.055 },
         /** Hitting a monster while it winds up breaks the attack (破招), if the hit is at least
          * this big: the katana, sniper, launcher and staff do it, the rifle's pellets do not. */
         interruptMin: 30,
@@ -802,56 +1204,6 @@ var Rules = (() => {
     return t * t * (3 - 2 * t);
   }
   var lerp = (a, b, t) => a + (b - a) * t;
-
-  // src/content/palette.ts
-  var PALETTE = [
-    { key: "blue", name: "\u5B9D\u84DD", rgb: [0.27, 0.43, 0.74], paintable: true },
-    { key: "red", name: "\u6731\u7EA2", rgb: [0.84, 0.34, 0.33], paintable: true },
-    { key: "orange", name: "\u6A59", rgb: [0.94, 0.6, 0.27], paintable: true },
-    { key: "yellow", name: "\u9E45\u9EC4", rgb: [0.96, 0.84, 0.43], paintable: true },
-    { key: "green", name: "\u7FE0\u7EFF", rgb: [0.36, 0.64, 0.37], paintable: true, texture: 0.4 },
-    { key: "teal", name: "\u9752", rgb: [0.2, 0.55, 0.54], paintable: true },
-    { key: "sky", name: "\u5929\u84DD", rgb: [0.48, 0.73, 0.88], paintable: true },
-    { key: "purple", name: "\u7D2B\u7F57\u5170", rgb: [0.56, 0.44, 0.71], paintable: true },
-    { key: "pink", name: "\u73AB\u7C89", rgb: [0.92, 0.6, 0.66], paintable: true },
-    { key: "brown", name: "\u6817\u68D5", rgb: [0.58, 0.39, 0.25], paintable: true },
-    { key: "cream", name: "\u7C73\u767D", rgb: [0.97, 0.93, 0.81], paintable: true },
-    { key: "charcoal", name: "\u70AD\u7070", rgb: [0.34, 0.35, 0.39], paintable: true },
-    // natural colours, not offered by the brush
-    { key: "grass", name: "\u8349\u5730", rgb: [0.47, 0.74, 0.3], paintable: false, texture: 1, season: "meadow" },
-    { key: "forest", name: "\u6797\u5730", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "meadow" },
-    { key: "rock", name: "\u5CA9\u77F3", rgb: [0.62, 0.58, 0.52], paintable: false, texture: 0.7 },
-    { key: "water", name: "\u6C34\u9762", rgb: [0.36, 0.7, 0.78], paintable: false, texture: 0.35 },
-    { key: "sand", name: "\u6C99\u571F", rgb: [0.86, 0.78, 0.6], paintable: false, texture: 0.5 },
-    { key: "stone", name: "\u77F3\u677F\u8DEF", rgb: [0.77, 0.75, 0.71], paintable: false, texture: 0.45 },
-    { key: "bark", name: "\u6811\u76AE", rgb: [0.4, 0.3, 0.22], paintable: false, texture: 0.6 },
-    { key: "snow", name: "\u96EA", rgb: [0.96, 0.97, 1], paintable: false, texture: 0.3 },
-    // the ink tide's own black, darker than any paint
-    { key: "ink", name: "\u58A8", rgb: [0.06, 0.06, 0.09], paintable: false, solid: true },
-    // window glass: blue-grey with the sky in it
-    { key: "glass", name: "\u73BB\u7483", rgb: [0.33, 0.46, 0.56], paintable: false, texture: 0.05 },
-    // plants that change with the seasons; the paintable 翠绿 stays put on walls and graffiti
-    { key: "leaf", name: "\u9614\u53F6", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "leaf" },
-    { key: "canopy", name: "\u6797\u51A0", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "leaf" },
-    { key: "cedar", name: "\u6749", rgb: [0.18, 0.42, 0.29], paintable: false, texture: 1 },
-    { key: "sprout", name: "\u5AE9\u8349", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "meadow" },
-    // player characters' skin, smooth: content/characters.ts
-    { key: "skinLight", name: "\u6D45\u80A4", rgb: [0.96, 0.82, 0.71], paintable: false, texture: 0.1 },
-    { key: "skinWarm", name: "\u6696\u80A4", rgb: [0.87, 0.67, 0.51], paintable: false, texture: 0.1 },
-    { key: "skinDeep", name: "\u6DF1\u80A4", rgb: [0.55, 0.36, 0.27], paintable: false, texture: 0.1 },
-    { key: "clayTile", name: "\u9676\u74E6", rgb: [0.68, 0.36, 0.26], paintable: false, texture: 0.38 },
-    { key: "slateTile", name: "\u9752\u74E6", rgb: [0.32, 0.43, 0.45], paintable: false, texture: 0.35 },
-    { key: "limewash", name: "\u7070\u6CE5", rgb: [0.9, 0.82, 0.66], paintable: false, texture: 0.26 }
-  ];
-  var INDEX = new Map(PALETTE.map((c, i) => [c.key, i]));
-  function color(key) {
-    const i = INDEX.get(key);
-    if (i === void 0) throw new Error(`Unknown colour: ${key}`);
-    return i;
-  }
-  var PAINTABLE = PALETTE.flatMap((c, i) => c.paintable ? [i] : []);
-  var MAX_COLORS = 32;
-  if (PALETTE.length > MAX_COLORS) throw new Error("Palette exceeds shader capacity");
 
   // src/content/biomes.ts
   var BIOMES = [
@@ -2555,327 +2907,6 @@ var Rules = (() => {
     return g;
   }
 
-  // src/content/wild-models.ts
-  var WILD_MODELS = [
-    { key: "skeleton/Skeleton_Mage", name: "\u9AB7\u9AC5\u6CD5\u5E08", halfWidth: 0.55, height: 1.6 },
-    { key: "skeleton/Skeleton_Minion", name: "\u9AB7\u9AC5\u55BD\u5570", halfWidth: 0.49, height: 1.6 },
-    { key: "skeleton/Skeleton_Rogue", name: "\u9AB7\u9AC5\u6E38\u8361\u8005", halfWidth: 0.46, height: 1.6 },
-    { key: "skeleton/Skeleton_Warrior", name: "\u9AB7\u9AC5\u6218\u58EB", halfWidth: 0.47, height: 1.6 },
-    { key: "cute/Alien", name: "\u6797\u5730\u661F\u5BA2", halfWidth: 0.57, height: 1.08 },
-    { key: "cute/Alien_Tall", name: "\u6797\u5730\u957F\u8EAB\u661F\u5BA2", halfWidth: 0.52, height: 1.08 },
-    { key: "cute/Bat", name: "\u6797\u5730\u8759\u8760", halfWidth: 0.72, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Bee", name: "\u6797\u5730\u8702", halfWidth: 0.58, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Cactus", name: "\u6797\u5730\u638C\u7403", halfWidth: 0.57, height: 1.08 },
-    { key: "cute/Chicken", name: "\u6797\u5730\u96CF\u9E21", halfWidth: 0.75, height: 1.08 },
-    { key: "cute/Crab", name: "\u6797\u5730\u8783\u87F9", halfWidth: 0.88, height: 1.08 },
-    { key: "cute/Cthulhu", name: "\u6797\u5730\u89E6\u987B\u517D", halfWidth: 0.81, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Cyclops", name: "\u6797\u5730\u72EC\u773C\u602A", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/Deer", name: "\u6797\u5730\u6797\u9E7F", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/Demon", name: "\u6797\u5730\u89D2\u9B54", halfWidth: 0.65, height: 1.08 },
-    { key: "cute/Ghost", name: "\u6797\u5730\u5E7D\u7075", halfWidth: 0.56, height: 1.08 },
-    { key: "cute/GreenDemon", name: "\u6797\u5730\u7EFF\u89D2\u9B54", halfWidth: 0.55, height: 1.08 },
-    { key: "cute/Mushroom", name: "\u6797\u5730\u8611\u83C7", halfWidth: 0.5, height: 1.08 },
-    { key: "cute/Panda", name: "\u6797\u5730\u718A\u732B", halfWidth: 0.6, height: 1.08 },
-    { key: "cute/Penguin", name: "\u6797\u5730\u4F01\u9E45", halfWidth: 0.75, height: 1.08 },
-    { key: "cute/Pig", name: "\u6797\u5730\u91CE\u732A", halfWidth: 0.62, height: 1.08 },
-    { key: "cute/Skull", name: "\u6797\u5730\u9AB7\u9AC5\u5934", halfWidth: 0.51, height: 1.08 },
-    { key: "cute/Tree", name: "\u6797\u5730\u6811\u7CBE", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/YellowDragon", name: "\u6797\u5730\u9EC4\u9F99", halfWidth: 0.77, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Yeti", name: "\u6797\u5730\u96EA\u602A", halfWidth: 0.54, height: 1.08 },
-    { key: "big/Alien", name: "\u5DE8\u578B\u661F\u5BA2", halfWidth: 0.89, height: 1.85 },
-    { key: "big/Birb", name: "\u5DE8\u578B\u5706\u96C0", halfWidth: 0.96, height: 1.85 },
-    { key: "big/BlueDemon", name: "\u5DE8\u578B\u84DD\u89D2\u9B54", halfWidth: 1.1, height: 1.85 },
-    { key: "big/Bunny", name: "\u5DE8\u578B\u91CE\u5154", halfWidth: 0.86, height: 1.85 },
-    { key: "big/Cactoro", name: "\u5DE8\u578B\u4ED9\u4EBA\u638C", halfWidth: 0.79, height: 1.85 },
-    { key: "big/Demon", name: "\u5DE8\u578B\u89D2\u9B54", halfWidth: 1.15, height: 1.85 },
-    { key: "big/Dino", name: "\u5DE8\u578B\u6050\u9F99", halfWidth: 0.99, height: 1.85 },
-    { key: "big/Fish", name: "\u5DE8\u578B\u9C7C\u517D", halfWidth: 0.84, height: 1.85 },
-    { key: "big/Frog", name: "\u5DE8\u578B\u86D9\u517D", halfWidth: 1.19, height: 1.85 },
-    { key: "big/Monkroose", name: "\u5DE8\u578B\u957F\u8033\u602A", halfWidth: 1.07, height: 1.85 },
-    { key: "big/MushroomKing", name: "\u5DE8\u578B\u8611\u83C7\u738B", halfWidth: 0.91, height: 1.85 },
-    { key: "big/Ninja", name: "\u5DE8\u578B\u5FCD\u8005", halfWidth: 1, height: 1.85 },
-    { key: "big/Orc", name: "\u5DE8\u578B\u517D\u4EBA", halfWidth: 0.99, height: 1.85 },
-    { key: "big/Orc_Skull", name: "\u5DE8\u578B\u9AA8\u9762\u517D\u4EBA", halfWidth: 0.95, height: 1.85 },
-    { key: "big/Tribal", name: "\u5DE8\u578B\u9762\u5177\u602A", halfWidth: 0.81, height: 1.85 },
-    { key: "big/Yeti", name: "\u5DE8\u578B\u96EA\u602A", halfWidth: 1.13, height: 1.85 },
-    { key: "blob/Alien", name: "\u56E2\u5B50\u661F\u5BA2", halfWidth: 0.51, height: 0.85 },
-    { key: "blob/Birb", name: "\u56E2\u5B50\u5706\u96C0", halfWidth: 0.45, height: 0.85 },
-    { key: "blob/Cactoro", name: "\u56E2\u5B50\u4ED9\u4EBA\u638C", halfWidth: 0.48, height: 0.85 },
-    { key: "blob/Cat", name: "\u56E2\u5B50\u5C71\u732B", halfWidth: 0.46, height: 0.85 },
-    { key: "blob/Chicken", name: "\u56E2\u5B50\u96CF\u9E21", halfWidth: 0.42, height: 0.85 },
-    { key: "blob/Dog", name: "\u56E2\u5B50\u730E\u72AC", halfWidth: 0.5, height: 0.85 },
-    { key: "blob/Fish", name: "\u56E2\u5B50\u9C7C\u517D", halfWidth: 0.44, height: 0.85 },
-    { key: "blob/GreenBlob", name: "\u56E2\u5B50\u7EFF\u56E2", halfWidth: 0.51, height: 0.85 },
-    { key: "blob/GreenSpikyBlob", name: "\u56E2\u5B50\u523A\u56E2", halfWidth: 0.42, height: 0.85 },
-    { key: "blob/Mushnub", name: "\u56E2\u5B50\u83CC\u83C7", halfWidth: 0.35, height: 0.85 },
-    { key: "blob/Mushnub_Evolved", name: "\u56E2\u5B50\u83CC\u83C7\xB7\u8FDB\u5316", halfWidth: 0.34, height: 0.85 },
-    { key: "blob/Ninja", name: "\u56E2\u5B50\u5FCD\u8005", halfWidth: 0.38, height: 0.85 },
-    { key: "blob/Orc", name: "\u56E2\u5B50\u517D\u4EBA", halfWidth: 0.48, height: 0.85 },
-    { key: "blob/Pigeon", name: "\u56E2\u5B50\u5CA9\u9E3D", halfWidth: 0.55, height: 0.85 },
-    { key: "blob/PinkBlob", name: "\u56E2\u5B50\u7C89\u56E2", halfWidth: 0.39, height: 0.85 },
-    { key: "blob/Wizard", name: "\u56E2\u5B50\u5DEB\u5E08", halfWidth: 0.38, height: 0.85 },
-    { key: "blob/Yeti", name: "\u56E2\u5B50\u96EA\u602A", halfWidth: 0.45, height: 0.85 },
-    { key: "flying/Alpaking", name: "\u98DE\u7A7A\u9A7C\u738B", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Alpaking_Evolved", name: "\u98DE\u7A7A\u9A7C\u738B\xB7\u8FDB\u5316", halfWidth: 0.67, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Armabee", name: "\u98DE\u7A7A\u7532\u8702", halfWidth: 1.12, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Armabee_Evolved", name: "\u98DE\u7A7A\u7532\u8702\xB7\u8FDB\u5316", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Demon", name: "\u98DE\u7A7A\u89D2\u9B54", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Dragon", name: "\u98DE\u7A7A\u7FFC\u9F99", halfWidth: 1.43, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Dragon_Evolved", name: "\u98DE\u7A7A\u7FFC\u9F99\xB7\u8FDB\u5316", halfWidth: 0.76, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Ghost", name: "\u98DE\u7A7A\u5E7D\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Ghost_Skull", name: "\u98DE\u7A7A\u9AA8\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Glub", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D", halfWidth: 0.9, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Glub_Evolved", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D\xB7\u8FDB\u5316", halfWidth: 0.57, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Goleling", name: "\u98DE\u7A7A\u77F3\u7075", halfWidth: 1.4, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Goleling_Evolved", name: "\u98DE\u7A7A\u77F3\u7075\xB7\u8FDB\u5316", halfWidth: 0.84, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Hywirl", name: "\u98DE\u7A7A\u65CB\u98CE\u517D", halfWidth: 0.53, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Pigeon", name: "\u98DE\u7A7A\u5CA9\u9E3D", halfWidth: 1.49, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Squidle", name: "\u98DE\u7A7A\u5C0F\u9C7F", halfWidth: 0.91, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Tribal", name: "\u98DE\u7A7A\u9762\u5177\u602A", halfWidth: 0.38, height: 1.35, hitBottom: 0.365 },
-    { key: "outbreak/Zombie_Basic", name: "\u6E38\u8361\u50F5\u5C38", halfWidth: 0.79, height: 1.45 },
-    { key: "outbreak/Zombie_Arm", name: "\u5DE8\u81C2\u50F5\u5C38", halfWidth: 1.12, height: 1.55 },
-    { key: "outbreak/Zombie_Chubby", name: "\u80D6\u50F5\u5C38", halfWidth: 0.96, height: 1.72 },
-    { key: "outbreak/Zombie_Ribcage", name: "\u67AF\u9AA8\u50F5\u5C38", halfWidth: 0.32, height: 1.18 },
-    { key: "dinosaurs/Apatosaurus", name: "\u8FF7\u60D1\u9F99", halfWidth: 0.43, halfLength: 3.48, height: 1.65 },
-    { key: "dinosaurs/Parasaurolophus", name: "\u526F\u6809\u9F99", halfWidth: 0.27, halfLength: 1.35, height: 1.45 },
-    { key: "dinosaurs/Stegosaurus", name: "\u5251\u9F99", halfWidth: 0.4, halfLength: 1.65, height: 1.6 },
-    { key: "dinosaurs/Trex", name: "\u9738\u738B\u9F99", halfWidth: 0.52, halfLength: 1.8, height: 1.95 },
-    { key: "dinosaurs/Triceratops", name: "\u4E09\u89D2\u9F99", halfWidth: 0.49, halfLength: 1.7, height: 1.5 },
-    { key: "dinosaurs/Velociraptor", name: "\u8FC5\u731B\u9F99", halfWidth: 0.25, halfLength: 0.93, height: 1 },
-    { key: "cube/Demon", name: "\u65B9\u5757\u89D2\u9B54", halfWidth: 0.82, height: 1.6 },
-    { key: "cube/Giant", name: "\u65B9\u5757\u5DE8\u4EBA", halfWidth: 0.8, height: 2.1 },
-    { key: "cube/Goblin", name: "\u65B9\u5757\u5730\u7CBE", halfWidth: 0.44, height: 1.2 },
-    { key: "cube/Skeleton", name: "\u65B9\u5757\u9AB7\u9AC5", halfWidth: 0.47, height: 1.5 },
-    { key: "cube/Skeleton_Armor", name: "\u65B9\u5757\u91CD\u7532\u9AB7\u9AC5", halfWidth: 0.53, height: 1.72 },
-    { key: "cube/Wizard", name: "\u65B9\u5757\u5DEB\u5E08", halfWidth: 0.44, height: 1.8 },
-    { key: "cube/Yeti", name: "\u65B9\u5757\u96EA\u602A", halfWidth: 0.91, height: 1.85 },
-    { key: "cube/Zombie", name: "\u65B9\u5757\u50F5\u5C38", halfWidth: 0.45, height: 1.5 },
-    { key: "cyber/Enemy_2Legs", name: "\u53CC\u8DB3\u5DE1\u903B\u673A", halfWidth: 0.82, height: 0.9 },
-    { key: "cyber/Enemy_Flying", name: "\u60AC\u6D6E\u5DE1\u903B\u673A", halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
-    { key: "cyber/Enemy_Large", name: "\u91CD\u88C5\u5DE1\u903B\u673A", halfWidth: 1.32, height: 1.7 }
-  ];
-
-  // src/content/enemies.ts
-  var ENEMIES = [
-    {
-      key: "blot",
-      name: "\u58A8\u56E2",
-      hp: 60,
-      speed: 4.4,
-      halfWidth: 0.45,
-      height: 1.2,
-      aggro: 22,
-      ink: 5,
-      attack: { kind: "melee", range: 1.8, damage: 12, cooldown: 0.9 },
-      body: color("ink"),
-      eyes: color("red")
-    },
-    {
-      key: "spitter",
-      name: "\u58A8\u5410",
-      hp: 45,
-      speed: 3.2,
-      halfWidth: 0.4,
-      height: 1.7,
-      aggro: 28,
-      ink: 6,
-      attack: { kind: "spit", keepAway: [9, 16], range: 26, damage: 10, cooldown: 2.2, speed: 18 },
-      body: color("ink"),
-      eyes: color("yellow")
-    },
-    {
-      // a blot that has swallowed a street's worth of colour: slow, heavy, only the sniper and
-      // the launcher break its slam. Never in strongholds (saves fingerprint their types): it
-      // roams the greyest wilderness and leads some ink tides
-      key: "giant",
-      name: "\u58A8\u5DE8",
-      hp: 240,
-      speed: 3.1,
-      halfWidth: 0.85,
-      height: 2.5,
-      aggro: 24,
-      ink: 20,
-      attack: { kind: "melee", range: 3, damage: 26, cooldown: 1.7 },
-      poise: 50,
-      elite: true,
-      body: color("ink"),
-      eyes: color("orange")
-    },
-    {
-      // a low, quick slick of ink that circles in, crouches, and springs straight through where
-      // the player stood: step aside as it crouches. Wild and tide only, like the 墨巨
-      key: "weasel",
-      name: "\u58A8\u9F2C",
-      hp: 35,
-      speed: 5.6,
-      halfWidth: 0.35,
-      height: 0.8,
-      aggro: 26,
-      ink: 4,
-      attack: { kind: "lunge", range: 7, damage: 14, cooldown: 2.6, dash: 15 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "frog",
-      name: "\u58A8\u86D9",
-      hp: 40,
-      speed: 3.6,
-      halfWidth: 0.78,
-      height: 0.66,
-      aggro: 20,
-      ink: 5,
-      attack: { kind: "lunge", range: 6, damage: 12, cooldown: 2.8, dash: 12 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "rat",
-      name: "\u58A8\u9F20",
-      hp: 30,
-      speed: 5.1,
-      halfWidth: 0.34,
-      height: 0.7,
-      aggro: 20,
-      ink: 4,
-      attack: { kind: "melee", range: 1.5, damage: 8, cooldown: 0.8 },
-      body: color("ink"),
-      eyes: color("pink")
-    },
-    {
-      key: "snake",
-      name: "\u58A8\u86C7",
-      hp: 40,
-      speed: 3.3,
-      halfWidth: 0.32,
-      height: 1.12,
-      aggro: 20,
-      ink: 5,
-      attack: { kind: "melee", range: 1.7, damage: 12, cooldown: 1.3 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "snake-angry",
-      name: "\u6012\u58A8\u86C7",
-      hp: 55,
-      speed: 4,
-      halfWidth: 0.34,
-      height: 1.22,
-      aggro: 24,
-      ink: 6,
-      attack: { kind: "lunge", range: 5, damage: 14, cooldown: 2.6, dash: 12 },
-      body: color("ink"),
-      eyes: color("red")
-    },
-    {
-      key: "spider",
-      name: "\u58A8\u86DB",
-      hp: 38,
-      speed: 4.5,
-      halfWidth: 0.74,
-      height: 0.6,
-      aggro: 22,
-      ink: 5,
-      attack: { kind: "melee", range: 1.7, damage: 10, cooldown: 1 },
-      body: color("ink"),
-      eyes: color("purple")
-    },
-    {
-      key: "wasp",
-      name: "\u58A8\u8702",
-      hp: 32,
-      speed: 4.8,
-      halfWidth: 0.44,
-      height: 1.2,
-      aggro: 23,
-      ink: 5,
-      attack: { kind: "lunge", range: 5.5, damage: 11, cooldown: 2.3, dash: 13 },
-      body: color("ink"),
-      eyes: color("yellow")
-    },
-    {
-      key: "star-mote",
-      name: "\u58A8\u661F\u5E7C\u4F53",
-      hp: 28,
-      speed: 5.2,
-      halfWidth: 0.31,
-      height: 0.72,
-      hitBottom: 0.16,
-      aggro: 22,
-      ink: 4,
-      attack: { kind: "lunge", range: 4, damage: 8, cooldown: 2.1, dash: 12 },
-      body: color("ink"),
-      eyes: color("sky")
-    },
-    {
-      key: "star-orb",
-      name: "\u58A8\u661F\u6D6E\u7403",
-      hp: 44,
-      speed: 3.7,
-      halfWidth: 0.4,
-      height: 1.05,
-      hitBottom: 0.24,
-      aggro: 23,
-      ink: 5,
-      attack: { kind: "melee", range: 1.65, damage: 11, cooldown: 1.1 },
-      body: color("ink"),
-      eyes: color("teal")
-    },
-    {
-      key: "star-wing",
-      name: "\u58A8\u661F\u98DE\u7FFC",
-      hp: 36,
-      speed: 5.1,
-      halfWidth: 0.53,
-      height: 1.24,
-      hitBottom: 0.3,
-      aggro: 24,
-      ink: 5,
-      attack: { kind: "lunge", range: 5.5, damage: 12, cooldown: 2.5, dash: 13 },
-      body: color("ink"),
-      eyes: color("purple")
-    },
-    {
-      key: "star-brute",
-      name: "\u58A8\u661F\u91CD\u517D",
-      hp: 95,
-      speed: 3.2,
-      halfWidth: 0.59,
-      height: 1.8,
-      aggro: 22,
-      ink: 9,
-      attack: { kind: "melee", range: 2.1, damage: 16, cooldown: 1.5 },
-      body: color("ink"),
-      eyes: color("orange")
-    },
-    ...WILD_MODELS.map((model) => {
-      const bulky = model.key.startsWith("big/") || "halfLength" in model && model.height >= 1.5 || model.key === "outbreak/Zombie_Chubby" || model.key === "cube/Giant" || model.key === "cube/Yeti" || model.key === "cyber/Enemy_Large";
-      const ranged = model.key === "skeleton/Skeleton_Mage" || model.key === "blob/Wizard" || model.key === "cube/Wizard";
-      const lunges = "hitBottom" in model || model.key === "skeleton/Skeleton_Rogue" || model.key === "dinosaurs/Velociraptor";
-      const attack = ranged ? { kind: "spit", keepAway: [6, 12], range: 20, damage: 10, cooldown: 2.1, speed: 15 } : lunges ? { kind: "lunge", range: 5, damage: 11, cooldown: 2.5, dash: 11 } : {
-        kind: "melee",
-        range: 1.3 + ("halfLength" in model ? model.halfLength : model.halfWidth),
-        damage: bulky ? 17 : 10,
-        cooldown: bulky ? 1.5 : 1
-      };
-      return __spreadProps(__spreadValues({}, model), {
-        hp: bulky ? 85 : 40,
-        speed: bulky ? 3.1 : 4,
-        aggro: 22,
-        ink: bulky ? 8 : 5,
-        attack,
-        body: color("ink"),
-        eyes: color("teal")
-      });
-    })
-  ];
-  function enemyIndex(key) {
-    const i = ENEMIES.findIndex((e) => e.key === key);
-    if (i < 0) throw new Error(`Unknown enemy: ${key}`);
-    return i;
-  }
-
   // src/content/names.ts
   var CITY_PREFIX = ["\u9752", "\u767D", "\u58A8", "\u7EB8", "\u6674", "\u96FE", "\u6A58", "\u677E", "\u9E6D", "\u4E91", "\u781A", "\u67F3"];
   var CITY_SUFFIX = ["\u5DDD\u57CE", "\u6865\u9547", "\u6E2F", "\u77F3\u57CE", "\u5761\u9547", "\u6E7E", "\u539F\u57CE", "\u6EAA\u9547"];
@@ -3056,8 +3087,26 @@ var Rules = (() => {
     return skel.monsters.flatMap((m, i) => m.chunk === chunk && !defeated[i] ? [i] : []);
   }
 
+  // src/world/wilderness/occupation.ts
+  var wildId = (v) => typeof v === "string" && /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/.test(v);
+  function validOccupation(v) {
+    const a = v;
+    return !!a && [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6) && Number.isFinite(a.radius) && a.radius > 0 && a.radius <= 200 && Number.isFinite(a.startedAt) && a.startedAt >= 0 && Array.isArray(a.members) && a.members.length <= 64 && a.members.every(wildId) && new Set(a.members).size === a.members.length && (a.clearedAt === void 0 ? a.members.length > 0 : a.members.length === 0 && Number.isFinite(a.clearedAt) && a.clearedAt >= a.startedAt);
+  }
+  function occupationAmount(a, now, rules = TUNING.occupation) {
+    var _a2, _b;
+    const drained = Math.min(
+      1,
+      Math.max(0, (Math.min(now, (_a2 = a.clearedAt) != null ? _a2 : now) - a.startedAt) / Math.max(0.01, rules.drainSeconds))
+    );
+    return Math.max(
+      0,
+      drained - Math.max(0, now - ((_b = a.clearedAt) != null ? _b : now)) / Math.max(0.01, rules.recoverSeconds)
+    );
+  }
+
   // src/world/state.ts
-  var SAVE_VERSION = 13;
+  var SAVE_VERSION = 14;
   var newTide = () => ({ nextIn: TUNING.tide.firstDelay, wave: null });
   function validTide(t) {
     const j = t;
@@ -3100,6 +3149,7 @@ var Rules = (() => {
       infectedAt: null,
       infectedPeople: /* @__PURE__ */ new Map(),
       inkAreas: /* @__PURE__ */ new Map(),
+      wildOccupations: /* @__PURE__ */ new Map(),
       harvested: /* @__PURE__ */ new Map(),
       drop: null,
       hunted: /* @__PURE__ */ new Map(),
@@ -3261,6 +3311,7 @@ var Rules = (() => {
       infectedAt: state.infectedAt,
       infectedPeople: Object.fromEntries(state.infectedPeople),
       inkAreas: Object.fromEntries(state.inkAreas),
+      wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) => a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0)),
       hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id))),
       cleansed: Object.fromEntries(state.cleansed),
       growth: state.growth,
@@ -3275,14 +3326,14 @@ var Rules = (() => {
   var SaveError = class extends Error {
   };
   function deserializeWorld(text) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z;
     let json;
     try {
       json = JSON.parse(text);
     } catch (e) {
       throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
     }
-    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== SAVE_VERSION)
+    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
     if (json.version >= 6 && ![1, 2, 3, 4, 5, 6].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
@@ -3363,11 +3414,12 @@ var Rules = (() => {
       infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
       infectedPeople: new Map(Object.entries((_v = json.infectedPeople) != null ? _v : {}).filter(([, v]) => validInkSite(v))),
       inkAreas: new Map(Object.entries((_w = json.inkAreas) != null ? _w : {}).filter(([, v]) => validInkSite(v))),
+      wildOccupations: new Map(Object.entries((_x = json.wildOccupations) != null ? _x : {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
       hunted: new Map(
-        Object.entries((_x = json.hunted) != null ? _x : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_y = json.hunted) != null ? _y : {}).filter((e) => Number.isFinite(e[1]))
       ),
       cleansed: new Map(
-        Object.entries((_y = json.cleansed) != null ? _y : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_z = json.cleansed) != null ? _z : {}).filter((e) => Number.isFinite(e[1]))
       ),
       drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
     };
@@ -3980,14 +4032,46 @@ var Rules = (() => {
     return fresh;
   }
   function applyRules(state, patch, ctx) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t;
     const inv = state.inventory;
     switch (patch.kind) {
+      case "occupyWild": {
+        const rule = TUNING.occupation;
+        if (!rule.enabled) return fail("\u91CE\u5916\u62BD\u8272\u5DF2\u5173\u95ED");
+        const old = state.wildOccupations.get(patch.area);
+        const existing = (old == null ? void 0 : old.clearedAt) === void 0 ? old : void 0;
+        if ((old == null ? void 0 : old.clearedAt) !== void 0 && occupationAmount(old, state.clock) > 0)
+          return fail("\u8FD9\u91CC\u6B63\u5728\u6062\u590D\u989C\u8272");
+        const radius = (_a2 = existing == null ? void 0 : existing.radius) != null ? _a2 : rule.radius;
+        if (!Number.isFinite(patch.x) || !Number.isFinite(patch.z) || ((_b = ctx.canOccupyWild) == null ? void 0 : _b.call(ctx, patch.x, patch.z, radius)) === false) return fail("\u8FD9\u91CC\u4E0D\u662F\u53EF\u5360\u9886\u7684\u91CE\u5916");
+        if (existing && (existing.x !== patch.x || existing.z !== patch.z))
+          return fail("\u5360\u9886\u533A\u57DF\u4E0D\u80FD\u79FB\u52A8");
+        const members = [...new Set(patch.members)];
+        if (!existing && !members.includes(patch.area)) return fail("\u7F3A\u5C11\u6301\u7EED\u9A7B\u7559\u7684\u58A8\u602A");
+        if (!existing && [...state.wildOccupations.values()].some((a) => (a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0) && Math.hypot(a.x - patch.x, a.z - patch.z) <= a.radius))
+          return fail("\u8FD9\u91CC\u5DF2\u88AB\u58A8\u602A\u5360\u9886");
+        if (!members.length || members.length > 64 || !existing && members.length < rule.monsters)
+          return fail("\u9A7B\u7559\u58A8\u602A\u4E0D\u8DB3");
+        for (const id of members) {
+          const m = ctx.wildMonsterOf(id);
+          if (!m || !wildMonsterBack(state, id) || Math.hypot(m.x - patch.x, m.z - patch.z) > radius + 24 || wellOfGuard(id) && state.cleansed.has(wellOfGuard(id))) return fail("\u8FD9\u91CC\u6CA1\u6709\u8FD9\u4E9B\u58A8\u602A");
+        }
+        const combined = [.../* @__PURE__ */ new Set([...(_c = existing == null ? void 0 : existing.members) != null ? _c : [], ...members])];
+        if (combined.length > 64) return fail("\u8FD9\u4E2A\u533A\u57DF\u7684\u58A8\u602A\u592A\u591A");
+        for (const [id, a] of state.wildOccupations)
+          if (a.clearedAt !== void 0 && occupationAmount(a, state.clock) === 0)
+            state.wildOccupations.delete(id);
+        state.wildOccupations.set(
+          patch.area,
+          existing ? __spreadProps(__spreadValues({}, existing), { members: combined }) : { x: patch.x, z: patch.z, radius, startedAt: state.clock, members: combined }
+        );
+        return OK;
+      }
       case "grant": {
-        for (const c of (_a2 = patch.unlock) != null ? _a2 : []) if (!((_b = PALETTE[c]) == null ? void 0 : _b.paintable)) return fail(`\u672A\u77E5\u989C\u8272 ${c}`);
+        for (const c of (_d = patch.unlock) != null ? _d : []) if (!((_e = PALETTE[c]) == null ? void 0 : _e.paintable)) return fail(`\u672A\u77E5\u989C\u8272 ${c}`);
         if (patch.generic) inv.generic = Math.max(0, inv.generic + patch.generic);
         if (patch.ink) inv.ink = Math.max(0, inv.ink + patch.ink);
-        for (const c of (_c = patch.unlock) != null ? _c : []) if (!state.unlocked.includes(c)) state.unlocked.push(c);
+        for (const c of (_f = patch.unlock) != null ? _f : []) if (!state.unlocked.includes(c)) state.unlocked.push(c);
         return OK;
       }
       case "upgrade": {
@@ -4007,12 +4091,19 @@ var Rules = (() => {
         const kept = wellOfGuard(m.id);
         if (kept && state.cleansed.has(kept)) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
         state.hunted.set(m.id, state.clock);
-        if (!patch.npc) inv.ink += (_e = (_d = ENEMIES[m.type]) == null ? void 0 : _d.ink) != null ? _e : 0;
+        for (const [id, a] of state.wildOccupations) {
+          if (!a.members.includes(m.id)) continue;
+          const members = a.members.filter((id2) => id2 !== m.id);
+          state.wildOccupations.set(id, __spreadValues(__spreadProps(__spreadValues({}, a), {
+            members
+          }), members.length ? {} : { clearedAt: state.clock }));
+        }
+        if (!patch.npc) inv.ink += (_h = (_g = ENEMIES[m.type]) == null ? void 0 : _g.ink) != null ? _h : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         return OK;
       }
       case "cleanse": {
-        const found2 = (_f = ctx.inkWellOf) == null ? void 0 : _f.call(ctx, patch.well);
+        const found2 = (_i = ctx.inkWellOf) == null ? void 0 : _i.call(ctx, patch.well);
         if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
         if (state.cleansed.has(found2.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
         if (!found2.seeping) return fail("\u58A8\u6CC9\u5DF2\u7ECF\u5E72\u4E86");
@@ -4037,15 +4128,22 @@ var Rules = (() => {
         return OK;
       }
       case "overrun": {
-        if (patch.person !== "player" && ((_g = state.infectedPeople.get(patch.person)) == null ? void 0 : _g.defeated))
+        if (patch.person !== "player" && ((_j = state.infectedPeople.get(patch.person)) == null ? void 0 : _j.defeated))
           return fail("\u611F\u67D3\u6E90\u5DF2\u88AB\u6253\u8D25");
         const site = patch.person === "player" ? state.infectedAt : state.infectedPeople.get(patch.person);
         if (!site || !sameScene(site.scene, patch.site.scene) || site.x !== patch.site.x || site.z !== patch.site.z) return fail("\u6B64\u5904\u6CA1\u6709\u611F\u67D3\u6E90");
         state.inkAreas.set(areaKey(site), site);
         return OK;
       }
+      case "baptize": {
+        const village = state.cities.get(patch.city);
+        if (!state.infectedAt || !((village == null ? void 0 : village.peaceful) || (village == null ? void 0 : village.completed)))
+          return fail("\u53EA\u6709\u6B63\u5E38\u6751\u5E84\u7684\u796D\u575B\u53EF\u4EE5\u6D17\u793C");
+        state.infectedAt = null;
+        return OK;
+      }
       case "death": {
-        if (patch.inkMonster) state.infectedAt = { scene: patch.scene, x: patch.x, y: patch.y, z: patch.z };
+        if (patch.inkMonster && !state.infectedAt) state.infectedAt = { scene: patch.scene, x: patch.x, y: patch.y, z: patch.z };
         const lost = Math.floor(inv.ink * TUNING.combat.deathInkShare);
         inv.ink -= lost;
         state.drop = { scene: patch.scene, x: patch.x, y: patch.y, z: patch.z, ink: lost };
@@ -4058,8 +4156,8 @@ var Rules = (() => {
         return OK;
       }
       case "spend": {
-        const g = Math.max(0, (_h = patch.generic) != null ? _h : 0);
-        const k = Math.max(0, (_i = patch.ink) != null ? _i : 0);
+        const g = Math.max(0, (_k = patch.generic) != null ? _k : 0);
+        const k = Math.max(0, (_l = patch.ink) != null ? _l : 0);
         if (inv.generic < g) return fail("\u989C\u6599\u4E0D\u8DB3");
         if (inv.ink < k) return fail("\u58A8\u4E0D\u8DB3");
         inv.generic -= g;
@@ -4106,7 +4204,7 @@ var Rules = (() => {
         state.harvested.set(src.id, state.clock);
         inv.generic += src.amount;
         inv.ink += src.ink;
-        if (((_j = PALETTE[src.color]) == null ? void 0 : _j.paintable) && !state.unlocked.includes(src.color))
+        if (((_m = PALETTE[src.color]) == null ? void 0 : _m.paintable) && !state.unlocked.includes(src.color))
           state.unlocked.push(src.color);
         if (PAINTABLE.every((c) => state.unlocked.includes(c)))
           milestone(state.growth, "all-colors", MILESTONES.allColors);
@@ -4124,13 +4222,13 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_k = ctx.altarOf) == null ? void 0 : _k.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+        if (!((_n = ctx.altarOf) == null ? void 0 : _n.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
         const type = ALTAR_GUARDS[patch.guard];
         if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u6CA1\u6709\u8FD9\u540D\u9A7B\u5B88\u58A8\u602A");
         if (!liberation(skel, saved).unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
         const bit = 1 << patch.guard;
-        if (((_l = saved.altarGuards) != null ? _l : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        saved.altarGuards = ((_m = saved.altarGuards) != null ? _m : 0) | bit;
+        if (((_o = saved.altarGuards) != null ? _o : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        saved.altarGuards = ((_p = saved.altarGuards) != null ? _p : 0) | bit;
         if (!patch.npc) {
           inv.ink += ENEMIES[type].ink;
           state.growth.xp += XP.monster;
@@ -4144,7 +4242,7 @@ var Rules = (() => {
         if (state.growth.milestones.includes(restored)) return fail("\u8FD9\u5EA7\u57CE\u5DF2\u7ECF\u6062\u590D\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_n = ctx.altarOf) == null ? void 0 : _n.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+          if (!((_q = ctx.altarOf) == null ? void 0 : _q.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
           const progress = liberation(skel, saved);
           if (!progress.unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
           if (!progress.captured) return fail("\u5148\u51FB\u8D25\u796D\u575B\u5927\u672C\u8425\u7684\u5168\u90E8\u9A7B\u5B88\u58A8\u602A");
@@ -4158,7 +4256,7 @@ var Rules = (() => {
           const blocks = blockStates(states, skel.surfaces, skel.chunks);
           if (!blocks.every((b) => b === "colored" || b === "thriving")) return fail("\u8FD8\u6709\u8857\u533A\u6CA1\u6709\u989C\u8272");
         }
-        (_o = saved.restoredAt) != null ? _o : saved.restoredAt = state.clock;
+        (_r = saved.restoredAt) != null ? _r : saved.restoredAt = state.clock;
         saved.completed = true;
         inv.generic += TUNING.city.completeReward.generic;
         inv.ink += TUNING.city.completeReward.ink;
@@ -4179,7 +4277,7 @@ var Rules = (() => {
         if (!m) return fail("\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (defeated[patch.monster]) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         defeated[patch.monster] = 1;
-        if (!patch.npc) inv.ink += (_q = (_p = ENEMIES[m.type]) == null ? void 0 : _p.ink) != null ? _q : 0;
+        if (!patch.npc) inv.ink += (_t = (_s = ENEMIES[m.type]) == null ? void 0 : _s.ink) != null ? _t : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         release(state, patch.city, skel, states, coloredOnce, m.x, m.z, TUNING.release.monster, !patch.npc);
         return OK;
@@ -4798,8 +4896,8 @@ var Rules = (() => {
   var STATE = { kind: "state" };
   var ArenaMatch = class {
     constructor(site, where) {
-      __publicField(this, "site", site);
-      __publicField(this, "where", where);
+      this.site = site;
+      this.where = where;
       __publicField(this, "phase", "waiting");
       __publicField(this, "mode", "ffa");
       __publicField(this, "phaseEnds", 0);
@@ -5641,6 +5739,7 @@ var Rules = (() => {
   }
   var validCity = (v) => typeof v === "string" && CITY.test(v);
   function placeOf(patch) {
+    if (patch.kind === "occupyWild") return patch;
     if (patch.kind === "infectNpc" || patch.kind === "overrun") return patch.site;
     if (patch.kind === "death" && patch.inkMonster) return patch;
     const size = TUNING.world.chunkSize;
@@ -5672,6 +5771,8 @@ var Rules = (() => {
     const p = raw;
     if (!p || typeof p !== "object") return null;
     switch (p.kind) {
+      case "occupyWild":
+        return wildId(p.area) && isCoord(p.x) && isCoord(p.z) && Array.isArray(p.members) && p.members.length > 0 && p.members.length <= 64 && p.members.every(wildId) && new Set(p.members).size === p.members.length ? { kind: "occupyWild", area: p.area, x: p.x, z: p.z, members: [...p.members] } : null;
       case "restore":
       case "drain":
         return validCity(p.city) && isIndex(p.surface) ? { kind: p.kind, city: p.city, surface: p.surface } : null;
@@ -5713,7 +5814,7 @@ var Rules = (() => {
       }
       case "death": {
         const scene = validScene(p.scene);
-        return scene && isCoord(p.x) && isCoord(p.y) && isCoord(p.z) ? __spreadValues({ kind: "death", scene, x: p.x, y: p.y, z: p.z }, p.inkMonster === true ? { inkMonster: true } : {}) : null;
+        return scene && isCoord(p.x) && isCoord(p.y) && isCoord(p.z) ? __spreadValues(__spreadValues({ kind: "death", scene, x: p.x, y: p.y, z: p.z }, typeof p.inkBlow === "number" && Number.isSafeInteger(p.inkBlow) ? { inkBlow: p.inkBlow } : {}), p.inkMonster === true ? { inkMonster: true } : {}) : null;
       }
       case "recover":
         return { kind: "recover" };
@@ -5737,7 +5838,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 13;
+  var PROTOCOL = 16;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GLIDING = 2;
@@ -5752,13 +5853,13 @@ var Rules = (() => {
     const r = value;
     if (![r.sitting, r.lying, r.groundPitch, r.groundRoll, r.yaw].every(finite) || r.sitting < 0 || r.lying < 0 || r.sitting + r.lying > 1.000001 || Math.abs(r.groundPitch) > 0.6 || Math.abs(r.groundRoll) > 0.6)
       return null;
-    return {
+    return __spreadValues({
       sitting: r.sitting,
       lying: r.lying,
       groundPitch: r.groundPitch,
       groundRoll: r.groundRoll,
       yaw: r.yaw % (Math.PI * 2)
-    };
+    }, r.bench === true ? { bench: true } : {});
   }
   var ROOM_CODE = /^[A-F0-9]{6}$/;
   var WEAPON_ACTS = {
@@ -5769,6 +5870,7 @@ var Rules = (() => {
     staff: ["shot", "field"]
   };
   var SHARED_KINDS = /* @__PURE__ */ new Set([
+    "occupyWild",
     "restore",
     "paint",
     "drain",
@@ -5860,6 +5962,10 @@ var Rules = (() => {
         }, rest && !(m.f & (FLYING | GLIDING | SWIMMING | DOWNED)) ? { rest } : {});
         return h ? __spreadProps(__spreadValues({}, move), { h }) : move;
       }
+      case "inkTouch":
+        return typeof m.target === "number" && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === "boolean" ? { t: "inkTouch", target: m.target, cure: m.cure } : null;
+      case "inkReceipt":
+        return Number.isSafeInteger(m.serial) && m.serial > 0 && [m.amount, m.absorbed, m.hp].every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0) && m.hp <= 1 ? { t: "inkReceipt", serial: m.serial, amount: m.amount, absorbed: m.absorbed, hp: m.hp } : null;
       case "gesture":
         return m.g === "attack" || m.g === "skill" ? { t: "gesture", g: m.g } : null;
       case "patch": {
@@ -5895,8 +6001,8 @@ var Rules = (() => {
   var arr = (v) => [v.x, v.y, v.z];
   var ArenaHost = class {
     constructor(wilderness, clock) {
-      __publicField(this, "wilderness", wilderness);
-      __publicField(this, "clock", clock);
+      this.wilderness = wilderness;
+      this.clock = clock;
       __publicField(this, "siteCache", null);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
@@ -6789,6 +6895,10 @@ var Rules = (() => {
     if (!m) return null;
     return (_a2 = wildMonstersInChunk(w, Number(m[1]), Number(m[2]), saturation).find((x) => x.id === id)) != null ? _a2 : null;
   }
+  function occupiedMonsterById(w, id) {
+    var _a2;
+    return (_a2 = wildMonsterById(w, id, 0)) != null ? _a2 : wildMonsterById(w, id, 1);
+  }
   function chunkSaturation(w, cx, cz, progressOf) {
     const size = TUNING.world.chunkSize;
     const x = (cx + 0.5) * size;
@@ -6855,8 +6965,9 @@ var Rules = (() => {
     const size = TUNING.world.chunkSize;
     return (_a2 = wilderness.entrancesNear((Number(m[1]) + 0.5) * size, (Number(m[2]) + 0.5) * size, 0).find((x) => x.cityId === id)) != null ? _a2 : null;
   }
-  function worldPatchContext(wilderness, layoutOf, progressOf) {
+  function worldPatchContext(wilderness, layoutOf, progressOf, occupied = () => false) {
     return {
+      canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
       cityOf: layoutOf,
       altarOf: (id) => {
         const layout = layoutOf(id);
@@ -6865,10 +6976,11 @@ var Rules = (() => {
       sourceOf: (id) => sourceById(wilderness, id),
       ruinOf: (id) => ruinById(wilderness, id),
       wildMonsterOf: (id) => {
+        var _a2;
         const m = /^(-?\d+),(-?\d+):/.exec(id);
         if (!m) return null;
         const sat = chunkSaturation(wilderness, Number(m[1]), Number(m[2]), progressOf);
-        return wildMonsterById(wilderness, id, sat);
+        return (_a2 = wildMonsterById(wilderness, id, sat)) != null ? _a2 : occupied(id) ? occupiedMonsterById(wilderness, id) : null;
       },
       inkWellOf: (id) => {
         const well = inkWellById(wilderness, id);
@@ -6961,7 +7073,8 @@ var Rules = (() => {
     if (!before || before.completed !== after.completed) fix.completed = after.completed;
     if (!before || before.restoredAt !== after.restoredAt) fix.restoredAt = after.restoredAt;
     if (!before || before.peaceful !== after.peaceful) fix.peaceful = after.peaceful;
-    if (!before || ((_a2 = before.altarGuards) != null ? _a2 : 0) !== ((_b = after.altarGuards) != null ? _b : 0)) fix.altarGuards = (_c = after.altarGuards) != null ? _c : 0;
+    if (!before || ((_a2 = before.altarGuards) != null ? _a2 : 0) !== ((_b = after.altarGuards) != null ? _b : 0))
+      fix.altarGuards = (_c = after.altarGuards) != null ? _c : 0;
     return Object.keys(fix).length > 1 ? fix : void 0;
   }
 
@@ -6977,8 +7090,8 @@ var Rules = (() => {
   var TOWN_WINDOW = 60;
   var WorldHost = class _WorldHost {
     constructor(state, players = /* @__PURE__ */ new Map(), max = DEFAULT_MAX_PLAYERS) {
-      __publicField(this, "state", state);
-      __publicField(this, "max", max);
+      this.state = state;
+      this.max = max;
       __publicField(this, "members", /* @__PURE__ */ new Map());
       __publicField(this, "players");
       __publicField(this, "patchContext");
@@ -6986,6 +7099,7 @@ var Rules = (() => {
       /** Town id -> world clock when its last tide was held. */
       __publicField(this, "tidesHeld", /* @__PURE__ */ new Map());
       __publicField(this, "nextId", 1);
+      __publicField(this, "blowSerial", 0);
       /** Seconds the host has run, for ordering arrivals. */
       __publicField(this, "uptime", 0);
       /** Something worth saving changed since the last save. */
@@ -7003,7 +7117,8 @@ var Rules = (() => {
       this.patchContext = worldPatchContext(
         wilderness,
         layoutCache(wilderness),
-        (id) => savedProgress(this.state, id)
+        (id) => savedProgress(this.state, id),
+        (id) => [...this.state.wildOccupations.values()].some((a) => a.members.includes(id))
       );
       this.arena = new ArenaHost(wilderness, () => this.state.clock);
     }
@@ -7105,6 +7220,9 @@ var Rules = (() => {
         motion: null,
         motionAt: -Infinity,
         visitAt: -Infinity,
+        inkTouchAt: -Infinity,
+        blows: /* @__PURE__ */ new Map(),
+        inkReceipts: /* @__PURE__ */ new Map(),
         town: null,
         townSince: 0,
         drains: DRAIN_BURST,
@@ -7137,6 +7255,7 @@ var Rules = (() => {
       this.dirty = true;
     }
     move(id, motion, scene, town) {
+      var _a2;
       const m = this.members.get(id);
       if (!m) return;
       const inArena = this.arena.has(id);
@@ -7146,7 +7265,7 @@ var Rules = (() => {
         if (scene.kind !== "wild" || (motion.f & (FLYING | GLIDING)) !== 0 || Math.hypot(px - x, pz - z) > radius || py > this.wilderness.heightAt(px, pz) + ARENA.wall.height + 5)
           return;
       }
-      m.motion = __spreadProps(__spreadValues({}, motion), { f: motion.f & ~INFECTED | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
+      m.motion = __spreadProps(__spreadValues({}, motion), { inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~INFECTED | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
       m.motionAt = this.uptime;
       const inTown = !inArena && town !== null && this.near(motion, { kind: "complete", city: town }) ? town : null;
       if (inTown !== m.town) {
@@ -7175,21 +7294,61 @@ var Rules = (() => {
     }
     /** The true state of whatever this patch touches in the shared world. */
     truth(patch) {
-      var _a2, _b, _c, _d;
+      var _a2, _b, _c, _d, _e;
       const city = "city" in patch ? this.state.cities.get(patch.city) : void 0;
       const fix = {};
-      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_a2 = this.state.inkAreas.get(areaKey(patch.site))) != null ? _a2 : null];
-      if (patch.kind === "infectNpc" || patch.kind === "defeatInfected") fix.infectedPerson = [patch.person, (_b = this.state.infectedPeople.get(patch.person)) != null ? _b : null];
+      if (patch.kind === "occupyWild") fix.wildOccupations = [[patch.area, (_a2 = this.state.wildOccupations.get(patch.area)) != null ? _a2 : null]];
+      if (patch.kind === "hunt") fix.wildOccupations = [...this.state.wildOccupations];
+      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_b = this.state.inkAreas.get(areaKey(patch.site))) != null ? _b : null];
+      if (patch.kind === "infectNpc" || patch.kind === "defeatInfected")
+        fix.infectedPerson = [patch.person, (_c = this.state.infectedPeople.get(patch.person)) != null ? _c : null];
       if (city && "city" in patch) fix.city = cityFix(patch.city, void 0, city);
       if (patch.kind === "harvest" && this.state.harvested.has(patch.source))
         fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
-      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_c = this.state.hunted.get(patch.monster)) != null ? _c : null]];
-      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_d = this.state.cleansed.get(patch.well)) != null ? _d : null]];
+      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_d = this.state.hunted.get(patch.monster)) != null ? _d : null]];
+      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_e = this.state.cleansed.get(patch.well)) != null ? _e : null]];
       return Object.keys(fix).length ? fix : null;
+    }
+    inkTouch(id, target, cure) {
+      var _a2;
+      const a = this.members.get(id), b = this.members.get(target);
+      if (!(a == null ? void 0 : a.motion) || !(b == null ? void 0 : b.motion) || a === b || this.arena.has(id) || this.arena.has(target) || (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 || this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure || !!b.slice.infectedAt !== cure || cure && a.motion.h !== "brush") return [];
+      const dx = b.motion.p[0] - a.motion.p[0], dy = b.motion.p[1] - a.motion.p[1], dz = b.motion.p[2] - a.motion.p[2];
+      const d = Math.hypot(dx, dy, dz);
+      const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch) + dy * Math.sin(a.motion.pitch);
+      if (d > (cure ? 3.4 : 2.6) || forward < d * 0.5) return [];
+      a.inkTouchAt = this.uptime;
+      if (cure) {
+        b.slice.infectedAt = null;
+        b.blows.clear();
+        this.dirty = true;
+        return [{ to: target, m: { t: "inkStatus", kills: null } }];
+      }
+      for (const [key, blow] of b.blows)
+        if (this.uptime - blow.at > 3) b.blows.delete(key);
+      const serial = ++this.blowSerial;
+      b.blows.set(serial, { attacker: id, at: this.uptime });
+      const damage = ENEMIES[inkForm((_a2 = a.slice.infectedAt) == null ? void 0 : _a2.kills)].attack.damage;
+      for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
+      b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
+      return [{ to: target, m: { t: "inkBlow", from: a.motion.p, damage, serial } }];
+    }
+    /** Outdoor health belongs to the victim client; accept only one bounded result for a real blow. */
+    inkReceipt(id, serial, amount, absorbed, hp) {
+      const victim = this.members.get(id), receipt = victim == null ? void 0 : victim.inkReceipts.get(serial);
+      if (!victim || !receipt || this.uptime - receipt.at > 3 || ![amount, absorbed, hp].every((n) => Number.isFinite(n) && n >= 0) || hp > 1 || amount + absorbed > receipt.damage + 1e-3) return [];
+      victim.inkReceipts.delete(serial);
+      if (amount + absorbed <= 0) return [];
+      const at = [receipt.position[0], receipt.position[1] + 1.1, receipt.position[2]];
+      const viewers = /* @__PURE__ */ new Set([id, receipt.attacker, ...this.nearby(id).map((p) => p.id)]);
+      return [...viewers].filter((to) => this.members.has(to)).map((to) => ({
+        to,
+        m: { t: "inkResult", attacker: receipt.attacker, target: id, serial, amount, absorbed, hp, at }
+      }));
     }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
-      var _a2, _b, _c, _d;
+      var _a2, _b, _c, _d, _e;
       const fail2 = (reason) => ({
         ok: false,
         reason,
@@ -7198,6 +7357,9 @@ var Rules = (() => {
       });
       const m = this.members.get(id);
       if (!m) return fail2("\u4E0D\u5728\u8FD9\u4E2A\u4E16\u754C\u91CC");
+      if (patch.kind === "occupyWild" && (this.arena.has(id) || Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
+        return fail2("\u7ADE\u6280\u573A\u4E0D\u53D7\u91CE\u5916\u62BD\u8272\u5F71\u54CD");
+      if (patch.kind === "baptize") return fail2("\u8054\u673A\u65F6\u9700\u8981\u4F19\u4F34\u7528\u753B\u7B14\u6062\u590D");
       if (patch.kind === "infectNpc" || patch.kind === "overrun" || patch.kind === "defeatInfected" || patch.kind === "death" && patch.inkMonster) {
         const site = patch.kind === "death" ? patch : patch.kind === "defeatInfected" ? this.state.infectedPeople.get(patch.person) : patch.site;
         if (!site || this.arena.has(id) || !m.motion || !m.slice.player || Math.hypot(m.motion.p[0] - site.x, m.motion.p[2] - site.z) > (patch.kind === "death" ? 12 : 110))
@@ -7224,8 +7386,21 @@ var Rules = (() => {
         const last = this.tidesHeld.get(patch.city);
         if (last !== void 0 && this.state.clock - last < TIDE_GAP) return fail2("\u521A\u5B88\u4F4F\u8FC7\u4E00\u6CE2\u58A8\u6F6E");
       }
+      const firstInfection = !m.slice.infectedAt;
       const { result, cityBefore } = this.attempt(m, patch);
       if (!result.ok) return fail2(result.reason);
+      if (patch.kind === "death") {
+        const blow = patch.inkBlow && m.blows.get(patch.inkBlow);
+        m.blows.clear();
+        if (firstInfection && patch.inkMonster && blow && this.uptime - blow.at <= 3) {
+          const attacker = this.members.get(blow.attacker);
+          if (attacker == null ? void 0 : attacker.slice.infectedAt) {
+            const kills = ((_e = attacker.slice.infectedAt.kills) != null ? _e : 0) + 1;
+            attacker.slice.infectedAt = __spreadProps(__spreadValues({}, attacker.slice.infectedAt), { kills });
+            this.outbox.push({ to: attacker.id, m: { t: "inkStatus", kills } });
+          }
+        }
+      }
       if (patch.kind === "tideHeld") this.tidesHeld.set(patch.city, this.state.clock);
       this.dirty = true;
       const fix = {};
@@ -7237,7 +7412,8 @@ var Rules = (() => {
       if (patch.kind === "harvest") fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
       if (patch.kind === "hunt") fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)]];
       if (patch.kind === "cleanse") fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)]];
-      if (patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected") Object.assign(fix, this.truth(patch));
+      if (patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "occupyWild" || patch.kind === "hunt")
+        Object.assign(fix, this.truth(patch));
       return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
     }
     /** Whether this player may act in this town now (see TOWN_BUDGET); remembers it if so. */
@@ -7476,6 +7652,10 @@ var Rules = (() => {
             m.a === "join" ? host.arena.join(id) : m.a === "leave" ? host.arena.leave(id) : host.arena.vote(id, m.mode)
           )
         );
+      case "inkTouch":
+        return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure)));
+      case "inkReceipt":
+        return JSON.stringify(arena(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp)));
       case "act":
         return JSON.stringify(arena(host.arena.act(id, m)));
       case "gesture":

@@ -106,7 +106,10 @@ uniform vec4 uWarm;
 uniform float uSkySat;
 uniform float uGloom;
 uniform vec2 uInkAreas[12];
+uniform float uInkAreaStrength[12];
 uniform int uInkAreaCount;
+uniform vec4 uWildOccupations[12];
+uniform int uWildOccupationCount;
 uniform float uTime;
 ${wildernessDrainGLSL}
 
@@ -267,9 +270,12 @@ void main() {
     // a window pane carries where on the pane this is instead of its normal (ink-material.ts):
     // its normal is found from the lie of the surface
     bool pane = s.b > 7.0;
+    bool boat = s.b < -6.0;
+    vec2 boatAt = vec2(0.0);
+    if (boat) boatAt = vec2(tan(s.b + 8.0), s.a);
     vec2 paneAt = vec2(s.b - 8.0, fract(s.a));
     float room = floor(s.a);
-    if (pane) {
+    if (pane || boat) {
       vec3 flat_ = normalize(cross(dFdx(vpos), dFdy(vpos)));
       s.ba = (flat_.z < 0.0 ? -flat_ : flat_).xy;
     }
@@ -327,6 +333,7 @@ void main() {
     vec2 bp = an.y > max(an.x, an.z) ? wpos.xz : (an.x > an.z ? wpos.zy : wpos.xy);
     // A continuous oblique projection keeps brush marks intact across rounded boughs.
     if (crown) bp = vec2(wpos.x + 0.51 * wpos.z, wpos.y - 0.63 * wpos.z);
+    if (boat) bp = boatAt;
     float near = (ground || grassBlade || crown) ? 1.0 : smoothstep(1.5, 3.0, d);
     float big = fbm(bp * 0.18);
     float leaf = fbm(bp * 1.3 + 7.0);
@@ -340,7 +347,7 @@ void main() {
     bool roof = built && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
     bool wall = built && (pigment < ${PAINTABLE_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
     bool paving = built && pigment == ${color('stone')} && wn.y > 0.8;
-    bool deck = built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && wn.y > 0.75;
+    bool deck = built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && (boat || wn.y > 0.75);
     bool joinery = built && pigment == ${color('brown')} && an.y < 0.7;
     bool boulder = built && pigment == ${color('rock')};
     int tile = 0;
@@ -357,6 +364,7 @@ void main() {
     else if (joinery) { tile = ${surfaceLayer('timber')}; tileAt = vec2(across, -wpos.y) / 2.4; }
     else if (boulder) { tile = ${surfaceLayer('stone')}; tileAt = bp / 2.8; }
     else tileOn = 0.0;
+    if (boat) tileAt = boatAt / 2.4;
     float laid = tileOf(tile, tileAt) * tileOn;
     float brush = fish ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 2.7);
     // the page here (see drainedOf): hatching and paper lie on the surfaces, like the brush
@@ -400,7 +408,7 @@ void main() {
       base = mix(base, paletteColor(${color('limewash')}.0), 0.12);
     }
     // Bark in long broken strokes up the trunk, cooler and a little mossy in the furrows
-    if (!figure && pigment == ${color('bark')} && an.y < 0.7) {
+    if (!boat && !figure && pigment == ${color('bark')} && an.y < 0.7) {
       float furrow = vnoise(vec2(across * 9.0, wpos.y * 0.9)) * 0.65 + vnoise(vec2(across * 23.0, wpos.y * 2.1)) * 0.35;
       base *= 1.0 + (furrow - 0.5) * 0.4 * near;
       base = mix(base, base * vec3(0.82, 0.98, 0.86), smoothstep(0.55, 0.3, furrow) * 0.6 * near);
@@ -584,7 +592,7 @@ void main() {
     float lit = (grassBlade || ground) ? smoothstep(-0.12, 0.38, turned) : smoothstep(0.0, 0.15, turned);
     // (a person's shade keeps a slightly softer edge: the shadow of an arm across a chest is
     // only a few of the shadow map's steps wide, and a hard edge would show them)
-    if (figure) lit = smoothstep(-0.12, 0.36, turned);
+    if (figure || boat) lit = smoothstep(-0.12, 0.36, turned);
     if (figure && skinPigment) lit = smoothstep(-0.3, 0.5, turned);
     if (nearSkin) {
       // Broad fill preserves the palm and knuckle volume when the world shadow
@@ -752,14 +760,25 @@ void main() {
     }
 
 ${waterGLSL}
+    if (!figure && !fish && pigment != ${color('ink')} && uWildOccupationCount > 0) {
+      float occupation = 0.0;
+      for (int i = 0; i < 12; i++) {
+        if (i >= uWildOccupationCount) break;
+        vec4 a = uWildOccupations[i];
+        float edge = length(wpos.xz - a.xy) + (vnoise(wpos.xz * 0.27) - 0.5) * min(3.0, a.z * 0.12);
+        occupation = max(occupation, (1.0 - smoothstep(a.z * 0.78, a.z, edge)) * a.w);
+      }
+      col = mix(col, greyOf(col) * vec3(0.88, 0.88, 0.92), occupation);
+    }
     if (!figure && !fish && pigment != ${color('ink')} && uInkAreaCount > 0) {
-      float nearest = 1e6;
+      float ink = 0.0;
+      float fringe = (vnoise(wpos.xz*0.27)-0.5)*3.0;
       for (int i=0;i<12;i++) {
         if (i>=uInkAreaCount) break;
-        nearest=min(nearest,length(wpos.xz-uInkAreas[i]));
+        float strength = uInkAreaStrength[i];
+        float edge = length(wpos.xz-uInkAreas[i])+fringe+(1.0-strength)*${INFECTION_RADIUS}.0;
+        ink=max(ink,strength*(1.0-smoothstep(${INFECTION_RADIUS-5}.0,${INFECTION_RADIUS+3}.0,edge)));
       }
-      float edge=nearest+(vnoise(wpos.xz*0.27)-0.5)*3.0;
-      float ink=1.0-smoothstep(${INFECTION_RADIUS-5}.0,${INFECTION_RADIUS+3}.0,edge);
       col=mix(col,greyOf(col)*vec3(0.58,0.56,0.70),ink*0.93);
     }
     // aerial perspective: far things melt into blue-white haze

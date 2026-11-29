@@ -65,6 +65,9 @@ export interface Interactable extends InteractionAction {
 }
 
 export interface PlayerApi {
+  /** A piloted boat advances the hull and carries the player each simulation step. */
+  pilotBoat?: (dt: number) => { yaw: number; roll: number; standing?: boolean };
+  rowing?: import('@/systems/figures/rowing').RowingStroke;
   readonly eye: THREE.Vector3;
   readonly forward: THREE.Vector3;
   readonly position: THREE.Vector3;
@@ -198,7 +201,7 @@ export interface CombatApi {
   damagePlayer(
     amount: number,
     from?: THREE.Vector3,
-    opts?: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean },
+    opts?: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number },
   ): void;
   addTargets(source: TargetSource): () => void;
   /** A hitscan shot: hits the nearest target unless a wall is closer. */
@@ -262,6 +265,7 @@ export interface ArenaApi {
 
 /** This client's part in a server world. */
 export interface NetApi {
+  touchInkPeer(cure: boolean, range: number): boolean;
   avoidPlayers(body: Body, dt: number): void;
   readonly me?: number;
   /** Visible, living peers who can attract nearby NPCs' attention. */

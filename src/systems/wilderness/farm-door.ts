@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { color } from '@/content/palette';
+import { TUNING } from '@/content/tuning';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
@@ -92,14 +93,15 @@ export function mountFarmDoor(
       // Open away from the player. Close only when the threshold and swing are clear.
       const along = (p.x - pivot.x) * door.front;
       const into = (door.z - p.z) * door.front;
-      const half = 0.35;
+      const half = TUNING.player.halfWidth;
       const travel = swing ? swing * into : Math.abs(into);
-      if (
-        along > -half &&
-        along < WIDTH + half &&
-        (swing ? travel > -half && travel < WIDTH + half : travel < half)
-      )
-        return;
+      if (swing) {
+        // In hinge coordinates the swept leaf is a quarter disc. Test the nearest
+        // corner of the player's footprint, including clearance for leaf thickness.
+        if (along + half > -HALF_DEPTH && travel + half > -HALF_DEPTH &&
+          Math.hypot(Math.max(0, along - half), Math.max(0, travel - half)) <
+            Math.hypot(WIDTH, HALF_DEPTH)) return;
+      } else if (along > -half && along < WIDTH + half && travel < half) return;
       set(swing ? 0 : into > 0 ? -1 : 1);
     },
   });

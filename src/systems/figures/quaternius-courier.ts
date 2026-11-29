@@ -14,6 +14,7 @@ import { buildProps } from './player-props';
 import { posePlayer, type PlayerPose } from './player-pose';
 import { alignGrips, heldIn } from './player-hold';
 import type { Rig } from './player-rig';
+import { SoleSupport } from './sole-support';
 import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
 
 const FIXED: Record<string, ColorKey> = {
@@ -156,6 +157,8 @@ export function courierRig(model: THREE.Object3D): Rig {
 
 /** Rest-world orientations retain the author's bone axes while game poses use down-facing limbs. */
 export class CourierActor {
+  private readonly soles: SoleSupport;
+  private groundLift = 0;
   readonly model: THREE.Object3D;
   readonly rig: Rig;
   private readonly joints: {
@@ -197,16 +200,13 @@ export class CourierActor {
 
   constructor(source: THREE.Object3D, material: THREE.ShaderMaterial) {
     this.model = clone(source);
+    this.soles = new SoleSupport(this.model);
     this.brushSocket = this.model.getObjectByName('grip_r');
     this.rig = courierRig(this.model);
     this.material = material.clone();
     // Keep the live world uniforms shared; only the per-character ink threshold is private.
-    this.material.uniforms = { ...material.uniforms, uCourierInkTo: { value: -1e6 } };
+    this.material.uniforms = { ...material.uniforms };
     enableCharacterPaint(this.material);
-    this.material.vertexShader = `uniform float uCourierInkTo;\n${material.vertexShader}`.replace(
-      'float idx = aColor;',
-      `float idx = world.y < uCourierInkTo ? ${color('ink')}.0 : aColor;`,
-    );
     for (const [key, name] of Object.entries(MAP)) {
       const bone = this.model.getObjectByName(name)!;
       this.joints.push({
@@ -319,6 +319,8 @@ export class CourierActor {
   }
 
   pose(look: Look, pose: PlayerPose): void {
+    this.model.position.y -= this.groundLift;
+    this.groundLift = 0;
     const dt = pose.t - this.lastT;
     const continuous =
       !pose.rest &&
@@ -329,7 +331,7 @@ export class CourierActor {
       this.model.visible &&
       this.lastAt.distanceToSquared(this.position.set(pose.x, pose.y, pose.z)) < 4;
     const held = heldIn(pose);
-    const grip = held ? 1 : (pose.flight?.blend ?? 0);
+    const grip = held || pose.rowing ? 1 : (pose.flight?.blend ?? 0);
     this.fingerGrip = continuous ? THREE.MathUtils.lerp(this.fingerGrip, grip, 1 - Math.exp(-25 * dt)) : grip;
     // Save the displayed hand before computing the new target; new tools rise from that hand.
     const previousGrip = continuous ? this.rig.palmR.getWorldPosition(new THREE.Vector3()) : null;
@@ -401,6 +403,12 @@ export class CourierActor {
       THREE.MathUtils.lerp(relaxed, 1, this.fingerGrip),
       THREE.MathUtils.lerp(relaxed, 1, held ? (this.rig.props[held].off ? this.fingerGrip : 0) : grip),
     );
+    if (!pose.air && !pose.glide && !pose.swim && !pose.rest && !pose.flight?.blend && pose.dying < 0) {
+      this.groundLift = this.soles.lift(pose.y, pose.ground);
+      this.model.position.y += this.groundLift;
+      this.rig.root.position.y += this.groundLift;
+      this.rig.root.updateMatrixWorld(true);
+    }
     // Breathing scales the torso non-uniformly. Anchor the carried shaft to the
     // final skinned socket after blending and scaling the arms.
     if (held === 'brush' && this.brushSocket) {
@@ -418,7 +426,7 @@ export class CourierActor {
       }
       brush.updateMatrixWorld(true);
     }
-    this.material.uniforms.uCourierInkTo!.value =
+    this.material.uniforms.uInfectionHeight!.value =
       pose.dying >= 0 ? pose.y + Math.min(1, pose.dying / 0.6) * 1.9 : -1e6;
   }
 

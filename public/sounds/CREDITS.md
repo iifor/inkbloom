@@ -1,5 +1,10 @@
 # Sound credits
 
+The three swimming strokes and the water-entry effect in `swimming/` are excerpts from
+craigsmith's [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/),
+released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The excerpts were filtered, levelled, faded and encoded as mono Ogg Vorbis.
+
 The recordings listed in the table below are public domain (CC0 1.0): free to use, change and ship, with no
 attribution required. We credit the authors anyway, with thanks. Downloaded 2026-11-16.
 
@@ -36,6 +41,8 @@ All four excerpts use tail/head crossfades, conservative gain adjustment, and 48
 ## Generated NPC dialogue
 
 voices/*.mp3: generated with Microsoft Azure Speech on 2026-11-25 using XiaoxiaoNeural, YunxiNeural, XiaoyiNeural and YunjianNeural (48 clips). These generated files are separate from the CC0 recordings above. Source lines and styles: scripts/generate-npc-voices.mjs. Credentials are supplied only through environment variables at generation time.
+
+`voices/0-alarm.mp3` through `voices/3-alarm.mp3`: four additional Azure Speech clips generated on 2026-11-29. Each says “墨怪入侵了！”, using the same four voices with fearful/angry delivery. Generate only these clips with `node scripts/generate-npc-voices.mjs --only=alarm`; the voice catalogue is `src/content/npc-voices.json`.
 
 ## User supplied generated music
 

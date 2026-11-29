@@ -6,6 +6,7 @@
 // ends on the server's values.
 import type { CitySave, WorldState } from '../state';
 import type { InkSite, InfectedPerson } from '../infection';
+import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
 
 /** Index -> value pairs. */
 type Pairs = [number, number][];
@@ -24,6 +25,7 @@ export interface CityFix {
 }
 
 export interface Fix {
+  readonly wildOccupations?: [string, WildOccupation | null][];
   readonly infectedPerson?: [string, InfectedPerson | null];
   readonly inkArea?: [string, InkSite | null];
   readonly city?: CityFix;
@@ -56,7 +58,8 @@ export function cityFix(id: string, before: CitySave | undefined, after: CitySav
   if (!before || before.completed !== after.completed) fix.completed = after.completed;
   if (!before || before.restoredAt !== after.restoredAt) fix.restoredAt = after.restoredAt;
   if (!before || before.peaceful !== after.peaceful) fix.peaceful = after.peaceful;
-  if (!before || (before.altarGuards ?? 0) !== (after.altarGuards ?? 0)) fix.altarGuards = after.altarGuards ?? 0;
+  if (!before || (before.altarGuards ?? 0) !== (after.altarGuards ?? 0))
+    fix.altarGuards = after.altarGuards ?? 0;
   return Object.keys(fix).length > 1 ? (fix as unknown as CityFix) : undefined;
 }
 
@@ -75,9 +78,18 @@ export interface Changed {
 export function applyFix(state: WorldState, fix: Fix | null | undefined): Changed {
   const changed: Changed = { city: null, surfaces: [], stains: [], defeated: [] };
   if (!fix) return changed;
-  for (const [map, entry] of [[state.infectedPeople, fix.infectedPerson], [state.inkAreas, fix.inkArea]] as const) {
+  for (const [id, area] of fix.wildOccupations ?? []) {
+    if (!wildId(id)) continue;
+    if (area === null) state.wildOccupations.delete(id);
+    else if (validOccupation(area)) state.wildOccupations.set(id, { ...area, members: [...area.members] });
+  }
+  for (const [map, entry] of [
+    [state.infectedPeople, fix.infectedPerson],
+    [state.inkAreas, fix.inkArea],
+  ] as const) {
     if (!entry) continue;
-    if (entry[1]) map.set(entry[0], entry[1]); else map.delete(entry[0]);
+    if (entry[1]) map.set(entry[0], entry[1]);
+    else map.delete(entry[0]);
   }
   const c = fix.city;
   const saved = c ? state.cities.get(c.id) : undefined;
@@ -119,7 +131,8 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
     )
       saved.restoredAt = c.restoredAt;
     if (typeof c.peaceful === 'boolean') saved.peaceful = c.peaceful;
-    if (Number.isInteger(c.altarGuards) && c.altarGuards! >= 0 && c.altarGuards! <= 7) saved.altarGuards = c.altarGuards;
+    if (Number.isInteger(c.altarGuards) && c.altarGuards! >= 0 && c.altarGuards! <= 7)
+      saved.altarGuards = c.altarGuards;
   }
   for (const [k, t] of fix.harvested ?? [])
     if (typeof k === 'string' && Number.isFinite(t)) state.harvested.set(k, t);

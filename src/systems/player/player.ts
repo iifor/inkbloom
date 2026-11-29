@@ -1,5 +1,8 @@
 // First-person body and camera. Movement abilities (glide, grapple, mount) will be added as
 // separate modules that adjust velocity here, not as branches inside this file.
+import { localInk } from '@/systems/figures/ink-transition';
+import { ENEMIES } from '@/content/enemies';
+import { inkForm } from '@/world/infection';
 import * as THREE from 'three';
 import { BIOMES } from '@/content/biomes';
 import { defaultLook, type Look } from '@/content/characters';
@@ -40,6 +43,8 @@ const REST_SECONDS = { sitting: 0.8, lying: 1.05, standing: 0.52 } as const;
 export class PlayerSystem implements System, PlayerApi {
   readonly id = 'player';
   readonly body: Body;
+  pilotBoat?: PlayerApi['pilotBoat'];
+  rowing?: PlayerApi['rowing'];
   readonly eye = new THREE.Vector3();
   readonly forward = new THREE.Vector3(0, 0, -1);
   yaw = 0;
@@ -52,11 +57,12 @@ export class PlayerSystem implements System, PlayerApi {
   gliding = false;
   waterMode: PlayerApi['waterMode'] = 'dry';
   resting: PlayerApi['resting'] = null;
-  private readonly restPose = { sitting: 0, lying: 0, groundPitch: 0, groundRoll: 0 };
+  private readonly restPose = { sitting: 0, lying: 0, groundPitch: 0, groundRoll: 0, bench: false };
   private readonly restFrame = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly restEyeOffset = new THREE.Vector3();
   private readonly flightEyeOffset = new THREE.Vector3();
   private restYaw = 0;
+  private restAisle?: THREE.Vector3;
   private restTilt = 0;
   private restRoll = 0;
   private restTransition = { time: 1, sitting: 0, lying: 0, tilt: 0, roll: 0, phase: 0 };
@@ -181,6 +187,10 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   teleport(pos: THREE.Vector3, yaw = this.yaw): void {
+    this.restAisle = undefined;
+    this.restPose.bench = false;
+    this.rowing = undefined;
+    this.pilotBoat = undefined;
     this.body.pos.copy(pos);
     this.body.vel.set(0, 0, 0);
     this.body.onGround = false;
@@ -208,6 +218,38 @@ export class PlayerSystem implements System, PlayerApi {
     this.yaw = yaw;
     this.pitch = 0;
     this.syncCamera();
+  }
+
+  private restOnFurniture(posture: 'lying' | 'sitting'): boolean {
+    if (this.resting || this.ctx.combat.infected) return false;
+    const { x, y, z } = this.position;
+    const physics = this.ctx.scenes.active.physics;
+    const seated = posture === 'sitting';
+    const rx = seated ? 0.1 : 0.85, rz = seated ? 0.95 : 0.2;
+    const furniture = physics.query({ x: x - rx, y: y - 0.05, z: z - rz },
+      { x: x + rx, y: y + 0.65, z: z + rz });
+    for (const item of furniture) {
+      const yaw = seated ? item.data.benchYaw : item.data.bedYaw;
+      if (yaw === undefined || Math.abs(item.max.y - y) > 0.65) continue;
+      let cx = (item.min.x + item.max.x) / 2;
+      const cz = (item.min.z + item.max.z) / 2;
+      if (seated) {
+        if ((cz - z) * Math.cos(yaw) < this.body.halfW + (item.max.z - cz)) continue;
+        cx = THREE.MathUtils.clamp(x, item.min.x + this.body.halfW, item.max.x - this.body.halfW);
+      } else if (Math.abs(z - cz) > 0.85 || Math.abs(x - cx) < this.body.halfW + 0.49) continue;
+      const direction = new THREE.Vector3(cx - x, 0, cz - z);
+      const distance = direction.length();
+      if (physics.raycast({ x, y: item.max.y + 0.25, z }, direction.normalize(), distance)) continue;
+      this.restAisle = this.position.clone();
+      this.position.set(cx, item.max.y, cz);
+      this.body.vel.set(0, 0, 0);
+      this.yaw = yaw;
+      this.restPose.bench = seated;
+      this.setRest(posture);
+      this.restPose.groundPitch = this.restPose.groundRoll = 0;
+      return true;
+    }
+    return false;
   }
 
   private canRest(posture: 'sitting' | 'lying'): boolean {
@@ -251,6 +293,11 @@ export class PlayerSystem implements System, PlayerApi {
       }
       this.pitch = REST_VIEW[next].pitch;
     } else {
+      if (this.restAisle) {
+        this.position.copy(this.restAisle);
+        this.restAisle = undefined;
+        this.restPose.bench = false;
+      }
       this.pitch = this.beforeRestPitch;
     }
     this.restTilt = viewPitch - this.pitch;
@@ -290,14 +337,14 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   private drawRestBody(dt: number): void {
-    if ((!this.resting && !this.gettingUp) || !this.ctx.combat.alive || this.ctx.combat.infected) {
+    if ((!this.resting && !this.gettingUp && !this.pilotBoat) || !this.ctx.combat.alive || this.ctx.combat.infected) {
       this.restBody?.hide();
       return;
     }
     const { scene } = this.ctx.renderer;
     if (!scene) return;
     this.restBody ??= new RestBody(scene);
-    this.restBody.draw(dt, this.look, this.position, this.restYaw, this.restPose);
+    this.restBody.draw(dt, this.look, this.position, this.restYaw, this.restPose, this.pilotBoat ? this.rowing : undefined);
   }
 
   update(dt: number): void {
@@ -314,6 +361,28 @@ export class PlayerSystem implements System, PlayerApi {
       this.yaw = this.restYaw + THREE.MathUtils.clamp(this.yaw - this.restYaw, -yawLimit, yawLimit);
       this.pitch = THREE.MathUtils.clamp(this.pitch + look.pitch, view.minPitch, view.maxPitch);
     } else this.pitch = THREE.MathUtils.clamp(this.pitch + look.pitch, -1.5, 1.5);
+    if (this.pilotBoat && this.ctx.combat.alive && !this.ctx.combat.infected && !this.ctx.arena?.inside) {
+      const seat = this.pilotBoat(dt);
+      const delta = this.yaw - seat.yaw;
+      this.yaw = seat.yaw + THREE.MathUtils.clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -Math.PI / 2, Math.PI / 2);
+      this.restYaw = seat.yaw;
+      this.restPose.groundPitch = 0;
+      this.restPose.groundRoll = seat.roll;
+      this.restPose.sitting = seat.standing ? 0 : 1;
+      if (seat.standing) this.restBody?.hide();
+      else this.drawRestBody(dt);
+      this.body.vel.set(0, 0, 0);
+      this.body.onGround = false;
+      this.waterMode = 'dry';
+      this.bobAmt = 0;
+      this.syncCamera();
+      return;
+    }
+    if (this.pilotBoat) {
+      this.pilotBoat = undefined;
+      this.restPose.sitting = 0;
+      this.restBody?.hide();
+    }
     if (!this.ctx.combat.alive || this.ctx.combat.infected) this.flying = false;
     else if (input.pressed('debugFly')) {
       if (this.ctx.arena?.inside)
@@ -361,13 +430,18 @@ export class PlayerSystem implements System, PlayerApi {
         !input.held('right');
       if (!canStay) this.setRest(null);
       if (requested) {
-        if (canStay && this.speed < 0.25 && this.canRest(requested)) this.setRest(requested);
-        else this.ctx.events.emit('toast', { text: '停下来，在干燥开阔的草地上休息' });
+        const settled = canStay && this.speed < 0.25;
+          const onFurniture = settled && ((this.restAisle && this.resting === requested) || this.restOnFurniture(requested));
+          if (onFurniture || (settled && this.canRest(requested))) this.setRest(requested);
+          else this.ctx.events.emit('toast', { text: '停下后可在草地休息、在长凳前坐下，或在床边躺下' });
       }
     }
     this.updateRestView(dt);
     this.swimBlend = THREE.MathUtils.damp(this.swimBlend, swim ? 1 : 0, 8, dt);
     this.body.height = P.height - this.swimBlend * 0.65;
+    const form = this.ctx.state.infectedAt;
+    const width = form ? Math.max(P.halfWidth, ENEMIES[inkForm(form.kills ?? 0)].halfWidth) : P.halfWidth;
+    if (width !== this.body.halfW) this.ctx.scenes.active.physics.resizeFootprint(this.body, width);
     this.body.groundStep = 0;
     if (this.flying) {
       this.gliding = false;
@@ -606,16 +680,20 @@ export class PlayerSystem implements System, PlayerApi {
       'YXZ',
     );
     this.forward.set(0, 0, -1).applyQuaternion(cam.quaternion);
-    if (this.ctx.combat.infected && this.ctx.combat.alive) {
+    const pullback = localInk.get(this.ctx)?.camera ?? Number(!!this.ctx.combat.infected);
+    if (pullback > 0) {
       const back = this.flightEyeOffset.copy(this.forward).negate();
-      const hit = this.ctx.scenes.active.physics.raycast(cam.position,back,3.2);
-      cam.position.addScaledVector(back,Math.max(0,(hit?.dist ?? 3.2)-0.12));
-      cam.position.y=Math.max(cam.position.y,(this.ctx.scenes.active.physics.ground?.(cam.position.x,cam.position.z) ?? -Infinity)+0.2);
+      const halfHeight = cam.near * Math.tan(THREE.MathUtils.degToRad(cam.getEffectiveFOV()) / 2);
+      const clearance = Math.hypot(cam.near, halfHeight, halfHeight * cam.aspect) + 0.035;
+      const travel = this.ctx.scenes.active.physics.cameraTravel(cam.position, back, 3.08 * pullback, clearance);
+      cam.position.addScaledVector(back, travel);
     }
     cam.updateMatrixWorld();
   }
 
   /** Use the chosen character for the first-person body and hands. */
+  get currentLook(): Look { return this.look; }
+
   setLook(look: Look): void {
     this.look = look;
     this.arms.setLook(look);
@@ -633,7 +711,7 @@ export class PlayerSystem implements System, PlayerApi {
       dt,
       this,
       held,
-      this.ctx.combat.alive && !this.ctx.combat.infected && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
+      this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
       brace,
     );
   }

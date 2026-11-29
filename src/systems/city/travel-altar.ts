@@ -19,6 +19,7 @@ export class TravelAltar {
   private charge = 0;
   private time = 0;
   private repair = 0;
+  private baptism = 0;
   private readonly corruption = new THREE.Group();
   private readonly sealColors: Float32Array;
   private occupied = false;
@@ -149,7 +150,26 @@ export class TravelAltar {
       const saved = ctx.state.cities.get(layout.id);
       return saved ? liberation(layout, saved) : null;
     };
+    const offersBaptism = () => !ctx.net && ctx.combat.infected === true && recovered();
+    const canBaptize = () => offersBaptism() && ctx.combat.alive && ctx.player.grounded &&
+      !ctx.player.flying && !ctx.player.gliding && !ctx.player.resting && !ctx.player.gettingUp &&
+      ctx.player.waterMode !== 'swimming';
     this.release.push(
+      ctx.interactions.add({
+        scene: `city:${layout.id}`,
+        pos: new THREE.Vector3(at.x, at.y + 0.21, at.z),
+        radius: ALTAR_RADIUS,
+        holdSeconds: 3,
+        label: () => offersBaptism()
+          ? `长按 E 洗礼${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}`
+          : null,
+        canHold: canBaptize,
+        onHold: (value) => { this.baptism = value; },
+        activate: () => {
+          if (canBaptize() && ctx.apply({ kind: 'baptize', city: layout.id }).ok)
+            ctx.events.emit('toast', { text: '洗礼完成，你恢复了人形' });
+        },
+      }),
       ctx.interactions.add({
         scene: `city:${layout.id}`,
         pos: new THREE.Vector3(at.x, at.y + 0.21, at.z),
@@ -158,6 +178,7 @@ export class TravelAltar {
           return recovered() ? (action.holdSeconds ?? 2) : ALTAR_REPAIR_SECONDS;
         },
         label: () => {
+          if (offersBaptism()) return null;
           if (recovered()) return action.label() ?? '传送祭坛 · 尚未发现其他可用祭坛或墨迹标记';
           const p = progress();
           if (!p?.unlocked)
@@ -217,7 +238,7 @@ export class TravelAltar {
     this.corruption.visible = occupied && !liberation(this.layout, saved!).captured;
     this.corruption.rotation.y = this.time * 0.18;
     this.corruption.position.y = Math.sin(this.time * 2) * 0.08;
-    const charge = Math.max(this.charge, this.repair);
+    const charge = Math.max(this.charge, this.repair, this.baptism);
     this.motes.visible = charge > 0;
     this.motes.rotation.y = this.time * (0.6 + charge * 1.8);
     this.motes.position.y = 0.3 + charge * 1.2;

@@ -4,6 +4,12 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
+  'ink:attack': { readonly at: Point3; readonly yaw: number; readonly color: number; readonly size: number; readonly stage: 'windup' | 'swing'; readonly remote?: boolean };
+  /** Confirmed local NPC damage, never inferred from sending a multiplayer attack request. */
+  'ink:impact': { readonly at: Point3; readonly result: 'hit' | 'blocked' | 'down'; readonly remote?: boolean };
+  'npc:skill': { readonly at: Point3; readonly kind: 'arrow' | 'magic' | 'heal' | 'block' | 'impact' | 'food' | 'armour' };
+  'villager:healed': { readonly id: number; readonly anchor: Point3; readonly hp: number };
+  'npc:alarm': { readonly at: Point3; readonly voice: number; readonly radius: number; readonly stage: 'attack' | 'altar' };
   'travel:charge': { readonly from: string; readonly progress: number };
   /** A change to the save. `remote`: another player's (or the server's correction), in a
    * server world: the world shows it, but it is not this player's doing (no sound, splash or
@@ -34,6 +40,7 @@ export interface GameEvents {
    * key when switching weapons. */
   equip: { readonly key: string };
   blast: { readonly at: Point3; readonly radius: number };
+  'villager:hit': { readonly id: number; readonly anchor: Point3; readonly amount: number; readonly hp: number };
   'monster:hit': {
     readonly at: Point3;
     readonly id: number;
@@ -71,6 +78,7 @@ export interface GameEvents {
   'player:land': { readonly impact: number; readonly water?: boolean };
   /** A swimming stroke kicked: the hands shot forward through the water (where they broke it). */
   'player:stroke': { readonly hands: readonly Point3[]; readonly power: number };
+  'boat:oar-entry': { readonly at: Point3; readonly power: number };
   'player:died': { readonly lostInk: number };
   /** In the arena, the server says another player was hit (by anyone): `hp` is what they have
    * left, 0..1; `anchor` follows them each frame. */

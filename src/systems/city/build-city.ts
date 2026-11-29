@@ -13,6 +13,7 @@ import { appendTree, treeMatrix, treePalette } from '../wilderness/tree-geometry
 import { buildCountryHouse } from './country-house';
 import { buildBoundary } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
+import { vegetablePlot } from '@/world/city/features';
 
 /** Where buildCity puts colliders: a PhysicsWorld, or a recorder in the city worker. */
 export interface ColliderSink {
@@ -311,8 +312,10 @@ function buildHouse(
   const far = new GeometryBuilder();
   buildCountryHouse(far, house, () => {}, false);
   const all = (c: number) => ({ px: c, nx: c, pz: c, nz: c, py: c });
-  for (const k of [h, far])
-    k.box({ x: -hw - inset, y: down, z: -hd - inset }, { x: hw + inset, y: 0.03, z: hd + inset }, all(stone));
+  const plinthMin = { x: -hw - inset, y: down, z: -hd - inset };
+  const plinthMax = { x: hw + inset, y: 0.03, z: hd + inset };
+  for (const k of [h, far]) k.box(plinthMin, plinthMax, all(stone));
+  boxes.push({ min: plinthMin, max: plinthMax, data: { tag: 'walk-surface' } });
   // steps down from the door to the street
   const rise = b.base - b.step;
   const flights = rise > 0.35 ? Math.ceil(rise / 0.3) : 0;
@@ -324,6 +327,18 @@ function buildHouse(
     boxes.push({ min, max, data: { tag: 'walk-surface' } });
   }
   if (b.garden > 0) fenceGarden(h, b, boxes);
+  const plot = vegetablePlot(b);
+  if (plot) {
+    for (const row of [-0.22, 0.22]) for (const dz of [-0.55, 0, 0.55]) {
+      const x = plot.x + row, z = plot.z + dz;
+      const y = groundAt(city, b.x + Math.cos(b.angle)*x + Math.sin(b.angle)*z,
+        b.z - Math.sin(b.angle)*x + Math.cos(b.angle)*z) - b.base;
+      h.box({ x: x-0.17, y: y-0.16, z: z-0.28 }, { x: x+0.17, y: y+0.06, z: z+0.28 },
+        { py: color('brown'), px: color('brown'), nx: color('brown'), pz: color('brown'), nz: color('brown') });
+      h.box({ x: x-0.12, y: y+0.06, z: z-0.11 }, { x: x+0.12, y: y+0.2, z: z+0.11 },
+        { py: color('green'), px: color('forest'), nx: color('green'), pz: color('green'), nz: color('forest') });
+    }
+  }
   const turn = new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z);
   g.append(h, turn);
   shell.append(far, turn);

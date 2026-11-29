@@ -6,6 +6,8 @@
 // they change, block progress when it moves, what the tool in hand is doing when that changes
 // (or while aiming it at something), health when hurt, a title card on arriving somewhere.
 // Lessons (toast `once`) show the first time only.
+import { inkForm } from '@/world/infection';
+import { ENEMIES } from '@/content/enemies';
 import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import type { GameContext, System } from '@/game/types';
@@ -163,6 +165,12 @@ export class Hud implements System {
           killed ? 260 : 150,
         ),
       ),
+      ctx.events.on('ink:impact', ({ result, remote }) => {
+        if (remote) return;
+        const cross = root.querySelector<HTMLElement>('.hud-cross')!;
+        cross.classList.remove('hit', 'kill', 'blocked');
+        this.flash(cross, result === 'down' ? 'kill' : result === 'blocked' ? 'blocked' : 'hit', result === 'down' ? 260 : 170);
+      }),
     );
   }
 
@@ -308,7 +316,7 @@ export class Hud implements System {
       this.lastTool = this.belt.index;
     }
     this.shown('slots', this.el.slots, !this.ctx.combat.infected && (recall || t < this.slotsUntil));
-    const hud = this.ctx.combat.infected ? {lines:['墨怪 · 左键扑击'],progress:null,swatch:null} : this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
+    const hud = this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(this.ctx.state.infectedAt?.kills)].name + ' · 左键扑击'],progress:null,swatch:null} : this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
     // the tool's own line (mode and pigment, weapon and ammo) is news when it changes; the rest
     // (what the brush is aimed at, a skill cooling down) shows for as long as it is there
     const [own = '', ...rest] = hud?.lines ?? [];

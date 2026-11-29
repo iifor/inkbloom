@@ -1,5 +1,6 @@
 // Tools replace fixed classes: the player carries a belt of tools and switches freely.
 // To add a tool (weapon, glider, marker...), implement Tool and add it to the belt in the mode.
+import { localInk } from '@/systems/figures/ink-transition';
 import type { GameContext, System } from '@/game/types';
 import type { HeldItem } from '@/world/net/protocol';
 import type { Vec3Like } from '@/engine/physics/world';
@@ -76,10 +77,10 @@ export class ToolBelt implements System {
   update(dt: number): void {
     const { player } = this.ctx;
     const stowed =
-      this.ctx.combat.infected ||
+      this.ctx.combat.infected || localInk.get(this.ctx)?.changing ||
       player.waterMode === 'swimming' ||
       player.gliding ||
-      player.flying ||
+      player.flying || !!player.pilotBoat ||
       player.falling ||
       !!player.resting ||
       player.gettingUp === true;

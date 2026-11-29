@@ -53,6 +53,25 @@ describe.each(VILLAGER_MODELS)('KayKit %s resident', (key) => {
     expect(handheld.sort()).toEqual((equipment[key] ?? []).sort());
     expect(Boolean(VILLAGER_ROLES[key].profession)).toBe(handheld.length > 0);
   });
+  it('inks the resident before the silhouette collapses without staining a neighbouring resident', () => {
+    const actor = new KayKitVillager(source), neighbour = new KayKitVillager(source);
+    const inkHeight = (person: KayKitVillager) => {
+      const mesh = person.model.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh;
+      return (mesh.material as THREE.ShaderMaterial).uniforms.uInfectionHeight!.value;
+    };
+    actor.root.position.y = 25;
+    actor.showInfection(0.3);
+    expect(inkHeight(actor)).toBeCloseTo(26.15);
+    expect(actor.root.scale.y).toBe(1);
+    expect(inkHeight(neighbour)).toBeLessThan(-1e6);
+    actor.showInfection(0.8);
+    expect(actor.root.visible).toBe(true);
+    expect(actor.root.scale.y).toBeCloseTo(0.51);
+    actor.showInfection(1);
+    expect(actor.root.visible).toBe(false);
+    actor.dispose();
+    neighbour.dispose();
+  });
   it('animates independently, returns to idle after greeting and releases its instance', () => {
     const actor = new KayKitVillager(source),
       other = new KayKitVillager(source, 0.7);

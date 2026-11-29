@@ -129,6 +129,11 @@ export function wildMonsterById(w: Wilderness, id: string, saturation: number): 
   return wildMonstersInChunk(w, Number(m[1]), Number(m[2]), saturation).find((x) => x.id === id) ?? null;
 }
 
+/** An established occupation keeps its guards even if a nearby town is restored. */
+export function occupiedMonsterById(w: Wilderness, id: string): WildMonster | null {
+  return wildMonsterById(w, id, 0) ?? wildMonsterById(w, id, 1);
+}
+
 /** Saturation at a chunk's centre, from the progress of the cities around it. */
 export function chunkSaturation(
   w: Wilderness,

@@ -28,6 +28,8 @@ export function isInkAnimal(key: string): key is InkAnimalKey {
   return imported.has(key) || animalKeys.some((k) => k === key);
 }
 const templates = new Map<InkAnimalKey, GLTF>();
+const mouth = new THREE.Vector3(), pivot = new THREE.Vector3(), pitchAxis = new THREE.Vector3();
+const parentRotation = new THREE.Quaternion(), pitchCorrection = new THREE.Quaternion();
 const retryAt = new Map<InkAnimalKey, number>();
 
 export function animalTemplate(key: InkAnimalKey): GLTF | undefined {
@@ -58,6 +60,11 @@ export class InkAnimal {
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
   private lastPoseTime?: number;
+  private readonly chickHead?: THREE.Object3D;
+  private chickHeadPitch = 0;
+  private feedRig?: { neck: THREE.Object3D; head: THREE.Object3D; lip: THREE.Vector3 };
+  private readonly animatedNeck = new THREE.Quaternion();
+  private adjustedNeck = false;
   private readonly surfaces: {
     mesh: THREE.Mesh;
     original?: Float32Array;
@@ -73,6 +80,7 @@ export class InkAnimal {
     appearance?: { slots?: Readonly<Record<string, number>>; tint?: { from: number; to: number } },
   ) {
     const model = clone(gltf.scene);
+    if (key === 'cute/Chicken') this.chickHead = model.getObjectByName('Head');
     this.root.name = `ink-${key}`;
     this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
@@ -99,6 +107,21 @@ export class InkAnimal {
     model.traverse((mesh) => {
       if (!(mesh instanceof THREE.Mesh)) return;
       const slot = mesh.material.name;
+      if (countryKeys.has(key) && slot === 'Muzzle') {
+        const head = model.getObjectByName('Head'), neck = model.getObjectByName('Neck1');
+        if (head && neck) {
+          model.updateMatrixWorld(true);
+          const muzzle = new THREE.Box3().setFromObject(mesh, true);
+          // The cow also uses this pigment on the tail. Sample only the nose end of the mesh.
+          const tip = muzzle.max.z - (muzzle.max.z - muzzle.min.z) * 0.15;
+          const point = new THREE.Vector3(), lip = new THREE.Vector3(0, Infinity, 0);
+          for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+            mesh.localToWorld(mesh.getVertexPosition(i, point));
+            if (point.z >= tip && point.y < lip.y) lip.copy(point);
+          }
+          this.feedRig = { head, neck, lip: head.worldToLocal(lip) };
+        }
+      }
       mesh.geometry = mesh.geometry.clone();
       const count = mesh.geometry.getAttribute('position').count;
       const pigment = new THREE.BufferAttribute(new Float32Array(count).fill(-1), 1);
@@ -133,7 +156,19 @@ export class InkAnimal {
     });
   }
 
-  pose(p: Pose, height: number): void {
+  peck(strength: number): void {
+    if (!this.chickHead) return;
+    const pitch = strength * 0.95;
+    this.chickHead.rotateX(pitch - this.chickHeadPitch);
+    this.chickHeadPitch = pitch;
+  }
+
+  pose(p: Pose, height: number, foodY?: number): void {
+    if (this.chickHeadPitch) this.peck(0);
+    if (this.adjustedNeck && this.feedRig) {
+      this.feedRig.neck.quaternion.copy(this.animatedNeck);
+      this.adjustedNeck = false;
+    }
     let clip = this.idle;
     let phase = p.t / (this.idle === 'Flying' ? 0.45 : 2.5);
     if (p.dying >= 0) {
@@ -155,7 +190,7 @@ export class InkAnimal {
           ? 'Gallop'
           : p.stride > 0.1
             ? 'Walk'
-            : this.key !== 'Fox' && p.t % 15 < 6
+              : this.key !== 'Fox' && (foodY !== undefined || p.t % 15 < 6)
               ? 'Eating'
               : 'Idle';
       const next = this.actions.get(gait)!;
@@ -193,6 +228,23 @@ export class InkAnimal {
     );
     if (p.attack >= 0 && !this.actions.has('Attack')) this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
     this.root.scale.set(fit, fit * squash, fit);
+    if (foodY !== undefined && this.feedRig) {
+      const { head, neck, lip } = this.feedRig;
+      head.localToWorld(mouth.copy(lip));
+      if (mouth.y < foodY) {
+        neck.getWorldPosition(pivot);
+        mouth.sub(pivot);
+        const forward = mouth.x * Math.sin(p.yaw) + mouth.z * Math.cos(p.yaw);
+        const radius = Math.hypot(forward, mouth.y);
+        const angle = Math.asin(THREE.MathUtils.clamp((foodY - pivot.y) / Math.max(radius, 0.001), -1, 1))
+          - Math.atan2(mouth.y, forward);
+        neck.parent!.getWorldQuaternion(parentRotation);
+        pitchAxis.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw)).applyQuaternion(parentRotation.invert());
+        this.animatedNeck.copy(neck.quaternion);
+        neck.quaternion.premultiply(pitchCorrection.setFromAxisAngle(pitchAxis, -angle));
+        this.adjustedNeck = true;
+      }
+    }
     this.root.visible = true;
     const a = p.colors[0] ?? color('green');
     for (const surface of this.surfaces) {

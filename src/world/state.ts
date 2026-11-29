@@ -13,9 +13,10 @@ import { type CitySkeleton, monsterFingerprint, stainFingerprint } from './city/
 
 import { TERRAIN_VERSION, type TerrainVersion } from './wilderness/terrain-version';
 
-import { type InkSite, type InfectedPerson, validInkSite } from './infection';
+import { type PlayerInfection, type InkSite, type InfectedPerson, validInkSite } from './infection';
+import { type WildOccupation, validOccupation, wildId, occupationAmount } from './wilderness/occupation';
 
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 export type SceneRef = { readonly kind: 'wild' } | { readonly kind: 'city'; readonly id: string };
 
@@ -70,9 +71,10 @@ export interface WorldState {
   /** Extra environment seconds accumulated by time acceleration; never used for cooldowns. */
   calendarOffset: number;
   /** Wilderness source id -> clock time it was last harvested. */
-  infectedAt: InkSite | null;
+  infectedAt: PlayerInfection | null;
   infectedPeople: Map<string, InfectedPerson>;
   inkAreas: Map<string, InkSite>;
+  wildOccupations: Map<string, WildOccupation>;
   harvested: Map<string, number>;
   /** At most one drop at a time; dying again loses the old one. */
   drop: InkDrop | null;
@@ -197,6 +199,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     infectedAt: null,
     infectedPeople: new Map(),
     inkAreas: new Map(),
+    wildOccupations: new Map(),
     harvested: new Map(),
     drop: null,
     hunted: new Map(),
@@ -377,9 +380,10 @@ interface WorldJson {
   travellerLegs?: Record<string, TravelLeg>;
   harvested?: Record<string, number>;
   drop?: InkDrop | null;
-  infectedAt?: InkSite | null;
+  infectedAt?: PlayerInfection | null;
   infectedPeople?: Record<string, InfectedPerson>;
   inkAreas?: Record<string, InkSite>;
+  wildOccupations?: Record<string, WildOccupation>;
   hunted?: Record<string, number>;
   cleansed?: Record<string, number>;
   growth?: Growth;
@@ -455,6 +459,8 @@ export function serializeWorld(state: WorldState): string {
     infectedAt: state.infectedAt,
     infectedPeople: Object.fromEntries(state.infectedPeople),
     inkAreas: Object.fromEntries(state.inkAreas),
+    wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) =>
+      a.clearedAt === undefined || occupationAmount(a, state.clock) > 0)),
     hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id))),
     cleansed: Object.fromEntries(state.cleansed),
     growth: state.growth,
@@ -489,6 +495,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== 10 &&
     json.version !== 11 &&
     json.version !== 12 &&
+    json.version !== 13 &&
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
@@ -581,6 +588,7 @@ export function deserializeWorld(text: string): WorldState {
     infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
     infectedPeople: new Map(Object.entries(json.infectedPeople ?? {}).filter(([,v]) => validInkSite(v))),
     inkAreas: new Map(Object.entries(json.inkAreas ?? {}).filter(([,v]) => validInkSite(v))),
+    wildOccupations: new Map(Object.entries(json.wildOccupations ?? {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
     hunted: new Map(
       Object.entries(json.hunted ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),

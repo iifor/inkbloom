@@ -157,6 +157,51 @@ it('spawns the actual garrison only after the threshold and can defeat it with t
   material.dispose();
 });
 
+it.each(['peaceful', 'completed'] as const)('baptizes at a %s solo altar only after a fresh uninterrupted hold', (flag) => {
+  const h = setup();
+  const scene = { kind: 'city' as const, id: h.layout.id };
+  Object.assign(h.ctx.scenes.active, { ref: scene });
+  h.ctx.state.infectedAt = { scene, x: 0, y: 0, z: 0, kills: 5 };
+  const interactions = new InteractionSystem(h.ctx);
+  Object.assign(h.ctx, { interactions });
+  const altar = new TravelAltar(h.ctx, h.layout, h.physics, new THREE.Group());
+  h.place(h.altar.x, h.altar.y + 0.21, h.altar.z);
+  const run = (seconds: number) => h.run(seconds, dt => interactions.update(dt));
+  const begin = () => {
+    h.held.add('interact');
+    h.ctx.input.pressed = key => key === 'interact';
+    interactions.update(0.01);
+    h.ctx.input.pressed = () => false;
+  };
+  begin();
+  run(3.2);
+  expect(h.combat.infected).toBe(true);
+  h.saved[flag] = true;
+  Object.assign(h.ctx, { net: {} });
+  begin();
+  run(3.2);
+  expect(h.combat.infected).toBe(true);
+  expect(validPatch({ kind: 'baptize', city: h.layout.id })).toBeNull();
+  Object.assign(h.ctx, { net: undefined });
+  begin();
+  run(2);
+  expect(interactions.focused?.label()).toContain('%');
+  h.combat.damagePlayer(1);
+  run(4);
+  expect(h.ctx.state.infectedAt?.kills).toBe(5);
+  expect(interactions.focused?.label()).not.toContain('%');
+  h.held.clear();
+  run(0.1);
+  begin();
+  run(2);
+  expect(h.combat.infected).toBe(true);
+  run(1.2);
+  expect(h.combat.infected).toBe(false);
+  expect(deserializeWorld(serializeWorld(h.ctx.state)).infectedAt).toBeNull();
+  altar.dispose();
+  interactions.dispose();
+});
+
 it('requires an uninterrupted three-second repair at the altar after capture', () => {
   const h = setup();
   Object.assign(h.ctx.scenes.active, { ref: { kind: 'city', id: h.layout.id } });

@@ -23,7 +23,7 @@ it('uses the current handshake version and recovers both players from the v1 ser
     if (!joined.ok) throw new Error(joined.reason);
     expect(JSON.parse(host.sliceOf(joined.id)!)).toEqual({
       ...JSON.parse(original.players[token].slice), version: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
-      infectedAt:null,infectedPeople:{},inkAreas:{},
+      infectedAt:null,infectedPeople:{},inkAreas:{},wildOccupations:{},
     });
   }
   expect(host.state.seed).toBe(7);

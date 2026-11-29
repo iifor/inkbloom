@@ -46,6 +46,7 @@ it('greets once per visit, respects cooldown, combat and mute', () => {
   voices.update(0.3);
   expect(speak).toHaveBeenCalledTimes(2);
   expect(speak.mock.calls[0]![0]).not.toBe(speak.mock.calls[1]![0]);
+  expect(speak.mock.calls.every((call) => !call[0].endsWith('-alarm'))).toBe(true);
   Object.assign(synth, { speechVolume: 0 });
   voices.update(0.3);
   expect(cancel).toHaveBeenCalled();
@@ -53,9 +54,39 @@ it('greets once per visit, respects cooldown, combat and mute', () => {
   npc.dispose();
 });
 
+it('prioritizes the Azure alarm over greetings and carries it across the larger hearing radius', () => {
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const h = headless();
+  h.place(0, 0, 0);
+  const cancel = vi.fn(),
+    dialogue = vi.fn(() => cancel);
+  const synth = { speechVolume: 1, load: vi.fn(), dialogue } as unknown as Synth;
+  const voices = new NpcVoices(h.ctx, synth);
+  const npc = new NpcFighter(npcBattles(h.ctx), h.physics, new Vector3(2, 0, 0));
+  voices.update(0.3);
+  h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
+  expect(dialogue).toHaveBeenLastCalledWith('npc-2-alarm', { x: 60, y: 1.4, z: 0 }, { range: 90, gain: 1 });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  voices.update(0.3);
+  expect(dialogue).toHaveBeenCalledTimes(2);
+  h.ctx.events.emit('npc:alarm', { at: { x: 110, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
+  expect(dialogue).toHaveBeenCalledTimes(2);
+  h.ctx.events.emit('npc:alarm', { at: { x: 200, y: 1.4, z: 0 }, voice: 1, radius: 260, stage: 'altar' });
+  expect(dialogue).toHaveBeenCalledTimes(3);
+  Object.assign(synth, { speechVolume: 0 });
+  h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
+  expect(dialogue).toHaveBeenCalledTimes(3);
+  voices.dispose();
+  npc.dispose();
+  Object.assign(synth, { speechVolume: 1 });
+  h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
+  expect(dialogue).toHaveBeenCalledTimes(3);
+});
+
 it('ships every voice and line referenced by the runtime catalogue', () => {
   expect(catalogue.voices).toHaveLength(4);
-  expect(catalogue.lines).toHaveLength(12);
+  expect(catalogue.lines).toHaveLength(13);
   for (let i = 0; i < catalogue.voices.length; i++)
     for (const line of catalogue.lines) {
       expect(existsSync(new URL(`../public/sounds/voices/${i}-${line.id}.mp3`, import.meta.url))).toBe(true);

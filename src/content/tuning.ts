@@ -55,6 +55,30 @@ export const TUNING = {
     /** Shader uniform capacity for nearby cities. */
     maxCities: 8,
   },
+  /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
+  villageAlarm: {
+    /** 声音和第一批援军的听见范围，米。 */
+    shoutRadius: 90,
+    /** 祭坛报信传遍村庄的范围，米。 */
+    altarRadius: 260,
+    runners: [1, 3] as const,
+    runSpeed: 4.4,
+    helpSpeed: 3.6,
+    /** 一次警报处理的入侵范围；不追到很远的野外。 */
+    defenceRadius: 90,
+    maxSeconds: 180,
+    /** 相邻两场入侵的首次呼喊间隔；不阻止村民支援。 */
+    cooldownSeconds: 20,
+  },
+  /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */
+  occupation: {
+    enabled: true,
+    monsters: 3,
+    dwellSeconds: 60,
+    radius: 24,
+    drainSeconds: 20,
+    recoverSeconds: 8,
+  },
   city: {
     /** City side length in chunks (design: 5×5). */
     chunks: 5,
@@ -189,6 +213,8 @@ export const TUNING = {
     wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4 },
     /** How hits feel. design: docs/game-design.md section 8 */
     feel: {
+      /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
+      inkAttack: { cycle: 0.85, animation: 0.5, slamContact: 0.65, lungeContact: 0.43, hitstop: 0.055 },
       /** Hitting a monster while it winds up breaks the attack (破招), if the hit is at least
        * this big: the katana, sniper, launcher and staff do it, the rifle's pellets do not. */
       interruptMin: 30,

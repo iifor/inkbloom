@@ -150,12 +150,15 @@ describe.each([4, 5] as const)('footpaths (terrain %i)', (version) => {
     const mesh = buildChunkGeometry({ ...chunk, trees: [] }, w).build();
     const pos = mesh.getAttribute('position');
     const code = mesh.getAttribute('aColor');
+    const surface = mesh.getAttribute('aPane');
     const index = mesh.getIndex()!;
     const earth = color('sand');
     let faces = 0;
     for (let i = 0; i < index.count; i += 3) {
       const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
       if (code.getX(a) !== earth || code.getX(b) !== earth || code.getX(c) !== earth) continue;
+      // Other meshes in this chunk use the same ochre on vertical and underside faces.
+      if (surface.getX(a) !== -3 || surface.getX(b) !== -3 || surface.getX(c) !== -3) continue;
       const ab = [pos.getX(b) - pos.getX(a), pos.getZ(b) - pos.getZ(a)];
       const ac = [pos.getX(c) - pos.getX(a), pos.getZ(c) - pos.getZ(a)];
       // the y of (b - a) × (c - a): positive when the face looks up

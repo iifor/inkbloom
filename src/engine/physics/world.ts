@@ -45,6 +45,9 @@ export interface ColliderData {
   /** A horizontal collision with this prop cannot be climbed by automatic stepping. */
   readonly noAutoStep?: boolean;
   readonly tag?: string;
+  /** Resting yaw for a horizontal mattress, with the sleeper's head at the pillow. */
+  readonly bedYaw?: number;
+  readonly benchYaw?: number;
 }
 
 export interface Decal {
@@ -129,6 +132,8 @@ const _max = new THREE.Vector3();
 const _out: Box[] = [];
 const _push = { x: 0, z: 0 };
 const _tn = new THREE.Vector3();
+const cameraRay = new THREE.Ray();
+const cameraBox = new THREE.Box3();
 
 /**
  * How deep the xz rectangle [min, max] sits in a turned box, on the shallowest of the four
@@ -338,6 +343,32 @@ export class PhysicsWorld {
   overlapsBody(body: Body): boolean {
     this.bodyBox(body, _min, _max);
     return this.query(_min, _max, _out).length > 0;
+  }
+
+  /** Make room for a wider form along the nearest wall, without moving it through the wall. */
+  resizeFootprint(body: Body, width: number): void {
+    const old = body.halfW;
+    body.halfW = width;
+    if (width <= old) return;
+    const { x, z } = body.pos;
+    for (let i = 0; i < 4; i++) {
+      this.bodyBox(body, _min, _max);
+      const box = this.query(_min, _max, _out)[0];
+      if (!box) return;
+      if (box.turn) turnedDepth(box, _min, _max, _push);
+      else {
+        const dx = body.pos.x < (box.min.x + box.max.x) / 2 ? box.min.x - _max.x - EPS : box.max.x - _min.x + EPS;
+        const dz = body.pos.z < (box.min.z + box.max.z) / 2 ? box.min.z - _max.z - EPS : box.max.z - _min.z + EPS;
+        _push.x = Math.abs(dx) <= Math.abs(dz) ? dx : 0;
+        _push.z = Math.abs(dx) <= Math.abs(dz) ? 0 : dz;
+      }
+      body.pos.x += _push.x;
+      body.pos.z += _push.z;
+      if (Math.hypot(body.pos.x - x, body.pos.z - z) > Math.SQRT2 * (width - old) + 0.001) break;
+    }
+    body.pos.x = x;
+    body.pos.z = z;
+    body.halfW = old;
   }
 
   /** Push the body out of overlapping boxes along one axis. Returns the push sign (0 = none). */
@@ -723,6 +754,37 @@ export class PhysicsWorld {
     const normal = bTurned ?? new THREE.Vector3();
     if (!bTurned) normal[AXES[bAxis]!] = bSign;
     return { dist: bestT, point, normal, box: best };
+  }
+
+  /** Sweep the camera's near-plane clearance along a normalised chase direction. */
+  cameraTravel(origin: THREE.Vector3, dir: THREE.Vector3, distance: number, radius: number): number {
+    _min.copy(origin);
+    _max.copy(origin).addScaledVector(dir, distance);
+    _min.min(_max).addScalar(-radius);
+    _max.max(origin).addScalar(radius);
+    const boxes = this.query(_min, _max, _out);
+    let travel = distance;
+    for (const box of boxes) {
+      cameraRay.origin.copy(origin);
+      cameraRay.direction.copy(dir);
+      const turn = box.turn;
+      if (turn) {
+        const x = origin.x - turn.cx, z = origin.z - turn.cz;
+        cameraRay.origin.set(x * turn.c - z * turn.s, origin.y, x * turn.s + z * turn.c);
+        cameraRay.direction.set(dir.x * turn.c - dir.z * turn.s, dir.y, dir.x * turn.s + dir.z * turn.c);
+        cameraBox.min.set(-turn.hx, box.min.y, -turn.hz);
+        cameraBox.max.set(turn.hx, box.max.y, turn.hz);
+      } else {
+        cameraBox.min.copy(box.min);
+        cameraBox.max.copy(box.max);
+      }
+      cameraBox.expandByScalar(radius);
+      if (cameraBox.containsPoint(cameraRay.origin)) return 0;
+      if (cameraRay.intersectBox(cameraBox, _tn))
+        travel = Math.min(travel, _tn.distanceTo(cameraRay.origin));
+    }
+    _tn.copy(origin).y -= radius;
+    return Math.max(0, Math.min(travel, this.groundHit(_tn, dir, travel)) - EPS);
   }
 
   groundBelow(x: number, y: number, z: number, maxDrop = 200): number | null {

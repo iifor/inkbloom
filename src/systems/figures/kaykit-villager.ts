@@ -7,6 +7,10 @@ import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
+import { SoleSupport } from './sole-support';
+import { npcEquipment } from './npc-equipment';
+import { ResidentWork } from './resident-work';
+import type { ActivitySite } from '@/world/city/resident-routine';
 
 export const VILLAGER_MODELS = ['rogue', 'mage', 'barbarian', 'knight', 'rogue-hooded'] as const;
 export type VillagerModel = (typeof VILLAGER_MODELS)[number];
@@ -51,6 +55,8 @@ export function loadVillager(key: VillagerModel): Promise<GLTF> {
 
 /** Per-resident skeleton and mixer, shaded by the same paint pass as the village. */
 export class ResidentFigure {
+  private readonly soles: SoleSupport;
+  private groundLift = 0;
   readonly root = new THREE.Group();
   readonly model: THREE.Object3D;
   readonly mixer: THREE.AnimationMixer;
@@ -58,6 +64,21 @@ export class ResidentFigure {
   private readonly clips: Map<string, THREE.AnimationClip>;
   private current: THREE.AnimationAction;
   private preview = false;
+  private equipment?: THREE.Object3D[];
+  private work?: ResidentWork;
+
+  workPose(task: ActivitySite['task'], clock: number): void {
+    if (!task) {
+      if (this.work) this.work.root.visible = false;
+      return;
+    }
+    if (!this.work) {
+      this.work = new ResidentWork(this.model);
+      this.root.add(this.work.root);
+    }
+    this.work.update(task, clock, this.root);
+  }
+  private attackPhase = -1;
   private head?: THREE.Bone;
   private readonly headBase = new THREE.Quaternion();
   private gazeApplied = false;
@@ -75,6 +96,7 @@ export class ResidentFigure {
     phase = 0,
     private readonly motions: ResidentMotions = VILLAGER_MOTIONS,
     identitySeed?: number,
+    private readonly ground?: (x: number, z: number) => number,
   ) {
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
@@ -121,6 +143,7 @@ export class ResidentFigure {
     const scale = 1.65 / (box.max.y - box.min.y);
     this.model.scale.multiplyScalar(scale);
     this.model.position.y -= box.min.y * scale;
+    this.soles = new SoleSupport(this.model);
     this.mixer.addEventListener('finished', () => {
       if (!this.preview) this.play('Idle');
     });
@@ -132,7 +155,7 @@ export class ResidentFigure {
     const existing = this.mixer.existingAction(clip);
     if (existing) return existing;
     const action = this.mixer.clipAction(clip);
-    if (name !== 'Idle' && name !== this.motions.walk.clip) {
+    if (name !== 'Idle' && name !== this.motions.walk.clip && name !== this.motions.run?.clip) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
     }
@@ -152,23 +175,42 @@ export class ResidentFigure {
   }
 
   combatPose(dt: number, fighter: NpcFighter): void {
+    this.equipment ??= npcEquipment(this.model, fighter.job, this.material);
+    for (const prop of this.equipment) prop.visible = fighter.down <= 0;
+    this.resetGrounding();
     this.resetGaze();
     this.preview = true; // Hold a completed down animation instead of returning to idle.
     const names =
       fighter.down > 0
         ? ['Death', 'Death_A', 'Defeat']
+        : fighter.blocking > 0 && fighter.job.shield
+          ? ['Block', 'Idle_Weapon', this.motions.idle.clip]
         : fighter.hurt > 0
           ? ['Hit_React', 'RecieveHit', 'Hit_A']
           : fighter.swing >= 0
-            ? ['Punch', this.motions.slash?.clip ?? '', '1H_Melee_Attack_Chop']
-            : [fighter.approachHeading !== undefined ? this.motions.walk.clip : this.motions.idle.clip];
-    this.play(names.find((name) => this.clips.has(name)) ?? this.motions.idle.clip);
+            ? fighter.job.projectile
+              ? [this.motions.shoot?.clip ?? '', 'Bow_Shoot', 'Spell1', this.motions.interact.clip]
+              : fighter.job.weapon === 'fist'
+                ? ['Punch', this.motions.slash?.clip ?? '', '1H_Melee_Attack_Chop']
+                : [this.motions.slash?.clip ?? '', '1H_Melee_Attack_Chop', 'Punch']
+            : fighter.healing > 0
+              ? ['Spell1', this.motions.interact.clip]
+              : [fighter.approachHeading !== undefined
+                  ? (fighter.running ? this.motions.run?.clip ?? this.motions.walk.clip : this.motions.walk.clip)
+                  : this.motions.idle.clip];
+    const clip = names.find((name) => this.clips.has(name)) ?? this.motions.idle.clip;
+    // Repeat fast consecutive strikes even when the previous clip has not changed.
+    if (fighter.swing >= 0 && (this.attackPhase < 0 || fighter.swing < this.attackPhase)) this.action(clip).reset();
+    this.attackPhase = fighter.swing;
+    this.play(clip);
     this.mixer.update(dt);
     if (!names.some((name) => this.clips.has(name)) && fighter.down > 0) this.root.rotation.z = Math.PI / 2;
     else this.root.rotation.z = 0;
+    if (fighter.down <= 0) this.groundFeet();
   }
 
   previewMotion(motion: VillagerMotion, firstPerson: boolean, dt: number): void {
+    this.resetGrounding();
     this.resetGaze();
     this.preview = true;
     const name = this.motions[motion]!.clip;
@@ -180,6 +222,7 @@ export class ResidentFigure {
       object.visible = !firstPerson || /_Arm(Left|Right)$|^(1H_|2H_|Badge_)/.test(object.name);
     });
     this.mixer.update(dt);
+    if (!firstPerson && (motion === 'idle' || motion === 'walk' || motion === 'run')) this.groundFeet();
   }
 
   update(
@@ -188,6 +231,9 @@ export class ResidentFigure {
     motion: ResidentMotion = 'idle',
     lookAt?: { x: number; y: number; z: number },
   ): void {
+    for (const prop of this.equipment ?? []) prop.visible = false;
+    this.attackPhase = -1;
+    this.resetGrounding();
     if (this.preview) this.play(this.motions.idle.clip);
     this.preview = false;
     this.root.rotation.z = 0;
@@ -202,6 +248,18 @@ export class ResidentFigure {
     }
     this.mixer.update(dt);
     this.applyGaze(dt, lookAt);
+    this.groundFeet();
+  }
+
+  private resetGrounding(): void {
+    this.model.position.y -= this.groundLift;
+    this.groundLift = 0;
+  }
+
+  private groundFeet(): void {
+    this.root.updateWorldMatrix(true, true);
+    this.groundLift = this.soles.lift(this.root.getWorldPosition(this.headAt).y, this.ground);
+    this.model.position.y += this.groundLift;
   }
 
   private resetGaze(): void {
@@ -242,6 +300,16 @@ export class ResidentFigure {
       .multiply(this.parentRotation);
     this.head.quaternion.copy(this.pitchRotation).multiply(this.headBase);
     this.gazeApplied = true;
+  }
+
+  private lastMelt = -1;
+  showInfection(melt: number): void {
+    if (this.lastMelt === melt) return;
+    this.lastMelt = melt;
+    this.root.visible = melt < 1;
+    this.material.uniforms.uInfectionHeight!.value = melt > 0 ? this.root.position.y + Math.min(1, melt / 0.6) * 2.3 : -1e8;
+    const slump = Math.max(0, (melt - 0.6) / 0.4);
+    this.root.scale.set(1 + 0.35 * slump, 1 - 0.98 * slump, 1 + 0.35 * slump);
   }
 
   dispose(): void {

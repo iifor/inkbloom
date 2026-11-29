@@ -158,7 +158,7 @@ export class CombatSystem implements System, CombatApi {
   damagePlayer(
     amount: number,
     from?: THREE.Vector3,
-    opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean } = {},
+    opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number } = {},
   ): void {
     // in the arena only the server hurts the player
     if (!this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return;
@@ -175,26 +175,27 @@ export class CombatSystem implements System, CombatApi {
     const absorbed = Math.min(this.shieldLeft, dmg);
     this.shieldLeft -= absorbed;
     dmg -= absorbed;
+    const hpBefore = this.hp;
     this.hp = Math.max(0, this.hp - dmg);
     this.sinceHurt = 0;
     this.ctx.events.emit('player:hurt', {
-      amount: dmg,
+      amount: hpBefore - this.hp,
       absorbed,
       from: from ? { x: from.x, y: from.y, z: from.z } : null,
       melee,
       fall: opts.fall,
     });
-    if (this.hp <= 0) this.die(opts.fall, opts.inkMonster);
+    if (this.hp <= 0) this.die(opts.fall, opts.inkMonster, opts.inkBlow);
   }
 
-  private die(fall = false, inkMonster = false): void {
+  private die(fall = false, inkMonster = false, inkBlow?: number): void {
     this.alive = false;
     this.deadFor = 0;
     this.turnedHere = inkMonster;
     const p = this.ctx.player.position;
     this.fellAt.copy(p);
     const before = this.ctx.state.inventory.ink;
-    this.ctx.apply({ kind: 'death', ...(inkMonster ? {inkMonster: true as const} : {}), scene: this.ctx.scenes.active.ref, x: p.x, y: p.y, z: p.z });
+    this.ctx.apply({ kind: 'death', ...(inkBlow ? { inkBlow } : {}), ...(inkMonster ? {inkMonster: true as const} : {}), scene: this.ctx.scenes.active.ref, x: p.x, y: p.y, z: p.z });
     const lost = before - this.ctx.state.inventory.ink;
     this.ctx.events.emit('player:died', { lostInk: lost });
     const cause = inkMonster ? '你被感染了，化成了墨怪' : fall ? '摔倒了' : '被墨吞没了';

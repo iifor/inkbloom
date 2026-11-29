@@ -43,6 +43,7 @@ export class AudioSystem implements System {
   private rejectAt = -1;
   private voices?: NpcVoices;
   private growlAt = -10;
+  private npcSkillAt = -10;
 
   constructor(private readonly ctx: GameContext) {
     this.music = new Music(this.synth, ctx);
@@ -50,6 +51,14 @@ export class AudioSystem implements System {
     const on = ctx.events.on.bind(ctx.events);
     const s = this.synth;
     this.release.push(
+      on('npc:skill', ({ at, kind }) => {
+        const now = performance.now() / 1000;
+        if (kind === 'impact' || now - this.npcSkillAt < 0.12 || Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 45) return;
+        this.npcSkillAt = now;
+        if (kind === 'arrow') s.noise({ dur: 0.09, gain: 0.12, type: 'bandpass', freq: 2100, freqEnd: 700, pos: at });
+        else s.tone({ freq: kind === 'block' ? 460 : kind === 'heal' ? 660 : 520,
+          freqEnd: kind === 'block' ? 220 : 880, dur: 0.15, gain: 0.065, type: 'triangle', pos: at });
+      }),
       on('brush:stroke', ({ stroking }) => this.loops().brush?.set(stroking ? 1 : 0)),
       on('paint:bloom', ({ at, color }) => this.bloom(at, color)),
       on('paint:drained', ({ at }) => {
@@ -92,6 +101,26 @@ export class AudioSystem implements System {
             s.tone({ freq: 220, freqEnd: 140, dur: 0.1, gain: 0.12, type: 'triangle' });
           });
         }
+      }),
+      on('ink:attack', ({ at, stage, size }) => {
+        if (stage === 'windup') {
+          s.noise({ dur: 0.13, gain: 0.07, type: 'lowpass', freq: 260, freqEnd: 650, pos: at });
+          return;
+        }
+        s.noise({ dur: 0.16, gain: 0.2, type: 'bandpass', freq: 1100 / size, freqEnd: 280, q: 0.8, pos: at });
+      }),
+      on('ink:impact', ({ at, result }) => {
+        if (result === 'blocked') {
+          // Dry shield ring, clearly different from the wet hit and low finishing thump.
+          s.tone({ freq: 720, freqEnd: 330, dur: 0.13, gain: 0.14, type: 'triangle', pos: at });
+          s.noise({ dur: 0.045, gain: 0.18, type: 'highpass', freq: 2400, pos: at });
+          return;
+        }
+        const down = result === 'down';
+        s.noise({ dur: down ? 0.22 : 0.11, gain: down ? 0.32 : 0.24,
+          type: 'bandpass', freq: 650, freqEnd: 160, q: 1.3, pos: at });
+        s.tone({ freq: down ? 100 : 180, freqEnd: down ? 38 : 75,
+          dur: down ? 0.26 : 0.12, gain: down ? 0.28 : 0.15, type: 'sine', pos: at });
       }),
       // a fleck off the brush: a soft wet pat (a brush throws many; a few are heard)
       on('paint:dab', ({ at }) => {
@@ -158,29 +187,33 @@ export class AudioSystem implements System {
       ),
       on('player:land', ({ impact, water }) => {
         if (water) {
-          s.noise({
+          this.play('waterEntry', { gain: 0.2 + 0.42 * impact, rate: 1.08 - 0.2 * impact }, () => s.noise({
             dur: 0.24 + impact * 0.22,
             gain: 0.15 + impact * 0.35,
             type: 'bandpass',
             freq: 2400,
             freqEnd: 380,
-          });
+          }));
           return;
         }
         this.play('thudHeavy', { gain: 0.15 + impact * 0.4, rate: 1.1 - impact * 0.2 }, () =>
           s.noise({ dur: 0.1 + impact * 0.15, gain: 0.15 + impact * 0.35, freq: 350, freqEnd: 120 }),
         );
       }),
-      on('player:stroke', ({ power }) => {
-        // the hands part the water, then the kick swirls it behind
-        s.noise({ dur: 0.26, gain: 0.05 + 0.05 * power, type: 'bandpass', freq: 2400, freqEnd: 700, q: 1.2 });
-        s.noise({
-          dur: 0.34,
-          gain: 0.04 + 0.04 * power,
-          type: 'lowpass',
-          freq: 600,
-          freqEnd: 180,
-          delay: 0.12,
+      on('boat:oar-entry', ({ at, power }) => {
+        const gain = 0.035 + 0.065 * power;
+        this.play('swimStroke', { pos: at, gain, rate: 1.12, vary: 0.07, avoidRepeat: true }, () =>
+          s.noise({ pos: at, dur: 0.16, gain, type: 'bandpass', freq: 1450, freqEnd: 480 }),
+        );
+      }),
+      on('player:stroke', ({ power, hands }) => {
+        const [left, right = left] = hands;
+        const pos = left && right ? {
+          x: (left.x + right.x) / 2, y: (left.y + right.y) / 2, z: (left.z + right.z) / 2,
+        } : undefined;
+        this.play('swimStroke', { gain: 0.08 + 0.24 * power * power, rate: 0.93 + 0.12 * power, vary: 0.035, avoidRepeat: true, pos }, () => {
+          s.noise({ dur: 0.2, gain: 0.035 + 0.04 * power, type: 'bandpass', freq: 1600, freqEnd: 650, pos });
+          s.noise({ dur: 0.3, gain: 0.02 + 0.035 * power, type: 'lowpass', freq: 540, freqEnd: 180, delay: 0.12, pos });
         });
       }),
       on('tide:warning', ({ at }) => {

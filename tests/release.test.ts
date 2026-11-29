@@ -29,6 +29,26 @@ it('fades newly released surfaces by distance and cancels the wash when ink drai
   texture.dispose();
 });
 
+it('drains the existing pigment and reverses from the visible colour without a jump', () => {
+  const purple = graffiti(color('purple'));
+  const texture = new SurfaceStateTexture(Uint8Array.of(purple));
+  const pixels = texture.texture.image.data;
+  texture.set(0, DRAINED);
+  expect(texture.get(0)).toBe(DRAINED);
+  expect(Array.from(pixels.slice(0, 2))).toEqual([purple, 255]);
+  texture.update(1.2);
+  const halfway = pixels[1]!;
+  expect(halfway).toBeCloseTo(128, 0);
+  texture.set(0, purple, 2);
+  expect(pixels[1]).toBe(halfway);
+  texture.update(0.6);
+  expect(pixels[1]).toBeGreaterThan(halfway);
+  texture.set(0, purple);
+  texture.update(1.8);
+  expect(pixels[1]).toBe(255);
+  texture.dispose();
+});
+
 /** A row of walls along x, one per metre-step `gap`, all in block 0. */
 function row(n: number, gap: number): SurfaceInfo[] {
   return Array.from({ length: n }, (_, i) => ({

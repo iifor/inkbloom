@@ -24,6 +24,7 @@ import type { Homecomings } from '@/world/city/homecoming';
 import { Residents, villagePopulation } from './residents';
 import { Studios } from './studios';
 import { buildWaterwheel } from './waterwheel';
+import { WheelWater } from '../effects/wheel-water';
 import { TravelAltar } from './travel-altar';
 import { travelAltar } from '@/world/city/travel-altar';
 
@@ -46,6 +47,7 @@ export class CityScene implements GameScene {
   private readonly detail: THREE.LOD[] = [];
   /** The mill's waterwheel, when a river runs through. */
   private wheel: THREE.Mesh | null = null;
+  private wheelWater?: WheelWater;
   /** Coloured / total surfaces per city chunk, kept current from patches. */
   private readonly colored: number[];
   private readonly totals: number[];
@@ -133,6 +135,7 @@ export class CityScene implements GameScene {
     // a district at a time, so what is out of view (or out of the sun's shadow square) is not
     // drawn; its houses as shells once the district is far off
     const per = layout.size / layout.chunks;
+    const hearthsLit = () => this.peaceful || this.completed;
     for (let i = 0; i < layout.chunks * layout.chunks; i++) {
       const full = built ? fromGeometryData(built.tiles[i]!.full) : local![i]!.full.build();
       const far = built ? fromGeometryData(built.tiles[i]!.far) : local![i]!.far.build();
@@ -146,7 +149,7 @@ export class CityScene implements GameScene {
       ] as const) {
         const mesh = new THREE.Mesh(geometry, this.material);
         // its lit windows shine on the street and its chimneys smoke (the shells mark the same)
-        if (geometry === full) this.release.push(ctx.renderer.lamps.add(geometry));
+        if (geometry === full) this.release.push(ctx.renderer.lamps.add(geometry, hearthsLit));
         // the geometry is in world space: undo the tile's own position
         mesh.position.copy(lod.position).negate();
         lod.addLevel(mesh, from, 0.08);
@@ -167,13 +170,14 @@ export class CityScene implements GameScene {
       const support = new THREE.Mesh(mill.frame, this.material);
       support.name = 'waterwheel:fixed-support';
       support.position.copy(this.wheel.position);
-      this.root.add(this.wheel, support);
+      this.wheelWater = new WheelWater(this.wheel.position, 0, layout.wheel.r - 0.2, 1.4);
+      this.root.add(this.wheel, support, this.wheelWater.mesh);
       for (const b of mill.boxes) this.physics.addBox(cityGroup(layout.id), b.min, b.max);
     }
     yield;
     this.stains = new InkStains(ctx, layout, stains, this.material, this.root);
     yield;
-    this.studios = new Studios(ctx, layout, states, (c) => this.progress(c), this.material, this.root);
+    this.studios = new Studios(ctx, layout, states, (c) => this.progress(c), this.material, this.root, this.physics);
     this.erosion = new Erosion(ctx, layout, states, this);
     yield;
     this.monsters = new CityMonsters(ctx, layout, defeated, this.physics, this.root, this.material);
@@ -214,6 +218,7 @@ export class CityScene implements GameScene {
         this.root,
         () => villageActivities(this.layout),
         this.physics,
+        { id: this.layout.id, altar: travelAltar(this.layout) },
       );
       this.residents.update(dt);
     } else if (this.residents) {
@@ -324,7 +329,10 @@ export class CityScene implements GameScene {
     this.texture.update(dt);
     for (const lod of this.detail) lod.update(camera);
     // the river turns the mill's wheel, downstream (the rivers run along z)
-    if (this.wheel) this.wheel.rotation.x = this.ctx.state.clock * WHEEL_TURN;
+    if (this.wheel) {
+      this.wheel.rotation.x = this.ctx.state.clock * WHEEL_TURN;
+      this.wheelWater?.update(this.wheel.rotation.x, WHEEL_TURN, camera.position);
+    }
   }
 
   /** While the player is inside. In a server world only the town's keeper runs its erosion and

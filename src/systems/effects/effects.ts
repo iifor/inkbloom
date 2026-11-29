@@ -8,6 +8,7 @@ import { dropGeometry } from '@/engine/render/soft-shapes';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { Point3 } from '@/game/events';
 import type { GameContext, System } from '@/game/types';
+import { NpcBattleFx } from './npc-battle-fx';
 
 const MAX = 700;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -48,8 +49,10 @@ export class EffectsSystem implements System {
   private readonly s = new THREE.Vector3();
   private readonly c = new THREE.Color();
   private dirty = false;
+  private readonly npc: NpcBattleFx;
 
   constructor(private readonly ctx: GameContext) {
+    this.npc = new NpcBattleFx(ctx);
     const g = new GeometryBuilder();
     g.meshSmooth(dropGeometry(), new THREE.Matrix4(), 0, ALWAYS_COLOR);
     this.mesh = new THREE.InstancedMesh(g.build(), makeInkMaterial(), MAX);
@@ -70,6 +73,35 @@ export class EffectsSystem implements System {
       if (d < reach) ctx.player.shake(amount * (1 - d / reach));
     };
     this.release.push(
+      on('ink:attack', ({ at, yaw, color: tint, size, stage }) => {
+        if (stage !== 'swing') return;
+        // A short crescent of wet ink follows the hands across the front of the body.
+        for (let i = 0; i < 9; i++) {
+          const angle = yaw + (i / 8 - 0.5) * 1.7;
+          this.burst({ x: at.x - Math.sin(angle) * size, y: at.y + 0.15 * Math.sin(i / 8 * Math.PI),
+            z: at.z - Math.cos(angle) * size }, {
+            count: 1, color: i % 3 === 0 ? tint : blot, speed: 0.6, up: 0.2,
+            size: 0.09 * size, lift: -3, life: 0.2,
+          });
+        }
+      }),
+      on('ink:impact', ({ at, result, remote }) => {
+        const blocked = result === 'blocked';
+        const down = result === 'down';
+        this.burst(at, { count: down ? 20 : blocked ? 7 : 12,
+          color: blocked ? color('yellow') : blot, speed: blocked ? 3 : 4,
+          up: down ? 1.6 : 0.5, size: down ? 0.12 : 0.075, lift: -7, life: down ? 0.6 : 0.35 });
+        if (!remote) {
+          ctx.player.shake(down ? 0.4 : blocked ? 0.15 : 0.25);
+          ctx.player.punch(blocked ? 0.008 : down ? 0.022 : 0.014);
+        }
+      }),
+      on('npc:skill', ({ at, kind }) => {
+        if (kind === 'arrow') return;
+        this.burst(at, { count: kind === 'heal' ? 3 : 6,
+          color: color(kind === 'heal' ? 'green' : kind === 'block' ? 'yellow' : kind === 'food' ? 'orange' : 'blue'),
+          speed: 1, up: 0.6, size: 0.055, lift: 1, life: 0.5 });
+      }),
       on('paint:bloom', ({ at, color: c }) =>
         this.burst(at, { count: 14, color: c, speed: 2.5, up: 1.5, size: 0.1, lift: 2 }),
       ),
@@ -179,6 +211,7 @@ export class EffectsSystem implements System {
   }
 
   update(dt: number): void {
+    this.npc.update();
     if (!this.dirty) return;
     let alive = false;
     // draw only up to the last fleck in flight, not all MAX slots every frame
@@ -210,6 +243,7 @@ export class EffectsSystem implements System {
   }
 
   dispose(): void {
+    this.npc.dispose();
     for (const r of this.release) r();
     this.mesh.geometry.dispose();
     this.mesh.removeFromParent();

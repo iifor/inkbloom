@@ -7,12 +7,18 @@ type RestPose = NonNullable<PlayerPose['rest']>;
 const eyeFrame = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Neck-relative first-person eye, clear of collars even at the downward look limit. */
-export function restEyePosition(out: THREE.Vector3, head: THREE.Vector3, yaw: number, rest: RestPose): void {
+export function restEyePosition(
+  out: THREE.Vector3,
+  head: THREE.Vector3,
+  yaw: number,
+  rest: RestPose,
+  rowing = false,
+): void {
   const amount = rest.sitting + rest.lying;
   const lying = amount > 0 ? rest.lying / amount : 0;
   eyeFrame.set(rest.groundPitch * amount, yaw, rest.groundRoll * amount);
   out
-    .set(0, 0.46 + 0.04 * lying, -0.38 + 0.04 * lying)
+    .set(0, rowing ? 0.15 : 0.46 + 0.04 * lying, rowing ? -0.08 : -0.38 + 0.04 * lying)
     .applyEuler(eyeFrame)
     .add(head);
 }
@@ -41,6 +47,7 @@ export class RestBody {
   private readonly head = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private time = 0;
+  private rowing = false;
 
   constructor(scene: THREE.Scene) {
     this.root.name = 'resting-player';
@@ -53,10 +60,12 @@ export class RestBody {
     position: THREE.Vector3,
     yaw: number,
     rest: NonNullable<PlayerPose['rest']>,
+    rowing?: PlayerPose['rowing'],
   ): void {
     this.time += dt;
     this.root.visible = true;
-    this.material.uniforms.uLocalRestFade!.value = rest.sitting + rest.lying;
+    this.rowing = !!rowing;
+    this.material.uniforms.uLocalRestFade!.value = rowing ? 0 : rest.sitting + rest.lying;
     this.figures.begin();
     this.figures.draw(
       look,
@@ -74,11 +83,12 @@ export class RestBody {
         dying: -1,
         t: this.time,
         rest,
+        rowing,
       },
       this.head,
     );
     this.figures.end();
-    shared.uRestArea.value.set(position.x, position.y, position.z, rest.sitting + rest.lying);
+    shared.uRestArea.value.set(position.x, position.y, position.z, rowing ? 0 : rest.sitting + rest.lying);
     shared.uRestDirection.value.set(Math.sin(yaw), Math.cos(yaw));
   }
 
@@ -86,7 +96,7 @@ export class RestBody {
   adjustEye(out: THREE.Vector3, yaw: number, rest: NonNullable<PlayerPose['rest']>): void {
     const amount = rest.sitting + rest.lying;
     if (!this.root.visible || amount <= 0) return;
-    restEyePosition(this.eye, this.head, yaw, rest);
+    restEyePosition(this.eye, this.head, yaw, rest, this.rowing);
     out.lerp(this.eye, amount);
   }
 

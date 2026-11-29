@@ -8,6 +8,8 @@ const kenney = (names: readonly string[]): readonly string[] => names.map((n) =>
 const takes = (stem: string): readonly string[] => kenney([0, 1, 2, 3, 4].map((i) => `${stem}_00${i}`));
 
 export const SOUNDS = {
+  swimStroke: ['sounds/swimming/stroke-1.ogg', 'sounds/swimming/stroke-2.ogg', 'sounds/swimming/stroke-3.ogg'],
+  waterEntry: ['sounds/swimming/entry.ogg'],
   // footsteps (Kenney, Impact Sounds)
   stepGrass: takes('footstep_grass'),
   stepSnow: takes('footstep_snow'),
@@ -64,3 +66,4 @@ export const MUSIC_BEDS = {
 } as const;
 
 export type MusicMood = keyof typeof MUSIC_BEDS;
+export const LOADING_MUSIC = 'sounds/music/inkbloom-loading.mp3';

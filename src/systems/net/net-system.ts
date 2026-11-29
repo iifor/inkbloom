@@ -2,6 +2,8 @@
 // and patches, the clock, corrections), and send this player's motion 20 times a second. This
 // player's own patches go out from ctx.apply as they happen (modes/open-world.ts). What is in
 // hand rides along with the motion; attacks and skills go out as gestures for others to see.
+import { inkForm } from '@/world/infection';
+import { ENEMIES } from '@/content/enemies';
 import * as THREE from 'three';
 import type { Body } from '@/engine/physics/world';
 import type { GameContext, NetApi, System, FriendStatus } from '@/game/types';
@@ -40,6 +42,14 @@ const CLOCK_SNAP = 0.5;
 export class NetSystem implements System, NetApi {
   readonly id = 'net';
   private sendT = 0;
+  private brushRetry = 0;
+  touchInkPeer(cure: boolean, range: number): boolean {
+    if (this.down || this.ctx.arena?.inside) return false;
+    const target = this.remote.inkTarget(cure, range);
+    if (target === null) return false;
+    this.send({ t: 'inkTouch', target, cure });
+    return true;
+  }
   private seq = 0;
   /** This player's patches the server has not answered yet. */
   private readonly pending = new Set<number>();
@@ -72,6 +82,9 @@ export class NetSystem implements System, NetApi {
     this.last.copy(ctx.player.position);
     ctx.events.on('weapon:fired', () => this.gesture('attack'));
     ctx.events.on('weapon:skill', () => this.gesture('skill'));
+    ctx.events.on('ink:attack', ({ stage, remote }) => {
+      if (!remote && stage === 'windup') this.gesture('attack');
+    });
   }
 
   /** An attack or skill for the players nearby to see. In the arena the server already passes
@@ -239,10 +252,49 @@ export class NetSystem implements System, NetApi {
     }
     this.remotePatches.flush();
     this.sendMotion(dt);
+    this.brushRetry -= dt;
+    if (this.brushRetry <= 0 && this.ctx.combat.alive && !this.ctx.combat.infected &&
+        this.inHand().item === 'brush' && this.ctx.input.held('use')) {
+      this.brushRetry = 0.25;
+      this.touchInkPeer(true, 3);
+    }
   }
 
   private handle(m: ServerMessage): void {
     switch (m.t) {
+      case 'inkBlow': {
+        const before = this.ctx.combat.hp;
+        let absorbed = 0;
+        const release = this.ctx.events.on('player:hurt', e => { absorbed = e.absorbed; });
+        this.ctx.combat.damagePlayer(m.damage, new THREE.Vector3(...m.from), { melee: true, inkMonster: true, inkBlow: m.serial });
+        release();
+        this.send({ t: 'inkReceipt', serial: m.serial, amount: Math.max(0, before - this.ctx.combat.hp), absorbed,
+          hp: this.ctx.combat.hp / this.ctx.combat.maxHp });
+        break;
+      }
+      case 'inkResult': {
+        const at = new THREE.Vector3(...m.at);
+        const result = m.hp === 0 ? 'down' : m.absorbed > 0 ? 'blocked' : 'hit';
+        this.ctx.events.emit('ink:impact', { at, result, remote: m.attacker !== this.me });
+        if (m.target !== this.me) {
+          this.remote.flinch(m.target);
+          if (m.hp === 0) this.remote.fall(m.target);
+          this.ctx.events.emit('rival:hit', { at, id: m.target, amount: m.amount, hp: m.hp, head: false,
+            anchor: this.remote.anchor(m.target) ?? at.clone().add(new THREE.Vector3(0, -1.1, 0)) });
+        }
+        break;
+      }
+      case 'inkStatus':
+        if (m.kills === null) {
+          this.ctx.state.infectedAt = null;
+          this.ctx.events.emit('toast', { text: '伙伴用画笔恢复了你的颜色' });
+        } else if (this.ctx.state.infectedAt) {
+          const form = inkForm(m.kills);
+          if (form !== inkForm(this.ctx.state.infectedAt.kills))
+            this.ctx.events.emit('toast', { text: '进化为' + ENEMIES[form].name });
+          this.ctx.state.infectedAt = { ...this.ctx.state.infectedAt, kills: m.kills };
+        }
+        break;
       case 'traveller':
         if (typeof m.trail === 'string' && validTravelLeg(m.leg))
           this.ctx.state.travellerLegs.set(m.trail, m.leg);

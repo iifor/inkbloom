@@ -8,6 +8,7 @@ import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import type { Patch } from '../patch';
 import { validInkSite } from '../infection';
+import { wildId } from '../wilderness/occupation';
 import type { SceneRef } from '../state';
 
 /** Largest index into any per-town list (surfaces, stains, monsters, studios). */
@@ -49,6 +50,7 @@ export const validCity = (v: unknown): v is string => typeof v === 'string' && C
  * patches near the player who sent them, so nobody can make it work out far-off places.
  */
 export function placeOf(patch: Patch): { x: number; z: number } | null {
+  if (patch.kind === 'occupyWild') return patch;
   if (patch.kind === 'infectNpc' || patch.kind === 'overrun') return patch.site;
   if (patch.kind === 'death' && patch.inkMonster) return patch;
   const size = TUNING.world.chunkSize;
@@ -82,6 +84,11 @@ export function validPatch(raw: unknown): Patch | null {
   const p = raw as Record<string, unknown> | null;
   if (!p || typeof p !== 'object') return null;
   switch (p.kind) {
+    case 'occupyWild':
+      return wildId(p.area) && isCoord(p.x) && isCoord(p.z) && Array.isArray(p.members) &&
+        p.members.length > 0 && p.members.length <= 64 && p.members.every(wildId) &&
+        new Set(p.members).size === p.members.length
+        ? { kind: 'occupyWild', area: p.area, x: p.x, z: p.z, members: [...p.members] } : null;
     case 'restore':
     case 'drain':
       return validCity(p.city) && isIndex(p.surface)
@@ -142,7 +149,7 @@ export function validPatch(raw: unknown): Patch | null {
     case 'death': {
       const scene = validScene(p.scene);
       return scene && isCoord(p.x) && isCoord(p.y) && isCoord(p.z)
-        ? { kind: 'death', scene, x: p.x, y: p.y, z: p.z, ...(p.inkMonster === true ? {inkMonster:true as const} : {}) }
+        ? { kind: 'death', scene, x: p.x, y: p.y, z: p.z, ...(typeof p.inkBlow === 'number' && Number.isSafeInteger(p.inkBlow) ? {inkBlow:p.inkBlow} : {}), ...(p.inkMonster === true ? {inkMonster:true as const} : {}) }
         : null;
     }
     case 'recover':

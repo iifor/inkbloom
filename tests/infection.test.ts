@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { PlayerFigures } from '@/systems/figures/player-figure';
+import { MonsterFigures } from '@/systems/combat/monster-figure';
 import { Group, Vector3 } from 'three';
 import { InfectionSystem } from '@/systems/combat/infection';
 import { inkFighter, npcBattles } from '@/systems/combat/npc-combat';
@@ -22,6 +24,57 @@ it('only a lethal monster hit converts the player, who rises where they fell', (
   expect(h.combat.infected && h.combat.alive).toBe(true);
   h.combat.damagePlayer(1000, undefined, { inkMonster: true });
   expect(h.combat.hp).toBe(h.combat.maxHp);
+});
+
+it('shows the attacked villager’s remaining health at their live position', () => {
+  const h = headless();
+  h.place(0, 0, 0);
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
+  h.ctx.player.forward.set(0, 0, -1);
+  const defender = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:7');
+  const sys = new InfectionSystem(h.ctx);
+  h.held.add('use');
+  sys.update(0.05);
+  h.run(0.35, (dt) => sys.update(dt));
+  expect(h.log).toContainEqual({ type: 'villager:hit', payload: {
+    id: defender.barId, amount: 12, hp: 0.8, anchor: defender.position,
+  } });
+  sys.dispose();
+  defender.dispose();
+});
+
+it('draws the human first, overlaps the growing monster, and reverses the handoff after recovery', () => {
+  const h = headless();
+  const sys = new InfectionSystem(h.ctx);
+  const human = vi.spyOn(PlayerFigures.prototype, 'draw');
+  const monster = vi.spyOn(MonsterFigures.prototype, 'draw');
+  const frame = (dt: number) => { human.mockClear(); monster.mockClear(); sys.update(dt); };
+  try {
+    h.combat.damagePlayer(1000, undefined, { inkMonster: true });
+    frame(0.4);
+    expect(human.mock.lastCall![1].dying).toBeGreaterThan(0);
+    expect(monster).not.toHaveBeenCalled();
+    frame(0.9);
+    expect(human.mock.lastCall![1].dying).toBeGreaterThan(0.6);
+    expect(monster.mock.lastCall![1].emergence).toBeGreaterThan(0);
+    h.combat.update(1.3);
+    frame(1.2);
+    expect(human).not.toHaveBeenCalled();
+    expect(monster.mock.lastCall![1].emergence).toBe(1);
+    h.ctx.state.infectedAt = null;
+    frame(0.25);
+    expect(monster.mock.lastCall![1].washing).toBe(true);
+    frame(1);
+    expect(human).toHaveBeenCalled();
+    expect(monster.mock.lastCall![1].emergence).toBeLessThan(0.2);
+    frame(1);
+    expect(human.mock.lastCall![1].dying).toBeLessThan(0.1);
+    expect(monster).not.toHaveBeenCalled();
+  } finally {
+    human.mockRestore();
+    monster.mockRestore();
+    sys.dispose();
+  }
 });
 
 function infectedWorld() {
@@ -141,6 +194,11 @@ it('waits for the last healthy resident then saves the local ink area and both i
   expect(h.ctx.state.inkAreas.size).toBe(1);
   expect(npcBattles(h.ctx).enemies.size).toBe(1);
   expect(shared.uInkAreaCount.value).toBe(1);
+  const partial = shared.uInkAreaStrength.value[0]!;
+  expect(partial).toBeGreaterThan(0);
+  expect(partial).toBeLessThan(1);
+  h.run(4, (dt) => sys.update(dt));
+  expect(shared.uInkAreaStrength.value[0]).toBe(1);
   const saved = deserializeWorld(serializeWorld(h.ctx.state));
   expect(saved.infectedPeople).toEqual(h.ctx.state.infectedPeople);
   expect(saved.inkAreas).toEqual(h.ctx.state.inkAreas);
