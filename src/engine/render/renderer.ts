@@ -494,6 +494,7 @@ export class InkRenderer {
 
   /** Conditional effects may first appear long after the initial scene has loaded. */
   warmEffects(): void {
+    this.precipitation.warmUp(this.renderer, this.camera);
     this.steam.warmUp(this.renderer, this.camera);
     this.smoke.warmUp(this.renderer, this.camera);
     this.wakes.warmUp(this.renderer);
@@ -516,6 +517,7 @@ export class InkRenderer {
       () => this.glow.prepare(r, this.postCam),
       async () => {
         r.setRenderTarget(this.brushRt);
+        await this.precipitation.prepare(r, this.camera);
         await this.steam.prepare(r, this.camera);
         await this.smoke.prepare(r, this.camera);
       },
@@ -604,12 +606,7 @@ export class InkRenderer {
       // The town and its hearth schedules control smoke independently of the viewer's surroundings.
       const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS, this.atmosphere.hour);
       const cold = 1 - THREE.MathUtils.smoothstep(this.atmosphere.seaTemp, 4, 22);
-      this.smoke.set(
-        chimneys,
-        (0.45 + 0.35 * cold + 0.2 * this.day.night) * 1.4,
-        w.windX,
-        w.windZ,
-      );
+      this.smoke.set(chimneys, (0.45 + 0.35 * cold + 0.2 * this.day.night) * 1.4, w.windX, w.windZ);
     }
     r.setRenderTarget(this.paintRt);
     r.render(this.postScene, this.postCam);

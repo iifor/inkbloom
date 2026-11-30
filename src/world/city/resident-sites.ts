@@ -1,13 +1,15 @@
 import { cityNav } from '../nav/grids';
+import { outlineDistance } from './outline';
 import type { Waypoint } from '../nav/path';
 import { type Wilderness, WATER_LEVEL } from '../wilderness/generator';
 import type { WildChunk } from '../wilderness/chunk';
 import type { Farmstead } from '../wilderness/farmsteads';
 import { propFootprint } from '../wilderness/ground-props';
-import { pathsOf } from '../wilderness/paths';
+import { pathsOf, type Trail } from '../wilderness/paths';
 import { countrysideSites } from '../wilderness/countryside';
 import { habitatAnimals } from '../wilderness/ambient-life';
-import { doorFront, vegetablePlot } from './features';
+import { villageFields } from './fields';
+import { doorFront } from './features';
 import { groundAt, ROAD_MAIN, type CityLayout } from './layout';
 import type { ActivitySite, Neighbourhood } from './resident-routine';
 import { travelAltar } from './travel-altar';
@@ -78,7 +80,8 @@ function fishingBanks(ox: number, oz: number, n: number, cell: number, wet: (i: 
   return banks;
 }
 
-export function villageActivities(l: CityLayout): Neighbourhood {
+const trailLines = new WeakMap<Trail, Waypoint[]>();
+export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neighbourhood {
   const base = cityNav(l);
   const ground = (x: number, z: number) => groundAt(l, x, z);
   const { grid, block } = walkingGrid(l.ox, l.oz, l.size, 2, (x, z) => {
@@ -93,13 +96,6 @@ export function villageActivities(l: CityLayout): Neighbourhood {
     // Leave the opening in the front fence clear.
     const edge = doorFront(b, b.garden / 2);
     const wide = b.hw + 0.4;
-    const plot = vegetablePlot(b);
-    if (plot) {
-      const c = Math.cos(b.angle), s = Math.sin(b.angle);
-      const px = edge.x + c * plot.x, pz = edge.z - s * plot.x;
-      block(px, pz, 0.4, 0.8, b.angle);
-      gardens.push({ x: px - c*1.25, z: pz + s*1.25, facing: b.angle + Math.PI/2, task: 'farm' });
-    }
     for (const sign of [-1, 1]) {
       const dx = sign * Math.cos(b.angle),
         dz = -sign * Math.sin(b.angle);
@@ -118,6 +114,7 @@ export function villageActivities(l: CityLayout): Neighbourhood {
   const homes = l.buildings.map((b) => doorFront(b, b.garden + 2));
   const gates = l.gates.map((g) => ({ x: l.ox + (g.ix + 0.5) * l.cell, z: l.oz + (g.iz + 0.5) * l.cell }));
   const streets = l.streets.flatMap((s) => s.points.filter((_, i) => i % 8 === 0));
+  const roads = l.streets.map(street => street.points);
   const studios: ActivitySite[] = [];
   for (const s of l.studios) {
     const b = l.buildings[s.building]!;
@@ -154,10 +151,35 @@ export function villageActivities(l: CityLayout): Neighbourhood {
     block(altar.x, altar.z, 2, 2);
     studios.push({ x: altar.x + 3.5, z: altar.z, facing: -Math.PI / 2 });
   }
+  const banks = fishingBanks(l.ox, l.oz, l.n, l.cell, i => !!l.water[i], ground, grid);
+  const fieldwork: ActivitySite[] = [...timber, ...banks].filter(p => outlineDistance(l, p.x, p.z) > 0);
+  for (const f of villageFields(l)) {
+    block(f.x,f.z,f.rows*0.6+0.6,f.length/2+1);
+    for (const side of [-1,1]) for(const along of [-0.32,0,0.32]) {
+      const x=f.x+(f.rows*0.6+2.2)*side, z=f.z+along*f.length;
+      if (grid.walkable(Math.floor((x-l.ox)/grid.cell),Math.floor((z-l.oz)/grid.cell)))
+        gardens.push({x,z,facing:-side*Math.PI/2,task:'farm'});
+    }
+  }
+  fieldwork.push(...gardens);
   return {
     grid,
     ground,
     streets,
+    fieldwork,
+    roadsNear: p => {
+      if (!wilderness || outlineDistance(l, p.x, p.z) < -8) return roads;
+      const trails = pathsOf(wilderness).trailsNear(p.x - 8, p.z - 8, p.x + 8, p.z + 8);
+      return [...roads, ...trails.map(trail => {
+        let line = trailLines.get(trail);
+        if (!line) {
+          line = [];
+          for (let i = 0; i < trail.pts.length; i += 2) line.push({ x: trail.pts[i]!, z: trail.pts[i + 1]! });
+          trailLines.set(trail, line);
+        }
+        return line;
+      })];
+    },
     sites: {
       guard: [
         ...gates,
@@ -167,7 +189,7 @@ export function villageActivities(l: CityLayout): Neighbourhood {
       ],
       woodcutter: timber,
       mage: studios,
-      villager: [...gardens, ...fishingBanks(l.ox,l.oz,l.n,l.cell,i => !!l.water[i],ground,grid), square, ...homes],
+      villager: [...gardens, ...banks, square, ...homes],
     },
   };
 }

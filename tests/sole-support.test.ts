@@ -7,6 +7,7 @@ import { makeInkMaterial } from '@/engine/render/ink-material';
 import { CourierActor } from '@/systems/figures/quaternius-courier';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 import { residentMotions } from '@/systems/figures/resident-models';
+import { PavingHeight } from '@/world/city/paving-height';
 
 const load = async (file: string) => {
   const b = await readFile(new URL('../public/' + file, import.meta.url));
@@ -30,6 +31,32 @@ const pose = {
   dying: -1,
   t: 0,
 };
+
+it('keeps both boots above a raised street as the NPC walks across its verge', async () => {
+  const surface = new PavingHeight();
+  surface.add([0,0.06,-2, 2,0.12,-2, 2,0.18,2, 0,0.06,2]);
+  expect(surface.height(-0.01,0,0)).toBe(0);
+  expect(surface.height(1,0,0)).toBeCloseTo(0.12);
+  const actor = new ResidentFigure(await load('models/kaykit/rogue.glb'), 0.4,
+    residentMotions('rogue'), 17, (x,z) => surface.height(x,z,0));
+  const point = new THREE.Vector3();
+  let worst = Infinity;
+  for (let frame = 0; frame < 90; frame++) {
+    actor.root.position.x = -0.5 + frame/60;
+    actor.root.rotation.y = Math.PI/2;
+    actor.update(1/60,false,'walk');
+    actor.root.updateMatrixWorld(true);
+    actor.root.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh) || !mesh.visible) return;
+      for (let i=0; i<mesh.geometry.getAttribute('position').count; i++) {
+        mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+        worst = Math.min(worst, point.y - surface.height(point.x,point.z,0));
+      }
+    });
+  }
+  actor.dispose();
+  expect(worst).toBeGreaterThanOrEqual(-1e-5);
+});
 
 it('supports the uphill boot on a slope', async () => {
   const source = await load(characterModelPath('ranger')!);

@@ -28,18 +28,24 @@ it('credits only lethal peer blows, persists evolution, and requires another pla
     host.move(id, { ...motion(0), p: [0, 0, z], yaw, ...(brush ? { h: 'brush' as const } : {}) }, wild, null);
   move(monster, 0, 0);
   expect(host.patch(monster, death).ok).toBe(true);
+  const conversion = { kind: 'infectNpc', byPlayer: true, person: 'resident:17', site } as const;
+  expect(validPatch(conversion)).toEqual(conversion);
+  expect(host.patch(monster, conversion).ok).toBe(true);
+  expect(host.patch(monster, conversion).ok).toBe(true);
+  expect(deserializeSlice(host.sliceOf(monster)!).infectedAt?.infections).toBe(1);
   for (let kills = 1; kills <= 5; kills++) {
     host.tick(1);
     move(monster, 0, 0);
     move(friend, -2, Math.PI);
     const blow = host.inkTouch(monster, friend, false)[0]?.m;
     if (blow?.t !== 'inkBlow') throw new Error('expected a confirmed blow');
+    if (kills === 1) expect(blow.damage).toBe(14);
     expect(host.inkTouch(monster, friend, false)).toEqual([]);
     expect(host.patch(friend, { ...death, z: -2, inkBlow: blow.serial }).ok).toBe(true);
     host.patch(friend, { ...death, z: -2, inkBlow: blow.serial });
     const saved = deserializeSlice(host.sliceOf(monster)!).infectedAt;
-    expect(saved?.kills).toBe(kills);
-    expect(inkForm(saved?.kills)).toBe(kills >= 5 ? 2 : kills >= 2 ? 3 : 0);
+    expect(saved?.kills).toBe(kills + 1);
+    expect(inkForm(saved?.kills)).toBe(inkForm(kills + 1));
     const helper = join('helper-token');
     move(helper, -4, Math.PI);
     expect(host.inkTouch(helper, friend, true)).toEqual([]);
@@ -54,7 +60,7 @@ it('credits only lethal peer blows, persists evolution, and requires another pla
   const loaded = WorldHost.load(host.save());
   const returning = loaded.join('monster-token', 'monster', defaultLook('courier'));
   if (!returning.ok) throw new Error(returning.reason);
-  expect(deserializeSlice(loaded.sliceOf(returning.id)!).infectedAt?.kills).toBe(5);
+  expect(deserializeSlice(loaded.sliceOf(returning.id)!).infectedAt?.kills).toBe(6);
 });
 
 function setup() {

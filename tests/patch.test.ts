@@ -63,7 +63,7 @@ const ctx: PatchContext = {
 };
 const withSurfaces = (surfaces: SurfaceInfo[]): CitySkeleton => ({ ...SKEL, surfaces });
 
-it('records infected defeats once without reviving the resident or accepting a stale spread', () => {
+it('returns infected residents once and rejects stale spread before allowing reinfection', () => {
   const state = createWorldState('infection-patch', 1);
   const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
   const person = 'resident:7';
@@ -72,10 +72,13 @@ it('records infected defeats once without reviving the resident or accepting a s
   expect(applyPatch(state, { kind: 'infectNpc', person, site }, ctx).ok).toBe(true);
   expect(applyPatch(state, defeat, ctx).ok).toBe(true);
   expect(applyPatch(state, defeat, ctx).ok).toBe(false);
-  expect(applyPatch(state, { kind: 'infectNpc', person, site }, ctx).ok).toBe(true);
+  expect(applyPatch(state, { kind: 'infectNpc', person, site }, ctx).ok).toBe(false);
   expect(state.infectedPeople.get(person)?.defeated).toBe(true);
   expect(applyPatch(state, { kind: 'overrun', person, site }, ctx).ok).toBe(false);
   expect(state.inkAreas.size).toBe(0);
+  state.clock += 4;
+  expect(applyPatch(state, { kind: 'infectNpc', person, site }, ctx).ok).toBe(true);
+  expect(state.infectedPeople.get(person)?.defeated).toBeUndefined();
 });
 
 describe('patches', () => {

@@ -71,7 +71,7 @@ export class WalkArms {
     this.spray?.clear();
   }
 
-  update(dt: number, player: GaitPlayer, held: InHand, alive: boolean, brace = 0): void {
+  update(dt: number, player: GaitPlayer, held: InHand, alive: boolean, brace = 0, cheer = 0): void {
     this.gait.update(dt, player, held.painting);
     this.painting = THREE.MathUtils.damp(this.painting, held.painting ? 1 : 0, 12, dt);
     this.paintTime += dt * (held.painting ? Math.PI * 2 * 7 : 0);
@@ -127,6 +127,10 @@ export class WalkArms {
       hand.rotation.x -= reach * 0.58;
       hand.rotation.y -= side * reach * 0.17;
       hand.rotation.z -= side * reach * 0.39 + sway * 0.13;
+      if (!held.painting) {
+        hand.position.y += cheer * 0.19;
+        hand.rotation.z -= side * cheer * 0.3;
+      }
     }
     // The working hand reaches towards the surface while the other remains low.
     const pulse = Math.sin(this.paintTime);

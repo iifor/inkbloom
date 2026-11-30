@@ -9,7 +9,8 @@ export interface GameEvents {
   'ink:impact': { readonly at: Point3; readonly result: 'hit' | 'blocked' | 'down'; readonly remote?: boolean };
   'npc:skill': { readonly at: Point3; readonly kind: 'arrow' | 'magic' | 'heal' | 'block' | 'impact' | 'food' | 'armour' };
   'villager:healed': { readonly id: number; readonly anchor: Point3; readonly hp: number };
-  'npc:alarm': { readonly at: Point3; readonly voice: number; readonly radius: number; readonly stage: 'attack' | 'altar' };
+  'npc:alarm': { readonly at: Point3; readonly voice: number; readonly radius: number; readonly stage: 'attack' | 'repeat' | 'altar' };
+  'player:cheer': { readonly village: string };
   'travel:charge': { readonly from: string; readonly progress: number };
   /** A change to the save. `remote`: another player's (or the server's correction), in a
    * server world: the world shows it, but it is not this player's doing (no sound, splash or

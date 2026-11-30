@@ -1,14 +1,17 @@
 import type { WorldState } from '../state';
 import { townDistance, type Entrance, type Wilderness } from './generator';
-import { travellerPose, type Journey, type TravelLeg } from './travellers';
+import { activeTravelLeg, travellerPose, type Journey, type TravelLeg } from './travellers';
 
+import { hashAt } from '../math/hash';
 import { landmarks, townKind, recallTravels, rememberedSightings } from './traveller-memory';
 export function travelOptions(w: Wilderness, state: WorldState, j: Journey) {
-  const p = travellerPose(j, state.clock, state.travellerLegs.get(j.trail.id));
+  const p = travellerPose(j, state.clock, activeTravelLeg(state, j));
   const length = j.lengths.at(-1)!;
   const stops = landmarks(w, state, j);
   // Both short walks and a full trip are possible, even on a road without a bridge.
-  for (const at of [p.distance - 120, p.distance + 120]) {
+  const roll = hashAt(state.seed, j.trail.id);
+  const step = roll % 4 === 0 ? 280 + roll % 121 : 145 + roll % 51;
+  for (const at of [p.distance - step, p.distance + step]) {
     if (at > 0 && at < length && stops.every((s) => Math.abs(s.at - at) >= 20))
       stops.push({ at, place: 'roadside', kind: 'roadside' });
   }
@@ -39,7 +42,7 @@ export function acceptStop(
 
 /** Checkpoint the old journey before replacing it; travel while the model was thinking counts too. */
 export function commitTravellerStop(w: Wilderness, state: WorldState, j: Journey, target: number) {
-  const leg = acceptStop(j, state.clock, state.travellerLegs.get(j.trail.id), target);
+  const leg = acceptStop(j, state.clock, activeTravelLeg(state, j), target);
   if (leg) {
     leg.memory = rememberedSightings(w, state, j);
     state.travellerLegs.set(j.trail.id, leg);
@@ -57,7 +60,7 @@ export function askTraveller(
   j: Journey,
   nameOf: (e: Entrance) => string,
   topic: 'route' | 'news' | 'memory',
-  pose = travellerPose(j, state.clock, state.travellerLegs.get(j.trail.id)),
+  pose = travellerPose(j, state.clock, activeTravelLeg(state, j)),
 ) {
   if (topic === 'memory') return recallTravels(w, state, j, nameOf);
   if (topic === 'news') {

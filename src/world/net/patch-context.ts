@@ -32,6 +32,9 @@ export function worldPatchContext(
 ): PatchContext {
   return {
     canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
+    villageNear: (x, z) => wilderness.entrancesNear(x, z, 1)
+      .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]?.cityId
+      ?? wilderness.entrancesNear(0, 0, 0)[0]!.cityId,
     cityOf: layoutOf,
     altarOf: (id) => {
       const layout = layoutOf(id);

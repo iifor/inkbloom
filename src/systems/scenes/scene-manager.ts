@@ -9,7 +9,7 @@ import type { GameContext, GameScene, InteractionAction, SceneApi, System } from
 import type { PlayerSave } from '@/world/state';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import { type CityLayout, groundAt } from '@/world/city/layout';
-import { nextDestination } from '@/world/travel';
+import { travelStopsAfter } from '@/world/travel';
 import { travelAltar } from '@/world/city/travel-altar';
 import { TravelVeil } from './travel-veil';
 import { friendLanding } from '@/world/friend-landing';
@@ -209,8 +209,7 @@ export class SceneManager implements SceneApi, System {
   private ring(): string[] {
     const cities = [...this.ctx.state.cities]
       .filter(([, c]) => c.completed || c.peaceful)
-      .map(([id]) => id)
-      .filter((id) => this.destination(id) !== null);
+      .map(([id]) => id);
     return [...cities, ...this.ctx.state.marks.map((m) => m.id)];
   }
 
@@ -250,18 +249,40 @@ export class SceneManager implements SceneApi, System {
   travelAction(fromCity: string, key: 'E' | 'F' = 'F'): InteractionAction {
     let progress = 0;
     let locked: string | null = null;
-    let signature = '',
-      chosen: string | null = null;
-    const dest = (): string | null => {
+    let signature = '';
+    let stops: string[] = [];
+    let index = 0;
+    const dest = (resolve = false): string | null => {
+      if (locked) return locked;
       const next =
         [...this.ctx.state.cities].map(([id, c]) => `${id}:${Number(c.completed || c.peaceful)}`).join('|') +
         '/' +
         this.ctx.state.marks.map((m) => m.id).join('|');
       if (signature !== next) {
         signature = next;
-        chosen = nextDestination(this.ring(), fromCity);
+        const origin = this.ctx.cities.byId(fromCity);
+        stops = origin && !travelAltar(origin) ? [] : travelStopsAfter(this.ring(), fromCity);
+        index = 0;
       }
-      return locked ?? chosen;
+      while (index < stops.length) {
+        const id = stops[index]!;
+        if (this.ctx.state.marks.some((mark) => mark.id === id)) return id;
+        const entrance = this.ctx.cities.entranceOf(id);
+        if (entrance) {
+          const layout = this.ctx.cities.byId(id);
+          if (layout && travelAltar(layout)) return id;
+          if (!layout) {
+            // Switching from baptism to the travel prompt must not build towns in this frame.
+            if (!resolve) {
+              this.ctx.cities.prefetch(entrance);
+              return id;
+            }
+            if (this.destination(id)) return id;
+          }
+        }
+        index++;
+      }
+      return null;
     };
     return {
       holdSeconds: 2,
@@ -277,15 +298,16 @@ export class SceneManager implements SceneApi, System {
           p.grounded &&
           p.waterMode !== 'swimming' &&
           this.destination(fromCity) !== null &&
-          dest() !== null
+            dest(true) !== null
         );
       },
       label: () => {
         const id = dest();
-        const d = id ? this.destination(id) : null;
-        return d
-          ? `长按 ${key} 传送到${d.name}${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`
-          : null;
+          if (!id) return null;
+          const name = this.ctx.state.marks.some((m) => m.id === id)
+            ? `墨迹标记 ${id.slice(1)}`
+            : this.ctx.cities.byId(id)?.name ?? '下一个祭坛';
+          return `长按 ${key} 传送到${name}${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
       },
       onHold: (value) => {
         if (value > 0 && !locked) locked = dest();
@@ -295,7 +317,7 @@ export class SceneManager implements SceneApi, System {
         if (value === 0) locked = null;
       },
       activate: () => {
-        const id = dest();
+          const id = dest(true);
         if (id) this.travelTo(id);
       },
     };

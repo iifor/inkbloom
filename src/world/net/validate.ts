@@ -115,6 +115,12 @@ export function validPatch(raw: unknown): Patch | null {
             ...(p.npc === true ? { npc: true as const } : {}),
           }
         : null;
+    case 'rescueInvader':
+      return validCity(p.city) && (p.wave === 'raid' || p.wave === 'tide') && isIndex(p.slot)
+        ? { kind: p.kind, city: p.city, wave: p.wave, slot: p.slot } : null;
+    case 'captureVillage':
+      return validCity(p.city) && typeof p.person === 'string' && PERSON_ID.test(p.person)
+        ? { kind: 'captureVillage', city: p.city, person: p.person } : null;
     case 'defeatAltarGuard':
       return validCity(p.city) && isIndex(p.guard, 3)
         ? { kind: 'defeatAltarGuard', city: p.city, guard: p.guard, ...(p.npc === true ? { npc: true as const } : {}) }
@@ -144,7 +150,8 @@ export function validPatch(raw: unknown): Patch | null {
       if (!validInkSite(p.site) || typeof p.person !== 'string' || !(PERSON_ID.test(p.person) || (p.kind === 'overrun' && p.person === 'player'))) return null;
       const {x,y,z,scene} = p.site;
       if (!validScene(scene)) return null;
-      return {kind:p.kind,person:p.person,site:{x,y,z,scene:validScene(scene)!}};
+      return {kind:p.kind,person:p.person,site:{x,y,z,scene:validScene(scene)!},
+        ...(p.kind === 'infectNpc' && p.byPlayer === true ? { byPlayer: true as const, ...(p.thrown === true ? { thrown: true as const } : {}) } : {})};
     }
     case 'death': {
       const scene = validScene(p.scene);

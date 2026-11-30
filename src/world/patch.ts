@@ -12,14 +12,14 @@ import { type SceneRef, type WorldState, cityStates, sourceReady, wildMonsterBac
 import { ENEMIES } from '@/content/enemies';
 import { ATTRIBUTES, MILESTONES, XP, type Attribute } from '@/content/progression';
 import { PAINTABLE } from '@/content/palette';
-import { levelOf, milestone } from './progression';
+import { levelOf, loseHumanGrowth, milestone } from './progression';
 import { WEAPONS } from '@/content/weapons';
 import type { PigmentSource } from './wilderness/sources';
 import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
 import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
 
-import { areaKey, sameScene, type InkSite } from './infection';
+import { areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import type { AltarSite } from './city/travel-altar';
@@ -32,8 +32,11 @@ export type Patch =
       readonly z: number;
       readonly members: readonly string[];
     }
+  | { readonly kind: 'rescueInvader'; readonly city: string; readonly wave: 'raid' | 'tide'; readonly slot: number }
+  | { readonly kind: 'captureVillage'; readonly city: string; readonly person: string }
   | { readonly kind: 'baptize'; readonly city: string }
-  | { readonly kind: 'infectNpc' | 'overrun'; readonly person: string; readonly site: InkSite }
+  | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
+  | { readonly kind: 'overrun'; readonly person: string; readonly site: InkSite }
   | { readonly kind: 'defeatInfected'; readonly person: string }
   | { readonly kind: 'restore'; readonly city: string; readonly surface: number }
   | { readonly kind: 'paint'; readonly city: string; readonly surface: number; readonly color: number }
@@ -92,6 +95,7 @@ export type Patch =
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface PatchContext {
+  villageNear?(x: number, z: number): string;
   canOccupyWild?(x: number, z: number, radius: number): boolean;
   /** A city's skeleton, or null when the city is unknown. */
   cityOf(city: string): CitySkeleton | null;
@@ -202,6 +206,20 @@ export function unlockWeapons(state: WorldState): string[] {
   return fresh;
 }
 
+export function rescueKey(p: Patch): string | undefined {
+  switch (p.kind) {
+    case 'hunt': return 'wild:' + p.monster;
+    case 'defeat': return p.city + ':guard:' + p.monster;
+    case 'defeatAltarGuard': return p.city + ':altar:' + p.guard;
+    case 'rescueInvader': return p.city + ':' + p.wave + ':' + p.slot;
+  }
+}
+
+function settle(state: WorldState, patch: Patch, city: string): void {
+  const key = rescueKey(patch)!;
+  if (!state.rescueHomes.has(key)) state.rescueHomes.set(key, { city, since: state.clock });
+}
+
 function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchResult {
   const inv = state.inventory;
   switch (patch.kind) {
@@ -268,6 +286,8 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       // a cleansed well has no guards any more
       const kept = wellOfGuard(m.id);
       if (kept && state.cleansed.has(kept)) return fail('这里没有墨怪');
+      const village = ctx.villageNear?.(m.x, m.z);
+      if (village) settle(state, patch, village);
       state.hunted.set(m.id, state.clock);
       for (const [id, a] of state.wildOccupations) {
         if (!a.members.includes(m.id)) continue;
@@ -295,14 +315,20 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       return OK;
     }
     case 'infectNpc': {
-      if (!state.infectedPeople.has(patch.person)) state.infectedPeople.set(patch.person, patch.site);
+      const previous = state.infectedPeople.get(patch.person);
+      if (previous?.defeated && state.clock - (previous.returnedAt ?? 0) < 3) return fail('村民正在恢复');
+      if (!previous || previous.defeated) {
+        state.infectedPeople.set(patch.person, { ...patch.site, since: state.clock });
+        if (patch.byPlayer && state.infectedAt)
+          state.infectedAt = { ...state.infectedAt, kills: (state.infectedAt.kills ?? 0) + 1, infections: infectionCount(state.infectedAt) + 1 };
+      }
       return OK;
     }
     case 'defeatInfected': {
       const person = state.infectedPeople.get(patch.person);
       if (!person) return fail('没有这名感染者');
       if (person.defeated) return fail('已经打败了');
-      state.infectedPeople.set(patch.person, { ...person, defeated: true });
+      state.infectedPeople.set(patch.person, { ...person, defeated: true, returnedAt: state.clock });
       return OK;
     }
     case 'overrun': {
@@ -321,6 +347,8 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       return OK;
     }
     case 'death': {
+      if (state.infectedAt) state.infectedAt = loseInkGrowth(state.infectedAt);
+      else loseHumanGrowth(state.growth);
       if (patch.inkMonster && !state.infectedAt) state.infectedAt = {scene:patch.scene, x:patch.x, y:patch.y, z:patch.z};
       const lost = Math.floor(inv.ink * TUNING.combat.deathInkShare);
       inv.ink -= lost;
@@ -376,6 +404,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       return OK;
     }
     case 'harvest': {
+      if (state.infectedAt) return fail('墨怪无法采集颜料');
       const src = ctx.sourceOf(patch.source);
       if (!src) return fail('这里没有颜料');
       if (!sourceReady(state, src.id)) return fail('还没长回来');
@@ -402,6 +431,29 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     return fail('这座村庄未受污染，无需修复或抵御墨潮');
 
   switch (patch.kind) {
+    case 'rescueInvader': {
+      if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === 'raid' ? 3 : skel.chunks ** 2 * 16))
+        return fail('没有这名入侵者');
+      settle(state, patch, patch.city);
+      return OK;
+    }
+    case 'captureVillage': {
+      const saved = state.cities.get(patch.city)!;
+      const site = state.infectedPeople.get(patch.person);
+      const altar = ctx.altarOf?.(patch.city);
+      if (!(saved.peaceful || saved.completed) || !patch.person.startsWith('resident:') ||
+          !site || site.defeated || site.since === undefined || state.clock - site.since > 15 ||
+          site.since <= (saved.restoredAt ?? -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
+        return fail('村庄中心仍有守卫');
+      saved.peaceful = false;
+      saved.completed = false;
+      saved.restoredAt = null;
+      saved.altarGuards = 0;
+      saved.stockFrom.fill(-1);
+      states.fill(DRAINED);
+      defeated.fill(0);
+      return OK;
+    }
     case 'defeatAltarGuard': {
       const saved = state.cities.get(patch.city)!;
       if (saved.completed) return fail('村庄已经恢复');
@@ -412,6 +464,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const bit = 1 << patch.guard;
       if ((saved.altarGuards ?? 0) & bit) return fail('已经打败了');
       saved.altarGuards = (saved.altarGuards ?? 0) | bit;
+      settle(state, patch, patch.city);
       if (!patch.npc) {
         inv.ink += ENEMIES[type]!.ink;
         state.growth.xp += XP.monster;
@@ -424,7 +477,8 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       // world everyone who was there when it happened gets theirs)
       const saved = state.cities.get(patch.city)!;
       const restored = `city:${patch.city}:restored`;
-      if (state.growth.milestones.includes(restored)) return fail('这座城已经恢复了');
+      const previouslyRewarded = state.growth.milestones.includes(restored);
+      if (saved.completed && previouslyRewarded) return fail('这座城已经恢复了');
       if (patch.kind === 'restoreAltar') {
         if (saved.completed) return fail('祭坛已经恢复');
         if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛大本营');
@@ -445,6 +499,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       }
       saved.restoredAt ??= state.clock;
       saved.completed = true;
+      if (previouslyRewarded) return OK;
       inv.generic += TUNING.city.completeReward.generic;
       inv.ink += TUNING.city.completeReward.ink;
       state.growth.xp += XP.cityRestored;
@@ -464,6 +519,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (!m) return fail('没有这只墨怪');
       if (defeated[patch.monster]) return fail('已经打败了');
       defeated[patch.monster] = 1;
+      settle(state, patch, patch.city);
       if (!patch.npc) inv.ink += ENEMIES[m.type]?.ink ?? 0;
       if (!patch.npc) state.growth.xp += XP.monster;
       release(state, patch.city, skel, states, coloredOnce, m.x, m.z, TUNING.release.monster, !patch.npc);

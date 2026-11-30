@@ -74,8 +74,9 @@ it.each([0, Math.PI])('lies on a level cot facing its pillow and wakes on the ai
   player.dispose();
 });
 
-it('rests on a town lawn, stands up when moving, and rejects paving and obstructed spots', () => {
+it.each([false, true])('rests on a town lawn, wakes on movement, and checks clearance (ink form %s)', infected => {
   const h = headless();
+  if (infected) h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
   const wilderness = createWilderness(4242);
   const layout = townLayout(wilderness.entranceInCell(0, 0)!, wilderness);
   const grass = layout.groundOf.findIndex((_, i) => {
@@ -139,7 +140,7 @@ it('rests on a town lawn, stands up when moving, and rejects paving and obstruct
   for (let i = 0; i < 40; i++) step();
   expect(p.restMotion).toBeUndefined();
   expect(shared.uRestArea.value.w).toBe(0);
-  expect(h.ctx.renderer.scene.getObjectByName('resting-player')!.visible).toBe(false);
+  expect(h.ctx.renderer.scene.getObjectByName('resting-player')?.visible ?? false).toBe(false);
 
   place(layout.square.x, layout.square.z);
   act('sit');

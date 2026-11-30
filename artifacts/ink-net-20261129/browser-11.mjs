@@ -1,0 +1,16 @@
+const task=await taskSpace(18),a=task.page('p1'),b=task.page('p2');
+await b.evaluate(()=>window.netQA.ready(5,0));await a.evaluate(()=>window.netQA.ready());
+await a.waitForFunction(()=>window.netQA.ctx.net.remote.inkTarget(false,2.2)!==null,undefined,{timeout:10000});
+console.log('focus',await a.evaluate(()=>window.netQA.ctx.input.awaitingCanvas));
+await a.mouse.click(550,650,{label:'聚焦墨怪玩家画面'});
+if(await a.evaluate(()=>window.netQA.log.filter(e=>e.type==='ink:attack').length===0))await a.mouse.click(550,650,{label:'验证最终击倒同步'});
+await b.waitForFunction(()=>window.netQA.ctx.combat.hp===0,undefined,{timeout:10000});
+await a.waitForFunction(()=>window.netQA.log.some(e=>e.type==='ink:impact'&&e.result==='down'),undefined,{timeout:10000});
+const death={a:await a.evaluate(()=>window.netQA.status()),b:await b.evaluate(()=>window.netQA.status())};
+console.log('death',{attacker:death.a.log,victim:death.b.log,hp:death.b.hp,poses:death.b.poses.length});
+console.log(await a.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-net-20261129/final-down.png'}));
+await b.evaluate(()=>window.netQA.ctx.combat.update(1.3));
+await a.waitForFunction(()=>{const r=window.netQA.ctx.net.remote.players.get(2);return r&&r.dying===-1&&(r.samples.at(-1)?.m.f&256)!==0;},undefined,{timeout:10000});
+const revive={a:await a.evaluate(()=>{const r=window.netQA.ctx.net.remote.players.get(2);return {dying:r.dying,drawn:r.drawn,morph:r.morph?.amount,flags:r.samples.at(-1)?.m.f};}),b:await b.evaluate(()=>({alive:window.netQA.ctx.combat.alive,hp:window.netQA.ctx.combat.hp,infected:window.netQA.ctx.combat.infected}))};
+console.log('revive',revive);
+await(await import('node:fs/promises')).writeFile('C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-net-20261129/final-death-revive.json',JSON.stringify({death,revive},null,2));

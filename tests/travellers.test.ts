@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { createWilderness } from '@/world/wilderness/generator';
 import { pathsOf, type Trail } from '@/world/wilderness/paths';
-import { journeyOn, travellerPose } from '@/world/wilderness/travellers';
+import { hashString } from '@/world/math/hash';
+import { createWorldState } from '@/world/state';
+import { activeTravelLeg, journeyOn, journeysOn, travellerPose } from '@/world/wilderness/travellers';
 
 it('walks the full trail at walking speed, rests, and retraces its bends', () => {
   const trail: Trail = {
@@ -15,6 +17,15 @@ it('walks the full trail at walking speed, rests, and retraces its bends', () =>
     maxZ: 20,
   };
   const j = { ...journeyOn(12, trail)!, offset: 0 };
+  const pair = journeysOn(12, trail);
+  expect(pair.map(p => p.trail.id)).toEqual(['town-road', 'town-road:second']);
+  expect(pair[1]!.offset).not.toBe(pair[0]!.offset);
+  const state = createWorldState('return', 12);
+  state.infectedPeople.set('traveller:' + hashString(trail.id), {
+    scene: { kind: 'wild' }, x: 30, y: 0, z: 20, defeated: true, returnedAt: 123,
+  });
+  state.travellerLegs.set(trail.id, { at: 100, from: 40, to: 10, origin: 40 });
+  expect(travellerPose(j, 123, activeTravelLeg(state, j))).toMatchObject({ x: 0, z: 0 });
   const seconds = 50 / j.speed;
   expect(travellerPose(j, 0)).toMatchObject({ x: 0, z: 0, motion: 'walk' });
   expect(travellerPose(j, 30 / j.speed)).toMatchObject({ x: 10, z: 20, angle: Math.PI / 2 });

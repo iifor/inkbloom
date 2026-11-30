@@ -46,7 +46,7 @@ export class InteractionSystem implements System, InteractionApi {
     let best: Interactable | null = null;
     let bestD = Infinity;
     for (const it of this.items) {
-      if (it.scene !== here) continue;
+      if (it.scene !== here || (it.requiresHuman && this.ctx.combat.infected)) continue;
       const d = it.pos.distanceTo(player.position);
       if (d > (it.holdSeconds ? it.radius : Math.max(it.radius, TUNING.interaction.radius))) continue;
       if (d < bestD && it.label() !== null) {

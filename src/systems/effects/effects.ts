@@ -96,6 +96,12 @@ export class EffectsSystem implements System {
           ctx.player.punch(blocked ? 0.008 : down ? 0.022 : 0.014);
         }
       }),
+      on('npc:alarm', ({ at, stage }) => {
+        if (stage === 'repeat') return;
+        const spark = { ...at, y: at.y + (stage === 'altar' ? 3 : 1) };
+        this.burst(spark, { count: 12, color: color('cream'), speed: 4, up: 2, size: 0.09, lift: -8, life: 0.45 });
+        this.burst(spark, { count: 9, color: color('red'), speed: 2, up: 1, size: 0.07, lift: -4, life: 0.8 });
+      }),
       on('npc:skill', ({ at, kind }) => {
         if (kind === 'arrow') return;
         this.burst(at, { count: kind === 'heal' ? 3 : 6,

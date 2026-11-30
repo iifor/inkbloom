@@ -1,0 +1,10 @@
+const task=await taskSpace(3),page=task.page('p1');
+console.log(await page.evaluate(()=>window.occupationQA.kill(2,false)));
+console.log(await page.evaluate(()=>window.occupationQA.step(4,'one monster remains')));
+console.log(await page.evaluate(()=>window.occupationQA.kill(1,true)));
+console.log(await page.evaluate(()=>window.occupationQA.step(4,'half recovered')));
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/wild-occupation-20261129/half-recovered.png'}));
+console.log(await page.evaluate(()=>window.occupationQA.step(4.1,'recovered')));
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/wild-occupation-20261129/recovered.png'}));
+const fs=await import('node:fs/promises');
+await fs.writeFile('C:/Users/Administrator/Desktop/inkbloom/artifacts/wild-occupation-20261129/metrics.json',JSON.stringify(await page.evaluate(()=>window.occupationQA.metrics),null,2));

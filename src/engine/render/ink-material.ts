@@ -128,6 +128,7 @@ varying float vTip;
 varying float vGust;
 varying vec2 vPane;
 varying vec2 vGroundAt;
+varying float vTilled;
 #ifdef TREE
 varying vec3 vTreePosition;
 varying vec3 vTreeView;
@@ -333,7 +334,7 @@ void main() {
     int st = int(state.r * 255.0 + 0.5);
     sat = state.g;
     if (st >= 2) idx = float(st - 2);
-  } else if (aSurface < -1.5 || idx >= ${MAX_COLORS}.0) {
+  } else if (aSurface == -2.0 || idx >= ${MAX_COLORS}.0) {
     sat = 1.0;
   } else {
     sat = derivedSat(world.xyz) * uSceneSat;
@@ -348,6 +349,7 @@ void main() {
     vPane = vec2(local.x + local.y * 0.65, local.z + local.y * 0.75);
   #endif
   vGroundAt = world.xz;
+  vTilled = float(aSurface == -3.0);
   #ifdef BLADES
     vCardUv = uv;
   #endif
@@ -380,6 +382,7 @@ varying float vTip;
 varying float vGust;
 varying vec2 vPane;
 varying vec2 vGroundAt;
+varying float vTilled;
 #if defined(TREE) || defined(CLOTH)
 uniform sampler2D uCanopyBrush;
 #endif
@@ -603,13 +606,13 @@ void main() {
     #ifdef BOAT
       gl_FragColor = vec4(shade, vCode, -8.0 + atan(vPane.x), vPane.y);
     #else
-      gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y);
+      gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
     #endif
   #endif
     #ifdef LOCAL_TRANSFORM_BODY
       float coverage = smoothstep(0.25, 0.85, vClothDepth);
-      float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-      if (coverage <= grain) discard;
+      float dissolveThreshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (coverage <= dissolveThreshold) discard;
     #endif
     #ifdef CHARACTER_PAINT
       if (uInfectionHeight > -1e6) {

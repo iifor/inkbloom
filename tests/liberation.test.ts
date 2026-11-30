@@ -10,6 +10,8 @@ import { applyFix, cityFix } from '@/world/net/fix';
 import { validPatch } from '@/world/net/validate';
 import { CityMonsters } from '@/systems/city/city-monsters';
 import { TravelAltar } from '@/systems/city/travel-altar';
+import { inkFighter } from '@/systems/combat/npc-combat';
+import { InfectionSystem } from '@/systems/combat/infection';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { objective, type Situation } from '@/world/objectives';
 import { headless } from './support/headless';
@@ -45,6 +47,53 @@ function setup(count = 5) {
 }
 
 describe('altar liberation rules', () => {
+  it('resolves a gate raid through melee, infection and loss of the village centre', () => {
+    const h = setup();
+    h.saved.peaceful = true;
+    h.saved.defeated.fill(1);
+    h.physics.ground = () => 3;
+    h.place(h.altar.x + 90, 3, h.altar.z + 90);
+    Object.assign(h.ctx, { wilderness: { townAt: () => ({ cityId: h.layout.id }) } });
+    Object.assign(h.ctx.scenes.active, { ref: { kind: 'city', id: h.layout.id } });
+    const invasion = new CityMonsters(h.ctx, h.layout, h.saved.defeated, h.physics, new THREE.Group(), new THREE.MeshBasicMaterial());
+    const infection = new InfectionSystem(h.ctx);
+    const defender = inkFighter(h.ctx, h.physics,
+      new THREE.Vector3(h.layout.square.x + 3.5, 3, h.layout.square.z), 'resident:155');
+    h.ctx.state.clock = 240;
+    h.run(200, dt => {
+      if (!h.saved.peaceful) return;
+      invasion.update(dt);
+      infection.update(dt);
+    });
+    expect(h.ctx.state.infectedPeople.has('resident:155')).toBe(true);
+    expect(h.saved.peaceful).toBe(false);
+    expect(invasion.group.living('stronghold')).toHaveLength(h.layout.monsters.length);
+    defender.dispose();
+    infection.dispose();
+    invasion.dispose();
+  });
+
+  it('requires a defeated resident and an overrun centre, then permits another liberation without duplicate rewards', () => {
+    const h = setup();
+    h.saved.completed = true;
+    h.saved.restoredAt = 10;
+    h.ctx.state.clock = 100;
+    h.ctx.state.growth.milestones.push('city:' + h.layout.id + ':restored');
+    const person = 'resident:72';
+    const site = { ...h.altar, scene: { kind: 'city' as const, id: h.layout.id } };
+    h.ctx.apply({ kind: 'infectNpc', person, site });
+    expect(h.patch({ kind: 'captureVillage', person }).ok).toBe(false);
+    h.ctx.apply({ kind: 'overrun', person, site });
+    expect(h.patch({ kind: 'captureVillage', person }).ok).toBe(true);
+    expect(h.saved.completed || h.saved.peaceful).toBe(false);
+    h.saved.defeated.fill(1);
+    h.saved.altarGuards = ALTAR_CAPTURED;
+    const xp = h.ctx.state.growth.xp;
+    expect(h.patch({ kind: 'restoreAltar' }).ok).toBe(true);
+    expect(h.ctx.state.growth.xp).toBe(xp);
+    expect(h.patch({ kind: 'captureVillage', person }).ok).toBe(false);
+  });
+
   it('requires at least half the original guards, rounded up, before the three garrison kills', () => {
     const h = setup();
     h.saved.defeated.fill(1, 0, 2);
@@ -157,11 +206,14 @@ it('spawns the actual garrison only after the threshold and can defeat it with t
   material.dispose();
 });
 
-it.each(['peaceful', 'completed'] as const)('baptizes at a %s solo altar only after a fresh uninterrupted hold', (flag) => {
+it.each([
+  ['peaceful', undefined, 3], ['completed', 1, 3],
+  ['peaceful', 2, 6], ['completed', 4, 6], ['completed', 5, 9],
+] as const)('baptizes at a %s solo altar with %s kills after %i seconds', (flag, kills, seconds) => {
   const h = setup();
   const scene = { kind: 'city' as const, id: h.layout.id };
   Object.assign(h.ctx.scenes.active, { ref: scene });
-  h.ctx.state.infectedAt = { scene, x: 0, y: 0, z: 0, kills: 5 };
+  h.ctx.state.infectedAt = { scene, x: 0, y: 0, z: 0, kills };
   const interactions = new InteractionSystem(h.ctx);
   Object.assign(h.ctx, { interactions });
   const altar = new TravelAltar(h.ctx, h.layout, h.physics, new THREE.Group());
@@ -174,12 +226,12 @@ it.each(['peaceful', 'completed'] as const)('baptizes at a %s solo altar only af
     h.ctx.input.pressed = () => false;
   };
   begin();
-  run(3.2);
+  run(seconds + 0.2);
   expect(h.combat.infected).toBe(true);
   h.saved[flag] = true;
   Object.assign(h.ctx, { net: {} });
   begin();
-  run(3.2);
+  run(seconds + 0.2);
   expect(h.combat.infected).toBe(true);
   expect(validPatch({ kind: 'baptize', city: h.layout.id })).toBeNull();
   Object.assign(h.ctx, { net: undefined });
@@ -188,14 +240,15 @@ it.each(['peaceful', 'completed'] as const)('baptizes at a %s solo altar only af
   expect(interactions.focused?.label()).toContain('%');
   h.combat.damagePlayer(1);
   run(4);
-  expect(h.ctx.state.infectedAt?.kills).toBe(5);
+  expect(h.ctx.state.infectedAt?.kills).toBe(kills);
   expect(interactions.focused?.label()).not.toContain('%');
   h.held.clear();
   run(0.1);
   begin();
-  run(2);
+  expect(interactions.focused?.label()).toContain(`${seconds} 秒`);
+  run(seconds - 0.1);
   expect(h.combat.infected).toBe(true);
-  run(1.2);
+  run(0.2);
   expect(h.combat.infected).toBe(false);
   expect(deserializeWorld(serializeWorld(h.ctx.state)).infectedAt).toBeNull();
   altar.dispose();

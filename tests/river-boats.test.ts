@@ -74,10 +74,12 @@ it('boards, steers, stops at shallow land and leaves the boat beside the player'
   await Promise.resolve();
   const item = [...prompts][0]!;
   expect(item.label()).toBe('驾驶船只');
+  expect(item.showPrompt!(item.label()!)).toBe(true);
   boats.update(1 / 60);
   expect(boats.movingHulls).toHaveLength(0);
   item.activate();
   expect(item.label()).toBe('下船');
+  expect(item.showPrompt!(item.label()!)).toBe(false);
   h.held.add('left');
   h.run(1.2, h.ctx.player.pilotBoat!);
   h.held.delete('left');
@@ -204,6 +206,7 @@ it.each(['sea_boat_sail_a', 'sea_rowboat_large'] as const)('checks bridge cleara
     expect(boat.pos.z).toBeGreaterThan(2);
     expect(boat.pos.z).toBeLessThan(2.22);
     expect(boat.label()).toBe('松开船舵');
+    expect(boat.showPrompt!(boat.label()!)).toBe(false);
     boat.activate();
     expect(h.ctx.player.pilotBoat).toBeUndefined();
     expect(boat.label()).toBe('掌舵');

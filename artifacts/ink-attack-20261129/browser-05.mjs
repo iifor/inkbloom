@@ -1,0 +1,15 @@
+const task=await taskSpace(10),page=task.page('p1');
+const results={};
+results.blocked=await page.evaluate(()=>{const q=window.inkQA;q.prepare(1);q.press();q.step(.33);q.camera(true);return q.status();});
+console.log({blocked:results.blocked});
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-attack-20261129/blocked.png'}));
+results.down=await page.evaluate(()=>{const q=window.inkQA;q.prepare(0,0,8);q.press();q.step(.33);q.camera(true);return q.status();});
+console.log({down:results.down});
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-attack-20261129/down.png'}));
+results.miss=await page.evaluate(()=>{const q=window.inkQA;q.prepare();q.units[0].fighter.position.z=194;q.press();q.step(.4);return q.status();});
+results.weasel=await page.evaluate(()=>{const q=window.inkQA;q.prepare(0,2);q.press();q.step(.22);q.camera(true);return q.status();});
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-attack-20261129/weasel.png'}));
+results.giant=await page.evaluate(()=>{const q=window.inkQA;q.prepare(0,5);q.press();q.step(.33);q.camera(true);return q.status();});
+console.log(await page.screenshot({path:'C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-attack-20261129/giant.png'}));
+console.log({miss:results.miss,weasel:results.weasel,giant:results.giant});
+await (await import('node:fs/promises')).writeFile('C:/Users/Administrator/Desktop/inkbloom/artifacts/ink-attack-20261129/live-results.json',JSON.stringify(results,null,2));

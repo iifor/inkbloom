@@ -1,6 +1,7 @@
 import { color } from '@/content/palette';
 import type { CityLayout } from './layout';
 import { villageGroundEdge } from './outline';
+import { villageFields } from './fields';
 
 /** Where a town is paved (its streets' strips and the square), a metre to a cell, with half a
  * metre to spare; worked out once a town. */
@@ -33,6 +34,10 @@ function pavingOf(l: CityLayout): Uint8Array {
     }
   }
   const sq = l.square;
+  for (const f of villageFields(l)) {
+    const x=f.x-l.ox, z=f.z-l.oz;
+    stamp(x,z,f.length/2+1.8,(px,pz)=>Math.abs(px-x)<f.rows*0.6+0.9 && Math.abs(pz-z)<f.length/2+1.4);
+  }
   stamp(
     sq.x - l.ox,
     sq.z - l.oz,

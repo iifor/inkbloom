@@ -1,4 +1,5 @@
-import { humanMelt, npcInk } from '@/systems/figures/ink-transition';
+import { npcInfected } from '@/world/infection';
+import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
 import * as THREE from 'three';
@@ -8,7 +9,7 @@ import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder'
 import { sceneKey, type GameContext } from '@/game/types';
 import { KayKitVillager, loadVillager } from '@/systems/figures/kaykit-villager';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
-import { footHeight, walkNpc } from '@/systems/figures/npc-walking';
+import { npcSpawnPosition, walkNpc } from '@/systems/figures/npc-walking';
 import { attentionYaw } from '@/world/npc-attention';
 import { hashAt, hashString } from '@/world/math/hash';
 import { rememberedSightings } from '@/world/wilderness/traveller-memory';
@@ -20,7 +21,7 @@ import {
   commitTravellerStop,
   decisionDue,
 } from '@/world/wilderness/traveller-talk';
-import { journeyOn, TravellerRoutine, type Journey } from '@/world/wilderness/travellers';
+import { activeTravelLeg, journeysOn, TravellerRoutine, type Journey } from '@/world/wilderness/travellers';
 
 /** A rolled blanket with two leather straps, tied across the traveller's back. */
 function bedroll(material: THREE.Material) {
@@ -45,7 +46,7 @@ export class WildTravellers {
   private readonly stopSurvey: () => void;
   private nearby: Journey[] = [];
   private readonly fighters = new Map<Journey, NpcFighter>();
-  private readonly journeys = new WeakMap<Trail, Journey | null>();
+  private readonly journeys = new WeakMap<Trail, Journey[]>();
   private readonly actors = new Map<Journey, KayKitVillager>();
   private visible = new Set<Journey>();
   private readonly removePrompt = new Map<Journey, () => void>();
@@ -57,6 +58,7 @@ export class WildTravellers {
   private source?: Awaited<ReturnType<typeof loadVillager>>;
   private loading = false;
   private retryAt = 0;
+  private readonly lastReturn = new WeakMap<Journey, number>();
   private readonly routines = new WeakMap<Journey, TravellerRoutine>();
   private readonly visitors: NpcVisitors;
 
@@ -68,10 +70,17 @@ export class WildTravellers {
   ) {
     this.visitors = new NpcVisitors(ctx);
     this.stopSurvey = populationSurvey(ctx,physics,healthy => this.nearby.some(j => healthy('traveller:'+hashString(j.trail.id),
-      this.fighters.get(j)?.position ?? this.routine(j).pose(ctx.state.clock,ctx.state.travellerLegs.get(j.trail.id)))));
+      this.fighters.get(j)?.position ?? this.routine(j).pose(ctx.state.clock,activeTravelLeg(ctx.state, j)))));
   }
 
   private routine(j: Journey): TravellerRoutine {
+    const returned = this.ctx.state.infectedPeople.get('traveller:' + hashString(j.trail.id))?.returnedAt;
+    if (returned !== undefined && this.lastReturn.get(j) !== returned) {
+      this.lastReturn.set(j, returned);
+      this.routines.delete(j);
+      this.fighters.get(j)?.dispose();
+      this.fighters.delete(j);
+    }
     let routine = this.routines.get(j);
     if (!routine) this.routines.set(j, (routine = new TravellerRoutine(j)));
     return routine;
@@ -89,20 +98,20 @@ export class WildTravellers {
       for (const chunk of loaded.values()) for (const t of chunk.trails) trails.add(t);
       const nearby: { j: Journey; d: number }[] = [];
       for (const t of trails) {
-        if (!this.journeys.has(t)) this.journeys.set(t, journeyOn(this.ctx.wilderness.seed, t));
-        const j = this.journeys.get(t);
-        if (!j) continue;
-        const p = this.routine(j).pose(clock, this.ctx.state.travellerLegs.get(j.trail.id));
-        const d = (p.x - player.x) ** 2 + (p.z - player.z) ** 2;
-        const size = TUNING.world.chunkSize;
-        if (d < 140 ** 2 && loaded.has(chunkKey(Math.floor(p.x / size), Math.floor(p.z / size))))
-          nearby.push({ j, d });
+        if (!this.journeys.has(t)) this.journeys.set(t, journeysOn(this.ctx.wilderness.seed, t));
+        for (const j of this.journeys.get(t)!) {
+          const p = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
+          const d = (p.x - player.x) ** 2 + (p.z - player.z) ** 2;
+          const size = TUNING.world.chunkSize;
+          if (d < 140 ** 2 && loaded.has(chunkKey(Math.floor(p.x / size), Math.floor(p.z / size))))
+            nearby.push({ j, d });
+        }
       }
       this.nearby = nearby.map(n => n.j);
       this.visible = new Set(
         nearby
           .sort((a, b) => a.d - b.d)
-          .slice(0, 6)
+          .slice(0, 12)
           .map((n) => n.j),
       );
       this.considerNextStop(clock);
@@ -138,12 +147,12 @@ export class WildTravellers {
     for (const j of this.visible) {
       const id = 'traveller:'+hashString(j.trail.id);
       let actor = this.actors.get(j);
-      if (this.ctx.state.infectedPeople.has(id)) {
+      if (npcInfected(this.ctx.state.infectedPeople, id)) {
         actor?.showInfection(humanMelt(npcInk(this.ctx, id)));
         this.fighters.get(j)?.dispose(); this.fighters.delete(j);
         continue;
       }
-      if (actor) { actor.showInfection(0); actor.root.visible = true; }
+      if (actor) actor.showInfection(recoveryMelt(this.ctx, id));
       if (!actor) {
         actor = new KayKitVillager(
           this.source,
@@ -165,7 +174,7 @@ export class WildTravellers {
             j,
             (e) => ctx.cities.layout(e).name,
             topic,
-            this.routine(j).pose(ctx.state.clock, ctx.state.travellerLegs.get(j.trail.id)),
+            this.routine(j).pose(ctx.state.clock, activeTravelLeg(ctx.state, j)),
           );
           ctx.events.emit('toast', {
             text: '旅行者：「' + words + '」',
@@ -175,12 +184,13 @@ export class WildTravellers {
         this.removePrompt.set(
           j,
           ctx.interactions.add({
+            requiresHuman: true,
             get scene() {
               return sceneKey(ctx.scenes.active.ref);
             },
             pos: actor.root.position,
             radius: 4,
-            label: () => (ctx.arena?.inside || ctx.state.infectedPeople.has(id) ? null : 'E 问旅行者从哪来、到哪去'),
+            label: () => (ctx.arena?.inside || npcInfected(ctx.state.infectedPeople, id) ? null : 'E 问旅行者从哪来、到哪去'),
             activate: () => reply('route'),
             alt: { label: () => 'F 打听附近村况', activate: () => reply('news') },
             talk: { label: () => 'T 聊聊去过的村子和路上的见闻', activate: () => reply('memory') },
@@ -188,19 +198,19 @@ export class WildTravellers {
         );
       }
       const routine = this.routine(j);
-      const p = routine.pose(clock, this.ctx.state.travellerLegs.get(j.trail.id));
+      const p = routine.pose(clock, activeTravelLeg(this.ctx.state, j));
       const w = this.ctx.wilderness;
       const ground = (x: number, z: number) => pathsOf(w).bridgeAt(x, z)?.y ?? w.heightAt(x, z) + 0.04;
       let fighter = this.fighters.get(j);
       if (!fighter) {
-        actor.root.position.set(p.x, footHeight(this.physics, p.x, ground(p.x, p.z), p.z), p.z);
+        actor.root.position.copy(npcSpawnPosition(this.physics, p, ground));
         fighter = inkFighter(this.ctx, this.physics, actor.root.position, id);
         this.fighters.set(j, fighter);
       }
       fighter.update(dt, ground, this.visitors.people);
       if (fighter.busy) {
         routine.attention.hold(clock);
-        if (fighter.target && !fighter.down)
+        if (fighter.target && !fighter.down && (!fighter.searching || fighter.approachHeading !== undefined))
           actor.root.rotation.y = attentionYaw(
             actor.root.rotation.y,
             fighter.approachHeading ?? Math.atan2(
@@ -241,8 +251,8 @@ export class WildTravellers {
     if (!this.plannerAvailable || this.pending || clock < this.nextThink) return;
     const state = this.ctx.state;
     for (const j of this.visible) {
-      if (this.ctx.state.infectedPeople.has('traveller:'+hashString(j.trail.id)) || this.routine(j).attention.target || this.fighters.get(j)?.busy) continue;
-      const previous = state.travellerLegs.get(j.trail.id);
+      if (npcInfected(this.ctx.state.infectedPeople, 'traveller:'+hashString(j.trail.id)) || this.routine(j).attention.target || this.fighters.get(j)?.busy) continue;
+      const previous = activeTravelLeg(state, j);
       if (clock < (this.attempted.get(j) ?? 0) || !decisionDue(j, clock, previous)) continue;
       this.attempted.set(j, clock + 22);
       this.nextThink = clock + 6;
@@ -254,7 +264,7 @@ export class WildTravellers {
 
   private async planLocally(j: Journey): Promise<void> {
     const state = this.ctx.state;
-    const previous = state.travellerLegs.get(j.trail.id);
+    const previous = activeTravelLeg(state, j);
     const options = travelOptions(this.ctx.wilderness, state, j);
     if (!options.length) return;
     const controller = (this.pending = new AbortController());
@@ -282,7 +292,7 @@ export class WildTravellers {
       const { stop } = await response.json();
       if (
         controller.signal.aborted ||
-        state.travellerLegs.get(j.trail.id) !== previous ||
+        activeTravelLeg(state, j) !== previous ||
         !Number.isInteger(stop) ||
         !options[stop]
       )

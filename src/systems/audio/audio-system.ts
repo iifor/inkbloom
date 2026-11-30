@@ -59,6 +59,15 @@ export class AudioSystem implements System {
         else s.tone({ freq: kind === 'block' ? 460 : kind === 'heal' ? 660 : 520,
           freqEnd: kind === 'block' ? 220 : 880, dur: 0.15, gain: 0.065, type: 'triangle', pos: at });
       }),
+      on('npc:alarm', ({ at, stage, radius }) => {
+        if (stage === 'repeat') return;
+        if (Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > radius) return;
+        const pops = stage === 'altar' ? [0, 0.12, 0.32, 0.39, 0.68] : [0.18, 0.31, 0.54];
+        for (const [i, delay] of pops.entries()) {
+          s.noise({ pos: at, delay, dur: 0.055, gain: 0.28, type: 'bandpass', freq: 2800 - 180 * i, freqEnd: 650 });
+          s.tone({ pos: at, delay, dur: 0.09, gain: 0.15, freq: 175, freqEnd: 65, type: 'triangle' });
+        }
+      }),
       on('brush:stroke', ({ stroking }) => this.loops().brush?.set(stroking ? 1 : 0)),
       on('paint:bloom', ({ at, color }) => this.bloom(at, color)),
       on('paint:drained', ({ at }) => {

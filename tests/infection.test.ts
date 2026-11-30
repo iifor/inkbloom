@@ -6,8 +6,107 @@ import { InfectionSystem } from '@/systems/combat/infection';
 import { inkFighter, npcBattles } from '@/systems/combat/npc-combat';
 import { shared } from '@/engine/render/ink-material';
 import { deserializeWorld, serializeWorld, SAVE_VERSION } from '@/world/state';
-import { areaKey } from '@/world/infection';
+import { areaKey, inkLevel, inkStrength } from '@/world/infection';
+import { levelOf } from '@/world/progression';
+import { localInk } from '@/systems/figures/ink-transition';
 import { headless } from './support/headless';
+import { InteractionSystem } from '@/systems/interaction/interaction';
+
+it.each([0, 2, 5])('uses the current ink skill once per cooldown at %i kills', kills => {
+  const h = headless();
+  h.ctx.state.infectedAt = { scene: {kind: 'wild'}, x: 0, y: 0, z: 0, kills };
+  const dash = vi.spyOn(h.ctx.player, 'dash');
+  const defender = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:target');
+  h.ctx.player.forward.set(0, 0, -1);
+  const sys = new InfectionSystem(h.ctx);
+  h.ctx.input.pressed = key => key === 'skill';
+  h.run(0.6, dt => sys.update(dt));
+  expect(localInk.get(h.ctx)!.skillCooldown).toBeGreaterThan(3);
+  if (kills === 5) expect(h.combat.shieldLeft).toBe(35);
+  else expect(dash).toHaveBeenCalledExactlyOnceWith(h.ctx.player.forward, kills === 2 ? 5 : 4, kills === 2 ? 0.28 : 0.22);
+  expect(defender.maxHp - defender.hp).toBe(kills === 2 ? 14 : 0);
+  sys.dispose();
+  defender.dispose();
+});
+
+it('unlocks throw, roll and charge from personal villager defeats', () => {
+  const h = headless();
+  const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
+  h.ctx.state.infectedAt = site;
+  const sys = new InfectionSystem(h.ctx);
+  const dash = vi.spyOn(h.ctx.player, 'dash');
+  const target = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -8), 'resident:ranged');
+  target.hp = 1;
+  let key = '';
+  h.ctx.input.consume = action => {
+    if (action !== key) return false;
+    key = '';
+    return true;
+  };
+  const cast = (slot: string) => { key = slot; h.run(0.6, dt => sys.update(dt)); };
+  cast('slot1');
+  expect(target.alive).toBe(true);
+  const infect = (person: string) => h.ctx.apply({ kind: 'infectNpc', person, site, byPlayer: true });
+  infect('resident:first');
+  infect('resident:first');
+  cast('slot1');
+  expect(target.alive).toBe(false);
+  expect(h.ctx.state.infectedAt?.kills).toBe(2);
+  cast('slot2');
+  expect(dash).toHaveBeenCalledWith(h.ctx.player.forward, 5, 0.36);
+  cast('slot3');
+  expect(dash).toHaveBeenCalledTimes(1);
+  for (const id of ['third', 'fourth', 'fifth']) infect(id);
+  const nearby = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:charge');
+  cast('slot3');
+  expect(dash).toHaveBeenCalledTimes(2);
+  expect(nearby.hp).toBeLessThan(nearby.maxHp);
+  nearby.dispose();
+  target.dispose();
+  sys.dispose();
+});
+
+it('switches health and armour independently of the human attribute allocation', () => {
+  const h = headless();
+  h.ctx.state.growth.attrs.health = 4;
+  h.ctx.state.growth.attrs.armor = 3;
+  const humanMax = h.combat.maxHp;
+  h.combat.hp = humanMax;
+  h.ctx.state.infectedAt = { scene: {kind: 'wild'}, x: 0, y: 0, z: 0 };
+  h.combat.update(0);
+  expect(h.combat.maxHp).toBeLessThan(humanMax);
+  h.combat.damagePlayer(20);
+  expect(h.combat.hp).toBe(h.combat.maxHp - 20);
+  h.ctx.state.infectedAt = null;
+  h.combat.update(0);
+  expect(h.combat.hp).toBe(humanMax - 20);
+  expect(h.ctx.state.growth.attrs.armor).toBe(3);
+});
+
+it('loses human interaction focus and harvest access on infection, then regains focus on recovery', () => {
+  const h = headless();
+  const interactions = new InteractionSystem(h.ctx);
+  const activate = vi.fn();
+  const action = { label: () => '交谈', activate };
+  const target = { ...action, requiresHuman: true, scene: 'wild', radius: 3,
+    pos: h.ctx.player.position.clone(), alt: action, talk: action };
+  Object.assign(h.ctx.scenes.active, { ref: { kind: 'wild' } });
+  interactions.add(target);
+  interactions.update();
+  expect(interactions.focused).toBe(target);
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
+  for (const key of ['interact', 'secondary', 'talk']) {
+    h.ctx.input.pressed = input => input === key;
+    interactions.update();
+    expect(interactions.focused).toBeNull();
+  }
+  expect(activate).not.toHaveBeenCalled();
+  expect(h.ctx.apply({ kind: 'harvest', source: 'test' })).toMatchObject({ ok: false, reason: '墨怪无法采集颜料' });
+  h.ctx.state.infectedAt = null;
+  interactions.update();
+  expect(activate).toHaveBeenCalledTimes(1);
+  interactions.dispose();
+});
 
 it('only a lethal monster hit converts the player, who rises where they fell', () => {
   const h = headless();
@@ -26,6 +125,51 @@ it('only a lethal monster hit converts the player, who rises where they fell', (
   expect(h.combat.hp).toBe(h.combat.maxHp);
 });
 
+it.each([false, true])('revives where the player fell with their current form (infected=%s)', infected => {
+  const h = headless();
+  if (infected) h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 5, y: 0, z: 7, kills: 3 };
+  h.place(41, 2, -32);
+  const deathPosition = h.ctx.player.position.clone();
+  h.combat.damagePlayer(1000, undefined, { fall: true });
+  expect(h.combat.alive).toBe(false);
+  h.place(0, 0, 0);
+  h.run(2, dt => h.combat.update(dt));
+  expect(h.combat.alive).toBe(true);
+  expect(h.ctx.player.position.equals(deathPosition)).toBe(true);
+  expect(h.combat.infected).toBe(infected);
+  if (infected) expect(inkLevel(h.ctx.state.infectedAt?.kills)).toBe(1);
+});
+
+it('charges human death before conversion and only once through respawn', () => {
+  const h = headless();
+  const g = h.ctx.state.growth;
+  g.xp = 450;
+  g.attrs.armor = 3;
+  g.points = 1;
+  h.combat.damagePlayer(999, undefined, { inkMonster: true });
+  expect(h.combat.infected).toBe(true);
+  expect(g.xp).toBe(200);
+  expect(g.attrs.armor).toBe(2);
+  h.combat.damagePlayer(999);
+  h.run(3, dt => h.combat.update(dt));
+  expect([levelOf(g.xp), g.attrs.armor, g.points]).toEqual([2, 2, 1]);
+});
+
+it('loses ink evolution and one earned stack per death without erasing infection history', () => {
+  const h = headless();
+  h.ctx.state.growth.xp = 700;
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 2, y: 0, z: 3, kills: 8, infections: 2 };
+  for (const [level, stacks] of [[2, 1], [1, 0], [1, 0]]) {
+    h.combat.damagePlayer(999);
+    h.run(6, dt => h.combat.update(dt));
+    const { infectedAt, growth } = deserializeWorld(serializeWorld(h.ctx.state));
+    expect(inkLevel(infectedAt?.kills)).toBe(level);
+    expect(inkStrength(infectedAt)).toBe(stacks);
+    expect(infectedAt?.infections).toBe(2);
+    expect(growth.xp).toBe(700);
+  }
+});
+
 it('shows the attacked villager’s remaining health at their live position', () => {
   const h = headless();
   h.place(0, 0, 0);
@@ -41,6 +185,39 @@ it('shows the attacked villager’s remaining health at their live position', ()
   } });
   sys.dispose();
   defender.dispose();
+});
+
+it('credits a lethal player swipe once, strengthens the next swipe and reduces incoming damage until cured', () => {
+  const h = headless();
+  const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
+  h.ctx.state.infectedAt = site;
+  h.place(0, 0, 0);
+  h.ctx.player.forward.set(0, 0, -1);
+  const first = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:1');
+  const next = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1.8), 'resident:2');
+  const sys = new InfectionSystem(h.ctx);
+  const base = h.combat.maxHp;
+  h.combat.damagePlayer(20);
+  first.hp = 1;
+  h.held.add('use');
+  h.run(0.5, dt => sys.update(dt));
+  expect(h.ctx.state.infectedAt?.infections).toBe(1);
+  h.ctx.apply({ kind: 'infectNpc', person: 'resident:1', site, byPlayer: true });
+  h.ctx.apply({ kind: 'infectNpc', person: 'resident:3', site });
+  expect(deserializeWorld(serializeWorld(h.ctx.state)).infectedAt?.infections).toBe(1);
+  h.combat.update(0);
+  expect(h.combat.maxHp).toBe(base + 10);
+  expect(h.combat.hp).toBe(base - 10);
+  h.combat.damagePlayer(21);
+  expect(h.combat.hp).toBeCloseTo(base - 30);
+  h.run(0.82, dt => sys.update(dt));
+  expect(next.hp).toBe(next.maxHp - 14);
+  h.ctx.state.infectedAt = null;
+  h.combat.update(0);
+  expect(h.combat.maxHp).toBe(base);
+  sys.dispose();
+  first.dispose();
+  next.dispose();
 });
 
 it('draws the human first, overlaps the growing monster, and reverses the handoff after recovery', () => {

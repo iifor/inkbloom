@@ -3,6 +3,7 @@
 import { localInk } from '@/systems/figures/ink-transition';
 import { ENEMIES } from '@/content/enemies';
 import { inkForm } from '@/world/infection';
+import { inkKit } from '@/content/ink-player';
 import * as THREE from 'three';
 import { BIOMES } from '@/content/biomes';
 import { defaultLook, type Look } from '@/content/characters';
@@ -10,6 +11,7 @@ import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { type Body, makeBody } from '@/engine/physics/world';
 import { avoidPerson } from '@/engine/physics/character-contact';
+import { shared } from '@/engine/render/ink-material';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import type { GameContext, PlayerApi, System } from '@/game/types';
 import type { RestMotion } from '@/world/net/protocol';
@@ -86,12 +88,15 @@ export class PlayerSystem implements System, PlayerApi {
   /** Head bob: step phase and how much of it shows (eases in and out with walking). */
   private bobPhase = 0;
   private bobAmt = 0;
+  private cheerUntil = -Infinity;
+  private readonly releaseCheer: () => void;
   /** How far the camera has dipped from a landing, springing back. */
   private dip = 0;
   private stepOffset = 0;
   private readonly wish = new THREE.Vector3();
 
   constructor(private readonly ctx: GameContext) {
+    this.releaseCheer = ctx.events.on('player:cheer', () => { this.cheerUntil = ctx.state.clock + 1.2; });
     this.body = makeBody(new THREE.Vector3(0, 10, 0), P.halfWidth, P.height, P.stepHeight);
     this.arms = new SwimArms(ctx.renderer.camera);
     this.walkArms = new WalkArms(ctx.renderer.camera, ctx.renderer.brushSpray);
@@ -221,7 +226,7 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   private restOnFurniture(posture: 'lying' | 'sitting'): boolean {
-    if (this.resting || this.ctx.combat.infected) return false;
+    if (this.resting) return false;
     const { x, y, z } = this.position;
     const physics = this.ctx.scenes.active.physics;
     const seated = posture === 'sitting';
@@ -231,6 +236,7 @@ export class PlayerSystem implements System, PlayerApi {
     for (const item of furniture) {
       const yaw = seated ? item.data.benchYaw : item.data.bedYaw;
       if (yaw === undefined || Math.abs(item.max.y - y) > 0.65) continue;
+      if (this.ctx.combat.infected && item.max.x - item.min.x < 2 * this.body.halfW) continue;
       let cx = (item.min.x + item.max.x) / 2;
       const cz = (item.min.z + item.max.z) / 2;
       if (seated) {
@@ -268,7 +274,7 @@ export class PlayerSystem implements System, PlayerApi {
       const paths = pathsOf(wilderness);
       if (paths.edgeDistance(x, z) < 0.2 || paths.bridgeAt(x, z)) return false;
     }
-    const room = posture === 'sitting' ? 0.6 : 0.9;
+    const room = Math.max(this.body.halfW, posture === 'sitting' ? 0.6 : 0.9);
     for (const dx of [-1, 0, 1])
       for (const dz of [-1, 0, 1]) {
         const ground = wilderness.heightAt(x + dx * room, z + dz * room);
@@ -291,7 +297,7 @@ export class PlayerSystem implements System, PlayerApi {
         this.restYaw = this.yaw;
         this.alignRestToGround();
       }
-      this.pitch = REST_VIEW[next].pitch;
+      this.pitch = this.ctx.combat.infected ? -0.18 : REST_VIEW[next].pitch;
     } else {
       if (this.restAisle) {
         this.position.copy(this.restAisle);
@@ -337,6 +343,9 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   private drawRestBody(dt: number): void {
+    const weight = this.ctx.combat.alive && !this.pilotBoat ? this.restPose.sitting + this.restPose.lying : 0;
+    shared.uRestArea.value.set(this.position.x, this.position.y, this.position.z, weight);
+    if (weight) shared.uRestDirection.value.set(Math.sin(this.restYaw), Math.cos(this.restYaw));
     if ((!this.resting && !this.gettingUp && !this.pilotBoat) || !this.ctx.combat.alive || this.ctx.combat.infected) {
       this.restBody?.hide();
       return;
@@ -439,7 +448,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.updateRestView(dt);
     this.swimBlend = THREE.MathUtils.damp(this.swimBlend, swim ? 1 : 0, 8, dt);
     this.body.height = P.height - this.swimBlend * 0.65;
-    const form = this.ctx.state.infectedAt;
+    const form = this.ctx.combat.infected ? this.ctx.state.infectedAt : null;
     const width = form ? Math.max(P.halfWidth, ENEMIES[inkForm(form.kills ?? 0)].halfWidth) : P.halfWidth;
     if (width !== this.body.halfW) this.ctx.scenes.active.physics.resizeFootprint(this.body, width);
     this.body.groundStep = 0;
@@ -484,9 +493,12 @@ export class PlayerSystem implements System, PlayerApi {
     const swim = this.waterMode === 'swimming';
     const wade = this.waterMode === 'wading';
     const drag = wade ? THREE.MathUtils.clamp(1 - (WATER_LEVEL - b.pos.y) * 0.42, 0.52, 0.86) : 1;
+    const ink = this.ctx.combat.infected ? this.ctx.state.infectedAt : null;
+    const landSpeed = ink ? ENEMIES[inkForm(ink.kills)].speed * (input.held('sprint') ? 1.35 : 1) :
+      input.held('sprint') ? P.sprintSpeed : P.walkSpeed;
     const pace = swim
       ? P.swimSpeed * (input.held('sprint') ? 1.25 : 1)
-      : (input.held('sprint') ? P.sprintSpeed : P.walkSpeed) * drag;
+      : landSpeed * drag;
     const speed = pace * (this.slowT > 0 ? this.slowFactor : 1);
     // while shoved the body slides with the push; the player can't steer against it
     const accel = this.knockT > 0 ? 0 : b.onGround ? P.accelGround : P.accelAir;
@@ -505,10 +517,11 @@ export class PlayerSystem implements System, PlayerApi {
       this.moveBody(dt);
       return;
     }
-    if (b.onGround) this.airJumps = P.airJumps;
+    if (ink) this.airJumps = 0;
+    else if (b.onGround) this.airJumps = P.airJumps;
     const pressed = input.pressed('jump');
     if (this.jump.update(dt, b.onGround, pressed)) {
-      b.vel.y = P.jumpSpeed;
+      b.vel.y = P.jumpSpeed * (ink ? inkKit(ink.kills).jump : 1);
       this.ctx.events.emit('player:jump', { air: false });
     } else if (pressed && this.jump.airborne && this.airJumps > 0) {
       this.jump.consume();
@@ -639,7 +652,7 @@ export class PlayerSystem implements System, PlayerApi {
     // the crosshair. The collision body stays on the real tread throughout.
     this.eye.copy(this.body.pos).add(this.restEyeOffset);
     this.eye.y += P.eyeHeight * standing + this.stepOffset - this.swimBlend * 0.74;
-    this.restBody?.adjustEye(this.eye, this.restYaw, this.restPose);
+    if (!this.ctx.combat.infected) this.restBody?.adjustEye(this.eye, this.restYaw, this.restPose);
     if (lying > 0)
       this.eye.y = Math.max(
         this.eye.y,
@@ -654,7 +667,7 @@ export class PlayerSystem implements System, PlayerApi {
     cam.position.set(
       this.eye.x + this.body.vel.x * surge + Math.cos(this.yaw) * sway,
       this.eye.y +
-        head.lift * this.swimBlend +
+        head.lift * this.swimBlend + 0.14 * this.cheerLift() +
         Math.abs(Math.sin(this.bobPhase)) * bob -
         bob * 0.5 -
         this.dip,
@@ -694,6 +707,13 @@ export class PlayerSystem implements System, PlayerApi {
   /** Use the chosen character for the first-person body and hands. */
   get currentLook(): Look { return this.look; }
 
+  private cheerLift(): number {
+    const remaining = this.cheerUntil - this.ctx.state.clock;
+    if (remaining <= 0 || remaining > 1.2 || !this.grounded || this.resting ||
+        this.pilotBoat || this.flying || !this.ctx.combat.alive || this.ctx.combat.infected) return 0;
+    return Math.sin(remaining * Math.PI / 0.6) ** 2;
+  }
+
   setLook(look: Look): void {
     this.look = look;
     this.arms.setLook(look);
@@ -713,10 +733,13 @@ export class PlayerSystem implements System, PlayerApi {
       held,
       this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
       brace,
+      this.cheerLift(),
     );
   }
 
   dispose(): void {
+    shared.uRestArea.value.w = 0;
+    this.releaseCheer();
     this.restBody?.dispose();
     this.arms.dispose();
     this.walkArms.dispose();

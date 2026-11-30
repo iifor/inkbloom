@@ -44,6 +44,38 @@ it('walks, pauses and chooses fresh destinations near home without an enemy', ()
   group.dispose();
 });
 
+it('advances from an outlying post to the square without following a player', () => {
+  const { h, group } = setup();
+  group.spawn(enemyIndex('blot'), new THREE.Vector3(48, 0, 0), {
+    tag: 'raid', destination: { x: 0, z: 0 }, roamRadius: 24,
+  });
+  let closest = Infinity;
+  h.run(70, dt => {
+    group.update(dt);
+    closest = Math.min(closest, group.living()[0]!.length());
+  });
+  expect(closest).toBeLessThan(3);
+  group.dispose();
+});
+
+it.each([false, true])('rounds a house on the way to the square (coarse grid: %s)', (grid) => {
+  const { h, group } = setup();
+  if (grid) group.nav = { cell: 4, walkable: () => true };
+  h.physics.addBox('house', { x: -1, y: 0, z: -3 }, { x: 1, y: 4, z: 3 });
+  group.spawn(enemyIndex('blot'), new THREE.Vector3(-4, 0, 0), {
+    tag: 'raid', destination: { x: 4, z: 0 }, roamRadius: 4,
+  });
+  let closest = Infinity;
+  h.run(16, dt => {
+    group.update(dt);
+    const p = group.living()[0]!;
+    expect(Math.abs(p.x) >= 1.449 || Math.abs(p.z) >= 3.449).toBe(true);
+    closest = Math.min(closest, Math.hypot(p.x - 4, p.z));
+  });
+  expect(closest).toBeLessThan(1.25);
+  group.dispose();
+});
+
 it('gives neighbours independent routes and pauses without body overlap', () => {
   const { h, group } = setup(901);
   group.spawn(enemyIndex('blot'), new THREE.Vector3(-1, 0, 0), { tag: 'a' });
@@ -60,6 +92,41 @@ it('gives neighbours independent routes and pauses without body overlap', () => 
     if (Math.hypot(a!.x - ax - (b!.x - bx), a!.z - az - (b!.z - bz)) > 0.01) different += dt;
   });
   expect(different).toBeGreaterThan(5);
+  group.dispose();
+});
+
+it('keeps chasing around a tall wall after the player breaks line of sight', () => {
+  const { h, group } = setup();
+  h.physics.addBox('wall', { x: -1, y: 0, z: -3 }, { x: 1, y: 4, z: 3 });
+  h.place(-4, 0, -5);
+  group.spawn(enemyIndex('blot'), new THREE.Vector3(-4, 0, 0), { tag: 'raid' });
+  h.run(0.6, dt => group.update(dt));
+  h.place(3, 0, 0);
+  let closest = Infinity;
+  h.run(12, dt => {
+    group.update(dt);
+    const p = group.living()[0]!;
+    expect(Math.abs(p.x) >= 1.449 || Math.abs(p.z) >= 3.449).toBe(true);
+    closest = Math.min(closest, Math.hypot(p.x - 3, p.z));
+  });
+  expect(closest).toBeLessThan(2);
+  expect(h.count('monster:bite')).toBeGreaterThan(0);
+  group.dispose();
+});
+
+it('lets a ranged monster retreat along a wall while keeping away from the player', () => {
+  const { h, group } = setup();
+  h.physics.addBox('wall', { x: -1, y: 0, z: -3 }, { x: 0, y: 4, z: 3 });
+  h.place(5, 0, 0);
+  group.spawn(enemyIndex('spitter'), new THREE.Vector3(1, 0, 0), { tag: 'raid' });
+  let clearance = 0;
+  h.run(12, dt => {
+    group.update(dt);
+    const p = group.living()[0]!;
+    expect(p.x >= 0.399 || p.x <= -1.399 || Math.abs(p.z) >= 3.399).toBe(true);
+    clearance = Math.max(clearance, Math.hypot(p.x - 5, p.z));
+  });
+  expect(clearance).toBeGreaterThan(8);
   group.dispose();
 });
 

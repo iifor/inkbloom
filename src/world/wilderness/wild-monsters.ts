@@ -44,7 +44,7 @@ function creatureType(seed: number, cx: number, cz: number, slot: number): numbe
 export function wildMonsterCount(seed: number, cx: number, cz: number, saturation: number): number {
   const W = TUNING.combat.wild;
   const [lo, hi] = saturation < W.drainedBelow ? W.drained : saturation < W.greyBelow ? W.grey : [0, 0];
-  return lo + Math.floor(unit(hashAt(seed, 'wild-count', cx, cz)) * (hi - lo + 1));
+  return 2 * (lo + Math.floor(unit(hashAt(seed, 'wild-count', cx, cz)) * (hi - lo + 1)));
 }
 
 /** A chunk's monsters, its ink well's guards among them (unless the well is `cleansed`). */
@@ -99,7 +99,7 @@ export function wildMonstersInChunk(
   if (
     !cleansed &&
     saturation >= TUNING.combat.wild.greyBelow &&
-    unit(hashAt(w.seed, 'remote-pack', cx, cz)) < 0.22
+    unit(hashAt(w.seed, 'remote-pack', cx, cz)) < 0.44
   ) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const h = hashAt(w.seed, 'remote-pack-home', cx, cz, attempt);

@@ -11,7 +11,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 16;
+export const PROTOCOL = 17;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -267,6 +267,8 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'infectNpc',
   'defeatInfected',
   'overrun',
+  'captureVillage',
+  'rescueInvader',
   'collectStock',
   'complete',
 ]);

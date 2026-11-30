@@ -287,7 +287,27 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
       break;
     }
   }
-  // Along paths, but off the walking surface. One small outing per selected chunk.
+  const roadside = roadsideOuting(w, cx, cz);
+  if (roadside) sites.push(roadside);
+  // Pair neighbouring chunks so some walkers start even where there is no road.
+  if (roadsideOuting(w, cx ^ 1, cz ^ 1)) {
+    for (let i = 0; i < 16; i++) {
+      const h = hashInts(seed, i, 47);
+      const x = cx * size + 8 + unit(h) * (size - 16);
+      const z = cz * size + 8 + unit(hashInts(h, 2)) * (size - 16);
+      if (!lifeGround(w, x, z, 7) || paths.edgeDistance(x, z) < 9) continue;
+      sites.push({ id: `outing:${cx},${cz}:field`, seed: h, x, z,
+        kind: (['gatherer', 'ranger', 'walker'] as const)[h % 3]!, person: true, count: 1 });
+      break;
+    }
+  }
+  return sites;
+}
+
+function roadsideOuting(w: Wilderness, cx: number, cz: number): LifeSite | undefined {
+  const size = TUNING.world.chunkSize;
+  const seed = hashAt(w.seed, 'outdoor-life', cx, cz);
+  const paths = pathsOf(w);
   if (unit(hashInts(seed, 8)) < 0.65) {
     const trails = paths.trailsNear(cx * size, cz * size, (cx + 1) * size, (cz + 1) * size);
     for (const trail of trails) {
@@ -306,10 +326,8 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
         if (Math.floor(x / size) !== cx || Math.floor(z / size) !== cz) continue;
         if (!lifeGround(w, x, z, 7) || paths.bridgeAt(x, z)) continue;
         const kind = (['gatherer', 'ranger', 'walker'] as const)[h % 3]!;
-        sites.push({ id: `outing:${cx},${cz}`, seed: h, x, z, kind, person: true, count: 1 });
-        return sites;
+        return { id: `outing:${cx},${cz}`, seed: h, x, z, kind, person: true, count: 1 };
       }
     }
   }
-  return sites;
 }

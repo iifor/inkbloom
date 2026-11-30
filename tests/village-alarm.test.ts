@@ -6,8 +6,107 @@ import type { AlarmVillage } from '@/systems/combat/village-alarm';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { enemyIndex } from '@/content/enemies';
 import { headless } from './support/headless';
+import { Residents } from '@/systems/city/residents';
+import { VillageExpedition } from '@/systems/combat/village-expedition';
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([[0, 5], [0.99, 10]])('assembles a daylight party, defeats an outlying monster and marches back (%s)', (roll, count) => {
+  vi.spyOn(Math, 'random').mockReturnValue(roll);
+  const h = headless();
+  h.physics.ground = () => 0;
+  const battles = npcBattles(h.ctx);
+  const rally = { x: 0, z: 0 };
+  const village: AlarmVillage = {
+    id: 'v', physics: h.physics, altar: rally, contains: p => p.z < 10, gather: () => [],
+    area: () => ({ ground: () => 0, streets: [], sites: { guard: [], woodcutter: [], mage: [], villager: [] },
+      grid: { cell: 1, walkable: () => true } }),
+  };
+  const people = Array.from({ length: 12 }, (_, i) => {
+    const p = new NpcFighter(battles, h.physics, new Vector3(i % 3 - 1, 0, Math.floor(i / 3) - 1));
+    battles.alarms.enrol(p, village);
+    return p;
+  });
+  let hp = 26;
+  battles.enemies.add({ physics: h.physics, position: new Vector3(0, 0, 25), radius: 0.5,
+    alive: () => hp > 0, damage: n => { hp -= n; } });
+  const party = new VillageExpedition(village, battles);
+  const recruit = (_: { x: number; z: number }, n: number) => ({ rally, party: people.slice(0, n) });
+  party.update(0, false, rally, recruit);
+  expect(people.filter(p => p.expedition)).toHaveLength(0);
+  party.update(0, true, rally, recruit);
+  expect(people.filter(p => p.expedition)).toHaveLength(count);
+  h.run(50, dt => {
+    party.update(h.ctx.state.clock, true, rally, recruit);
+    for (const p of people) p.update(dt);
+  });
+  expect(hp).toBeLessThanOrEqual(0);
+  expect(people.filter(p => p.expedition || p.position.length() >= 8).map(p => p.position.toArray())).toEqual([]);
+  expect(h.count('npc:alarm')).toBe(0);
+});
+
+it('keeps a small patrol through midnight and wakes the other households on alarm', () => {
+  vi.stubGlobal('window', {});
+  const h = headless();
+  h.place(1000, 0, 1000);
+  const spots = Array.from({ length: 96 }, (_, seed) => ({ x: seed % 12, z: seed % 8, y: 0, angle: 0, seed, name: '村民' }));
+  const area = { grid: { cell: 1, walkable: () => true }, ground: () => 0,
+    streets: [], sites: { guard: [], woodcutter: [], mage: [], villager: [] } };
+  const residents = new Residents(h.ctx, () => spots, new Group(), () => area, h.physics,
+    { id: 'c2_1', altar: { x: 0, z: 0 } });
+  function responders(hour: number) {
+    h.ctx.state.clock = (hour - TUNING.day.startHour) * TUNING.day.length / 24;
+    residents.update(1);
+    return residents['alarmVillage']!.gather({ x: 0, z: 0 }, 260).map(p => p.voiceSeed);
+  }
+  try {
+    expect(responders(12).length).toBe(96);
+    responders(23);
+    const watch = [...residents['patrol']];
+    expect(watch.length).toBeGreaterThanOrEqual(3);
+    expect(watch.length).toBeLessThanOrEqual(10);
+    expect(responders(24 + 44 / 60)).toHaveLength(96);
+    expect([...residents['patrol']]).toEqual(watch);
+    const caller = residents['fighters'].get(watch[0]!)!;
+    for (const spot of watch.slice(1)) residents['fighters'].get(spot)!.position.x += 500;
+    const alarms = npcBattles(h.ctx).alarms;
+    alarms.attacked(caller, { position: caller.position.clone(), alive: () => true, physics: h.physics } as NpcEnemy);
+    const sleeper = spots.find(spot => !watch.includes(spot) && residents['fighters'].get(spot)?.alarmRole)!;
+    const helper = residents['fighters'].get(sleeper)!;
+    expect(helper.position).toMatchObject({ x: sleeper.x, z: sleeper.z });
+    expect(alarms.waking(helper)).toBe(true);
+    residents.update(0.5);
+    expect(alarms.role(helper)).toBeDefined();
+    h.ctx.state.clock += 11;
+    expect(alarms.waking(helper)).toBe(false);
+    expect(responders(36).length).toBe(96);
+  } finally {
+    residents.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([[0, 1], [0.5, 3], [0.99, 5]])('spaces the alarm calls and cheers only after the last threat leaves (%s)', (roll, total) => {
+  const s = setup(roll);
+  s.h.place(80, 0, 0);
+  const other = { ...s.enemy, position: new Vector3(83, 0, 0), alive: () => true };
+  s.battles.enemies.add(other);
+  const calls: number[] = [];
+  s.h.ctx.events.on('npc:alarm', e => { if (e.stage !== 'altar') calls.push(s.h.ctx.state.clock); });
+  s.people[0]!.damage(1, s.enemy);
+  const tick = () => s.battles.alarms.update();
+  s.battles.alarms.sighted(s.people[0]!, other);
+  s.h.run(16, tick);
+  expect(calls).toHaveLength(total);
+  expect(calls.slice(1).every((t, i) => t - calls[i]! >= 2.99)).toBe(true);
+  s.end();
+  s.h.run(1, tick);
+  expect(s.h.count('player:cheer')).toBe(0);
+  other.position.x = 400;
+  s.h.run(6, tick);
+  expect(s.h.count('player:cheer')).toBe(1);
+  s.stop();
+});
 function setup(random = 0, wall = false) {
   vi.spyOn(Math, 'random').mockReturnValue(random);
   const h = headless();
@@ -42,7 +141,7 @@ function setup(random = 0, wall = false) {
     gather: (at, radius) =>
       people.filter((p) => Math.hypot(p.position.x - at.x, p.position.z - at.z) <= radius),
   };
-  people.forEach((p) => battles.alarms.enrol(p, village));
+  people.forEach((p) => { p.facing = Math.PI / 2; battles.alarms.enrol(p, village); });
   let alive = true;
   const enemy: NpcEnemy = {
     position: new Vector3(82, 0, 0),
@@ -72,6 +171,146 @@ function setup(random = 0, wall = false) {
   };
 }
 
+it('requires a close unobstructed frontal sighting even when the witness takes damage', () => {
+  const s = setup();
+  const witness = s.people[0]!;
+  for (const [dx, dz] of [[9, 0], [-2, 0], [1, 3]]) {
+    s.enemy.position.set(80 + dx!, 0, dz!);
+    expect(s.battles.alarms.sighted(witness, s.enemy)).toBe(false);
+    witness.damage(1, s.enemy);
+  }
+  s.enemy.position.set(85, 0, 0);
+  s.h.physics.addBox('wall', { x: 82, y: 0, z: -1 }, { x: 83, y: 3, z: 1 });
+  witness.damage(1, s.enemy);
+  expect(s.battles.alarms.sighted(witness, s.enemy)).toBe(false);
+  expect(s.h.count('npc:alarm')).toBe(0);
+  s.enemy.position.set(84, 0, 3);
+  expect(s.battles.alarms.sighted(witness, s.enemy)).toBe(true);
+  expect(s.h.count('npc:alarm')).toBe(1);
+  s.stop();
+});
+
+it('wakes a sleeping responder before they start travelling from home', () => {
+  const s = setup();
+  s.village.wakeDelay = () => 6;
+  s.people[0]!.damage(1, s.enemy);
+  const helper = s.people[1]!;
+  const home = helper.position.clone();
+  expect(s.battles.alarms.waking(s.people[0]!)).toBe(false);
+  s.h.run(4, s.tick);
+  expect(helper.position.equals(home)).toBe(true);
+  s.h.run(4, s.tick);
+  expect(helper.position.distanceTo(home)).toBeGreaterThan(1);
+  s.stop();
+});
+
+it('pursues an ink player across the village edge and returns around a fence after a distant escape', () => {
+  const s = setup();
+  s.village.contains = p => p.x <= 90;
+  const player = { ...s.enemy, localPlayer: true as const };
+  s.battles.enemies.delete(s.enemy);
+  s.battles.enemies.add(player);
+  const defender = s.people[0]!;
+  defender.damage(1, player);
+  expect(defender.alarmRole).toBe('help');
+  player.position.x = 89;
+  s.h.run(1, s.tick);
+  expect(defender.position.x).toBeGreaterThan(80);
+  player.position.x = 91;
+  s.h.run(2, s.tick);
+  expect(defender.alarmRole).toBe('help');
+  player.position.x = 95;
+  s.h.run(2, s.tick);
+  expect(defender.position.x).toBeGreaterThan(90);
+  player.position.x = 300;
+  s.h.run(0.5, s.tick);
+  expect(s.people.every(p => !p.alarmRole)).toBe(true);
+  expect(defender.target).toBeUndefined();
+  const home = { x: 70, z: 0 };
+  s.h.physics.addBox('fence', { x: 76, y: 0, z: -3 }, { x: 78, y: 3, z: 3 });
+  s.area.grid.walkable = (x, z) => x < 75 || x > 79 || Math.abs(z) > 4;
+  s.h.run(18, dt => {
+    defender.update(dt);
+    if (!defender.busy) s.battles.alarms.resumeRoutine(defender, home, dt, () => 0, []);
+  });
+  expect(Math.hypot(defender.position.x - home.x, defender.position.z - home.z)).toBeLessThan(0.8);
+  s.stop();
+});
+
+it('searches the last visible escape direction for twenty seconds, without following a hidden turn', () => {
+  const s = setup();
+  const defender = s.people[0]!;
+  defender.damage(1, s.enemy);
+  s.h.run(0.1, s.tick);
+  s.enemy.position.x += 2;
+  s.h.run(0.1, s.tick);
+  const start = defender.position.x;
+  s.enemy.position.set(75, 0, 45);
+  s.h.run(19.5, s.tick);
+  expect(defender.searching).toBe(true);
+  expect(defender.position.x).toBeGreaterThan(start + 5);
+  expect(Math.abs(defender.position.z)).toBeLessThan(5);
+  s.h.run(0.6, s.tick);
+  expect(defender.busy).toBe(false);
+  s.stop();
+});
+
+it('can take either outgoing street at an unseen fork', () => {
+  const s = setup();
+  const from = new Vector3(80, 0, 0);
+  Object.assign(s.area, { roadsNear: () => [
+    [{ x: 75, z: 0 }, from, { x: 85, z: 3 }],
+    [from, { x: 85, z: -4 }],
+  ] });
+  const choose = () => s.battles.alarms.searchStep(s.people[0]!, from, new Vector3(1, 0, 0));
+  expect(choose().z).toBe(3);
+  vi.mocked(Math.random).mockReturnValue(0.99);
+  expect(choose().z).toBe(-4);
+  s.stop();
+});
+
+it('restarts the full search window after the defender sees the target again', () => {
+  const s = setup();
+  const p = s.people[0]!;
+  p.damage(1, s.enemy);
+  s.h.run(0.1, s.tick);
+  s.enemy.position.z = 50;
+  s.h.run(12, s.tick);
+  expect(p.searching).toBe(true);
+  s.enemy.position.copy(p.position).x += 3;
+  p.facing = Math.PI / 2;
+  s.h.run(0.1, s.tick);
+  expect(p.searching).toBe(false);
+  s.enemy.position.z = 50;
+  s.h.run(12, s.tick);
+  expect(p.searching).toBe(true);
+  s.h.run(8.2, s.tick);
+  expect(p.busy).toBe(false);
+  s.stop();
+});
+
+it.each([[0, 3], [0.5, 4], [0.99, 5]])('shares one quota across shout, relay and ordinary target searches (%s)', (roll, count) => {
+  const s = setup(roll);
+  for (const [i, p] of s.people.entries()) p.position.set(80 + i, 0, 0);
+  s.people[0]!.damage(1, s.enemy);
+  const runner = s.people.find(p => p.alarmRole === 'report')!;
+  runner.position.set(3.8, 0, 0);
+  runner.update(0.1);
+  s.h.run(1, s.tick);
+  expect(s.people.filter(p => p.alarmRole)).toHaveLength(count);
+  expect(s.people.filter(p => !p.alarmRole).every(p => !p.target)).toBe(true);
+  const second = { ...s.enemy, position: new Vector3(85, 0, 0) };
+  s.battles.enemies.add(second);
+  s.battles.alarms.sighted(s.people[0]!, second);
+  s.h.run(0.5, s.tick);
+  expect(s.people.filter(p => p.alarmRole)).toHaveLength(Math.min(2 * count, s.people.length));
+  expect(s.people.filter(p => s.battles.alarms.enemy(p) === second).length).toBeGreaterThan(0);
+  second.position.x = 1000;
+  s.h.run(0.5, s.tick);
+  expect(s.people.filter(p => p.alarmRole)).toHaveLength(count);
+  s.stop();
+});
+
 it.each([
   [0, 1],
   [0.5, 2],
@@ -93,6 +332,7 @@ it.each([false, true])(
   'runs to the altar before summoning distant villagers, with physical collision (wall=%s)',
   (wall) => {
     const s = setup(0, wall);
+    s.people.slice(2, -1).forEach(p => p.position.set(1000, 0, 1000));
     s.people[0]!.damage(1, s.enemy);
     const runner = s.people.find((p) => p.alarmRole === 'report')!,
       far = s.people.at(-1)!;
@@ -162,6 +402,9 @@ it.each(['blot', 'spitter'] as const)(
     const s = setup();
     s.battles.enemies.delete(s.enemy);
     const group = new MonsterGroup(s.h.ctx, s.h.physics, new Group(), new MeshBasicMaterial());
+    s.people[0]!.facing = Math.PI;
+    // Isolate the witness so the attacker stays to fight instead of retreating from a group.
+    for (const person of s.people.slice(1)) person.position.z += 35;
     group.spawn(enemyIndex(kind), new Vector3(80, 0, -4), { tag: 'test' });
     s.h.run(5, (dt) => {
       s.tick(dt);
@@ -173,7 +416,7 @@ it.each(['blot', 'spitter'] as const)(
   },
 );
 
-it('still summons defenders for a new wave during the shout cooldown', () => {
+it('sounds a fresh alarm when a new wave attacks during the sighting cooldown', () => {
   const s = setup();
   s.people[0]!.damage(1, s.enemy);
   s.end();
@@ -182,7 +425,7 @@ it('still summons defenders for a new wave during the shout cooldown', () => {
   const next = { ...s.enemy, alive: () => true };
   s.battles.enemies.add(next);
   s.people[0]!.damage(1, next);
-  expect(s.h.count('npc:alarm')).toBe(1);
+  expect(s.h.count('npc:alarm')).toBe(2);
   expect(s.people[0]!.alarmRole).toBe('help');
   expect(s.people.some((p) => p.alarmRole === 'report')).toBe(true);
   s.battles.enemies.delete(next);

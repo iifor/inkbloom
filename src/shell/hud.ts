@@ -6,7 +6,9 @@
 // they change, block progress when it moves, what the tool in hand is doing when that changes
 // (or while aiming it at something), health when hurt, a title card on arriving somewhere.
 // Lessons (toast `once`) show the first time only.
-import { inkForm } from '@/world/infection';
+import { inkForm, infectionCount } from '@/world/infection';
+import { inkKit } from '@/content/ink-player';
+import { localInk } from '@/systems/figures/ink-transition';
 import { ENEMIES } from '@/content/enemies';
 import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
@@ -316,7 +318,12 @@ export class Hud implements System {
       this.lastTool = this.belt.index;
     }
     this.shown('slots', this.el.slots, !this.ctx.combat.infected && (recall || t < this.slotsUntil));
-    const hud = this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(this.ctx.state.infectedAt?.kills)].name + ' · 左键扑击'],progress:null,swatch:null} : this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
+    const form = this.ctx.state.infectedAt;
+    const kit = inkKit(form?.kills);
+    const cooldown = Math.ceil(localInk.get(this.ctx)?.skillCooldown ?? 0);
+    const hud = this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(form?.kills)].name +
+      ` · 左键${kit.attack} · G ${kit.skill}${cooldown ? `（${cooldown} 秒）` : ''} · 已感染 ${infectionCount(form)} 人`],progress:null,swatch:null} :
+      this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
     // the tool's own line (mode and pigment, weapon and ammo) is news when it changes; the rest
     // (what the brush is aimed at, a skill cooling down) shows for as long as it is there
     const [own = '', ...rest] = hud?.lines ?? [];
@@ -344,7 +351,11 @@ export class Hud implements System {
     this.el.bar.style.visibility = p === null ? 'hidden' : 'visible';
     if (p !== null) this.el.barFill.style.width = `${Math.round(p * 100)}%`;
     const focused = this.ctx.interactions.focused;
-    const prompts = focused ? [focused.label(), focused.alt?.label(), focused.talk?.label()] : [];
+    const label = focused?.label();
+    const prompts = focused ? [
+      label && focused.showPrompt?.(label) !== false ? label : null,
+      focused.alt?.label(), focused.talk?.label(),
+    ] : [];
     this.set('prompt', this.el.prompt, prompts.filter(Boolean).join('\n'));
   }
 

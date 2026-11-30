@@ -1,0 +1,20 @@
+const task=await taskSpace(3),page=task.page('p1');
+await page.cdp('Emulation.setDeviceMetricsOverride',{width:2560,height:1440,deviceScaleFactor:1,mobile:false});
+await page.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`window.requestAnimationFrame=cb=>setTimeout(()=>cb(performance.now()),16);window.cancelAnimationFrame=id=>clearTimeout(id);`});
+await page.goto('http://127.0.0.1:5192/?world=rain-after-20261130&seed=4242');
+await page.waitForFunction(()=>!!window.inkbloom?.game.loop.isRunning,undefined,{timeout:60000});
+const {prepare,measure}=await import('./profile-rain.mjs');
+await prepare(page,'lake');
+await measure(page,'after-rain-cached-a',{rain:1,cloud:1,wet:1});
+await measure(page,'after-rain-uncached-a',{rain:1,cloud:1,wet:1,uncached:true});
+await measure(page,'after-rain-cached-b',{rain:1,cloud:1,wet:1});
+await measure(page,'after-rain-uncached-b',{rain:1,cloud:1,wet:1,uncached:true});
+await measure(page,'after-full-rain',{rain:1,cloud:1,wet:1,fullLoop:true,thunder:1});
+const shots=await page.evaluate(()=>{
+ const r=inkbloom.ctx.renderer,oldNow=performance.now.bind(performance),now=oldNow();performance.now=()=>now;r.lastFrame=now;
+ const draw=()=>{r.render();return r.renderer.domElement.toDataURL('image/png');};
+ const cached=draw(),before=r.postScene.children[0].onBeforeRender;
+ r.postScene.children[0].onBeforeRender=()=>{r.post.uniforms.uCachedSky.value=false;};const uncached=draw();
+ r.postScene.children[0].onBeforeRender=before;performance.now=oldNow;return {cached,uncached};
+});
+const fs=await import('node:fs/promises');for(const [name,data]of Object.entries(shots))await fs.writeFile(`C:/Users/Administrator/Desktop/inkbloom/artifacts/rain-performance-20261130/${name}.png`,Buffer.from(data.split(',')[1],'base64'));

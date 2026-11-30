@@ -195,10 +195,15 @@ it('filters villages without altars and arrives on the altar after the dissolve'
   h.ctx.state.marks.push({ id: 'm1', x: 20, y: 3, z: 20 });
   // Only the two flags are used by the travel network in this isolated harness.
   for (const id of layouts.keys()) h.ctx.state.cities.set(id, { completed: true, peaceful: false } as never);
+  const cached = new Map(layouts);
+  const loadLayout = vi.fn((e: { cityId: string }) => layouts.get(e.cityId)!);
+  const prefetch = vi.fn();
   Object.assign(h.ctx, {
     cities: {
       entranceOf: (id: string) => ({ cityId: id }),
-      layout: (e: { cityId: string }) => layouts.get(e.cityId)!,
+      byId: (id: string) => cached.get(id),
+      prefetch,
+      layout: loadLayout,
     },
   });
   Object.assign(h.ctx, { wilderness: { entrancesNear: () => [], townAt: () => null } });
@@ -208,6 +213,13 @@ it('filters villages without altars and arrives on the altar after the dissolve'
     throw new Error('unexpected city');
   });
   Object.assign(h.ctx, { scenes: manager });
+  cached.delete(city.id);
+  const preview = manager.travelAction('m1');
+  expect(preview.label()).toContain('下一个祭坛');
+  expect(prefetch).toHaveBeenCalledWith({ cityId: city.id });
+  expect(loadLayout).not.toHaveBeenCalled();
+  cached.set(city.id, city);
+  expect(preview.label()).toContain(city.name);
   expect(manager.travelAction('m1').label()).toContain(city.name);
   expect(manager.travelAction(noAltar.id).label()).toBeNull();
   manager.travelTo(noAltar.id);

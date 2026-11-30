@@ -198,7 +198,7 @@ export class RiverBoats {
         model.traverse((node) => {
           if (node instanceof THREE.Mesh) node.material = this.boatMaterial;
         });
-        const sail = model.getObjectByName('sail');
+        const sail = site.model === 'sea_boat_sail_a' ? model.getObjectByName('sail') : undefined;
         if (sail) {
           model.updateMatrixWorld(true);
           // Step the rig aft, supported by a mast on the quarterdeck, leaving the bow clear.
@@ -332,6 +332,7 @@ export class RiverBoats {
           },
           pos: root.position,
           radius: 3.6,
+          showPrompt: label => label === '登船' || label === '驾驶船只',
           label: () => boat.sail ? sailAction() :
             this.aboard === boat && ctx.player.pilotBoat === this.drive
               ? '下船'
@@ -355,7 +356,7 @@ export class RiverBoats {
                 .multiplyScalar(site.width / 4);
               ctx.player.teleport(root.localToWorld(at), root.rotation.y + Math.PI);
               if (boarding) {
-                ctx.events.emit('toast', { text: '走到船头按 E 掌舵', seconds: 3 });
+                ctx.events.emit('toast', { text: '船头按 E 掌舵或松舵，回到甲板中部按 E 下船', seconds: 3 });
                 return;
               }
               if (boat.mooring) boat.mooring.line.visible = false;

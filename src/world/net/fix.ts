@@ -4,7 +4,7 @@
 // server also sends the values it ended with, in the order it applied the changes, to everyone,
 // the sender included; each client sets them. Whatever the order things arrived in, everyone
 // ends on the server's values.
-import type { CitySave, WorldState } from '../state';
+import type { CitySave, RescueHome, WorldState } from '../state';
 import type { InkSite, InfectedPerson } from '../infection';
 import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
 
@@ -25,6 +25,7 @@ export interface CityFix {
 }
 
 export interface Fix {
+  readonly rescueHome?: [string, RescueHome | null];
   readonly wildOccupations?: [string, WildOccupation | null][];
   readonly infectedPerson?: [string, InfectedPerson | null];
   readonly inkArea?: [string, InkSite | null];
@@ -78,6 +79,11 @@ export interface Changed {
 export function applyFix(state: WorldState, fix: Fix | null | undefined): Changed {
   const changed: Changed = { city: null, surfaces: [], stains: [], defeated: [] };
   if (!fix) return changed;
+  if (fix.rescueHome) {
+    const [id, home] = fix.rescueHome;
+    if (home) state.rescueHomes.set(id, home);
+    else state.rescueHomes.delete(id);
+  }
   for (const [id, area] of fix.wildOccupations ?? []) {
     if (!wildId(id)) continue;
     if (area === null) state.wildOccupations.delete(id);

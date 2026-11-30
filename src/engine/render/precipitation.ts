@@ -240,6 +240,9 @@ export class Precipitation {
   private readonly snowMat: THREE.ShaderMaterial;
   private readonly litter: THREE.Points;
   private readonly litterMat: THREE.ShaderMaterial;
+  /** Retain the lightning program between strikes, so a thunderstorm never recompiles it. */
+  private readonly boltMat: THREE.ShaderMaterial;
+  private readonly boltProbe: THREE.LineSegments;
   private readonly bolts: { line: THREE.LineSegments; age: number }[] = [];
   private last = performance.now();
 
@@ -303,6 +306,50 @@ export class Precipitation {
       o.frustumCulled = false;
       this.scene.add(o);
     }
+    this.boltMat = this.makeBoltMaterial(0);
+    const boltGeometry = new THREE.BufferGeometry();
+    boltGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    this.boltProbe = new THREE.LineSegments(boltGeometry, this.boltMat);
+    this.boltProbe.frustumCulled = false;
+    this.boltProbe.visible = false;
+    this.scene.add(this.boltProbe);
+  }
+
+  private makeBoltMaterial(alpha: number): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: { ...this.shared, uAlpha: { value: alpha } },
+      vertexShader: boltVert,
+      fragmentShader: boltFrag,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+  }
+
+  private showVariants(): () => void {
+    const objects = [this.rain, this.snow, this.litter, this.boltProbe];
+    const visible = objects.map((object) => object.visible);
+    objects.forEach((object) => (object.visible = true));
+    return () => objects.forEach((object, i) => (object.visible = visible[i]!));
+  }
+
+  async prepare(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): Promise<void> {
+    const restore = this.showVariants();
+    try {
+      await renderer.compileAsync(this.scene, camera);
+    } finally {
+      restore();
+    }
+  }
+
+  warmUp(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    const restore = this.showVariants();
+    try {
+      renderer.render(this.scene, camera);
+    } finally {
+      restore();
+    }
   }
 
   /** Lightning lands at `at`; `shape` picks its jagged path. */
@@ -312,15 +359,7 @@ export class Precipitation {
       'position',
       new THREE.Float32BufferAttribute(boltSegments(new THREE.Vector3(at.x, at.y, at.z), shape), 3),
     );
-    const m = new THREE.ShaderMaterial({
-      uniforms: { ...this.shared, uAlpha: { value: 1 } },
-      vertexShader: boltVert,
-      fragmentShader: boltFrag,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
+    const m = this.makeBoltMaterial(1);
     const line = new THREE.LineSegments(g, m);
     line.frustumCulled = false;
     this.scene.add(line);
@@ -396,6 +435,8 @@ export class Precipitation {
   }
 
   dispose(): void {
+    this.boltProbe.geometry.dispose();
+    this.boltMat.dispose();
     for (const b of this.bolts) {
       b.line.geometry.dispose();
       (b.line.material as THREE.Material).dispose();

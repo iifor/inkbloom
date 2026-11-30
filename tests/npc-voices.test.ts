@@ -66,22 +66,22 @@ it('prioritizes the Azure alarm over greetings and carries it across the larger 
   const npc = new NpcFighter(npcBattles(h.ctx), h.physics, new Vector3(2, 0, 0));
   voices.update(0.3);
   h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
-  expect(dialogue).toHaveBeenLastCalledWith('npc-2-alarm', { x: 60, y: 1.4, z: 0 }, { range: 90, gain: 1 });
+  expect(dialogue).toHaveBeenLastCalledWith('npc-2-alarm', { x: 60, y: 1.4, z: 0 }, { range: 90, gain: 2.5 });
   expect(cancel).toHaveBeenCalledTimes(1);
   voices.update(0.3);
   expect(dialogue).toHaveBeenCalledTimes(2);
   h.ctx.events.emit('npc:alarm', { at: { x: 110, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
   expect(dialogue).toHaveBeenCalledTimes(2);
   h.ctx.events.emit('npc:alarm', { at: { x: 200, y: 1.4, z: 0 }, voice: 1, radius: 260, stage: 'altar' });
-  expect(dialogue).toHaveBeenCalledTimes(3);
+    expect(dialogue).toHaveBeenCalledTimes(2);
   Object.assign(synth, { speechVolume: 0 });
   h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
-  expect(dialogue).toHaveBeenCalledTimes(3);
+    expect(dialogue).toHaveBeenCalledTimes(2);
   voices.dispose();
   npc.dispose();
   Object.assign(synth, { speechVolume: 1 });
   h.ctx.events.emit('npc:alarm', { at: { x: 60, y: 1.4, z: 0 }, voice: 2, radius: 90, stage: 'attack' });
-  expect(dialogue).toHaveBeenCalledTimes(3);
+    expect(dialogue).toHaveBeenCalledTimes(2);
 });
 
 it('ships every voice and line referenced by the runtime catalogue', () => {

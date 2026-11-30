@@ -269,6 +269,8 @@ void main() {
     }
     // a window pane carries where on the pane this is instead of its normal (ink-material.ts):
     // its normal is found from the lie of the surface
+    bool tilled = abs(s.b) <= 1.0 && s.a > 2.5;
+    if (tilled) s.a -= 4.0;
     bool pane = s.b > 7.0;
     bool boat = s.b < -6.0;
     vec2 boatAt = vec2(0.0);
@@ -347,8 +349,8 @@ void main() {
     bool roof = built && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
     bool wall = built && (pigment < ${PAINTABLE_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
     bool paving = built && pigment == ${color('stone')} && wn.y > 0.8;
-    bool deck = built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && (boat || wn.y > 0.75);
-    bool joinery = built && pigment == ${color('brown')} && an.y < 0.7;
+    bool deck = !tilled && built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && (boat || wn.y > 0.75);
+    bool joinery = !tilled && built && pigment == ${color('brown')} && an.y < 0.7;
     bool boulder = built && pigment == ${color('rock')};
     int tile = 0;
     vec2 tileAt = vec2(0.0);
@@ -363,9 +365,11 @@ void main() {
     else if (deck) { tile = ${surfaceLayer('timber')}; tileAt = wpos.xz / 2.4; }
     else if (joinery) { tile = ${surfaceLayer('timber')}; tileAt = vec2(across, -wpos.y) / 2.4; }
     else if (boulder) { tile = ${surfaceLayer('stone')}; tileAt = bp / 2.8; }
+    else if (tilled) { tile = ${surfaceLayer('tilled')}; tileAt = wpos.xz / 3.7; }
     else tileOn = 0.0;
     if (boat) tileAt = boatAt / 2.4;
     float laid = tileOf(tile, tileAt) * tileOn;
+    if (tilled) base *= 1.0 + laid * 1.6;
     float brush = fish ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 2.7);
     // the page here (see drainedOf): hatching and paper lie on the surfaces, like the brush
     pageHatch = tileOf(${surfaceLayer('hatching')}, bp / 2.4) + 0.5;

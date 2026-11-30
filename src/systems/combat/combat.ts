@@ -4,7 +4,10 @@ import * as THREE from 'three';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
 import type { CombatApi, GameContext, ShotResult, System, TargetSource } from '@/game/types';
-import { afterArmor, stats } from '@/world/progression';
+import { afterArmor, levelOf, stats } from '@/world/progression';
+import { inkLevel, inkStrength } from '@/world/infection';
+import { ATTRIBUTES } from '@/content/progression';
+import { inkStats } from '@/content/ink-player';
 
 const C = TUNING.combat;
 const F = C.feel;
@@ -18,14 +21,17 @@ export class CombatSystem implements System, CombatApi {
   private sinceHurt = Infinity;
   private grace = 0;
   private deadFor = 0;
-  private turnedHere = false;
   private readonly fellAt = new THREE.Vector3();
   shieldLeft = 0;
   private shieldT = 0;
   /** In the arena: health is the server's (see serverHealth). */
   private byServer = false;
+  private appliedInkHealth = 0;
+  private wasInfected = false;
 
   constructor(private readonly ctx: GameContext) {
+    this.appliedInkHealth = this.inkHealth;
+    this.wasInfected = this.infected;
     this.hp = this.maxHp;
   }
 
@@ -35,12 +41,29 @@ export class CombatSystem implements System, CombatApi {
 
   /** Grows with level and the health attribute; in the arena everyone has the same. */
   get maxHp(): number {
-    return this.byServer ? ARENA.hp : stats(this.ctx.state.growth).maxHp;
+    if (this.byServer) return ARENA.hp;
+    return this.infected ? inkStats(this.ctx.state.infectedAt!).maxHp : stats(this.ctx.state.growth).maxHp;
+  }
+
+  private get inkHealth(): number {
+    return this.infected ? this.maxHp - stats(this.ctx.state.growth).maxHp : 0;
+  }
+
+  private syncInkHealth(): void {
+    const bonus = this.inkHealth;
+    if (this.wasInfected !== this.infected) {
+      this.wasInfected = this.infected;
+      this.shieldLeft = this.shieldT = 0;
+    }
+    if (bonus === this.appliedInkHealth) return;
+    if (this.alive) this.hp = Math.min(this.maxHp, Math.max(1, this.hp + bonus - this.appliedInkHealth));
+    this.appliedInkHealth = bonus;
   }
 
   serverHealth(on: boolean): void {
     if (on === this.byServer) return;
     this.byServer = on;
+    this.appliedInkHealth = this.inkHealth;
     // in or out, full health and on their feet
     this.hp = this.maxHp;
     this.alive = true;
@@ -171,7 +194,9 @@ export class CombatSystem implements System, CombatApi {
       this.ctx.player.knock(away.normalize(), F.knockPlayer);
       this.ctx.player.slow(F.slowFactor, F.slowSeconds);
     }
-    let dmg = afterArmor(amount, stats(this.ctx.state.growth));
+    this.syncInkHealth();
+    let dmg = this.infected ? amount * inkStats(this.ctx.state.infectedAt!).damageFactor :
+      afterArmor(amount, stats(this.ctx.state.growth));
     const absorbed = Math.min(this.shieldLeft, dmg);
     this.shieldLeft -= absorbed;
     dmg -= absorbed;
@@ -191,28 +216,36 @@ export class CombatSystem implements System, CombatApi {
   private die(fall = false, inkMonster = false, inkBlow?: number): void {
     this.alive = false;
     this.deadFor = 0;
-    this.turnedHere = inkMonster;
     const p = this.ctx.player.position;
     this.fellAt.copy(p);
     const before = this.ctx.state.inventory.ink;
+    const { growth, infectedAt } = this.ctx.state;
+    const oldLevel = infectedAt ? inkLevel(infectedAt.kills) : levelOf(growth.xp);
+    const oldAttrs = { ...growth.attrs };
+    const oldPoints = growth.points;
+    const oldXp = growth.xp;
     this.ctx.apply({ kind: 'death', ...(inkBlow ? { inkBlow } : {}), ...(inkMonster ? {inkMonster: true as const} : {}), scene: this.ctx.scenes.active.ref, x: p.x, y: p.y, z: p.z });
     const lost = before - this.ctx.state.inventory.ink;
     this.ctx.events.emit('player:died', { lostInk: lost });
     const cause = inkMonster ? '你被感染了，化成了墨怪' : fall ? '摔倒了' : '被墨吞没了';
+    const losses = [];
+    const currentLevel = infectedAt ? inkLevel(this.ctx.state.infectedAt?.kills) : levelOf(growth.xp);
+    if (currentLevel < oldLevel) losses.push(`等级 ${oldLevel} → ${currentLevel}`);
+    else if (!infectedAt && growth.xp < oldXp) losses.push(`经验 −${oldXp - growth.xp}`);
+    if (infectedAt && inkStrength(this.ctx.state.infectedAt) < inkStrength(infectedAt)) losses.push('感染强化 −1 层');
+    const attr = ATTRIBUTES.find(a => growth.attrs[a.key] < oldAttrs[a.key]);
+    if (attr) losses.push(`${attr.name}加点 −1`);
+    if (growth.points < oldPoints) losses.push('可用属性点 −1');
+    if (lost > 0) losses.push(`掉了 ${lost} 墨`);
     this.ctx.events.emit('toast', {
       // the objective then points back to the dropped ink
-      text: lost > 0 ? `${cause}，掉了 ${lost} 墨` : cause,
+      text: [cause, ...losses].join('，'),
       seconds: 5,
     });
   }
 
   private respawn(): void {
-    if (this.infected && this.turnedHere) this.ctx.player.teleport(this.fellAt, this.ctx.player.yaw);
-    else {
-      const s = this.ctx.scenes.respawnPoint(this.fellAt);
-      this.ctx.player.teleport(s.pos, s.yaw);
-    }
-    this.turnedHere = false;
+    this.ctx.player.teleport(this.fellAt, this.ctx.player.yaw);
     this.hp = this.maxHp;
     this.alive = true;
     this.grace = C.respawnGrace;
@@ -220,6 +253,7 @@ export class CombatSystem implements System, CombatApi {
   }
 
   update(dt: number): void {
+    this.syncInkHealth();
     this.grace = Math.max(0, this.grace - dt);
     this.shieldT -= dt;
     if (this.shieldT <= 0) this.shieldLeft = 0;

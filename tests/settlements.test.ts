@@ -95,7 +95,7 @@ describe('settlement boundaries', () => {
       const full = new GeometryBuilder();
       const far = new GeometryBuilder();
       const physics = new PhysicsWorld(8);
-      buildBoundary(layout, () => ({ full, far }), physics);
+      buildBoundary(layout, () => ({ full, far, paving: [] }), physics);
       for (const gate of layout.gates) {
         const x = layout.ox + (gate.ix + 0.5) * layout.cell;
         const z = layout.oz + (gate.iz + 0.5) * layout.cell;

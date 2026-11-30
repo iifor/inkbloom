@@ -45,7 +45,11 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
   const tiles = buildCity(layout, {
     addBox: (group, min, max, data = {}, yaw = 0) =>
       boxes.push({ group, min: { ...min }, max: { ...max }, data, yaw }),
-  }).map((t) => ({ full: pack(t.full), far: pack(t.far) }));
+  }).map((t) => {
+    const paving = new Float32Array(t.paving);
+    transfer.push(paving.buffer);
+    return { full: pack(t.full), far: pack(t.far), paving };
+  });
   const result: CityResult = { cityId, layout, built: { tiles, boxes } };
   (self as unknown as Worker).postMessage(result, transfer);
 });

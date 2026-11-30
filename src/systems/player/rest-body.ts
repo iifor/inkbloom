@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Look } from '@/content/characters';
-import { makeInkMaterial, shared } from '@/engine/render/ink-material';
+import { makeInkMaterial } from '@/engine/render/ink-material';
 import { PlayerFigures, type PlayerPose } from '@/systems/figures/player-figure';
 
 type RestPose = NonNullable<PlayerPose['rest']>;
@@ -88,8 +88,6 @@ export class RestBody {
       this.head,
     );
     this.figures.end();
-    shared.uRestArea.value.set(position.x, position.y, position.z, rowing ? 0 : rest.sitting + rest.lying);
-    shared.uRestDirection.value.set(Math.sin(yaw), Math.cos(yaw));
   }
 
   /** Stay in front of the open collar, using the selected character's actual posed neck. */
@@ -101,7 +99,6 @@ export class RestBody {
   }
 
   hide(): void {
-    shared.uRestArea.value.w = 0;
     if (!this.root.visible) return;
     this.root.visible = false;
     this.figures.begin();
@@ -109,7 +106,6 @@ export class RestBody {
   }
 
   dispose(): void {
-    shared.uRestArea.value.w = 0;
     this.root.removeFromParent();
     this.figures.dispose();
     this.material.dispose();

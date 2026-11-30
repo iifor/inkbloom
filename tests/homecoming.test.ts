@@ -13,6 +13,22 @@ import { generateWildChunk } from '@/world/wilderness/chunk';
 import { createWilderness } from '@/world/wilderness/generator';
 import { TUNING } from '@/content/tuning';
 
+it('gives a defeated guard a reproducible household even before the village is liberated', () => {
+  const state = createWorldState('guard-home', 4242);
+  const w = createWilderness(state.seed);
+  const town = w.entrancesNear(0, 0, 2).find(t => !startsPeaceful(w.seed, t.cityId))!;
+  const layout = townLayout(town, w);
+  const patchCtx = worldPatchContext(w, () => layout, () => 0);
+  const killed = { kind: 'defeat' as const, city: town.cityId, monster: 0 };
+  expect(applyPatch(state, killed, patchCtx).ok).toBe(true);
+  expect(applyPatch(state, killed, patchCtx).ok).toBe(false);
+  const people = (s: typeof state) => villagePopulation({ state: s } as GameContext, layout, town, new Homecomings(w, s))();
+  const restored = people(state);
+  expect(restored).toHaveLength(1);
+  expect(restored[0]?.id).toBe('resident:rescued:' + town.cityId + ':guard:0');
+  expect(people(deserializeWorld(serializeWorld(state)))).toEqual(restored);
+});
+
 it('returns the same people one household at a time, including farms never visited before restoration', () => {
   const state = createWorldState('test', 4242);
   const w = createWilderness(state.seed);

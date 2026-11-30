@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { WildMonsterCamps } from '@/systems/wilderness/wild-monster-camps';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { shared } from '@/engine/render/ink-material';
@@ -12,6 +12,8 @@ import { wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { headless } from './support/headless';
 import { findOccupationPack } from './support/occupation';
+
+afterEach(() => vi.restoreAllMocks());
 
 it('reloads surviving occupation guards even when a restored town stops ordinary spawns', () => {
   const h = headless(),
@@ -63,6 +65,8 @@ it.each([false, true])(
     };
     const pack = findOccupationPack(w, progress);
     const first = pack[0]!;
+    // Exercise occupation by a pack that stays together during its patrol.
+    vi.spyOn(Math, 'random').mockReturnValue(0.12);
     h.physics.ground = (x, z) => w.heightAt(x, z);
     h.place(first.x + 150, first.y, first.z + 150);
     const material = new THREE.MeshBasicMaterial();

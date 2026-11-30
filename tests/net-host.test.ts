@@ -45,6 +45,9 @@ it.each([false, true])('accepts wilderness defeats (NPC: %s) without duplicate r
     expect(after.growth.xp).toBe(before.growth.xp);
   } else expect(after.growth.xp).toBeGreaterThan(before.growth.xp);
   expect(h.state.hunted.has(m.id)).toBe(true);
+  const birthplace = h.state.rescueHomes.get('wild:' + m.id);
+  expect(birthplace?.city).toMatch(/^c-?\d+_-?\d+$/);
+  expect(WorldHost.load(h.save()).state.rescueHomes.get('wild:' + m.id)).toEqual(birthplace);
   expect(h.patch(id, { kind: 'hunt', monster: m.id }).ok).toBe(false);
 });
 

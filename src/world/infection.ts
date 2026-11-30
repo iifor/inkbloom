@@ -7,16 +7,51 @@ export interface InkSite {
   readonly z: number;
 }
 
-/** Keep the infected identity after its monster dies, so the resident stays absent. */
+/** A defeated infection records when the original NPC returned home. */
 export interface InfectedPerson extends InkSite {
   readonly defeated?: boolean;
+  readonly returnedAt?: number;
+  readonly since?: number;
 }
 
-export type PlayerInfection = InkSite & { readonly kills?: number };
+export function npcInfected(people: ReadonlyMap<string, InfectedPerson>, id: string): boolean {
+  const record = people.get(id);
+  return !!record && !record.defeated;
+}
+
+export type PlayerInfection = InkSite & { readonly kills?: number; readonly infections?: number; readonly lostStacks?: number };
+export const INK_THROW_RANGE = 12;
+export const INK_MOVES = [
+  { key: 'slot1', name: '投掷', kills: 1, cooldown: 3 },
+  { key: 'slot2', name: '滚动', kills: 2, cooldown: 4 },
+  { key: 'slot3', name: '撞击', kills: 5, cooldown: 6 },
+] as const;
+export const INK_GROWTH = { health: 10, attack: 2, resistance: 0.05 };
+
+export function infectionCount(form: PlayerInfection | null): number {
+  const count = form?.infections ?? 0;
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+export function inkLevel(kills = 0): 1 | 2 | 3 {
+  if (kills >= 5) return 3;
+  if (kills >= 2) return 2;
+  return 1;
+}
+
+export function inkStrength(form: PlayerInfection | null): number {
+  const lost = form?.lostStacks ?? 0;
+  return Math.max(0, infectionCount(form) - (Number.isSafeInteger(lost) && lost > 0 ? lost : 0));
+}
+
+export function loseInkGrowth(form: PlayerInfection): PlayerInfection {
+  const level = inkLevel(form.kills);
+  const strength = inkStrength(form);
+  return { ...form, kills: level === 3 ? 2 : 0,
+    lostStacks: infectionCount(form) - Math.max(0, strength - 1) };
+}
 export function inkForm(kills = 0) {
-  if (kills >= 5) return 2;
-  if (kills >= 2) return 3;
-  return 0;
+  const forms = [0, 3, 2] as const;
+  return forms[inkLevel(kills) - 1]!;
 }
 export const INFECTION_RADIUS = 36;
 export function sameScene(a: SceneRef, b: SceneRef): boolean {

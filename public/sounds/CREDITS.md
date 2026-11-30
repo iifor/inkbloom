@@ -63,3 +63,5 @@ The previous Komiku tracks are preserved outside the shipped assets in art/audio
 ## Loading music
 
 `music/inkbloom-loading.mp3`: **Tiptoe on Parchment**, supplied by the project owner on 2026-11-28 for the loading screen. The 60.865-second MP3 is copied unchanged from `Tiptoe_on_Parchment.mp3`; playback volume and the exit fade are applied in the game. Source service and licence were not specified. This track is separate from the CC0 recordings above.
+voices/player-cheer.wav was generated with the Microsoft Huihui Desktop Mandarin voice for the player's village defence celebration.
+

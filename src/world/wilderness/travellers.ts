@@ -1,3 +1,4 @@
+import type { WorldState } from '../state';
 import { hashInts, hashString, unit } from '../math/hash';
 import { validSightings, type Sighting } from './traveller-options';
 import type { Trail } from './paths';
@@ -11,10 +12,21 @@ export interface Journey {
   readonly offset: number;
 }
 
+/** A second independent walker uses the same road geometry with a different start phase. */
+export function journeysOn(seed: number, trail: Trail): Journey[] {
+  const first = journeyOn(seed, trail);
+  if (!first) return [];
+  const key = hashInts(seed, hashString(trail.id), 2);
+  const period = 2 * (first.lengths.at(-1)! / first.speed + first.rest);
+  const second = { ...first, trail: { ...trail, id: trail.id + ':second' },
+    offset: first.offset + period * (0.25 + unit(key) * 0.5) };
+  return [first, second];
+}
+
 /** One traveller per main road, and occasional walkers on the quieter ruin tracks. */
 export function journeyOn(seed: number, trail: Trail): Journey | null {
   const key = hashInts(seed, hashString(trail.id));
-  if (trail.id.startsWith('r') && unit(key) >= 0.25) return null;
+  if (trail.id.startsWith('r') && unit(key) >= 0.42) return null;
   const p = trail.pts;
   const lengths = new Float64Array(p.length / 2);
   for (let i = 1; i < lengths.length; i++) {
@@ -42,6 +54,21 @@ export interface TravelLeg {
   origin: number;
   /** Sightings from completed legs, captured when this one starts. */
   memory?: Sighting[];
+}
+
+const homeLegs = new WeakMap<Journey, TravelLeg>();
+
+/** A rescued traveller starts a fresh leg from the first waypoint on their own road. */
+export function activeTravelLeg(state: WorldState, j: Journey): TravelLeg | undefined {
+  const planned = state.travellerLegs.get(j.trail.id);
+  const returned = state.infectedPeople.get('traveller:' + hashString(j.trail.id))?.returnedAt;
+  if (returned === undefined || (planned && planned.at > returned)) return planned;
+  let home = homeLegs.get(j);
+  if (home?.at !== returned) {
+    home = { at: returned, from: 0, origin: 0, to: j.lengths.at(-1)!, memory: planned?.memory };
+    homeLegs.set(j, home);
+  }
+  return home;
 }
 
 /** Client presentation of a journey; an interruption never advances the walker off-screen. */

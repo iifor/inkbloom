@@ -274,6 +274,7 @@ it('a doctor assigned to report prioritizes the altar over nearby wounded NPCs',
     gather: () => [victim, doctor, patient],
   };
   for (const person of [victim, doctor, patient]) s.battles.alarms.enrol(person, village);
+  victim.facing = Math.PI / 2;
   victim.damage(1, enemy);
   expect(doctor.alarmRole).toBe('report');
   s.h.run(3, s.tick);

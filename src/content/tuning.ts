@@ -57,6 +57,10 @@ export const TUNING = {
   },
   /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
   villageAlarm: {
+    sightDistance: 8,
+    sightHalfAngle: Math.PI / 4,
+      searchSeconds: 20,
+      pursuitBeyondVillage: 120,
     /** 声音和第一批援军的听见范围，米。 */
     shoutRadius: 90,
     /** 祭坛报信传遍村庄的范围，米。 */
@@ -66,8 +70,7 @@ export const TUNING = {
     helpSpeed: 3.6,
     /** 一次警报处理的入侵范围；不追到很远的野外。 */
     defenceRadius: 90,
-    maxSeconds: 180,
-    /** 相邻两场入侵的首次呼喊间隔；不阻止村民支援。 */
+    /** 刚撤退的敌人在边界徘徊时不反复报警；再次遇袭会立即报警。 */
     cooldownSeconds: 20,
   },
   /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */

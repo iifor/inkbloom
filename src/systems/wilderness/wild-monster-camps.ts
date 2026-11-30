@@ -11,11 +11,12 @@ import { BIOMES } from '@/content/biomes';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { shared } from '@/engine/render/ink-material';
 import { OccupationWatch, occupationAmount } from '@/world/wilderness/occupation';
+import { hashAt } from '@/world/math/hash';
 import { stolenColors } from '@/world/paint/stolen';
 import { terrainNav } from '@/world/nav/grids';
 import { wildMonsterBack } from '@/world/state';
 import { chunkKey, type WildChunk } from '@/world/wilderness/chunk';
-import { inkWellInChunk, wellGuards } from '@/world/wilderness/ink-wells';
+import { inkWellInChunk, wellGuards, wellOfGuard } from '@/world/wilderness/ink-wells';
 import {
   chunkSaturation,
   type WildMonster,
@@ -42,7 +43,7 @@ export class WildMonsterCamps {
     this.group = new MonsterGroup(ctx, physics, root, material);
     // a monster another player hunted (in a server world) is gone here too
     this.release = ctx.events.on('patch:applied', ({ patch }) => {
-      if (patch.kind === 'hunt') this.group.dismiss(patch.monster);
+      if (patch.kind === 'hunt') this.group.rescue(patch.monster, 'wild:' + patch.monster);
     });
     const n = TUNING.world.chunkSize / TUNING.world.cellSize;
     const height = (ix: number, iz: number): number => {
@@ -112,9 +113,11 @@ export class WildMonsterCamps {
     // none in or right by the arena: it is for players fighting each other
     const arena = this.ctx.arena?.site;
     if (arena && Math.hypot(m.x - arena.x, m.z - arena.z) < arena.radius + 25) return;
+    const roll = hashAt(this.ctx.state.seed, m.id);
     this.group.spawn(m.type, new THREE.Vector3(m.x, m.y + 0.05, m.z), {
       tag: key,
       key: m.id,
+      roamRadius: wellOfGuard(m.id) ? 6 : roll % 4 === 0 ? 56 + roll % 33 : 16 + roll % 13,
       colors: this.colors.get(key) ?? [],
       onDefeat: (byNpc) => {
         // the ink count on the HUD ticks up: no message

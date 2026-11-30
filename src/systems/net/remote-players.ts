@@ -349,7 +349,7 @@ export class RemotePlayers implements System {
           this.ctx.events.emit('ink:attack', { at: { x: r.at.x, y: r.at.y + Math.min(1.2, form.height * 0.65), z: r.at.z },
             yaw: m.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage: 'swing', remote: true });
         }
-        this.inkFigures.draw(form,{x:r.at.x,y:r.at.y,z:r.at.z,yaw:m.yaw,walk:r.walk,stride,air:!(m.f&GROUNDED),
+        this.inkFigures.draw(form,{x:r.at.x,y:r.at.y,z:r.at.z,yaw:rest?.yaw ?? m.yaw,rest:rest ?? undefined,walk:r.walk,stride,air:!(m.f&GROUNDED),
           hurt:r.hurt,attack:phase,dying:r.dying,t:this.t,colors:[form.eyes], emergence, washing: !infected});
         this.head.set(r.at.x,r.at.y+1.65,r.at.z);
         this.tags.place(id,r.info.name+' · '+form.name,this.head,r.accent);

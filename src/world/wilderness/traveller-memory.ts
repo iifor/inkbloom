@@ -1,6 +1,6 @@
 import { peacefulVillage, savedProgress, type WorldState } from '../state';
 import type { Entrance, Wilderness } from './generator';
-import { journeyTiming, travellerPose, type Journey } from './travellers';
+import { activeTravelLeg, journeyTiming, travellerPose, type Journey } from './travellers';
 import { MEMORY_LIMIT, type Sighting, type StopKind } from './traveller-options';
 
 export interface Stop {
@@ -20,7 +20,7 @@ export function landmarks(w: Wilderness, state: WorldState, j: Journey): Stop[] 
   const p = j.trail.pts;
   const endpoint = (first: boolean): Stop => {
     const at = first ? 0 : j.lengths.at(-1)!;
-    if (first && j.trail.id === 'spawn') return { at, place: 'spawn', kind: 'spawn' };
+    if (first && (j.trail.id === 'spawn' || j.trail.id === 'spawn:second')) return { at, place: 'spawn', kind: 'spawn' };
     if (!first && j.trail.id.startsWith('r')) return { at, place: 'ruin', kind: 'ruin' };
     const k = first ? 0 : p.length - 2;
     const town = w.townAt(p[k]!, p[k + 1]!, 8);
@@ -44,7 +44,7 @@ export function rememberedSightings(
   j: Journey,
   stops = landmarks(w, state, j),
 ): Sighting[] {
-  const plan = state.travellerLegs.get(j.trail.id);
+  const plan = activeTravelLeg(state, j);
   const { first, last, leg, begin } = journeyTiming(j, state.clock, plan);
   const since = Math.max(state.travellerMemorySince, plan?.at ?? 0);
   const sightings = [...(plan?.memory ?? [])];

@@ -10,6 +10,7 @@ function ease(value: number): number {
 export class InkTransition {
   amount: number;
   kills = 0;
+  skillCooldown = 0;
   constructor(infected: boolean) { this.amount = Number(infected); }
   step(infected: boolean, dt: number): void {
     const delta = Math.max(0, dt) / DURATION;
@@ -28,6 +29,11 @@ export function startNpcInk(ctx: GameContext, id: string): void {
   if (!times) arrivals.set(ctx, times = new Map());
   for (const [key, start] of times) if (ctx.state.clock - start >= DURATION) times.delete(key);
   if (!times.has(id)) times.set(id, ctx.state.clock);
+}
+export function recoveryMelt(ctx: GameContext, id: string, birth?: number): number {
+  const record = ctx.state.infectedPeople.get(id);
+  const start = record?.defeated ? record.returnedAt : birth;
+  return start === undefined ? 0 : humanMelt(1 - Math.max(0, ctx.state.clock - start) / DURATION);
 }
 export function npcInk(ctx: GameContext, id: string): number {
   const start = arrivals.get(ctx)?.get(id);

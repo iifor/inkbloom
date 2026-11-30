@@ -18,6 +18,7 @@ export const SURFACE_LAYERS = [
   // the page a drained place is drawn on: paper grain, and pen hatching (white paper, dark lines)
   'paper',
   'hatching',
+  'tilled',
 ] as const;
 export type SurfaceLayer = (typeof SURFACE_LAYERS)[number];
 

@@ -238,11 +238,6 @@ export function doorFront(
   return { x: b.x + Math.sin(b.angle) * (b.hd + out), z: b.z + Math.cos(b.angle) * (b.hd + out) };
 }
 
-/** Local centre of the kitchen garden, beside the path from the gate. */
-export function vegetablePlot(b: { hw: number; hd: number; garden: number }) {
-  return b.garden >= 2 && b.hw >= 2.6 ? { x: b.hw - 0.75, z: b.hd + b.garden / 2 } : undefined;
-}
-
 /** Whether a studio can be used: the home studio always, others once their chunk has colour. */
 export function studioOpen(skel: CitySkeleton, states: Uint8Array, index: number): boolean {
   const s = skel.studios[index];

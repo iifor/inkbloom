@@ -1,4 +1,5 @@
-import { humanMelt, npcInk } from '@/systems/figures/ink-transition';
+import { npcInfected } from '@/world/infection';
+import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
 import * as THREE from 'three';
@@ -133,6 +134,7 @@ interface Resident {
   attention: NpcAttention;
   at: THREE.Vector3;
   target: THREE.Vector3;
+  birth?: THREE.Vector3;
   yaw: number;
   next: number;
   walk: number;
@@ -233,7 +235,7 @@ export class WildAmbientLife {
         people = 0;
       for (const site of nearby) {
         for (let i = 0; i < site.count; i++) {
-          if (site.person ? people >= 4 : animals >= 20) break;
+          if (site.person ? people >= 8 : animals >= 20) break;
           if (site.person) people++;
           else animals++;
           this.wanted.push({ id: `${site.id}:${i}`, site, index: i });
@@ -260,19 +262,26 @@ export class WildAmbientLife {
       a.elapsed = 0;
       if (a.animal && this.habitatPose(a, step, clock, distance)) continue;
       if (a.person) {
-        if (this.ctx.state.infectedPeople.has(id)) {
+        if (npcInfected(this.ctx.state.infectedPeople, id)) {
           a.person.showInfection(humanMelt(npcInk(this.ctx, id)));
           a.fighter?.dispose();
           a.fighter = undefined;
           continue;
         }
-        a.person.showInfection(0);
+        if (this.ctx.state.infectedPeople.get(id)?.defeated && !a.fighter && a.birth) {
+          a.at.copy(a.birth);
+          a.target.copy(a.birth);
+          a.person.root.position.copy(a.at);
+          a.attention = new NpcAttention();
+          a.next = clock + 3;
+        }
+        a.person.showInfection(recoveryMelt(this.ctx, id));
         a.fighter ??= inkFighter(this.ctx, this.physics, a.at, id);
         a.fighter.update(step, this.physics.ground, this.visitors.people);
         if (a.fighter.busy) {
           a.attention.hold(clock);
           a.next += step;
-          if (a.fighter.target && !a.fighter.down)
+          if (a.fighter.target && !a.fighter.down && (!a.fighter.searching || a.fighter.approachHeading !== undefined))
             a.yaw = attentionYaw(
               a.yaw,
               a.fighter.approachHeading ??
@@ -319,7 +328,7 @@ export class WildAmbientLife {
           const h = hashInts(a.site.seed, Math.floor(clock / 7), Math.round(a.walk));
           const angle = unit(h) * Math.PI * 2;
           const radius =
-            forager || burrowing ? 2.5 : stock || dog || crab || panda || penguin || a.site.person ? 3 : 9;
+            a.site.person ? 18 + a.site.seed % 23 : forager || burrowing ? 2.5 : stock || dog || crab || panda || penguin ? 3 : 9;
           const x = a.site.x + Math.sin(angle) * radius * unit(hashInts(h, 1));
           const z =
             a.site.z + Math.cos(angle) * (a.site.kind === 'fieldMouse' ? 0.3 : radius) * unit(hashInts(h, 1));
@@ -657,6 +666,7 @@ export class WildAmbientLife {
       site,
       at,
       target: at.clone(),
+      birth: site.person ? at.clone() : undefined,
       attention: new NpcAttention(),
       yaw: angle,
       next: this.ctx.state.clock + index,
@@ -675,11 +685,12 @@ export class WildAmbientLife {
     this.actors.set(id, a);
     if (person)
       a.off = this.ctx.interactions.add({
+        requiresHuman: true,
         scene: sceneKey(this.ctx.scenes.active.ref),
         pos: figure.root.position,
         radius: 3,
         label: () =>
-          this.ctx.arena?.inside || this.ctx.state.infectedPeople.has(id)
+          this.ctx.arena?.inside || npcInfected(this.ctx.state.infectedPeople, id)
             ? null
             : `E 和${person.title}打招呼`,
         activate: () =>

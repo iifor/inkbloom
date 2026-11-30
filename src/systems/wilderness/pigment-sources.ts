@@ -45,6 +45,7 @@ export class WildSources {
       this.root.add(mesh);
       this.shown.set(src.id, { src, mesh });
       const off = this.ctx.interactions.add({
+        requiresHuman: true,
         scene: 'wild',
         pos: new THREE.Vector3(src.x, src.y, src.z),
         radius: 3.5,

@@ -10,16 +10,16 @@
 // validate.ts first): it may only act near where it stands, only a town's keeper may drain it or
 // claim its tide, and a patch that fails leaves nothing behind.
 import { ENEMIES } from '@/content/enemies';
-import { inkForm, areaKey, inInfectionArea } from '../infection';
+import { inkForm, areaKey, inInfectionArea, inkStrength, INK_GROWTH, INK_THROW_RANGE, INK_MOVES } from '../infection';
 import { pathsOf } from '../wilderness/paths';
-import { journeyOn, travellerPose } from '../wilderness/travellers';
+import { activeTravelLeg, journeysOn, travellerPose } from '../wilderness/travellers';
 import { travelOptions, commitTravellerStop, decisionDue } from '../wilderness/traveller-talk';
 import { rememberedSightings } from '../wilderness/traveller-memory';
 import type { TravelOption, Sighting } from '../wilderness/traveller-options';
 import type { Look } from '@/content/characters';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import { applyPatch, type Patch, type PatchResult } from '../patch';
+import { applyPatch, rescueKey, type Patch, type PatchResult } from '../patch';
 import { DRAINED } from '../paint/surfaces';
 import { cleanName, validLook } from '../profile';
 import {
@@ -175,9 +175,9 @@ export class WorldHost {
     const [x, , z] = motion.p;
     const trail = pathsOf(this.wilderness)
       .trailsNear(x - 150, z - 150, x + 150, z + 150)
-      .find((t) => t.id === trailId);
-    const j = trail && journeyOn(this.state.seed, trail);
-    const old = this.state.travellerLegs.get(trailId);
+      .find((t) => t.id === trailId || t.id + ':second' === trailId);
+    const j = trail && journeysOn(this.state.seed, trail).find(walker => walker.trail.id === trailId);
+    const old = j ? activeTravelLeg(this.state, j) : undefined;
     if (!j || !decisionDue(j, this.state.clock, old)) return null;
     const p = travellerPose(j, this.state.clock, old);
     if (Math.hypot(x - p.x, z - p.z) > 155) return null;
@@ -191,7 +191,7 @@ export class WorldHost {
       finish: (index: number | null) => {
         this.thinking = false;
         const stop = index !== null && options[index];
-        if (!stop || !this.count || this.state.travellerLegs.get(trailId) !== old) return null;
+        if (!stop || !this.count || activeTravelLeg(this.state, j) !== old) return null;
         const leg = commitTravellerStop(this.wilderness, this.state, j, stop.at);
         if (leg) this.dirty = true;
         return leg;
@@ -361,6 +361,8 @@ export class WorldHost {
   private truth(patch: Patch): Fix | null {
     const city = 'city' in patch ? this.state.cities.get(patch.city) : undefined;
     const fix: { -readonly [K in keyof Fix]?: Fix[K] } = {};
+    const rescued = rescueKey(patch);
+    if (rescued) fix.rescueHome = [rescued, this.state.rescueHomes.get(rescued) ?? null];
     if (patch.kind === 'occupyWild') fix.wildOccupations = [[patch.area, this.state.wildOccupations.get(patch.area) ?? null]];
     if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];
@@ -399,7 +401,8 @@ export class WorldHost {
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
     b.blows.set(serial, { attacker: id, at: this.uptime });
-    const damage = ENEMIES[inkForm(a.slice.infectedAt?.kills)].attack.damage;
+    const damage = ENEMIES[inkForm(a.slice.infectedAt?.kills)].attack.damage +
+      inkStrength(a.slice.infectedAt) * INK_GROWTH.attack;
     for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
     b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
     return [{ to: target, m: { t: 'inkBlow', from: a.motion.p, damage, serial } }];
@@ -432,6 +435,12 @@ export class WorldHost {
     if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
         Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
       return fail('竞技场不受野外抽色影响');
+    if (patch.kind === 'captureVillage') {
+      const site = this.state.infectedPeople.get(patch.person);
+      if (!site || this.arena.has(id) || [...this.members.values()].some(p =>
+        !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
+        return fail('附近还有未感染的玩家');
+    }
     if (patch.kind === 'baptize') return fail('联机时需要伙伴用画笔恢复');
     if (
       patch.kind === 'infectNpc' || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
@@ -447,6 +456,14 @@ export class WorldHost {
         return fail('不在感染现场');
       if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player &&
           inInfectionArea(site,p.slice.player))) return fail('附近还有未感染的玩家');
+      if (patch.kind === 'infectNpc' && patch.byPlayer) {
+        const form = m.slice.infectedAt;
+        if (!form || (patch.thrown && (form.kills ?? 0) < INK_MOVES[0].kills))
+          return fail('无法使用这次感染攻击');
+        const range = patch.thrown ? INK_THROW_RANGE + 3 : 4;
+        if (Math.hypot(m.motion.p[0] - site.x, m.motion.p[1] - site.y, m.motion.p[2] - site.z) > range)
+          return fail('村民超出了攻击范围');
+      }
     }
     if (!this.near(m.motion, patch)) return fail('离那里太远了');
     if ('city' in patch && !this.townAllowed(m, patch.city)) return fail('一下子去了太多城');
@@ -471,6 +488,8 @@ export class WorldHost {
       if (last !== undefined && this.state.clock - last < TIDE_GAP) return fail('刚守住过一波墨潮');
     }
     const firstInfection = !m.slice.infectedAt;
+    if (patch.kind === 'death' && patch.inkBlow && !m.blows.has(patch.inkBlow))
+      return fail('这次墨怪攻击已经失效');
     const { result, cityBefore } = this.attempt(m, patch);
     if (!result.ok) return fail(result.reason);
     if (patch.kind === 'death') {
@@ -494,6 +513,8 @@ export class WorldHost {
       const c = cityFix(patch.city, cityBefore, city);
       if (c) fix.city = c;
     }
+    const rescued = rescueKey(patch);
+    if (rescued) fix.rescueHome = [rescued, this.state.rescueHomes.get(rescued)!];
     if (patch.kind === 'harvest') fix.harvested = [[patch.source, this.state.harvested.get(patch.source)!]];
     if (patch.kind === 'hunt') fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)!]];
     if (patch.kind === 'cleanse') fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)!]];

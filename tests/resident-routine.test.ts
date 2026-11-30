@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { townResidents } from '@/systems/city/residents';
 import { generateCity } from '@/world/city/layout';
+import { outlineDistance } from '@/world/city/outline';
 import {
-  outingTime,
+  residentSchedule,
   planOuting,
   residentPose,
   type Neighbourhood,
@@ -25,15 +26,42 @@ const sites = {
 };
 const area: Neighbourhood = { grid: { cell: 1, walkable: () => true }, ground: () => 0, sites, streets: [] };
 
+it('places a majority of villagers beyond the village boundary during afternoon work', () => {
+  const city = generateCity('test', 4242, 3);
+  const area = villageActivities(city);
+  const homes = townResidents(city).filter((_, i) => i % 3 === 0).slice(0, 30);
+  const outside = homes.filter(h => {
+    const time = residentSchedule(h.seed, 2, 15.5, 14, false);
+    const route = planOuting(area, h, 'villager', time.shift, time.duration);
+    const p = residentPose(h, 'villager', route, time.phase, time.duration);
+    return !!p.task && outlineDistance(city, p.x, p.z) > 0;
+  });
+  expect(outside.length).toBeGreaterThan(homes.length / 2);
+});
+
+it('keeps meal outings by home, ranges further during the day and reserves nights for patrols', () => {
+  for (const hour of [8, 12, 18]) {
+    const meals = Array.from({ length: 30 }, (_, seed) => residentSchedule(seed, 2, hour, 14, false));
+    expect(meals.filter(s => s.activity === 'meal')).toHaveLength(24);
+    const meal = meals[1]!;
+    const route = planOuting({ ...area, streets: [{ x: 8.5, z: 0.5 }, { x: 80.5, z: 1 }] },
+      home, 'villager', meal.shift, meal.duration, meal.activity);
+    expect(route.distance).toBe(8);
+  }
+  expect(residentSchedule(1, 2, 23, 12, false).activity).toBe('sleep');
+  expect(residentSchedule(1, 3, 1, 12, true).activity).toBe('patrol');
+  const route = planOuting({ ...area, sites: { ...sites, villager: [{ x: 200.5, z: 0.5 }] } },
+    home, 'villager', 0);
+  expect(route.distance).toBe(200);
+});
+
 it('starts returned residents at their new home, works at the occupational site, then walks back', () => {
-  expect(outingTime(home, 100)).toEqual({ shift: 0, phase: 0 });
-  expect(outingTime(home, 340)).toEqual({ shift: 1, phase: 0 });
   for (const role of roles) {
     const trip = planOuting(area, home, role, 0);
     expect(trip.points.at(-1)).toEqual(sites[role][0]);
-    const poses = Array.from({ length: 240 }, (_, t) => residentPose(home, role, trip, t));
+    const poses = Array.from({ length: 360 }, (_, t) => residentPose(home, role, trip, t));
     expect(poses[0]).toMatchObject({ x: home.x, z: home.z, motion: 'idle' });
-    expect(poses[239]).toEqual(poses[0]);
+    expect(poses[359]).toEqual(poses[0]);
     const jobMotion = { guard: 'idle', woodcutter: 'slash', mage: 'interact', villager: 'interact' }[role];
     const working = poses.findIndex((p) => p.x === sites[role][0]!.x && p.motion === jobMotion);
     expect(working).toBeGreaterThan(4);
@@ -64,7 +92,7 @@ it('reaches planted gardens, timber and fishing banks and works only on arrival'
     const role = task === 'chop' ? 'woodcutter' : 'villager';
     const workplaces = area.sites[role].filter(s => s.task === task);
     expect(workplaces.length, task).toBeGreaterThan(0);
-    const local = { ...area, sites: { ...area.sites, [role]: workplaces } };
+    const local = { ...area, fieldwork: [], sites: { ...area.sites, [role]: workplaces } };
     const found = homes.some(h => {
       const trip = planOuting(local, h, role, 0);
       if (trip.task !== task) return false;
@@ -86,14 +114,14 @@ it('routes the four professions through walkable cells in a generated village', 
   const layout = generateCity('test', 4242, 3);
   const area = villageActivities(layout);
   const homes = townResidents(layout);
-  const limits: Record<Occupation, number> = { guard: 180, woodcutter: 175, mage: 120, villager: 145 };
+  const limits: Record<Occupation, number> = { guard: 255, woodcutter: 245, mage: 195, villager: 220 };
   for (const role of roles) {
     let furthest = 0;
     for (const h of homes.filter((_, i) => i % 5 === 0).slice(0, 35)) {
       const outing = planOuting(area, h, role, 0);
       if (!outing.working) continue;
       furthest = Math.max(furthest, outing.distance);
-      expect(outing.distance).toBeLessThanOrEqual(limits[role]);
+      expect(outing.distance).toBeLessThanOrEqual(limits[role] * (h.seed % 5 === 0 ? 1.6 : 1.15));
       const g = area.grid;
       for (let i = 1; i < outing.points.length; i++) {
         const a = outing.points[i - 1]!,

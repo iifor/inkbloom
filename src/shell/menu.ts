@@ -4,6 +4,7 @@ import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 // the page with ?world=<id>, so every world starts from a clean session.
 import './character-picker.css';
 import './multiplayer-menu.css';
+import { inkKit } from '@/content/ink-player';
 import {
   CHARACTERS,
   HAIR_COLORS,
@@ -376,10 +377,19 @@ export class Menu {
           </footer></section>`;
         break;
       }
-      case 'controls':
-        body = `<h2>操作说明</h2><table class="controls">${CONTROLS.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
+      case 'controls': {
+        const ink = !arena?.inside && this.world.infectedAt;
+        const kit = inkKit(ink ? ink.kills : 0);
+        const controls = ink ? [
+          ['WASD / Shift', '移动 / 加速'], ['空格', '跃起'], ['左键', kit.attack],
+          ['G', `${kit.skill} · ${kit.help}（冷却 ${kit.cooldown} 秒）`],
+          ['Tab', '查看墨怪属性和技能'], ...(!online ? [['E', '在已恢复的祭坛长按洗礼']] : []),
+          ...CONTROLS.filter(([key]) => ['J', 'U', 'Esc / P', 'F3'].includes(key!)),
+        ] : CONTROLS;
+        body = `<h2>${ink ? '墨怪操作' : '操作说明'}</h2><table class="controls">${controls.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
           <button data-a="back">返回</button>`;
         break;
+      }
     }
     this.root.querySelector('.menu-body')!.innerHTML = body;
     if (this.screen === 'character') {

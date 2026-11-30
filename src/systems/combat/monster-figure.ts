@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { color } from '@/content/palette';
 import type { EnemyDef } from '@/content/enemies';
+import type { RestMotion } from '@/world/net/protocol';
 import { FigureRenderer, type Part, RigBuilder, rigTop } from '@/systems/figures/figure';
 import { animalTemplate, isInkAnimal, InkAnimal, type InkAnimalKey } from './ink-animal';
 
@@ -18,6 +19,8 @@ export interface Pose {
   readonly y: number;
   readonly z: number;
   readonly yaw: number;
+  readonly roll?: number;
+  readonly rest?: RestMotion;
   /** Walk cycle phase, radians. */
   readonly walk: number;
   /** 0..1: how much of the walk cycle shows (its speed over its top speed). */
@@ -336,13 +339,33 @@ function pose(r: Rig, p: Pose): void {
   });
 
   r.root.position.set(p.x, p.y, p.z);
-  r.root.rotation.set(0, p.yaw, 0);
+  r.root.rotation.set(-(p.roll ?? 0), p.yaw, 0, 'YXZ');
+  if (p.roll) {
+    const radius = r.hipsY * r.fit;
+    r.root.position.y += radius * (1 - Math.cos(p.roll));
+    r.root.translateZ(radius * Math.sin(p.roll));
+  }
   if (p.dying >= 0) {
     // melt into a puddle: sink and spread
     const d = Math.min(1, p.dying);
     r.root.scale.set(1 + 0.8 * d, Math.max(0.05, 1 - 0.95 * d), 1 + 0.8 * d);
   } else r.root.scale.set(1, 1, 1);
   r.root.scale.multiplyScalar(r.fit);
+  if (p.rest && p.dying < 0) {
+    const { sitting, lying, groundPitch, groundRoll } = p.rest;
+    const blend = sitting + lying;
+    r.legL.rotation.x += 1.35 * sitting;
+    r.legR.rotation.x += 1.35 * sitting;
+    r.shinL.rotation.x -= 0.65 * sitting;
+    r.shinR.rotation.x -= 0.65 * sitting;
+    r.hips.position.y -= r.hipsY * 0.65 * sitting;
+    r.body.scale.y *= 1 - 0.16 * sitting;
+    r.top.position.y *= 1 - 0.16 * sitting;
+    r.root.rotation.x += groundPitch * blend + 0.16 * sitting + Math.PI * 0.49 * lying;
+    r.root.rotation.z += groundRoll * blend;
+    // Rest the rounded back on the surface as the feet swing forward.
+    r.root.position.y += 0.43 * r.fit * lying;
+  }
 }
 
 const INK = color('ink');

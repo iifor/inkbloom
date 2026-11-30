@@ -18,6 +18,7 @@ export class NpcVoices {
   private alarmSerial = 0;
   private readonly alarmReady: Promise<unknown>;
   private readonly releaseAlarm: () => void;
+  private readonly releaseCheer: () => void;
 
   private stop: (() => void) | null = null;
   private readonly cancel = () => {
@@ -43,12 +44,20 @@ export class NpcVoices {
       }
     this.alarmReady = Promise.all(alarmLoads);
     this.releaseAlarm = ctx.events.on('npc:alarm', (event) => this.alarm(event));
+    synth.load('player-cheer', [import.meta.env.BASE_URL + 'sounds/voices/player-cheer.wav']);
+    this.releaseCheer = ctx.events.on('player:cheer', () => {
+      this.cancel();
+      if (document.hidden || !synth.speechVolume) return;
+      this.next = this.time + 4;
+      this.stop = synth.dialogue('player-cheer', ctx.player.eye);
+    });
     window.addEventListener('blur', this.cancel);
     document.addEventListener('visibilitychange', this.visibility);
     synth.ctx?.addEventListener('statechange', this.cancel);
   }
 
   private alarm(event: GameEvents['npc:alarm']): void {
+    if (event.stage === 'altar') return;
     if (
       document.hidden ||
       this.synth.speechVolume === 0 ||
@@ -72,7 +81,7 @@ export class NpcVoices {
       this.stop = this.synth.dialogue(
         `npc-${Math.abs(event.voice) % catalogue.voices.length}-alarm`,
         event.at,
-        { range: event.radius, gain: 1 },
+        { range: event.radius, gain: 2.5 },
       );
       return !!this.stop;
     };
@@ -134,6 +143,7 @@ export class NpcVoices {
   }
   dispose(): void {
     this.releaseAlarm();
+    this.releaseCheer();
     this.cancel();
     window.removeEventListener('blur', this.cancel);
     document.removeEventListener('visibilitychange', this.visibility);

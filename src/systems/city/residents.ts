@@ -1,10 +1,12 @@
-import { humanMelt, npcInk } from '@/systems/figures/ink-transition';
+import { npcInfected } from '@/world/infection';
+import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import { combatJobForModel } from '@/content/npc-jobs';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
 import * as THREE from 'three';
 import type { AlarmVillage } from '@/systems/combat/village-alarm';
 import { npcBattles } from '@/systems/combat/npc-combat';
+import { VillageExpedition } from '@/systems/combat/village-expedition';
 import { RESIDENT_NAMES } from '@/content/names';
 import type { GameContext } from '@/game/types';
 import {
@@ -17,11 +19,13 @@ import {
 import type { Entrance } from '@/world/wilderness/generator';
 import { doorFront } from '@/world/city/features';
 import { type CityLayout, groundAt } from '@/world/city/layout';
-import { hashInts } from '@/world/math/hash';
+import { hashInts, hashString } from '@/world/math/hash';
+import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { dayHours } from '@/engine/render/daylight';
 import type { Farmstead } from '@/world/wilderness/farmsteads';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
-import { footHeight, walkNpc } from '@/systems/figures/npc-walking';
+import { npcSpawnPosition } from '@/systems/figures/npc-walking';
 import { NpcAttention, attentionYaw } from '@/world/npc-attention';
 import {
   loadResident,
@@ -32,7 +36,7 @@ import {
 
 import {
   MAX_ROAM,
-  outingTime,
+  residentSchedule,
   planOuting,
   residentPose,
   type Neighbourhood,
@@ -40,6 +44,7 @@ import {
 } from '@/world/city/resident-routine';
 
 interface ResidentSpot {
+  id?: string;
   since?: number;
   x: number;
   y: number;
@@ -47,6 +52,10 @@ interface ResidentSpot {
   angle: number;
   name: string;
   seed: number;
+}
+
+function residentId(spot: ResidentSpot): string {
+  return spot.id ?? 'resident:' + spot.seed;
 }
 
 function atTownHouse(layout: CityLayout, b: CityLayout['buildings'][number], slot: number) {
@@ -110,7 +119,7 @@ function resettledFamilies(
 
 const empty: ResidentSpot[] = [];
 
-export function villagePopulation(ctx: GameContext, layout: CityLayout, town: Entrance, moves: Homecomings) {
+function originalPopulation(ctx: GameContext, layout: CityLayout, town: Entrance, moves: Homecomings) {
   let locals: ResidentSpot[] | undefined;
   let returning: ResidentSpot[][] = [];
   let restoredAt: number | null = null;
@@ -133,6 +142,43 @@ export function villagePopulation(ctx: GameContext, layout: CityLayout, town: En
       present = returning.slice(0, count).flat();
     }
     return present;
+  };
+}
+
+export function villagePopulation(ctx: GameContext, layout: CityLayout, town: Entrance, moves: Homecomings) {
+  const original = originalPopulation(ctx, layout, town, moves);
+  const rescued = new Map<string, ResidentSpot>();
+  let size = -1;
+  let base: ResidentSpot[] | undefined;
+  let combined: ResidentSpot[] = [];
+  let localSurvivors: ResidentSpot[] = [];
+  const natives = townResidents(layout);
+  return () => {
+    const ordinary = original();
+    const changed = size !== ctx.state.rescueHomes.size;
+    if (changed) {
+      size = ctx.state.rescueHomes.size;
+      for (const id of rescued.keys()) if (!ctx.state.rescueHomes.has(id)) rescued.delete(id);
+      for (const [id, home] of ctx.state.rescueHomes) {
+        if (home.city !== layout.id || rescued.has(id)) continue;
+        const seed = hashInts(layout.seed, hashString(id));
+        const building = layout.buildings[seed % layout.buildings.length];
+        const pos = building ? atTownHouse(layout, building, seed % 4) :
+          { ...layout.spawn, angle: layout.spawn.yaw, y: groundAt(layout, layout.spawn.x, layout.spawn.z) };
+        rescued.set(id, { ...pos, seed, id: 'resident:rescued:' + id, since: home.since,
+          name: RESIDENT_NAMES[seed % RESIDENT_NAMES.length]! });
+      }
+    }
+    // A native rescued while their town is occupied still returns to their own door.
+    const survivors = !ctx.state.cities.get(layout.id)?.peaceful && ctx.state.infectedPeople.size
+      ? natives.filter(s => ctx.state.infectedPeople.get(residentId(s))?.defeated) : empty;
+    if (changed || ordinary !== base || survivors.length !== localSurvivors.length ||
+        survivors.some((s, i) => localSurvivors[i] !== s)) {
+      base = ordinary;
+      localSurvivors = survivors;
+      combined = [...ordinary, ...survivors, ...rescued.values()];
+    }
+    return combined;
   };
 }
 
@@ -177,6 +223,7 @@ function occupation(spot: ResidentSpot) {
 
 /** Keep the population deterministic, and only allocate animated models in the player's neighbourhood. */
 export class Residents {
+  private readonly expedition?: VillageExpedition;
   private readonly alarmVillage?: AlarmVillage;
   private readonly stopSurvey: () => void;
   private readonly fighters = new Map<ResidentSpot, NpcFighter>();
@@ -188,6 +235,11 @@ export class Residents {
   private toPlan: ResidentSpot[] = [];
   private area?: Neighbourhood;
   private refreshIn = 0;
+  private calendar = calendarAt(0);
+  private daylight = dayHours(this.calendar.declination);
+  private patrol = new Set<ResidentSpot>();
+  private watchNight?: number;
+  private quietNight = false;
   private spots: ResidentSpot[] = empty;
   private readonly attention = new WeakMap<ResidentSpot, NpcAttention>();
   private readonly visitors: NpcVisitors;
@@ -197,29 +249,52 @@ export class Residents {
     private readonly root: THREE.Object3D,
     private readonly neighbourhood: () => Neighbourhood,
     private readonly physics: PhysicsWorld,
-    village?: Pick<AlarmVillage, 'id' | 'altar'>,
+    village?: Pick<AlarmVillage, 'id' | 'altar' | 'contains' | 'outsideDistance'>,
+    private readonly visibleGround?: (x: number, z: number) => number,
   ) {
     this.visitors = new NpcVisitors(ctx);
     if (village) this.alarmVillage = {
       ...village, physics,
+      wakeDelay: person => this.sleepingSeeds.has(person.voiceSeed) ? 4 + person.voiceSeed % 7 : 0,
       area: () => (this.area ??= this.neighbourhood()),
       gather: (at, radius) => this.population().flatMap(spot => {
-        if (ctx.state.infectedPeople.has('resident:' + spot.seed)) return [];
-        const pos = this.fighters.get(spot)?.position ?? this.poseFor(spot);
+        if (npcInfected(ctx.state.infectedPeople, residentId(spot))) return [];
+        const fighter = this.fighters.get(spot);
+        if (!fighter && Math.hypot(spot.x - at.x, spot.z - at.z) > radius + MAX_ROAM) return [];
+        const time = this.schedule(spot);
+        if (!fighter && time.activity !== 'sleep' && this.routes.get(spot)?.shift !== time.shift)
+          this.plan(spot, time);
+        const pos = fighter?.position ?? this.poseFor(spot, time);
+        if (time.activity === 'sleep' && !fighter?.busy && Math.hypot(pos.x - spot.x, pos.z - spot.z) < 1.8)
+          this.sleepingSeeds.add(spot.seed);
         return Math.hypot(pos.x - at.x, pos.z - at.z) <= radius ? [this.fighterFor(spot)] : [];
       }),
     };
+    if (this.alarmVillage) this.expedition = new VillageExpedition(this.alarmVillage, npcBattles(ctx));
     this.stopSurvey = populationSurvey(ctx,physics,healthy => this.population().some(spot => {
-      const route=this.routes.get(spot);
-      const p=this.fighters.get(spot)?.position ?? (route ? residentPose(spot,occupation(spot),route.outing,outingTime(spot,this.ctx.state.clock).phase) : spot);
-      return healthy('resident:'+spot.seed,p);
+      const p=this.fighters.get(spot)?.position ?? this.poseFor(spot);
+      return healthy(residentId(spot),p);
     }));
   }
 
-  private poseFor(spot: ResidentSpot) {
-    const time = outingTime(spot, this.attention.get(spot)?.time(this.ctx.state.clock) ?? this.ctx.state.clock);
+  private readonly sleepingSeeds = new Set<number>();
+
+  private schedule(spot: ResidentSpot) {
+    return residentSchedule(spot.seed, this.calendar.day, this.calendar.hour, this.daylight, this.patrol.has(spot));
+  }
+
+  private plan(spot: ResidentSpot, time = this.schedule(spot)) {
+    this.area ??= this.neighbourhood();
+    const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
+    this.routes.set(spot, { shift: time.shift, outing: planOuting(this.area, spot, job, time.shift, time.duration, time.activity) });
+  }
+
+  private poseFor(spot: ResidentSpot, time = this.schedule(spot)) {
     const route = this.routes.get(spot);
-    return route?.shift === time.shift ? residentPose(spot, occupation(spot), route.outing, time.phase) : spot;
+    const returnedAt = this.ctx.state.infectedPeople.get(residentId(spot))?.returnedAt;
+    const phase = Math.min(time.phase, Math.max(0, this.ctx.state.clock - Math.max(spot.since ?? -Infinity, returnedAt ?? -Infinity)));
+    return route?.shift === time.shift ? residentPose(spot, time.activity === 'patrol' ? 'guard' : occupation(spot),
+      route.outing, phase, time.duration) : { ...spot, motion: 'idle' as const, task: undefined };
   }
 
   private fighterFor(spot: ResidentSpot): NpcFighter {
@@ -227,10 +302,10 @@ export class Residents {
     if (fighter) return fighter;
     const pose = this.poseFor(spot);
     const ground = (this.area ??= this.neighbourhood()).ground;
-    const position = this.actors.get(spot)?.root.position.clone() ?? new THREE.Vector3(
-      pose.x, footHeight(this.physics, pose.x, ground(pose.x, pose.z), pose.z), pose.z);
-    fighter = inkFighter(this.ctx, this.physics, position, 'resident:' + spot.seed, combatJobForModel(modelForResident(spot.seed)));
+    const position = npcSpawnPosition(this.physics, pose, ground);
+    fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), combatJobForModel(modelForResident(spot.seed)));
     fighter.voiceSeed = spot.seed;
+    fighter.facing = pose.angle;
     this.fighters.set(spot, fighter);
     if (this.alarmVillage) npcBattles(this.ctx).alarms.enrol(fighter, this.alarmVillage);
     return fighter;
@@ -242,10 +317,67 @@ export class Residents {
     this.refreshIn -= dt;
     const spots = this.population();
     const clock = this.ctx.state.clock;
+    this.calendar = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
+    this.daylight = dayHours(this.calendar.declination);
+    const beforeDawn = this.calendar.hour < 12 - this.daylight / 2;
+    const night = this.calendar.day - Number(beforeDawn);
+    const quietNight = !!this.alarmVillage && (beforeDawn || this.calendar.hour >= 22);
     this.visitors.update();
-    if (spots !== this.spots || this.refreshIn <= 0) {
-      this.spots = spots;
+    if (spots !== this.spots || this.refreshIn <= 0 || quietNight !== this.quietNight) {
+      if (spots !== this.spots || this.watchNight !== night) {
+        if (this.alarmVillage) {
+          const seed = hashInts(this.ctx.state.seed, hashString(this.alarmVillage.id), night);
+          const limit = Math.min(10, Math.max(3, Math.ceil(spots.length / 8)));
+          const count = 3 + seed % (limit - 2);
+          const ranked = spots.map(spot => ({ spot, guard: occupation(spot) === 'guard', rank: hashInts(seed, spot.seed) }))
+            .sort((a, b) => Number(b.guard) - Number(a.guard) || a.rank - b.rank)
+            .slice(0, count).map(entry => entry.spot);
+          this.patrol = new Set(ranked);
+        } else {
+          const guards = spots.filter(spot => occupation(spot) === 'guard');
+          this.patrol = new Set((guards.length ? guards : spots).slice(0, Math.max(1, Math.min(3, Math.ceil(spots.length / 30)))));
+        }
+        this.watchNight = night;
+        this.spots = spots;
+      }
+      this.quietNight = quietNight;
+      this.sleepingSeeds.clear();
       this.refreshIn = 0.35;
+      const centre = this.alarmVillage?.altar ?? spots[0];
+      if (centre && this.expedition) {
+        const active = this.calendar.hour >= 12 - this.daylight / 2 && this.calendar.hour < 12 + this.daylight / 2;
+        this.expedition.update(clock, active && !this.ctx.arena?.inside, centre, (at, count) => {
+          const eligible = spots.filter(s => {
+            const fighter = this.fighters.get(s);
+            return this.schedule(s).activity === 'day' && !npcInfected(this.ctx.state.infectedPeople, residentId(s)) &&
+              (!fighter || (fighter.alive && !fighter.busy && fighter.hp >= fighter.maxHp * 0.6));
+          }).map(spot => {
+            const pos = this.fighters.get(spot)?.position ?? this.poseFor(spot);
+            return { spot, pos, distance: Math.hypot(pos.x - at.x, pos.z - at.z) };
+          }).sort((a, b) => a.distance - b.distance);
+          if (eligible.length < 5) return;
+          const leader = eligible[0]!;
+          const neighbours = eligible.slice(1).sort((a, b) =>
+            Math.hypot(a.pos.x - leader.pos.x, a.pos.z - leader.pos.z) -
+            Math.hypot(b.pos.x - leader.pos.x, b.pos.z - leader.pos.z));
+          return { party: [leader, ...neighbours.slice(0, count - 1)].map(({ spot }) => this.fighterFor(spot)),
+            rally: leader.spot };
+        });
+      }
+      if (this.alarmVillage?.altar) {
+        const centre = this.alarmVillage.altar;
+        const battles = npcBattles(this.ctx);
+        for (const enemy of battles.enemies) {
+          if (enemy.physics !== this.physics || !enemy.alive() ||
+              Math.hypot(enemy.position.x - centre.x, enemy.position.z - centre.z) > 90) continue;
+          for (const [spot, fighter] of this.fighters) {
+            const actor = this.actors.get(spot);
+            if (!actor || !fighter.alive) continue;
+            fighter.facing = actor.root.rotation.y;
+            if (battles.alarms.sighted(fighter, enemy)) break;
+          }
+        }
+      }
       const candidates = spots
         .map((spot) => {
           const p = this.fighters.get(spot)?.position ?? spot;
@@ -256,20 +388,29 @@ export class Residents {
       this.toPlan = [];
       const near: { spot: ResidentSpot; d: number }[] = [];
       for (const { spot } of candidates) {
-        const time = outingTime(spot, this.attention.get(spot)?.time(clock) ?? clock);
+        const time = this.schedule(spot);
+        if (time.activity === 'sleep') {
+          const fighter = this.fighters.get(spot);
+          if (quietNight && !fighter?.busy && !npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+          if (!fighter || Math.hypot(fighter.position.x - spot.x, fighter.position.z - spot.z) < 1.8) {
+            this.sleepingSeeds.add(spot.seed);
+            if ((!fighter?.busy || npcBattles(this.ctx).alarms.waking(fighter)) &&
+                !npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+          }
+        }
         const route = this.routes.get(spot);
         if (!route || route.shift !== time.shift) {
           this.toPlan.push(spot);
           if (!this.actors.has(spot)) continue;
         }
-        const pose =
-          route?.shift === time.shift ? residentPose(spot, occupation(spot), route.outing, time.phase) : spot;
+        const pose = this.poseFor(spot, time);
         const at = this.fighters.get(spot)?.position ?? pose;
         const d = (at.x - player.x) ** 2 + (at.z - player.z) ** 2;
         if (d < 100 ** 2) near.push({ spot, d });
       }
       near.sort((a, b) => Number(!!this.fighters.get(b.spot)?.alarmRole) -
-        Number(!!this.fighters.get(a.spot)?.alarmRole) || a.d - b.d);
+        Number(!!this.fighters.get(a.spot)?.alarmRole) ||
+        Number(!!this.fighters.get(b.spot)?.expedition) - Number(!!this.fighters.get(a.spot)?.expedition) || a.d - b.d);
       near.length = Math.min(near.length, 44);
       this.wanted = new Set(near.map((s) => s.spot));
       for (const [spot, actor] of this.actors) {
@@ -286,11 +427,7 @@ export class Residents {
     }
     // Budget path searches separately from model loads in large towns.
     const next = this.toPlan.shift();
-    if (next) {
-      this.area ??= this.neighbourhood();
-      const { shift } = outingTime(next, this.attention.get(next)?.time(clock) ?? clock);
-      this.routes.set(next, { shift, outing: planOuting(this.area, next, occupation(next), shift) });
-    }
+    if (next) this.plan(next);
     // Spread skeleton creation across frames when entering a dense settlement.
     for (const spot of this.wanted) {
       if (this.loading.size) break;
@@ -305,15 +442,9 @@ export class Residents {
             (spot.seed % 100) * 0.37,
             residentMotions(variant),
             spot.seed,
-            (x, z) => this.physics.ground?.(x, z) ?? -Infinity,
+            this.visibleGround ?? ((x, z) => this.physics.ground?.(x, z) ?? -Infinity),
           );
-          const fighter = this.fighters.get(spot);
-          if (fighter) actor.root.position.copy(fighter.position);
-          else {
-            const pose = this.poseFor(spot);
-            const ground = (this.area ??= this.neighbourhood()).ground;
-            actor.root.position.set(pose.x, footHeight(this.physics, pose.x, ground(pose.x, pose.z), pose.z), pose.z);
-          }
+          actor.root.position.copy(this.fighterFor(spot).position);
           actor.root.rotation.y = spot.angle;
           Object.assign(actor.root.userData, {
             resident: spot.name,
@@ -334,7 +465,7 @@ export class Residents {
     // Reinforcements keep travelling outside the model budget; they become visible when near.
     for (const [spot, fighter] of this.fighters) {
       if (this.actors.has(spot)) continue;
-      if (!spots.includes(spot) || this.ctx.state.infectedPeople.has('resident:' + spot.seed) || !fighter.busy) {
+      if (!spots.includes(spot) || npcInfected(this.ctx.state.infectedPeople, residentId(spot)) || !fighter.busy) {
         this.attention.get(spot)?.release(clock);
         fighter.dispose(); this.fighters.delete(spot); continue;
       }
@@ -344,30 +475,26 @@ export class Residents {
       fighter.update(dt, (this.area ??= this.neighbourhood()).ground, this.visitors.people);
     }
     for (const [spot, actor] of this.actors) {
-      const id = 'resident:'+spot.seed;
-      if (this.ctx.state.infectedPeople.has(id)) {
+      const id = residentId(spot);
+      if (npcInfected(this.ctx.state.infectedPeople, id)) {
         actor.workPose(undefined, clock);
         actor.showInfection(humanMelt(npcInk(this.ctx, id)));
         this.fighters.get(spot)?.dispose(); this.fighters.delete(spot);
         continue;
       }
-      actor.showInfection(0);
+      actor.showInfection(recoveryMelt(this.ctx, id, spot.id ? spot.since : undefined));
       let attention = this.attention.get(spot);
       if (!attention) this.attention.set(spot, (attention = new NpcAttention()));
-      const route = this.routes.get(spot);
-      const time = outingTime(spot, attention.time(clock));
-      const pose =
-        route?.shift === time.shift
-          ? residentPose(spot, occupation(spot), route.outing, time.phase)
-          : { ...spot, motion: 'idle' as const, task: undefined };
+      const time = this.schedule(spot);
+      const pose = this.poseFor(spot, time);
       const ground = (this.area ??= this.neighbourhood()).ground;
       const fighter = this.fighterFor(spot);
-      fighter.update(dt, ground, this.visitors.people);
+      fighter.update(dt, this.visibleGround ?? ground, this.visitors.people);
       actor.root.position.copy(fighter.position);
       if (fighter.busy) {
         actor.workPose(undefined, clock);
         attention.hold(clock);
-        const facing = fighter.target ?? fighter.patient;
+        const facing = fighter.searching ? undefined : fighter.target ?? fighter.patient;
         if ((facing || fighter.approachHeading !== undefined) && !fighter.down)
           actor.root.rotation.y = attentionYaw(
             actor.root.rotation.y,
@@ -377,10 +504,11 @@ export class Residents {
             ),
             dt,
           );
+        fighter.facing = actor.root.rotation.y;
         actor.combatPose(dt, fighter);
         continue;
       }
-      const heading = attention.target ? undefined : walkNpc(fighter, pose, ground, this.visitors.people, dt);
+      const heading = attention.target ? undefined : fighter.battles.alarms.resumeRoutine(fighter, pose, dt, ground, this.visitors.people);
       actor.root.position.copy(fighter.position);
       attention.update(
         clock,
@@ -395,11 +523,13 @@ export class Residents {
         ? Math.atan2(target.x - fighter.position.x, target.z - fighter.position.z)
         : (heading ?? pose.angle);
       actor.root.rotation.y = attentionYaw(actor.root.rotation.y, desired, dt);
+      fighter.facing = actor.root.rotation.y;
       actor.update(
         dt,
         !!target,
         heading !== undefined ? 'walk' : pose.motion === 'walk' ? 'idle' : pose.motion,
         target ? { x: target.x, y: target.eyeY, z: target.z } : undefined,
+        fighter.position.distanceToSquared(player),
       );
       const atWork = !target && heading === undefined && Math.hypot(pose.x - fighter.position.x, pose.z - fighter.position.z) < 0.8;
       actor.workPose(atWork ? pose.task : undefined, time.phase);
@@ -407,6 +537,7 @@ export class Residents {
   }
 
   dispose(): void {
+    this.expedition?.dispose();
     if (this.alarmVillage) npcBattles(this.ctx).alarms.unregister(this.alarmVillage);
     this.stopSurvey();
     for (const fighter of this.fighters.values()) fighter.dispose();

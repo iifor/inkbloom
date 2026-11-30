@@ -12,6 +12,8 @@ export function calendarClock(state: Pick<WorldState, 'clock' | 'calendarOffset'
   return state.clock + (online ? 0 : state.calendarOffset);
 }
 
+export const MEALTIMES = [[7.5, 9], [11.5, 13.5], [17.5, 19.5]] as const;
+
 export function yearDuration(scale: number): string {
   const seconds = Math.round((TUNING.day.length * TUNING.season.days * 4) / scale);
   if (seconds < 60) return `一年约 ${seconds} 秒`;

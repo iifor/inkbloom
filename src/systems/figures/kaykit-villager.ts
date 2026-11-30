@@ -8,6 +8,7 @@ import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { SoleSupport } from './sole-support';
+import { AnimationCadence } from './animation-cadence';
 import { npcEquipment } from './npc-equipment';
 import { ResidentWork } from './resident-work';
 import type { ActivitySite } from '@/world/city/resident-routine';
@@ -55,6 +56,7 @@ export function loadVillager(key: VillagerModel): Promise<GLTF> {
 
 /** Per-resident skeleton and mixer, shaded by the same paint pass as the village. */
 export class ResidentFigure {
+  private readonly cadence: AnimationCadence;
   private readonly soles: SoleSupport;
   private groundLift = 0;
   readonly root = new THREE.Group();
@@ -98,6 +100,7 @@ export class ResidentFigure {
     identitySeed?: number,
     private readonly ground?: (x: number, z: number) => number,
   ) {
+    this.cadence = new AnimationCadence(identitySeed ?? phase);
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     this.model = clone(source.scene);
@@ -175,6 +178,7 @@ export class ResidentFigure {
   }
 
   combatPose(dt: number, fighter: NpcFighter): void {
+    dt = this.cadence.step(dt);
     this.equipment ??= npcEquipment(this.model, fighter.job, this.material);
     for (const prop of this.equipment) prop.visible = fighter.down <= 0;
     this.resetGrounding();
@@ -230,7 +234,10 @@ export class ResidentFigure {
     close: boolean,
     motion: ResidentMotion = 'idle',
     lookAt?: { x: number; y: number; z: number },
+    distanceSquared = 0,
   ): void {
+    dt = this.cadence.step(dt, close ? 0 : distanceSquared);
+    if (!dt) return;
     for (const prop of this.equipment ?? []) prop.visible = false;
     this.attackPhase = -1;
     this.resetGrounding();
@@ -257,7 +264,6 @@ export class ResidentFigure {
   }
 
   private groundFeet(): void {
-    this.root.updateWorldMatrix(true, true);
     this.groundLift = this.soles.lift(this.root.getWorldPosition(this.headAt).y, this.ground);
     this.model.position.y += this.groundLift;
   }

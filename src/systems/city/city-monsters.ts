@@ -9,6 +9,7 @@ import { MonsterGroup } from '@/systems/combat/monsters';
 import { blockBounds, depthFrom } from '@/world/city/blocks';
 import { standingMonsters } from '@/world/city/features';
 import { ROAD_NONE, type CityLayout, groundAt } from '@/world/city/layout';
+import { hashInts } from '@/world/math/hash';
 import { cityNav } from '@/world/nav/grids';
 import { stolenColors } from '@/world/paint/stolen';
 import { ALTAR_GUARDS, liberation } from '@/world/city/liberation';
@@ -19,6 +20,8 @@ export class CityMonsters {
   private readonly release: () => void;
   private readonly palettes = new Map<number, number[]>();
 
+  private raidPeriod: number;
+
   constructor(
     private readonly ctx: GameContext,
     private readonly layout: CityLayout,
@@ -27,17 +30,26 @@ export class CityMonsters {
     root: THREE.Object3D,
     material: THREE.Material,
   ) {
+    this.raidPeriod = this.period();
     this.group = new MonsterGroup(ctx, physics, root, material);
     this.group.nav = cityNav(layout);
     // a guard another player defeated (in a server world) leaves here too
     this.release = ctx.events.on('patch:applied', ({ patch }) => {
+      if (patch.kind === 'captureVillage' && patch.city === layout.id) this.spawnGarrison();
       if (patch.kind === 'defeat' && patch.city === layout.id)
-        this.group.dismiss(`stronghold:${patch.monster}`);
+        this.group.rescue(`stronghold:${patch.monster}`, `${layout.id}:guard:${patch.monster}`);
       if (patch.kind === 'defeatAltarGuard' && patch.city === layout.id)
-        this.group.dismiss(`altar:${patch.guard}`);
+        this.group.rescue(`altar:${patch.guard}`, `${layout.id}:altar:${patch.guard}`);
+      if (patch.kind === 'rescueInvader' && patch.city === layout.id)
+        this.group.rescue(`${patch.wave}:${patch.slot}`, `${layout.id}:${patch.wave}:${patch.slot}`);
     });
+    this.spawnGarrison();
+  }
+
+  private spawnGarrison(): void {
+    const { layout, defeated } = this;
     layout.monsters.forEach((m, i) => {
-      if (defeated[i]) return;
+      if (defeated[i] || this.group.has(`stronghold:${i}`)) return;
       this.group.spawn(m.type, new THREE.Vector3(m.x, groundAt(layout, m.x, m.z) + 0.05, m.z), {
         tag: 'stronghold',
         key: `stronghold:${i}`,
@@ -107,7 +119,11 @@ export class CityMonsters {
       // tide monsters come for this block's colour, and already wear it
       this.group.spawn(enemyIndex(type), spot, {
         tag: 'tide',
-        onDefeat,
+        key: `tide:${chunk * 16 + k}`,
+        onDefeat: () => {
+          this.ctx.apply({ kind: 'rescueInvader', city: this.layout.id, wave: 'tide', slot: chunk * 16 + k });
+          onDefeat();
+        },
         colors: this.colorsOf(chunk),
       });
     }
@@ -117,9 +133,36 @@ export class CityMonsters {
     this.group.clear('tide');
   }
 
+  private period(): number {
+    return Math.floor((this.ctx.state.clock + this.layout.seed % 180) / 240);
+  }
+
+  private advanceRaid(): void {
+    const period = this.period();
+    if (period === this.raidPeriod) return;
+    this.raidPeriod = period;
+    if (this.group.living('raid').length) return;
+    const { layout } = this;
+    const roll = hashInts(layout.seed, period);
+    const gate = layout.gates[roll % layout.gates.length];
+    if (!gate) return;
+    const x = layout.ox + (gate.ix + 0.5) * layout.cell;
+    const z = layout.oz + (gate.iz + 0.5) * layout.cell;
+    for (let i = 0; i < 2 + roll % 2; i++) {
+      const offset = (i - 1) * 1.1;
+      const px = x + (gate.dir % 2 ? offset : 0);
+      const pz = z + (gate.dir % 2 ? 0 : offset);
+      this.group.spawn(enemyIndex(i === 1 ? 'weasel' : 'blot'),
+        new THREE.Vector3(px, groundAt(layout, px, pz) + 0.05, pz),
+        { tag: 'raid', key: `raid:${i}`, onDefeat: () => this.ctx.apply({ kind: 'rescueInvader', city: layout.id, wave: 'raid', slot: i }),
+          destination: { x: layout.square.x + 3.5, z: layout.square.z }, roamRadius: 24 });
+    }
+  }
+
   update(dt: number): void {
     const saved = this.ctx.state.cities.get(this.layout.id);
     if (saved?.completed || saved?.peaceful) {
+      this.advanceRaid();
       this.group.clear('stronghold');
       this.group.clear('altar');
       this.group.clear('tide');

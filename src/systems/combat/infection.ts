@@ -1,7 +1,8 @@
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { defaultLook, type Look } from '@/content/characters';
-import { inkForm } from '@/world/infection';
+import { inkForm, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
+import { inkKit, inkStats } from '@/content/ink-player';
 import * as THREE from 'three';
 import { ENEMIES } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
@@ -10,7 +11,7 @@ import type { GameContext, GameScene, System } from '@/game/types';
 import { areaKey, inInfectionArea, type InkSite } from '@/world/infection';
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
-import { npcBattles, type NpcEnemy } from './npc-combat';
+import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
 
 interface AreaColour {
   site: InkSite;
@@ -35,6 +36,13 @@ export class InfectionSystem implements System {
   private readonly spawned = new Set<string>();
   private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
   private swing = 0;
+  private readonly cooldowns = [0, 0, 0];
+  private pellet?: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private readonly flight = new THREE.Vector3();
+  private remaining = 0;
+  private rolling = 0;
+  private charging = 0;
+  private readonly chargeStart = new THREE.Vector3();
   private attackAge = -1;
   private struck = false;
   private hitstop = 0;
@@ -52,6 +60,7 @@ export class InfectionSystem implements System {
   private readonly transition: InkTransition;
   constructor(private readonly ctx: GameContext, private readonly getLook: () => Look = () => defaultLook('courier')) {
     this.transition = new InkTransition(!!ctx.combat.infected);
+    this.transition.kills = ctx.state.infectedAt?.kills ?? 0;
     this.releaseHurt = ctx.events.on('player:hurt', ({ amount }) => {
       if (ctx.combat.infected && amount > 0) this.hurt = 0.24;
     });
@@ -100,7 +109,11 @@ export class InfectionSystem implements System {
         continue;
       if (Array.from(battles.census).some((hasHealthy) => hasHealthy(scene.physics, site.x, site.z)))
         continue;
-      if (this.ctx.apply({ kind: 'overrun', person, site }).ok && !this.ctx.net)
+      if (!this.ctx.apply({ kind: 'overrun', person, site }).ok) continue;
+      const town = person.startsWith('resident:') && this.ctx.wilderness?.townAt(site.x, site.z);
+      if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok)
+        this.ctx.events.emit('toast', { text: '村庄中心失守，墨怪占领了村庄', seconds: 5 });
+      else if (!this.ctx.net)
         this.ctx.events.emit('toast', { text: '这一带的人都被感染了，土地正在褪色', seconds: 5 });
     }
   }
@@ -163,6 +176,9 @@ export class InfectionSystem implements System {
   }
 
   private resetAttack(): void {
+    this.cooldowns.fill(0);
+    this.rolling = this.charging = this.remaining = 0;
+    if (this.pellet) this.pellet.visible = false;
     this.swing = this.hitstop = this.hurt = 0;
     this.attackAge = -1;
     this.struck = false;
@@ -174,6 +190,83 @@ export class InfectionSystem implements System {
       at: { x: player.position.x, y: player.position.y + Math.min(1.2, form.height * 0.65), z: player.position.z },
       yaw: player.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage,
     });
+  }
+
+  private learnedMoves(dt: number, kills: number): void {
+    const { player, scenes, input, state } = this.ctx;
+    const physics = scenes.active.physics;
+    const battles = npcBattles(this.ctx);
+    const damage = inkStats(state.infectedAt!).damage;
+    const impact = (target: NpcFighter, thrown: boolean) => {
+      const before = target.hp;
+      const amount = thrown ? damage : Math.round(damage * 1.5);
+      target.damage(amount, thrown ? { ...this.foe!, thrown: true } : this.foe);
+      if (before > target.hp) this.ctx.events.emit('ink:impact', { at: target.position.clone().add(new THREE.Vector3(0, 1, 0)),
+        result: !target.alive ? 'down' : before - target.hp + 0.001 < amount ? 'blocked' : 'hit' });
+    };
+    for (const [i, move] of INK_MOVES.entries()) {
+      this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
+      if (kills < move.kills || this.cooldowns[i] || player.resting || !input.consume(move.key)) continue;
+      if (i > 0 && (!player.grounded || player.waterMode === 'swimming' || this.rolling || this.charging)) continue;
+      this.cooldowns[i] = move.cooldown;
+      if (i === 0) {
+        if (!this.pellet) {
+          this.pellet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color: 0x302039 }));
+          this.root.add(this.pellet);
+        }
+        this.pellet.position.copy(player.position).y += 0.95;
+        this.flight.copy(player.forward).normalize();
+        this.remaining = INK_THROW_RANGE;
+        this.pellet.visible = true;
+      } else if (i === 1) {
+        this.rolling = 0.36;
+        player.dash(player.forward, 5, this.rolling);
+      } else {
+        this.charging = 0.32;
+        this.chargeStart.copy(player.position);
+        player.dash(player.forward, 6, this.charging);
+      }
+    }
+    this.rolling = Math.max(0, this.rolling - dt);
+    if (this.charging > 0) {
+      const path = new THREE.Line3(this.chargeStart, player.position);
+      const point = new THREE.Vector3();
+      for (const npc of battles.people) {
+        if (!npc.alive || npc.physics !== physics) continue;
+        if (this.chargeStart.distanceToSquared(player.position) > 0.00001)
+          path.closestPointToPoint(npc.position, true, point);
+        else point.copy(player.position);
+        if (point.distanceTo(npc.position) > 1.45 || !battles.visible(physics, point, npc.position)) continue;
+        impact(npc, false);
+        this.charging = 0;
+        break;
+      }
+      this.chargeStart.copy(player.position);
+      this.charging = Math.max(0, this.charging - dt);
+    }
+    if (!this.pellet || this.remaining <= 0) return;
+    const origin = this.pellet.position;
+    const step = Math.min(this.remaining, 18 * dt);
+    const wall = physics.raycast(origin, this.flight, step);
+    let nearest = wall?.dist ?? step;
+    let victim;
+    const offset = new THREE.Vector3();
+    for (const npc of battles.people) {
+      if (!npc.alive || npc.physics !== physics) continue;
+      offset.copy(npc.position).sub(origin).y += 0.95;
+      const along = offset.dot(this.flight);
+      const radialSq = offset.lengthSq() - along * along;
+      if (radialSq > 0.55 ** 2) continue;
+      const half = Math.sqrt(0.55 ** 2 - radialSq);
+      const contact = Math.max(0, along - half);
+      if (along + half < 0 || contact >= nearest) continue;
+      nearest = contact;
+      victim = npc;
+    }
+    origin.addScaledVector(this.flight, nearest);
+    if (victim) impact(victim, true);
+    this.remaining = victim || wall ? 0 : this.remaining - step;
+    this.pellet.visible = this.remaining > 0;
   }
 
   private strike(form: (typeof ENEMIES)[number]): void {
@@ -196,10 +289,11 @@ export class InfectionSystem implements System {
     // Sending inkTouch is not confirmation of a hit. Keep the existing peer priority.
     if (this.ctx.net?.touchInkPeer(false, best) || !victim) return;
     const before = victim.hp;
-    victim.damage(form.attack.damage, this.foe);
+    const damage = inkStats(this.ctx.state.infectedAt!).damage;
+    victim.damage(damage, this.foe);
     const dealt = before - victim.hp;
     if (dealt <= 0) return;
-    const result = !victim.alive ? 'down' : dealt < form.attack.damage - 0.001 ? 'blocked' : 'hit';
+    const result = !victim.alive ? 'down' : dealt < damage - 0.001 ? 'blocked' : 'hit';
     this.hitstop = TUNING.combat.feel.inkAttack.hitstop;
     this.ctx.events.emit('ink:impact', {
       at: { x: victim.position.x, y: victim.position.y + 1.1, z: victim.position.z }, result,
@@ -232,7 +326,13 @@ export class InfectionSystem implements System {
     const morph = this.transition;
     if (this.ctx.arena?.inside) morph.amount = 0;
     else morph.step(infected, dt);
-    if (state.infectedAt) morph.kills = state.infectedAt.kills ?? 0;
+    if (state.infectedAt) {
+      const kills = state.infectedAt.kills ?? 0;
+      for (const [i, move] of INK_MOVES.entries())
+        if (morph.kills < move.kills && kills >= move.kills)
+          this.ctx.events.emit('toast', { text: `已学会${move.name}，按 ${i + 1} 使用`, seconds: 3 });
+      morph.kills = kills;
+    } else if (!morph.amount) morph.kills = 0;
     const form = ENEMIES[inkForm(morph.kills)];
     const melt = humanMelt(morph.amount);
     if (morph.changing && melt < 1 && !this.human) {
@@ -251,6 +351,7 @@ export class InfectionSystem implements System {
       const battles = npcBattles(this.ctx);
       if (!this.foe) {
         this.foe = {
+          localPlayer: true,
           position: player.position,
           radius: 0.45,
           physics: scene.physics,
@@ -259,9 +360,23 @@ export class InfectionSystem implements System {
         };
         battles.enemies.add(this.foe);
       }
+      this.learnedMoves(dt, morph.kills);
       const feel = TUNING.combat.feel.inkAttack;
       this.swing = Math.max(0, this.swing - dt);
+      morph.skillCooldown = Math.max(0, morph.skillCooldown - dt);
+      let pounce = false;
+      if (this.ctx.input.pressed('skill') && morph.skillCooldown === 0 && !player.resting &&
+          (form.key === 'giant' || (player.grounded && player.waterMode !== 'swimming')) &&
+          (form.key !== 'weasel' || this.swing === 0)) {
+        morph.skillCooldown = inkKit(morph.kills).cooldown;
+        if (form.key === 'giant') combat.shield(35, 3);
+        else {
+          pounce = form.key === 'weasel';
+          player.dash(player.forward, pounce ? 5 : 4, pounce ? 0.28 : 0.22);
+        }
+      }
       this.hurt = Math.max(0, this.hurt - dt);
+      if (player.resting) this.attackAge = -1;
       if (this.attackAge >= 0) {
         const poseDt = Math.max(0, dt - this.hitstop);
         this.hitstop = Math.max(0, this.hitstop - dt);
@@ -274,14 +389,15 @@ export class InfectionSystem implements System {
         }
         if (this.attackAge >= feel.animation) this.attackAge = -1;
       }
-      if (this.swing === 0 && this.ctx.input.held('use')) {
-        this.swing = feel.cycle;
+      if (!player.resting && !player.gettingUp && this.swing === 0 && (pounce || this.ctx.input.held('use'))) {
+        this.swing = form.key === 'giant' ? form.attack.cooldown : feel.cycle;
         this.attackAge = 0;
         this.struck = false;
         this.hitstop = 0;
         this.attackEvent('windup', form);
       }
     } else {
+      morph.skillCooldown = 0;
       if (this.foe) npcBattles(this.ctx).enemies.delete(this.foe);
       this.foe = undefined;
       this.resetAttack();
@@ -298,7 +414,9 @@ export class InfectionSystem implements System {
         x,
         y,
         z,
-        yaw: player.yaw,
+        yaw: player.restMotion?.yaw ?? player.yaw,
+        rest: player.restMotion,
+        roll: this.rolling > 0 ? (1 - this.rolling / 0.36) * Math.PI * 2 : 0,
         walk: this.walk,
         stride: Math.min(1, player.speed / 3),
         t: state.clock,
@@ -319,6 +437,8 @@ export class InfectionSystem implements System {
     this.release();
     this.releaseHurt();
     this.reset();
+    this.pellet?.geometry.dispose();
+    this.pellet?.material.dispose();
     this.root.removeFromParent();
     this.material.dispose();
   }

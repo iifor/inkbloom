@@ -360,7 +360,7 @@ describe('wilderness life', () => {
       for (let z = -5; z <= 5; z++) {
         const sites = lifeInChunk(w, x, z);
         expect(lifeInChunk(w, x, z)).toEqual(sites);
-        expect(sites.length).toBeLessThanOrEqual(2);
+        expect(sites.length).toBeLessThanOrEqual(3);
         for (const s of sites) {
           kinds.add(s.kind);
           expect(lifeGround(w, s.x, s.z, s.person ? 7 : 5)).toBe(true);
@@ -370,7 +370,9 @@ describe('wilderness life', () => {
           expect(Math.floor(s.z / 128)).toBe(z);
           if (s.person) {
             people++;
-            expect(pathsOf(w).edgeDistance(s.x, s.z)).toBeLessThan(8);
+            const distance = pathsOf(w).edgeDistance(s.x, s.z);
+            if (s.id.endsWith(':field')) expect(distance).toBeGreaterThanOrEqual(9);
+            else expect(distance).toBeLessThan(8);
           } else animals++;
         }
       }

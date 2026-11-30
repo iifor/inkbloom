@@ -13,7 +13,8 @@ import { appendTree, treeMatrix, treePalette } from '../wilderness/tree-geometry
 import { buildCountryHouse } from './country-house';
 import { buildBoundary } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
-import { vegetablePlot } from '@/world/city/features';
+import { villageFields } from '@/world/city/fields';
+import { buildField } from './build-field';
 
 /** Where buildCity puts colliders: a PhysicsWorld, or a recorder in the city worker. */
 export interface ColliderSink {
@@ -67,6 +68,7 @@ function turnedSolid(g: GeometryBuilder, at: Vec3Like, angle: number, half: Vec3
 
 /** A quad of four corners in order round it, wound to face up whichever way they go round. */
 function upQuad(
+  paving: number[],
   g: GeometryBuilder,
   q: readonly [Vec3Like, Vec3Like, Vec3Like, Vec3Like],
   normals: readonly [Vec3Like, Vec3Like, Vec3Like, Vec3Like],
@@ -74,6 +76,7 @@ function upQuad(
   edge?: readonly [number, number, number, number],
 ): void {
   const [a, b, c, d] = q;
+  for (const p of q) paving.push(p.x, p.y, p.z);
   const cross = (b.x - a.x) * (d.z - a.z) - (b.z - a.z) * (d.x - a.x);
   if (cross > 0) g.quadSmooth(a, d, c, b, [normals[0], normals[3], normals[2], normals[1]], tint);
   else g.quadSmooth(a, b, c, d, normals, tint);
@@ -83,6 +86,7 @@ function upQuad(
 /** One district's share of a town: drawn in full near by, and with its houses as shells (no
  * window frames, doors or flower boxes) from far off. Ground, streets and walls are in both. */
 export interface CityTile {
+  readonly paving: number[];
   readonly full: GeometryBuilder;
   readonly far: GeometryBuilder;
 }
@@ -94,6 +98,7 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
   const { n, cell, roads, groundOf, ox, oz, heights, chunks } = city;
   const tiles = Array.from({ length: chunks * chunks }, () => ({
     base: new GeometryBuilder(),
+    paving: [] as number[],
     full: new GeometryBuilder(),
     far: new GeometryBuilder(),
   }));
@@ -134,6 +139,8 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
       });
       // (x+1, z), (x, z), (x, z+1), (x+1, z+1): the diagonal runs (x+1, z)–(x, z+1)
       const base = tileAt(ox + (ix + 0.5) * cell, oz + (iz + 0.5) * cell).base;
+      const paving = tileAt(ox + (ix + 0.5) * cell, oz + (iz + 0.5) * cell).paving;
+      for (const p of [P(ix + 1, iz), P(ix, iz), P(ix, iz + 1), P(ix + 1, iz + 1)]) paving.push(p.x,p.y,p.z);
       base.quadSmooth(
         P(ix + 1, iz),
         P(ix, iz),
@@ -177,6 +184,7 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
       [sq.r / 2, sq.r],
     ] as const) {
       upQuad(
+        tileAt(sq.x, sq.z).paving,
         sqTile,
         [ring(a0, r0), ring(a0, r1), ring(a1, r1), ring(a1, r0)],
         [UP, UP, UP, UP],
@@ -238,6 +246,7 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
         const verge = j === 0 ? ([0.82, 0, 0, 0.82] as const) : ([0, 0.82, 0.82, 0] as const);
         const onDeck = deck[i] !== undefined || deck[i + 1] !== undefined;
         upQuad(
+          tileAt(a.p.x, a.p.z).paving,
           tileAt(a.p.x, a.p.z).base,
           [a.p, b.p, c.p, d.p],
           [a.n, b.n, c.n, d.n],
@@ -246,6 +255,8 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
         );
       }
   }
+
+  for (const field of villageFields(city)) buildField(tileAt(field.x, field.z).base, field, ground);
 
   for (const b of city.buildings) {
     const t = tileAt(b.x, b.z);
@@ -266,10 +277,10 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
 
   buildBoundary(city, tileAt, physics);
   const same = new THREE.Matrix4();
-  return tiles.map(({ base, full, far }) => {
+  return tiles.map(({ base, full, far, paving }) => {
     full.append(base, same);
     far.append(base, same);
-    return { full, far };
+    return { full, far, paving };
   });
 }
 
@@ -327,18 +338,6 @@ function buildHouse(
     boxes.push({ min, max, data: { tag: 'walk-surface' } });
   }
   if (b.garden > 0) fenceGarden(h, b, boxes);
-  const plot = vegetablePlot(b);
-  if (plot) {
-    for (const row of [-0.22, 0.22]) for (const dz of [-0.55, 0, 0.55]) {
-      const x = plot.x + row, z = plot.z + dz;
-      const y = groundAt(city, b.x + Math.cos(b.angle)*x + Math.sin(b.angle)*z,
-        b.z - Math.sin(b.angle)*x + Math.cos(b.angle)*z) - b.base;
-      h.box({ x: x-0.17, y: y-0.16, z: z-0.28 }, { x: x+0.17, y: y+0.06, z: z+0.28 },
-        { py: color('brown'), px: color('brown'), nx: color('brown'), pz: color('brown'), nz: color('brown') });
-      h.box({ x: x-0.12, y: y+0.06, z: z-0.11 }, { x: x+0.12, y: y+0.2, z: z+0.11 },
-        { py: color('green'), px: color('forest'), nx: color('green'), pz: color('green'), nz: color('forest') });
-    }
-  }
   const turn = new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z);
   g.append(h, turn);
   shell.append(far, turn);

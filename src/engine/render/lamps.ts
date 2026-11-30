@@ -3,6 +3,7 @@
 // the trip back from the city worker; a scene hands each mesh's geometry here as it loads and
 // the renderer asks every few frames for windows near the camera and chimneys near the player.
 import * as THREE from 'three';
+import { MEALTIMES } from '@/world/climate/calendar';
 import { hashAt, unit } from '@/world/math/hash';
 
 /** Lit windows that shine on their surroundings at once (the nearest). */
@@ -15,7 +16,6 @@ export const LAMP_REACH = 7;
  * not seen to go. */
 const LAMP_FADE = [32, 46] as const;
 const SMOKE_FADE = [72, 90] as const;
-const MEALTIMES = [[7.5, 9], [11.5, 13.5], [17.5, 19.5]] as const;
 const MEAL_FADE_HOURS = 0.2;
 const ALL_DAY_CHIMNEY_SHARE = 0.18;
 

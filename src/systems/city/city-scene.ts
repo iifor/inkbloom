@@ -20,6 +20,7 @@ import { InkStains } from './ink-stains';
 import { InkTide } from './ink-tide';
 import { CityMonsters } from './city-monsters';
 import { villageActivities } from '@/world/city/resident-sites';
+import { outlineDistance } from '@/world/city/outline';
 import type { Homecomings } from '@/world/city/homecoming';
 import { Residents, villagePopulation } from './residents';
 import { Studios } from './studios';
@@ -35,7 +36,10 @@ const FAR_DETAIL = 130;
 /** Radians a second the waterwheel turns. */
 const WHEEL_TURN = 0.45;
 
+import { PavingHeight } from '@/world/city/paving-height';
+
 export class CityScene implements GameScene {
+  private readonly paving = new PavingHeight();
   readonly ref: { readonly kind: 'city'; readonly id: string };
   readonly name: string;
   readonly root = new THREE.Group();
@@ -137,6 +141,7 @@ export class CityScene implements GameScene {
     const per = layout.size / layout.chunks;
     const hearthsLit = () => this.peaceful || this.completed;
     for (let i = 0; i < layout.chunks * layout.chunks; i++) {
+      this.paving.add(built ? built.tiles[i]!.paving : local![i]!.paving);
       const full = built ? fromGeometryData(built.tiles[i]!.full) : local![i]!.full.build();
       const far = built ? fromGeometryData(built.tiles[i]!.far) : local![i]!.far.build();
       const lod = new THREE.LOD();
@@ -187,6 +192,11 @@ export class CityScene implements GameScene {
     this.release.push(
       ctx.events.on('patch:applied', ({ patch }) => {
         if (!('city' in patch) || patch.city !== layout.id) return;
+        if (patch.kind === 'captureVillage') {
+          this.celebrated = false;
+          for (let i = 0; i < this.states.length; i++) this.sync(i, layout.square, i % 24 === 0, 6);
+          return;
+        }
         if (patch.kind === 'restoreAltar') {
           const origin = travelAltar(layout) ?? layout.square;
           for (let i = 0; i < this.states.length; i++) this.sync(i, origin, i % 12 === 0, 6);
@@ -211,14 +221,17 @@ export class CityScene implements GameScene {
 
   updateResidents(dt: number): void {
     if (!this.ready) return;
-    if (this.peaceful || this.completed) {
+    if (this.peaceful || this.completed || this.ctx.state.rescueHomes.size || this.ctx.state.infectedPeople.size) {
       this.residents ??= new Residents(
         this.ctx,
         villagePopulation(this.ctx, this.layout, this.entrance, this.homecomings),
         this.root,
-        () => villageActivities(this.layout),
+        () => villageActivities(this.layout, this.ctx.wilderness),
         this.physics,
-        { id: this.layout.id, altar: travelAltar(this.layout) },
+        { id: this.layout.id, altar: travelAltar(this.layout),
+          contains: p => outlineDistance(this.layout, p.x, p.z) <= 0,
+          outsideDistance: p => outlineDistance(this.layout, p.x, p.z) },
+        (x, z) => this.paving.height(x, z, this.physics.ground?.(x, z) ?? groundAt(this.layout, x, z)),
       );
       this.residents.update(dt);
     } else if (this.residents) {
@@ -267,9 +280,9 @@ export class CityScene implements GameScene {
       this.coloredAll += d;
     }
     const y = groundAt(this.layout, s.x, s.z) + 2;
-    if (before && !after) this.ctx.events.emit('paint:drained', { at: { x: s.x, y, z: s.z } });
-    const delay = origin && !before && after ? Math.min(maxDelay, Math.hypot(s.x - origin.x, s.z - origin.z) / 20) : undefined;
-    if (delay !== undefined && bloom)
+    if (before && !after && bloom) this.ctx.events.emit('paint:drained', { at: { x: s.x, y, z: s.z } });
+    const delay = origin && before !== after ? Math.min(maxDelay, Math.hypot(s.x - origin.x, s.z - origin.z) / 20) : undefined;
+    if (after && delay !== undefined && bloom)
       this.ctx.events.emit('paint:bloom', { at: { x: s.x, y, z: s.z }, color: s.color });
     this.texture.set(i, this.states[i]!, delay);
     return !before && after;
@@ -278,7 +291,7 @@ export class CityScene implements GameScene {
   private checkComplete(): void {
     if (this.peaceful) return;
     // this player's own restore: in a server world someone else may have finished the town
-    if (this.ctx.state.growth.milestones.includes(`city:${this.layout.id}:restored`)) return;
+    if (this.completed && this.ctx.state.growth.milestones.includes(`city:${this.layout.id}:restored`)) return;
     if (!this.completed && !this.blocks().every((b) => b === 'colored' || b === 'thriving')) return;
     const hadGlider = this.ctx.state.inventory.glider;
     if (!this.ctx.apply({ kind: 'complete', city: this.layout.id }).ok) return;

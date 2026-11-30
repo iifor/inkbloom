@@ -2,12 +2,30 @@ import { Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { PhysicsWorld, makeBody } from '@/engine/physics/world';
 import { avoidPerson, PERSON_SPACING } from '@/engine/physics/character-contact';
-import { footHeight, walkNpc } from '@/systems/figures/npc-walking';
+import { footHeight, npcSpawnPosition, walkNpc } from '@/systems/figures/npc-walking';
 import { NpcBattles, NpcFighter } from '@/systems/combat/npc-combat';
 import { NpcAttention } from '@/world/npc-attention';
 
 const dt = 1 / 60;
 const flat = () => 0;
+
+it('walks around the end of a house and idles when the destination is inside the wall', () => {
+  const physics = new PhysicsWorld(4);
+  physics.addBox('house', { x: -1, y: 0, z: -3 }, { x: 1, y: 4, z: 3 });
+  const spawn = npcSpawnPosition(physics, { x: 0, z: 0 }, flat);
+  expect(Math.abs(spawn.x)).toBeGreaterThan(1.28);
+  const npc = new NpcFighter(new NpcBattles(), physics, new Vector3(-3, 0, 0));
+  const goal = { x: 3, z: 0 };
+  for (let i = 0; i < 600; i++) {
+    walkNpc(npc, goal, flat, [], dt);
+    expect(Math.abs(npc.position.x) >= 1.28 || Math.abs(npc.position.z) >= 3.28).toBe(true);
+  }
+  expect(npc.position.distanceTo(new Vector3(3, 0, 0))).toBeLessThan(0.05);
+  for (let i = 0; i < 300; i++) {
+    const heading = walkNpc(npc, { x: 0, z: 0 }, flat, [], dt);
+    if (i > 180) expect(heading).toBeUndefined();
+  }
+});
 
 it('separates coincident players, stops a dash and allows sliding and passing on another floor', () => {
   const world = new PhysicsWorld(4);

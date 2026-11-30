@@ -49,12 +49,6 @@ vec2 cumulusRing(float turn, float el, float count, float base, float seed, floa
  * with big cumulus clouds, white on the sunny side and blue-violet underneath. */
 vec3 skyPaint(vec3 rd) {
   float e = rd.y;
-  vec3 c = mix(horizonOf(rd), mix(uHorizon, uZenith, 0.55), smoothstep(-0.02, 0.2, e));
-  c = mix(c, uZenith, smoothstep(0.2, 0.85, e));
-  c += uSunColor * 0.11 * pow(max(0.0, dot(rd, uSun)), 8.0) * (1.0 - uNight);
-  // stars, between the clouds, at night
-  vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
-  float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight;
   // a flatter projection than a true cloud deck, so clouds near the horizon heap up instead of
   // stretching into streaks
   // clouds sail downwind (uDrift: how far the wind has carried the air, metres)
@@ -80,6 +74,15 @@ vec3 skyPaint(vec3 rd) {
   cloudLit = mix(cloudLit, rainGrey, uOvercast * 0.75 + uCloud * 0.15);
   cloudShade = mix(cloudShade, rainGrey * 0.72, uOvercast * 0.8);
   vec3 cloud = mix(cloudShade, cloudLit, lit);
+  // An opaque rain-cloud deck completely covers the stars and painted cloud rings below.
+  // Their contribution to the final mix is exactly zero, including in water reflections.
+  if (body >= 1.0) return cloud;
+  vec3 c = mix(horizonOf(rd), mix(uHorizon, uZenith, 0.55), smoothstep(-0.02, 0.2, e));
+  c = mix(c, uZenith, smoothstep(0.2, 0.85, e));
+  c += uSunColor * 0.11 * pow(max(0.0, dot(rd, uSun)), 8.0) * (1.0 - uNight);
+  // stars, between the clouds, at night
+  vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
+  float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight;
   c += vec3(star * 0.8);
   // The painted cumulus: three rings round the horizon, the far ones small, low and pale with
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck

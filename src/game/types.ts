@@ -52,6 +52,9 @@ export interface InteractionAction {
 }
 
 export interface Interactable extends InteractionAction {
+  readonly requiresHuman?: boolean;
+  /** Controls the HUD hint independently of whether the action can be used. */
+  showPrompt?(label: string): boolean;
   readonly scene: string;
   readonly pos: THREE.Vector3;
   readonly radius: number;
@@ -123,7 +126,7 @@ export interface SceneApi {
 /** A city's geometry and colliders, built ahead of time (off the main thread). */
 export interface BuiltCity {
   /** Per district (see buildCity): in full, and with the houses as shells for far off. */
-  readonly tiles: readonly { readonly full: GeometryData; readonly far: GeometryData }[];
+  readonly tiles: readonly { readonly full: GeometryData; readonly far: GeometryData; readonly paving: Float32Array }[];
   /** addBox calls to replay into the city's physics world. */
   readonly boxes: readonly {
     readonly group: string;

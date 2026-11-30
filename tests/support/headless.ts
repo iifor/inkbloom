@@ -46,7 +46,7 @@ export function headless(opts: { cities?: Record<string, CitySkeleton> } = {}): 
     emit(type, payload);
   };
   ctx.events = events;
-  ctx.input = { held: (a: string) => held.has(a), pressed: () => false } as unknown as GameContext['input'];
+  ctx.input = { held: (a: string) => held.has(a), pressed: () => false, consume: () => false } as unknown as GameContext['input'];
   ctx.apply = (patch) => {
     const result = applyPatch(ctx.state, patch, {
       cityOf: (id) => opts.cities?.[id] ?? null,

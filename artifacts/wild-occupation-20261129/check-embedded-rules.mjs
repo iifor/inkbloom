@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import assert from 'node:assert/strict';
+const vm={atob,btoa};
+runInNewContext(readFileSync('internal/multiplayer/rules.js','utf8'),vm);
+const r=vm.Rules;
+r.init('occupation-embedded',1,10,'');
+const join=JSON.parse(r.join('occupation-smoke',JSON.stringify({name:'QA',look:{character:'courier',skin:0,hair:1,accent:5}}),''));
+assert.equal(join.welcome.v,15);
+const x=-805.1583824325353,z=359.914199128747;
+r.command(join.id,JSON.stringify({t:'move',p:[x,26,z],v:[0,0,0],yaw:0,pitch:0,f:1,scene:{kind:'wild'},town:null}));
+let seq=0;
+function patch(p){const m={t:'patch',seq:++seq,patch:p};assert.ok(JSON.parse(r.validate(JSON.stringify(m))));
+ const out=JSON.parse(r.command(join.id,JSON.stringify(m)));assert.equal(out[0].message.t,'ok',JSON.stringify(out));return out[0].message;}
+const members=['-7,2:100','-7,2:101','-7,2:102'];
+patch({kind:'occupyWild',area:members[0],x,z,members});
+r.tick(20,false);
+let last;
+for(const monster of members)last=patch({kind:'hunt',monster,npc:true});
+assert.equal(last.fix.wildOccupations[0][1].clearedAt,20);
+assert.equal(last.fix.wildOccupations[0][1].members.length,0);
+console.log(JSON.stringify({protocol:join.welcome.v,occupationAccepted:true,npcCleanupAccepted:true,clearedAt:20}));

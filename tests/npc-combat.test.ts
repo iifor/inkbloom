@@ -34,6 +34,43 @@ it('ordinary NPCs and monsters exchange real damage without involving the distan
   expect(npcBattles(h.ctx).enemies.size).toBe(0);
 });
 
+it('a villager retreats from two attackers and counterattacks when two allies join', () => {
+  const { h, npc, group } = encounter();
+  group.clear('test');
+  const foes = [-1, 1].map(x => ({
+    attacking: npc, physics: h.physics, position: new Vector3(x, 0, -2),
+    radius: 0.5, alive: () => true, damage: vi.fn(),
+  }));
+  foes.forEach(e => npc.battles.enemies.add(e));
+  h.run(0.5, dt => npc.update(dt));
+  expect(npc.position.z).toBeGreaterThan(1);
+  const allies = [-2, 2].map(x => new NpcFighter(npc.battles, h.physics, new Vector3(x, 0, 3)));
+  h.run(3, dt => { npc.update(dt); allies.forEach(a => a.update(dt)); });
+  expect(npc.position.z).toBeLessThan(0);
+  expect(foes.some(e => e.damage.mock.calls.some(([, from]) => from === npc.position))).toBe(true);
+  expect(allies.every(a => a.target)).toBe(true);
+  allies.forEach(a => a.dispose());
+  npc.dispose();
+  group.dispose();
+});
+
+it('a lone blot flees two pursuing villagers and rejoins the fight with nearby blots', () => {
+  const { h, group, npc } = encounter();
+  const second = new NpcFighter(npc.battles, h.physics, new Vector3(1, 0, 0));
+  const blot = [...npc.battles.enemies][0]!;
+  npc.target = second.target = blot;
+  h.run(0.7, dt => group.update(dt));
+  expect(blot.position.z).toBeLessThan(-8.5);
+  const start = blot.position.z;
+  for (const x of [-2, 2]) group.spawn(enemyIndex('blot'), new Vector3(x, 0, start), { tag: 'test' });
+  h.run(4, dt => group.update(dt));
+  expect(blot.position.z).toBeGreaterThan(start + 2);
+  expect(npc.hp + second.hp).toBeLessThan(npc.maxHp + second.maxHp);
+  second.dispose();
+  npc.dispose();
+  group.dispose();
+});
+
 it('a bystander closes the gap and lands a timed strike on a monster fighting elsewhere', () => {
   const { h, group, npc } = encounter();
   const target = [...npc.battles.enemies][0]!;
