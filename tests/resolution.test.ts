@@ -52,6 +52,24 @@ describe('automatic resolution', () => {
     expect(g.scale).toBe(1);
   });
 
+  it('responds to sustained uneven output instead of resetting after each fast frame', () => {
+    const g = new ResolutionGovernor();
+    let t = 0;
+    g.frame(t);
+    for (let i = 0; i < 120; i++) {
+      g.frame((t += 1000 / 60));
+      g.frame((t += 1000 / 30));
+    }
+    expect(g.scale).toBeLessThan(1);
+  });
+
+  it('does not lower resolution for occasional missed frames in otherwise fast output', () => {
+    const g = new ResolutionGovernor();
+    let t = 0;
+    for (let i = 0; i < 1200; i++) g.frame((t += i % 60 === 0 ? 1000 / 30 : 1000 / 60));
+    expect(g.scale).toBe(1);
+  });
+
   it('can start below full, climb to full when fast, and fall to half its start when slow', () => {
     const g = new ResolutionGovernor();
     g.reset(0.75);

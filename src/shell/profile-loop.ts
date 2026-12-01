@@ -19,9 +19,8 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
   const manual = document.hidden || !ticking || !running;
   const cpu = new Map<string, number>();
   const gpu = new Map<string, number>();
-  let frames = 0;
-  let calls = 0;
-  let triangles = 0;
+  const initial = { ...renderer.frameStats };
+  const initialSteps = loop.steps;
   if (manual) loop.stop();
   loop.profile = cpu;
   renderer.passTimes = gpu;
@@ -43,10 +42,6 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
           }
           last = now;
           next = now + 1000 / 60;
-          frames++;
-          const info = renderer.renderer.info.render;
-          calls += info.calls;
-          triangles += info.triangles;
           if (performance.now() - start >= seconds * 1000) done();
           else if (manual) setTimeout(count, Math.max(0, next - performance.now()));
           else requestAnimationFrame(count);
@@ -62,5 +57,14 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
     renderer.passTimes = null;
     if (manual && running) loop.start();
   }
-  return { cpu, gpu, frames, calls, triangles, manual, elapsedMs: performance.now() - start };
+  return {
+    cpu,
+    gpu,
+    frames: renderer.frameStats.frames - initial.frames,
+    steps: loop.steps - initialSteps,
+    calls: renderer.frameStats.calls - initial.calls,
+    triangles: renderer.frameStats.triangles - initial.triangles,
+    manual,
+    elapsedMs: performance.now() - start,
+  };
 }

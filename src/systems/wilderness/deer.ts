@@ -11,7 +11,8 @@ import type { GameContext } from '@/game/types';
 import { TUNING } from '@/content/tuning';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { chunkSaturation } from '@/world/wilderness/wild-monsters';
-import { type Herd, herdsNear } from '@/world/wilderness/wildlife';
+import { type Herd, herdsNearSteps } from '@/world/wilderness/wildlife';
+import { pathsOf } from '@/world/wilderness/paths';
 
 /** Include close herds on initial load/teleport; never leave a populated meadow empty. */
 const SHOW = 150;
@@ -151,6 +152,7 @@ export class WildDeer {
   /** Where herds taken in were last grazing, so they come back out there. */
   private readonly spots = new Map<string, { x: number; z: number }>();
   private checkT = 0;
+  private survey: { x: number; z: number; steps: Generator<void, void> } | null = null;
 
   constructor(
     private readonly ctx: GameContext,
@@ -159,19 +161,17 @@ export class WildDeer {
   ) {}
 
   update(dt: number): void {
-    const { player, wilderness } = this.ctx;
+    const { player } = this.ctx;
     const p = player.position;
+    if (this.survey && Math.hypot(p.x - this.survey.x, p.z - this.survey.z) > SHOW) {
+      this.survey.steps.return();
+      this.survey = null;
+      this.checkT = 0;
+    }
     this.checkT -= dt;
     if (this.checkT <= 0) {
       this.checkT = 1;
-      // a herd is judged by where it grazes now: home at first, wherever it last stopped after
-      for (const herd of herdsNear(wilderness, p.x, p.z, SHOW + ROAM)) {
-        if (this.out.has(herd.id)) continue;
-        const at = this.spots.get(herd.id) ?? herd;
-        if (!this.coloured(at)) continue;
-        const d = Math.hypot(at.x - p.x, at.z - p.z);
-        if (d <= SHOW && this.out.size < 3) this.put(herd, at);
-      }
+      this.survey ??= { x: p.x, z: p.z, steps: this.discover(p.x, p.z) };
       for (const [id, o] of this.out)
         if (Math.hypot(o.ax - p.x, o.az - p.z) > HIDE) {
           for (const d of o.deer) removeDeer(d);
@@ -184,8 +184,28 @@ export class WildDeer {
         }
       for (const [id, s] of this.spots) if (Math.hypot(s.x - p.x, s.z - p.z) > 1000) this.spots.delete(id);
     }
+    const until = performance.now() + 1;
+    while (this.survey) {
+      if (this.survey.steps.next().done) this.survey = null;
+      if (performance.now() >= until) break;
+    }
     const running = player.speed > 5;
     for (const o of this.out.values()) this.move(o, dt, p, running);
+  }
+
+  private *discover(x: number, z: number): Generator<void, void> {
+    const w = this.ctx.wilderness;
+    for (const herd of yield* herdsNearSteps(w, x, z, SHOW + ROAM)) {
+      if (this.out.has(herd.id)) continue;
+      // A herd is judged by where it last grazed, including after being chased.
+      const at = this.spots.get(herd.id) ?? herd;
+      const nearby = () =>
+        Math.hypot(at.x - this.ctx.player.position.x, at.z - this.ctx.player.position.z) <= SHOW;
+      if (!nearby() || !this.coloured(at) || this.out.size >= 3) continue;
+      yield* pathsOf(w).prepareGround(at.x - 16, at.z - 16, at.x + 16, at.z + 16);
+      if (nearby() && this.coloured(at) && this.out.size < 3) this.put(herd, at);
+      yield;
+    }
   }
 
   /** Deer keep to land with its colour: grey land is the monsters'. */
@@ -387,6 +407,8 @@ export class WildDeer {
   }
 
   dispose(): void {
+    this.survey?.steps.return();
+    this.survey = null;
     for (const o of this.out.values()) for (const d of o.deer) removeDeer(d);
     this.out.clear();
     for (const l of this.looks) {

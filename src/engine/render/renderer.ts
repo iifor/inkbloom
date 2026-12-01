@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import type { WorkProgress } from '@/game/loading';
 import { waitForGpuFrame } from './frame-ready';
+import { GpuFrameQueue } from './frame-queue';
 import { TUNING } from '@/content/tuning';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { type Daylight, daylightAt } from './daylight';
@@ -52,6 +53,9 @@ const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 
 export class InkRenderer {
   readonly renderer: THREE.WebGLRenderer;
+  /** Cumulative submitted output, independent of simulation updates and render passes. */
+  readonly frameStats = { frames: 0, calls: 0, triangles: 0 };
+  private readonly frameQueue: GpuFrameQueue;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(78, 1, 0.08, TUNING.world.landscape.far);
   private readonly rt: THREE.WebGLRenderTarget;
@@ -168,6 +172,7 @@ export class InkRenderer {
       // town a few hundred metres away. Where the browser cannot, depth runs the usual way.
       reverseDepthBuffer: true,
     });
+    this.frameQueue = new GpuFrameQueue(this.renderer.getContext() as WebGL2RenderingContext);
     shared.uReversedDepth.value = this.renderer.capabilities.reverseDepthBuffer ? 1 : 0;
     if (shared.uReversedDepth.value) {
       // three (r170) turns depth round with the clip range and the clear value still set for
@@ -539,7 +544,27 @@ export class InkRenderer {
     }
   }
 
+  /** Gameplay output: keep input/world updates running when the GPU queue is full. */
+  renderFrame(playerPosition?: THREE.Vector3Like): boolean {
+    if (!this.frameQueue.ready()) return false;
+    try {
+      this.render(playerPosition);
+    } finally {
+      // Include any partial submission if drawing throws; the loop reports the error.
+      this.frameQueue.submitted();
+    }
+    return true;
+  }
+
+  /** Unpaced output for loading, shader warm-up and explicit diagnostic captures. */
   render(playerPosition?: THREE.Vector3Like): void {
+    this.draw(playerPosition);
+    this.frameStats.frames++;
+    this.frameStats.calls += this.renderer.info.render.calls;
+    this.frameStats.triangles += this.renderer.info.render.triangles;
+  }
+
+  private draw(playerPosition?: THREE.Vector3Like): void {
     if (playerPosition) this.smokeAnchor.copy(playerPosition);
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
@@ -637,6 +662,7 @@ export class InkRenderer {
   }
 
   dispose(): void {
+    this.frameQueue.dispose();
     this.timer.dispose();
     this.canopyBrush.dispose();
     this.noise.dispose();

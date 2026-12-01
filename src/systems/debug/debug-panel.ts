@@ -14,8 +14,8 @@ export class DebugPanel implements System {
   private readonly el: HTMLElement;
   /** What is shown; F3 moves to the next. Off by default in a release build. */
   private mode: 'fps' | 'full' | 'off' = import.meta.env.DEV ? 'fps' : 'off';
-  private frames = 0;
-  private acc = 0;
+  private lastFrames: number;
+  private lastSample = performance.now();
   private fps = 0;
   private readonly weather: WeatherAt;
 
@@ -23,23 +23,25 @@ export class DebugPanel implements System {
     private readonly ctx: GameContext,
     parent: HTMLElement,
   ) {
+    this.lastFrames = ctx.renderer.frameStats.frames;
     this.weather = createWeather(ctx.wilderness);
     this.el = document.createElement('pre');
     this.el.className = 'debug-panel';
     parent.append(this.el);
   }
 
-  update(dt: number): void {
+  update(): void {
     if (this.ctx.input.pressed('debugPanel'))
       this.mode = this.mode === 'fps' ? 'full' : this.mode === 'full' ? 'off' : 'fps';
     this.el.style.display = this.mode === 'off' ? 'none' : 'block';
     this.el.classList.toggle('compact', this.mode === 'fps');
-    this.frames++;
-    this.acc += dt;
-    if (this.acc < 0.5) return;
-    this.fps = this.frames / this.acc;
-    this.frames = 0;
-    this.acc = 0;
+    const now = performance.now();
+    const elapsed = now - this.lastSample;
+    if (elapsed < 500) return;
+    const frames = this.ctx.renderer.frameStats.frames;
+    this.fps = ((frames - this.lastFrames) * 1000) / elapsed;
+    this.lastFrames = frames;
+    this.lastSample = now;
     if (this.mode === 'off') return;
     if (this.mode === 'fps') {
       // frame rate and frame time; the drawing scale too when automatic resolution lowered it

@@ -233,6 +233,13 @@ export class WildScene implements GameScene {
       progress('grass', done, total);
       if (!this.grass.ready) await nextFrame();
     } while (!this.grass.ready);
+    const wells = this.wells.prepare(p);
+    let until = performance.now() + startupBudget;
+    while (!wells.next().done) {
+      if (performance.now() < until) continue;
+      await nextFrame();
+      until = performance.now() + startupBudget;
+    }
   }
 
   private updateGrass(p: THREE.Vector3, budgetMs?: number): void {
@@ -534,6 +541,7 @@ export class WildScene implements GameScene {
     this.fish.dispose();
     this.weed.dispose();
     this.riverDrift.dispose();
+    this.riverSpray.dispose();
     this.trees.dispose();
     this.landscape.dispose();
     this.material.dispose();

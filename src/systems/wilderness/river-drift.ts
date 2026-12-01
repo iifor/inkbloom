@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { color, type ColorKey } from '@/content/palette';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
-import { DRIFT_CELL, DRIFT_STEP, riverDriftTrack } from '@/world/wilderness/river-drift';
+import { DRIFT_CELL, DRIFT_STEP, riverDriftTrackSteps } from '@/world/wilderness/river-drift';
 import { sheet } from './plant-geometry';
 
 function stem(g: GeometryBuilder, from: THREE.Vector3, to: THREE.Vector3, radius: number, tint: ColorKey) {
@@ -42,7 +42,8 @@ function twig() {
 }
 
 const RADIUS = 6;
-type Track = ReturnType<typeof riverDriftTrack>;
+type TrackJob = ReturnType<typeof riverDriftTrackSteps>;
+type Track = TrackJob extends Generator<void, infer T> ? T : never;
 
 export class RiverDrift {
   private readonly tracks = new Map<string, Track>();
@@ -50,6 +51,8 @@ export class RiverDrift {
   private readonly pose = new THREE.Object3D();
   private ix = NaN;
   private iz = NaN;
+  private pending: { key: string; x: number; z: number }[] = [];
+  private building: { key: string; steps: TrackJob } | null = null;
 
   constructor(
     private readonly world: Wilderness,
@@ -74,14 +77,30 @@ export class RiverDrift {
       this.ix = ix;
       this.iz = iz;
       const keep = new Set<string>();
+      this.pending = [];
       for (let z = iz - RADIUS; z <= iz + RADIUS; z++)
         for (let x = ix - RADIUS; x <= ix + RADIUS; x++) {
           const key = `${x},${z}`;
           keep.add(key);
-          if (!this.tracks.has(key)) this.tracks.set(key, riverDriftTrack(this.world, x, z));
+          if (!this.tracks.has(key) && key !== this.building?.key) this.pending.push({ key, x, z });
         }
       for (const key of this.tracks.keys()) if (!keep.has(key)) this.tracks.delete(key);
+      if (this.building && !keep.has(this.building.key)) this.cancel();
+      this.pending.sort((a, b) => (a.x - ix) ** 2 + (a.z - iz) ** 2 - (b.x - ix) ** 2 - (b.z - iz) ** 2);
     }
+    const until = performance.now() + 1;
+    do {
+      if (!this.building) {
+        const next = this.pending.shift();
+        if (!next) break;
+        this.building = { key: next.key, steps: riverDriftTrackSteps(this.world, next.x, next.z) };
+      }
+      const next = this.building.steps.next();
+      if (next.done) {
+        this.tracks.set(this.building.key, next.value);
+        this.building = null;
+      }
+    } while (performance.now() < until);
     for (const mesh of this.meshes) mesh.count = 0;
     for (const t of this.tracks.values()) {
       if (!t) continue;
@@ -112,11 +131,18 @@ export class RiverDrift {
   }
 
   dispose(): void {
+    this.cancel();
+    this.pending = [];
     for (const mesh of this.meshes) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.dispose();
     }
     this.tracks.clear();
+  }
+
+  private cancel(): void {
+    this.building?.steps.return(null);
+    this.building = null;
   }
 }

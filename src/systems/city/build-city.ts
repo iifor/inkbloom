@@ -11,7 +11,7 @@ import { ROAD_MAIN, ROAD_NONE, WET, groundAt, type Building, type CityLayout } f
 import { addTrunk } from '../wilderness/build-chunk';
 import { appendTree, treeMatrix, treePalette } from '../wilderness/tree-geometry';
 import { buildCountryHouse } from './country-house';
-import { buildBoundary } from './build-boundary';
+import { buildBoundarySteps } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
 import { villageFields } from '@/world/city/fields';
 import { buildField } from './build-field';
@@ -94,6 +94,16 @@ export interface CityTile {
 /** A town's geometry, a tile per district, so the camera and the sun's shadow camera draw only
  * the tiles they see. Colliders go to `physics` once. */
 export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
+  const steps = buildCitySteps(city, physics);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+/** Main-thread fallback when the worker has not finished: keep the same geometry
+ * and collider order, but allow the scene's build budget to interrupt the work. */
+export function* buildCitySteps(city: CityLayout, physics: ColliderSink): Generator<void, CityTile[], void> {
   const group = cityGroup(city.id);
   const { n, cell, roads, groundOf, ox, oz, heights, chunks } = city;
   const tiles = Array.from({ length: chunks * chunks }, () => ({
@@ -126,7 +136,7 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
     const surface = groundOf[iz * n + ix]!;
     return surface < 0 ? -1 : city.surfaces[surface]!.color;
   };
-  for (let iz = 0; iz < n; iz++)
+  for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       const surface = groundOf[iz * n + ix]!;
       // Open verges are already drawn by the wilderness ground under the village.
@@ -140,7 +150,8 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
       // (x+1, z), (x, z), (x, z+1), (x+1, z+1): the diagonal runs (x+1, z)–(x, z+1)
       const base = tileAt(ox + (ix + 0.5) * cell, oz + (iz + 0.5) * cell).base;
       const paving = tileAt(ox + (ix + 0.5) * cell, oz + (iz + 0.5) * cell).paving;
-      for (const p of [P(ix + 1, iz), P(ix, iz), P(ix, iz + 1), P(ix + 1, iz + 1)]) paving.push(p.x,p.y,p.z);
+      for (const p of [P(ix + 1, iz), P(ix, iz), P(ix, iz + 1), P(ix + 1, iz + 1)])
+        paving.push(p.x, p.y, p.z);
       base.quadSmooth(
         P(ix + 1, iz),
         P(ix, iz),
@@ -166,6 +177,9 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
         sides,
       );
     }
+
+    yield;
+  }
 
   // the square: a disc of flagstones
   const sq = city.square;
@@ -193,6 +207,7 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
     }
   }
 
+  yield;
   // streets: strips draped over the ground, three points across so they follow its camber
   for (const st of city.streets) {
     if (st.points.length < 2) continue;
@@ -236,8 +251,11 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
         return { p: { x, y, z }, n: onDeck ? UP : normalAt(x, z) };
       });
     });
-    for (const span of spansOf(deck)) buildBridge(span, pts, deck, st.width, tileAt, group, physics);
-    for (let i = 0; i < rows.length - 1; i++)
+    for (const span of spansOf(deck)) {
+      buildBridge(span, pts, deck, st.width, tileAt, group, physics);
+      yield;
+    }
+    for (let i = 0; i < rows.length - 1; i++) {
       for (let j = 0; j < 2; j++) {
         const a = rows[i]![j]!;
         const b = rows[i]![j + 1]!;
@@ -254,13 +272,20 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
           onDeck ? undefined : verge,
         );
       }
+      if (i % 16 === 15) yield;
+    }
+    yield;
   }
 
-  for (const field of villageFields(city)) buildField(tileAt(field.x, field.z).base, field, ground);
+  for (const field of villageFields(city)) {
+    buildField(tileAt(field.x, field.z).base, field, ground);
+    yield;
+  }
 
   for (const b of city.buildings) {
     const t = tileAt(b.x, b.z);
     buildHouse(t.full, t.far, city, b, group, physics);
+    yield;
   }
 
   // yard trees: the wilderness's own, full near by and simplified far off; trunks block
@@ -271,17 +296,23 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
     appendTree(tile.full, palette, m, false, t.kind);
     appendTree(tile.far, palette, m, true, t.kind);
     addTrunk(physics, group, t);
+    yield;
   }
 
   buildWell(tileAt(sq.x, sq.z).base, { x: sq.x, y: ground(sq.x, sq.z), z: sq.z }, group, physics);
 
-  buildBoundary(city, tileAt, physics);
+  yield* buildBoundarySteps(city, tileAt, physics);
+  yield;
   const same = new THREE.Matrix4();
-  return tiles.map(({ base, full, far, paving }) => {
+  const result: CityTile[] = [];
+  for (const { base, full, far, paving } of tiles) {
     full.append(base, same);
+    yield;
     far.append(base, same);
-    return { full, far, paving };
-  });
+    result.push({ full, far, paving });
+    yield;
+  }
+  return result;
 }
 
 /** A country house built in its own frame (front +z, floor at 0), then turned and set on its

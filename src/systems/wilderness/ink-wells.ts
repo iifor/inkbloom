@@ -15,7 +15,8 @@ import type { WildChunk } from '@/world/wilderness/chunk';
 import {
   type InkWell,
   inkWellInChunk,
-  inkWellsNear,
+  inkWellsNearSteps,
+  cachedInkWellsNear,
   wellGuards,
   wellSeeping,
 } from '@/world/wilderness/ink-wells';
@@ -117,6 +118,10 @@ export class WildInkWells {
   private readonly shown = new Map<string, Shown>();
   private readonly release: () => void;
   private checkT = 0;
+  private survey: Generator<void, InkWell[]> | null = null;
+  private surveyNeeded = false;
+  private surveyX = 0;
+  private surveyZ = 0;
 
   constructor(
     private readonly ctx: GameContext,
@@ -216,16 +221,50 @@ export class WildInkWells {
 
   /** Tell the drain shader where the cleansed wells near the player are. */
   private updateShader(): void {
+    this.surveyNeeded = true;
+    this.writeShader();
+  }
+
+  private writeShader(): void {
     const p = this.ctx.player.position;
-    const clear = inkWellsNear(this.ctx.wilderness, p.x, p.z, 500)
-      .filter((w) => this.ctx.state.cleansed.has(w.id))
+    const clear = cachedInkWellsNear(this.ctx.wilderness, p.x, p.z, 500, this.ctx.state.cleansed)
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
       .slice(0, MAX_WELLS);
     clear.forEach((w, i) => shared.uWells.value[i]!.set(w.x, w.z, TUNING.combat.wells.bloom, 0));
     shared.uWellCount.value = clear.length;
   }
 
+  /** Saved colour must be ready before leaving the initial loading screen. */
+  *prepare(at: THREE.Vector3Like): Generator<void, void> {
+    yield* inkWellsNearSteps(this.ctx.wilderness, at.x, at.z, 500, this.ctx.state.cleansed);
+    this.writeShader();
+  }
+
+  private advanceSurvey(): void {
+    const p = this.ctx.player.position;
+    if (this.survey && Math.hypot(p.x - this.surveyX, p.z - this.surveyZ) > 250) {
+      this.survey.return([]);
+      this.survey = null;
+      this.surveyNeeded = true;
+    }
+    if (!this.survey && this.surveyNeeded) {
+      this.surveyNeeded = false;
+      this.surveyX = p.x;
+      this.surveyZ = p.z;
+      this.survey = inkWellsNearSteps(this.ctx.wilderness, p.x, p.z, 500, this.ctx.state.cleansed);
+    }
+    const until = performance.now() + 2;
+    while (this.survey) {
+      if (this.survey.next().done) {
+        this.survey = null;
+        this.writeShader();
+      }
+      if (performance.now() >= until) break;
+    }
+  }
+
   update(dt: number): void {
+    this.advanceSurvey();
     this.checkT -= dt;
     if (this.checkT > 0) return;
     this.checkT = 1;
@@ -242,6 +281,9 @@ export class WildInkWells {
   }
 
   dispose(): void {
+    this.survey?.return([]);
+    this.survey = null;
+    this.surveyNeeded = false;
     this.release();
     for (const s of this.shown.values()) {
       s.mesh.geometry.dispose();

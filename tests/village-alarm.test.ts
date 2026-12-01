@@ -57,7 +57,14 @@ it('keeps a small patrol through midnight and wakes the other households on alar
   function responders(hour: number) {
     h.ctx.state.clock = (hour - TUNING.day.startHour) * TUNING.day.length / 24;
     residents.update(1);
-    return residents['alarmVillage']!.gather({ x: 0, z: 0 }, 260).map(p => p.voiceSeed);
+    const village = residents['alarmVillage']!;
+    let people = village.gather({ x: 0, z: 0 }, 260);
+    for (let i = 0; village.gatherPending?.() && i < 200; i++) {
+      residents['planPending']();
+      people = village.gather({ x: 0, z: 0 }, 260);
+    }
+    expect(village.gatherPending?.()).toBe(false);
+    return people.map(p => p.voiceSeed);
   }
   try {
     expect(responders(12).length).toBe(96);
@@ -83,6 +90,42 @@ it('keeps a small patrol through midnight and wakes the other households on alar
   } finally {
     residents.dispose();
     vi.unstubAllGlobals();
+  }
+});
+
+it('recruits deferred listeners and an altar runner after background planning finishes', () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const h = headless();
+  h.place(1000, 0, 1000);
+  const battles = npcBattles(h.ctx);
+  const caller = new NpcFighter(battles, h.physics, new Vector3());
+  let pending = true;
+  const helpers: NpcFighter[] = [];
+  const village: AlarmVillage = {
+    id: 'deferred', physics: h.physics, altar: { x: 30, z: 0 },
+    area: () => ({ grid: { cell: 1, walkable: () => true }, ground: () => 0,
+      streets: [], sites: { guard: [], woodcutter: [], mage: [], villager: [] } }),
+    gather: () => [caller, ...helpers], gatherPending: () => pending,
+  };
+  battles.alarms.enrol(caller, village);
+  const threat: NpcEnemy = { physics: h.physics, position: new Vector3(0, 0, 3),
+    radius: 0.5, alive: () => true, damage: vi.fn() };
+  try {
+    battles.alarms.attacked(caller, threat);
+    expect(battles.alarms.role(caller)).toBe('help');
+    for (let i = 0; i < 2; i++) {
+      const helper = new NpcFighter(battles, h.physics, new Vector3(10 + i, 0, 0));
+      helpers.push(helper);
+      battles.alarms.enrol(helper, village);
+    }
+    // The final batch must be recruited even though the pending flag has just cleared.
+    pending = false;
+    h.ctx.state.clock += 0.1;
+    battles.alarms.update();
+    expect(helpers.map(p => battles.alarms.role(p)).sort()).toEqual(['help', 'report']);
+  } finally {
+    caller.dispose();
+    helpers.forEach(p => p.dispose());
   }
 });
 

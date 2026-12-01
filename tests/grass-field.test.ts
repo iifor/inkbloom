@@ -191,7 +191,8 @@ it('spreads planting across frames, discards obsolete work and releases partly b
   // Deterministic frame budget: no machine-dependent wall-clock assertion.
   const now = vi.spyOn(performance, 'now').mockImplementation(() => (time += 0.3));
   try {
-    field.update(player);
+    // Cold road/spring preparation can precede the first blade. It must yield too.
+    for (let frame = 0; !samples && frame < 10000; frame++) field.update(player);
     expect(field.ready).toBe(false);
     expect(samples).toBeGreaterThan(0);
     expect(samples).toBeLessThan(500);
@@ -233,5 +234,21 @@ it('spreads planting across frames, discards obsolete work and releases partly b
     for (const dispose of disposals) expect(dispose).toHaveBeenCalledOnce();
   } finally {
     now.mockRestore();
+  }
+});
+
+it('yields a cold road survey before grass samples can synchronously consume it', () => {
+  const land = createWilderness(4242);
+  const height = vi.spyOn(land, 'heightAt');
+  const root = new THREE.Group();
+  const field = new GrassField(land, root, new THREE.PerspectiveCamera());
+  try {
+    field.update(new THREE.Vector3(6000, 25, 6000), 1, 1, 0, 0);
+    expect(field.ready).toBe(false);
+    expect(height).not.toHaveBeenCalled();
+    expect(field.preparation.done).toBe(0);
+  } finally {
+    field.dispose();
+    height.mockRestore();
   }
 });

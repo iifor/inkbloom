@@ -10,6 +10,11 @@ export class StepCache<K, T> {
   private readonly values = new Map<K, T>();
   private readonly pending = new Map<K, { steps: Generator<void, T>; users: number }>();
 
+  /** Read a completed result without advancing any background work. */
+  peek(key: K): T | undefined {
+    return this.values.get(key);
+  }
+
   *prepare(key: K, make: () => Generator<void, T>): Generator<void, T> {
     if (this.values.has(key)) return this.values.get(key)!;
     let work = this.pending.get(key);

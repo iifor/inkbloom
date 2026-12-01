@@ -3,7 +3,7 @@
 import { hashInts } from '../math/hash';
 import { MEALTIMES } from '../climate/calendar';
 import { TUNING } from '@/content/tuning';
-import { findPath, type NavGrid, type Waypoint } from '../nav/path';
+import { findPathSteps, type NavGrid, type Waypoint } from '../nav/path';
 
 export type Occupation = 'guard' | 'woodcutter' | 'mage' | 'villager';
 export type ResidentMotion = 'idle' | 'walk' | 'interact' | 'slash';
@@ -95,6 +95,13 @@ function doorstep(grid: NavGrid, home: ResidentHome): Waypoint | undefined {
 }
 
 export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupation, shift: number, duration = SHIFT, activity: Activity = 'day'): Outing {
+  const planning = planOutingSteps(area, home, job, shift, duration, activity);
+  let result = planning.next();
+  while (!result.done) result = planning.next();
+  return result.value;
+}
+
+export function* planOutingSteps(area: Neighbourhood, home: ResidentHome, job: Occupation, shift: number, duration = SHIFT, activity: Activity = 'day'): Generator<void, Outing> {
   const spec = jobs[job];
   const { grid } = area;
   const startPoint = doorstep(grid, home);
@@ -112,6 +119,9 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
   const fields = activity === 'day' && (home.seed % 5 !== 0 || job === 'woodcutter') ? area.fieldwork ?? [] : [];
   const preferred = job === 'woodcutter' ? 'chop' : (['farm', 'chop', 'fish'] as const)[home.seed % 3];
   const passes = [fields.filter(p => p.task === preferred), fields, activity === 'meal' ? [] : area.sites[job], area.streets];
+  // A workplace may occur in several passes. Reuse both successful and failed searches
+  // within this outing, without caching across changes to the neighbourhood.
+  const paths = new Map<string, Waypoint[] | null>();
   for (const [pass, sites] of passes.entries()) {
     let choices = sites.filter((p) => {
       const d = Math.hypot(p.x - home.x, p.z - home.z);
@@ -131,7 +141,10 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
     for (let i = 0; i < Math.min(choices.length, 4); i++) {
       const goal = choices[(start + i) % choices.length]!;
       const target = cellCentre(grid, goal);
-      const path = findPath(grid, startPoint, { x: target.x, z: target.z }, 4500);
+      const key = `${target.ix},${target.iz}`;
+      if (!paths.has(key)) paths.set(key, yield* findPathSteps(grid, startPoint, { x: target.x, z: target.z }, 4500));
+      const path = paths.get(key);
+      yield;
       const end = path?.at(-1);
       if (!path || !end || Math.hypot(end.x - goal.x, end.z - goal.z) > 3) continue;
       if (goal.task && (end.x !== target.x || end.z !== target.z)) continue;

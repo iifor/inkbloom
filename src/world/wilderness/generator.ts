@@ -399,14 +399,24 @@ export function createWilderness(
   };
   const terrainHeightAt = (x: number, z: number): number => interpolate(x, z, corner);
   const roadTiles = new Map<string, Float32Array>();
+  // Feet sample several points in the same tile, often thousands per frame in a crowd.
+  // Keep the hot tile directly: avoid rebuilding its string key and looking it up each time.
+  let roadTileX = NaN, roadTileZ = NaN;
+  let roadTile: Float32Array | undefined;
   const roadCorner = (ix: number, iz: number): number => {
     const cx = Math.floor(ix / nSide),
       cz = Math.floor(iz / nSide);
-    const key = `${cx},${cz}`;
-    let tile = roadTiles.get(key);
+    let tile = cx === roadTileX && cz === roadTileZ ? roadTile : undefined;
     if (!tile) {
-      if (roadTiles.size >= 128) roadTiles.delete(roadTiles.keys().next().value!);
-      roadTiles.set(key, (tile = new Float32Array(nSide * nSide).fill(NaN)));
+      const key = `${cx},${cz}`;
+      tile = roadTiles.get(key);
+      if (!tile) {
+        if (roadTiles.size >= 128) roadTiles.delete(roadTiles.keys().next().value!);
+        roadTiles.set(key, (tile = new Float32Array(nSide * nSide).fill(NaN)));
+      }
+      roadTileX = cx;
+      roadTileZ = cz;
+      roadTile = tile;
     }
     const i = (iz - cz * nSide) * nSide + ix - cx * nSide;
     if (Number.isNaN(tile[i])) {

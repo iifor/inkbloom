@@ -8,7 +8,8 @@ import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
-import { springsNear } from './landmarks';
+import { springsNearSteps } from './landmarks';
+import { finishSteps, StepCache } from '../math/steps';
 import { pathsOf } from './paths';
 import { ruinsInChunk } from './ruins';
 import { sourcesInChunk } from './sources';
@@ -28,7 +29,7 @@ export interface InkWell {
 /** A guard's number in its chunk's monster ids (`cx,cz:k`), clear of the chunk's own monsters. */
 export const GUARD_BASE = 50;
 
-const cache = new WeakMap<Wilderness, Map<string, InkWell | null>>();
+const cache = new WeakMap<Wilderness, StepCache<string, InkWell | null>>();
 
 /** What `of` gives for a chunk and the eight round it. */
 function near9<T>(cx: number, cz: number, of: (cx: number, cz: number) => readonly T[]): T[] {
@@ -39,14 +40,17 @@ function near9<T>(cx: number, cz: number, of: (cx: number, cz: number) => readon
 
 /** The ink well in a chunk, if it has one: in the drained ring round a town, on open ground. */
 export function inkWellInChunk(w: Wilderness, cx: number, cz: number): InkWell | null {
-  let m = cache.get(w);
-  if (!m) cache.set(w, (m = new Map()));
-  const key = `${cx},${cz}`;
-  if (!m.has(key)) m.set(key, findWell(w, cx, cz));
-  return m.get(key)!;
+  return finishSteps(inkWellInChunkSteps(w, cx, cz));
 }
 
-function findWell(w: Wilderness, cx: number, cz: number): InkWell | null {
+export function* inkWellInChunkSteps(w: Wilderness, cx: number, cz: number): Generator<void, InkWell | null> {
+  let m = cache.get(w);
+  if (!m) cache.set(w, (m = new StepCache()));
+  const key = `${cx},${cz}`;
+  return yield* m.prepare(key, () => findWell(w, cx, cz));
+}
+
+function* findWell(w: Wilderness, cx: number, cz: number): Generator<void, InkWell | null> {
   const W = TUNING.combat.wells;
   const h0 = hashAt(w.seed, 'ink-well', cx, cz);
   if (unit(h0) >= W.chance) return null;
@@ -70,12 +74,16 @@ function findWell(w: Wilderness, cx: number, cz: number): InkWell | null {
     const y = w.terrainHeightAt(x, z);
     if (y < WATER_LEVEL + 1) continue;
     if (Math.hypot(w.terrainHeightAt(x + 4, z) - y, w.terrainHeightAt(x, z + 4) - y) > 1.5) continue;
+    // Pigment sources below can sample anywhere in the chunk, so prepare their
+    // terrain corners as well as this candidate before making synchronous queries.
+    const pad = TUNING.world.cellSize;
+    yield* pathsOf(w).prepareGround(cx * size - pad, cz * size - pad, (cx + 1) * size + pad, (cz + 1) * size + pad);
     if (pathsOf(w).edgeDistance(x, z) < 6) continue;
     // clear of the chunk's ruins and pigment sources, and of hot springs
     if (near9(cx, cz, (ax, az) => ruinsInChunk(w, ax, az)).some((r) => Math.hypot(r.x - x, r.z - z) < 25))
       continue;
     if (sourcesInChunk(w, cx, cz).some((s) => Math.hypot(s.x - x, s.z - z) < 10)) continue;
-    if (springsNear(w, x, z, 20).length) continue;
+    if ((yield* springsNearSteps(w, x, z, 20)).length) continue;
     return { id: `w${cx}_${cz}`, cx, cz, x, y: w.heightAt(x, z), z, seed: h };
   }
   return null;
@@ -125,12 +133,46 @@ export function wellGuards(
 }
 
 /** Ink wells in chunks within `reach` metres of (x, z). */
-export function inkWellsNear(w: Wilderness, x: number, z: number, reach: number): InkWell[] {
+export function inkWellsNear(
+  w: Wilderness,
+  x: number,
+  z: number,
+  reach: number,
+  /** Restrict the survey to saved wells, without generating unrelated chunks. */
+  known?: ReadonlyMap<string, number>,
+): InkWell[] {
+  return finishSteps(inkWellsNearSteps(w, x, z, reach, known));
+}
+
+export function* inkWellsNearSteps(
+  w: Wilderness,
+  x: number,
+  z: number,
+  reach: number,
+  known?: ReadonlyMap<string, number>,
+): Generator<void, InkWell[]> {
+  if (known?.size === 0) return [];
   const size = TUNING.world.chunkSize;
   const out: InkWell[] = [];
   for (let cx = Math.floor((x - reach) / size); cx <= Math.floor((x + reach) / size); cx++)
     for (let cz = Math.floor((z - reach) / size); cz <= Math.floor((z + reach) / size); cz++) {
-      const well = inkWellInChunk(w, cx, cz);
+      if (known && !known.has(`w${cx}_${cz}`)) continue;
+      const well = yield* inkWellInChunkSteps(w, cx, cz);
+      if (well && Math.hypot(well.x - x, well.z - z) <= reach) out.push(well);
+      yield;
+    }
+  return out;
+}
+
+/** Rendering may use completed surveys without finishing a cold one on the main thread. */
+export function cachedInkWellsNear(w: Wilderness, x: number, z: number, reach: number, known: ReadonlyMap<string, number>): InkWell[] {
+  const completed = cache.get(w), size = TUNING.world.chunkSize;
+  if (!completed || !known.size) return [];
+  const out: InkWell[] = [];
+  for (let cx = Math.floor((x - reach) / size); cx <= Math.floor((x + reach) / size); cx++)
+    for (let cz = Math.floor((z - reach) / size); cz <= Math.floor((z + reach) / size); cz++) {
+      if (!known.has(`w${cx}_${cz}`)) continue;
+      const well = completed.peek(`${cx},${cz}`);
       if (well && Math.hypot(well.x - x, well.z - z) <= reach) out.push(well);
     }
   return out;
@@ -145,7 +187,5 @@ export function cleansedNear(
 ): { x: number; z: number; r: number }[] {
   const r = TUNING.combat.wells.bloom;
   if (!cleansed.size) return [];
-  return inkWellsNear(w, x, z, r)
-    .filter((well) => cleansed.has(well.id))
-    .map((well) => ({ x: well.x, z: well.z, r }));
+  return inkWellsNear(w, x, z, r, cleansed).map((well) => ({ x: well.x, z: well.z, r }));
 }

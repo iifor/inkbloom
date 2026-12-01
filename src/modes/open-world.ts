@@ -297,7 +297,7 @@ export async function startOpenWorld(opts: {
     systems,
     () => ctx.input.update(),
     () => {
-      ctx.renderer.render(ctx.player.position);
+      ctx.renderer.renderFrame(ctx.player.position);
     },
     opts.onError,
   );

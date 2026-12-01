@@ -19,10 +19,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(draw = vi.fn()) {
+function setup(draw: () => unknown = vi.fn()) {
   const updates: number[] = [];
-  const loop = new Loop([{ id: 'test', update: (dt) => updates.push(dt) }], () => {}, draw, vi.fn());
-  const renderer = { passTimes: null, renderer: { info: { render: { calls: 3, triangles: 100 } } } };
+  const renderer = {
+    passTimes: null,
+    frameStats: { frames: 7, calls: 21, triangles: 700 },
+  };
+  const loop = new Loop(
+    [{ id: 'test', update: (dt) => updates.push(dt) }],
+    () => {},
+    () => {
+      if (draw() === false) return;
+      renderer.frameStats.frames++;
+      renderer.frameStats.calls += 3;
+      renderer.frameStats.triangles += 100;
+    },
+    vi.fn(),
+  );
   return { loop, updates, renderer: renderer as unknown as InkRenderer };
 }
 
@@ -36,11 +49,36 @@ it('paces hidden simulation near 60 Hz, cancels the RAF probe, and leaves a stop
   expect(stats.frames).toBeLessThanOrEqual(60);
   expect(s.updates.every((dt) => dt >= 1 / 60 && dt <= 0.018)).toBe(true);
   expect(stats.calls).toBe(stats.frames * 3);
+  expect(stats.steps).toBe(stats.frames);
   expect(stats.elapsedMs).toBeGreaterThanOrEqual(1000);
   expect(cancelAnimationFrame).toHaveBeenCalledWith(1);
   expect(s.loop.isRunning).toBe(false);
   expect(s.loop.profile).toBeNull();
   expect(s.renderer.passTimes).toBeNull();
+});
+
+it('counts only submitted output while every simulation update continues under GPU pressure', async () => {
+  let tick = 0;
+  const s = setup(() => ++tick % 3 === 0);
+  const result = profileLoop(s.loop, s.renderer, 1);
+  await vi.runAllTimersAsync();
+  const stats = await result;
+  expect(stats.steps).toBe(s.updates.length);
+  expect(stats.steps).toBeGreaterThanOrEqual(58);
+  expect(stats.frames).toBe(Math.floor(stats.steps / 3));
+  expect(stats.calls).toBe(stats.frames * 3);
+  expect(stats.triangles).toBe(stats.frames * 100);
+});
+
+it('reports zero output without stale draw counts when no frame can be submitted', async () => {
+  const s = setup(() => false);
+  const result = profileLoop(s.loop, s.renderer, 0.1);
+  await vi.runAllTimersAsync();
+  const stats = await result;
+  expect(stats.frames).toBe(0);
+  expect(stats.calls).toBe(0);
+  expect(stats.triangles).toBe(0);
+  expect(stats.steps).toBeGreaterThan(0);
 });
 
 it('does not burst extra frames after an expensive draw', async () => {

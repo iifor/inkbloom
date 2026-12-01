@@ -17,6 +17,8 @@ export interface AlarmVillage {
   wakeDelay?(person: NpcFighter): number;
   /** Includes residents without a currently allocated model. */
   gather(at: Waypoint, radius: number): NpcFighter[];
+  /** More listeners will be available once their routine positions are calculated. */
+  gatherPending?(): boolean;
 }
 
 interface Incident {
@@ -29,6 +31,8 @@ interface Incident {
   callsLeft: number;
   nextCall: number;
   relayed: boolean;
+  waitingForResidents?: boolean;
+  runners?: number;
 }
 
 export interface Movement {
@@ -192,29 +196,37 @@ export class VillageAlarms {
     this.incidents.set(village, incident);
     this.shout(person, 'attack');
     this.recruit(incident);
+    return true;
+  }
+
+  private recruitRunners(incident: Incident): void {
+    const { village, caller, relayed } = incident;
     const altar = village.altar;
-    if (!altar) return true;
+    if (!altar || relayed) return;
+    const [lo, hi] = TUNING.villageAlarm.runners;
+    incident.runners ??= lo + Math.floor(Math.random() * (hi - lo + 1));
+    const sent = [...this.orders.values()].filter(o => o.incident === incident && o.role === 'report').length;
+    if (sent >= incident.runners) return;
     const distanceToAltar = (p: NpcFighter) => Math.hypot(p.position.x - altar.x, p.position.z - altar.z);
     const candidates = [...this.orders]
-      .filter(([p, o]) => o.incident === incident && p !== person && !p.target)
+      .filter(([p, o]) => o.incident === incident && o.role === 'help' && this.villages.get(p) === village && p !== caller && !p.target)
       .map(([p]) => p)
       .sort((a, b) => distanceToAltar(a) - distanceToAltar(b));
     // Keep a defender at the scene when there are enough listeners for both jobs.
-    const [lo, hi] = TUNING.villageAlarm.runners;
     const count = Math.min(
-      lo + Math.floor(Math.random() * (hi - lo + 1)),
+      incident.runners - sent,
       Math.max(1, candidates.length - 1),
     );
     for (const p of candidates.slice(0, count)) {
       this.assign(p, incident, this.orders.get(p)!.threat, 'report');
     }
-    return true;
   }
 
   private recruit(incident: Incident): void {
     const { village, centre, relayed } = incident;
     const heard = village.gather(relayed && village.altar ? village.altar : centre,
       relayed ? TUNING.villageAlarm.altarRadius : TUNING.villageAlarm.shoutRadius);
+    incident.waitingForResidents = !!village.gatherPending?.();
     const free = new Set([incident.caller, ...heard].filter(p => p.alive && this.villages.get(p) === village && !this.orders.has(p)));
     for (const threat of incident.threats) {
       const assigned = [...this.orders.values()].filter(o => o.incident === incident && o.threat === threat).length;
@@ -231,6 +243,7 @@ export class VillageAlarms {
         free.delete(p);
       }
     }
+    this.recruitRunners(incident);
   }
 
   private assign(person: NpcFighter, incident: Incident, threat: NpcEnemy, role: Response['role'], immediate = false): void {
@@ -288,7 +301,7 @@ export class VillageAlarms {
         if (p.alive) this.returning.set(p, { repath: 0, blocked: 0 });
         changed = true;
       }
-      if (incident.threats.size && (changed || incident.threats.size !== incident.quotas.size)) this.recruit(incident);
+      if (incident.threats.size && (changed || incident.waitingForResidents || incident.threats.size !== incident.quotas.size)) this.recruit(incident);
       if (!incident.threats.size) {
         this.end(village);
         this.quietUntil.set(village, now + TUNING.villageAlarm.cooldownSeconds);

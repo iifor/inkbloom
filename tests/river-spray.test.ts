@@ -68,4 +68,21 @@ describe('riverbank spray', () => {
     moveTo(0);
     expect(heightAt).not.toHaveBeenCalled();
   });
+
+  it('yields cold ground preparation and releases an unfinished survey', () => {
+    const world = createWilderness(4242);
+    const height = vi.spyOn(world, 'heightAt');
+    const splash = vi.fn();
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => ++clock);
+    const spray = new RiverSpray({
+      wilderness: world,
+      player: { position: { x: 6000, z: 6000 } },
+      renderer: { waterSplash: splash },
+    } as unknown as GameContext);
+    spray.update();
+    expect(height).not.toHaveBeenCalled();
+    spray.dispose();
+    expect(splash).not.toHaveBeenCalled();
+  });
 });

@@ -106,7 +106,7 @@ export function installDevTools(game: OpenWorld): void {
     /** Where a frame's time goes, averaged over `seconds`: each system's update on the CPU and
      * each render pass on the GPU (timer queries), in milliseconds per frame. */
     async profile(seconds = 4) {
-      const { cpu, gpu, frames, calls, triangles, manual, elapsedMs } = await profileLoop(
+      const { cpu, gpu, frames, steps, calls, triangles, manual, elapsedMs } = await profileLoop(
         game.loop,
         ctx.renderer,
         seconds,
@@ -124,10 +124,11 @@ export function installDevTools(game: OpenWorld): void {
         fps: Math.round((frames * 1000) / elapsedMs),
         elapsedMs: Math.round(elapsedMs),
         frames,
+        steps,
         drawingBuffer: `${size.x}x${size.y}`,
-        calls: Math.round(calls / frames),
-        triangles: Math.round(triangles / frames),
-        cpu: per(cpu, frames),
+        calls: Math.round(calls / Math.max(1, frames)),
+        triangles: Math.round(triangles / Math.max(1, frames)),
+        cpu: per(cpu, steps),
         gpu: per(gpu, ctx.renderer.gpuFrames),
         gpuTotal:
           Math.round(

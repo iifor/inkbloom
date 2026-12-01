@@ -12,6 +12,16 @@ export function buildBoundary(
   tileAt: (x: number, z: number) => CityTile,
   physics: ColliderSink,
 ): void {
+  for (const _ of buildBoundarySteps(city, tileAt, physics)) {
+    /* drain in the city worker */
+  }
+}
+
+export function* buildBoundarySteps(
+  city: CityLayout,
+  tileAt: (x: number, z: number) => CityTile,
+  physics: ColliderSink,
+): Generator<void, void, void> {
   for (const span of boundarySpans(city)) {
     const { x, z, tx, tz, length, ix, iz } = span;
     const tile = tileAt(x, z);
@@ -116,5 +126,6 @@ export function buildBoundary(
       both(lo, hi, 0.5, top - 0.05, top + 0.08, color('rock'));
       collider(0.5, base - 0.35, top + 0.08);
     }
+    yield;
   }
 }

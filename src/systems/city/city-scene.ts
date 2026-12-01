@@ -14,7 +14,7 @@ import { isColored } from '@/world/paint/surfaces';
 import { blockState, type BlockState } from '@/world/city/blocks';
 import { type TideSave, cityStates } from '@/world/state';
 import type { Entrance } from '@/world/wilderness/generator';
-import { buildCity, cityGroup } from './build-city';
+import { buildCitySteps, cityGroup } from './build-city';
 import { Erosion } from './erosion';
 import { InkStains } from './ink-stains';
 import { InkTide } from './ink-tide';
@@ -133,8 +133,14 @@ export class CityScene implements GameScene {
     const { ctx, layout, states } = this;
     // geometry and colliders worked out ahead of time in the city worker, when they are ready
     const built = ctx.cities.takeBuilt(layout.id);
-    if (built) for (const b of built.boxes) this.physics.addBox(b.group, b.min, b.max, b.data, b.yaw);
-    const local = built ? null : buildCity(layout, this.physics);
+    if (built) {
+      let added = 0;
+      for (const b of built.boxes) {
+        this.physics.addBox(b.group, b.min, b.max, b.data, b.yaw);
+        if (++added % 128 === 0) yield;
+      }
+    }
+    const local = built ? null : yield* buildCitySteps(layout, this.physics);
     yield;
     // a district at a time, so what is out of view (or out of the sun's shadow square) is not
     // drawn; its houses as shells once the district is far off
@@ -371,13 +377,14 @@ export class CityScene implements GameScene {
   }
 
   dispose(): void {
-    // half put together: finish, so everything it registered is released below
-    this.finish();
-    this.stains.dispose();
-    this.studios.dispose();
+    // A town left behind during flight must not finish building just to be destroyed.
+    this.building?.return();
+    this.building = null;
+    this.stains?.dispose();
+    this.studios?.dispose();
     this.altar?.dispose();
-    this.tide.dispose();
-    this.monsters.dispose();
+    this.tide?.dispose();
+    this.monsters?.dispose();
     this.residents?.dispose();
     for (const r of this.release) r();
     this.physics.removeGroup(cityGroup(this.layout.id));

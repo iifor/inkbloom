@@ -7,6 +7,7 @@ import { WildDeer } from '@/systems/wilderness/deer';
 import { headless } from './support/headless';
 import { pathsOf } from '@/world/wilderness/paths';
 import { herdInCell, herdsNear } from '@/world/wilderness/wildlife';
+import { finishSteps } from '@/world/math/steps';
 
 const w = createWilderness(4242);
 const herds = herdsNear(w, 0, 0, 1500);
@@ -43,7 +44,10 @@ describe('deer herds', () => {
     const group = new THREE.Group();
     const material = new THREE.MeshBasicMaterial();
     const scene = new WildDeer(ctx, group, material);
-    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'gait', x: 0, z: 0, count: 1, seed: 42 }]);
+    vi.spyOn(wildlife, 'herdsNearSteps').mockImplementation(function* () {
+      return [{ id: 'gait', x: 0, z: 0, count: 1, seed: 42 }];
+    });
+    finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
     vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
     try {
       ctx.player.position.set(25, floor, 0);
@@ -92,7 +96,10 @@ describe('deer herds', () => {
     const group = new THREE.Group();
     const material = new THREE.MeshBasicMaterial();
     const scene = new WildDeer(ctx, group, material);
-    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'bank', x: -6, z: 0, count: 6, seed: 42 }]);
+    vi.spyOn(wildlife, 'herdsNearSteps').mockImplementation(function* () {
+      return [{ id: 'bank', x: -6, z: 0, count: 6, seed: 42 }];
+    });
+    finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
     vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     try {
@@ -124,7 +131,10 @@ describe('deer herds', () => {
     Object.assign(ctx, { wilderness: { ...w, heightAt: () => floor, townAt: () => null } });
     const group = new THREE.Group(), material = new THREE.MeshBasicMaterial();
     const scene = new WildDeer(ctx, group, material);
-    vi.spyOn(wildlife, 'herdsNear').mockReturnValue([{ id: 'crowded', x: 0, z: 0, count: 6, seed: 3 }]);
+    vi.spyOn(wildlife, 'herdsNearSteps').mockImplementation(function* () {
+      return [{ id: 'crowded', x: 0, z: 0, count: 6, seed: 3 }];
+    });
+    finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
     vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     try {

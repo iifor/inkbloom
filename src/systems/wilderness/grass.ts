@@ -12,8 +12,8 @@ import { makeWindMap } from '@/engine/render/wind-map';
 import { hashInts, unit } from '@/world/math/hash';
 import { createNoise2D, smoothstep, type Noise2D } from '@/world/math/noise';
 import { BANK_HEIGHT, riverbedMeadow, WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
-import { bloomOf, type FlowerSea, patchMask, SEA_FLOWERS, seasNear } from '@/world/wilderness/groves';
-import { springsNear } from '@/world/wilderness/landmarks';
+import { bloomOf, type FlowerSea, patchMask, SEA_FLOWERS, seasNearSteps } from '@/world/wilderness/groves';
+import { springsNear, springsNearSteps } from '@/world/wilderness/landmarks';
 import { pathsOf } from '@/world/wilderness/paths';
 import { makeBladeClump, makePlantCard } from './grass-card';
 import { meadowFlower } from './meadow-flower';
@@ -344,13 +344,26 @@ export class GrassField {
       this.wilderness.seed ^ { grass: 0x6a55, tuft: 0x4be7, flower: 0x1f3d, sea: 0x3c71 }[grid.kind];
     const w = this.wilderness;
     const paths = pathsOf(w);
+    const width = grid.cells * grid.step;
+    // A height query also shapes the road beneath it. Prepare every terrain corner
+    // the jittered plants and their slope samples can touch before sampling them;
+    // otherwise a cold path search drains synchronously inside one planting step.
+    const pad = TUNING.world.cellSize + grid.step + 1;
+    yield* paths.prepareGround(
+      pi * width - pad,
+      pk * width - pad,
+      (pi + 1) * width + pad,
+      (pk + 1) * width + pad,
+    );
     let count = 0;
     if (grid.kind === 'sea') {
-      const width = grid.cells * grid.step;
-      const seas = seasNear(w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71);
+      const seas = yield* seasNearSteps(w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71);
       if (seas.length) count = yield* this.fillSea(grid, pi, pk, seas, matrices, colors);
       return this.finish(mesh, count);
     }
+    // A spring survey may sample far outside this patch. Its shared preparation
+    // must also yield before the per-plant exclusion queries consume the result.
+    yield* springsNearSteps(w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71 + grid.step + 8);
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
       for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
         const r = (n: number) => unit(hashInts(seed, i, k, n));

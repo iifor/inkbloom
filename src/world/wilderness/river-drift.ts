@@ -2,6 +2,9 @@ import { hashAt } from '../math/hash';
 import { Rng } from '../math/rng';
 import { WATER_LEVEL, type Wilderness } from './generator';
 import { CURRENT_STEP, waterCurrentsOf } from './water-current';
+import { TUNING } from '@/content/tuning';
+import { finishSteps } from '../math/steps';
+import { pathsOf } from './paths';
 
 export const DRIFT_CELL = 8;
 export const DRIFT_STEP = 0.5;
@@ -22,9 +25,17 @@ function surfaceVelocity(w: Wilderness, x: number, z: number) {
 }
 
 export function riverDriftTrack(w: Wilderness, ix: number, iz: number) {
+  return finishSteps(riverDriftTrackSteps(w, ix, iz));
+}
+
+/** Let decorative debris prepare cold ground without draining route searches in one frame. */
+export function* riverDriftTrackSteps(w: Wilderness, ix: number, iz: number) {
   const rng = new Rng(hashAt(w.seed, 'river-drift', ix, iz));
   let x = (ix + rng.next()) * DRIFT_CELL,
     z = (iz + rng.next()) * DRIFT_CELL;
+  const paths = pathsOf(w),
+    pad = TUNING.world.cellSize;
+  yield* paths.prepareGround(x - pad, z - pad, x + pad, z + pad);
   if (w.heightAt(x, z) > WATER_LEVEL - 0.16) return null;
   const actual = waterCurrentsOf(w).at(x, z);
   if (Math.hypot(actual.x, actual.z) < 0.15) return null;
@@ -36,6 +47,7 @@ export function riverDriftTrack(w: Wilderness, ix: number, iz: number) {
     x += velocity.x * DRIFT_STEP;
     z += velocity.z * DRIFT_STEP;
     if (Math.hypot(x - points[0]!.x, z - points[0]!.z) > 16) break;
+    yield* paths.prepareGround(x - pad, z - pad, x + pad, z + pad);
     if (w.heightAt(x, z) > WATER_LEVEL - 0.16 || w.waterGuidesAt(x, z).basin >= 1) break;
     points.push({ x, z });
   }

@@ -8,6 +8,8 @@ import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { SoleSupport } from './sole-support';
+import { residentBounds } from './resident-bounds';
+import { shareResidentSkeletons } from './resident-skeletons';
 import { AnimationCadence } from './animation-cadence';
 import { npcEquipment } from './npc-equipment';
 import { ResidentWork } from './resident-work';
@@ -104,6 +106,7 @@ export class ResidentFigure {
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     this.model = clone(source.scene);
+    shareResidentSkeletons(this.model);
     this.root.name = this.motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
     this.root.add(this.model);
     this.model.traverse((object) => {
@@ -147,6 +150,7 @@ export class ResidentFigure {
     this.model.scale.multiplyScalar(scale);
     this.model.position.y -= box.min.y * scale;
     this.soles = new SoleSupport(this.model);
+    residentBounds(this.root, this.model);
     this.mixer.addEventListener('finished', () => {
       if (!this.preview) this.play('Idle');
     });

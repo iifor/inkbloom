@@ -37,7 +37,7 @@ import {
 import {
   MAX_ROAM,
   residentSchedule,
-  planOuting,
+  planOutingSteps,
   residentPose,
   type Neighbourhood,
   type Outing,
@@ -233,6 +233,8 @@ export class Residents {
   private failed = new Set<ResidentSpot>();
   private routes = new WeakMap<ResidentSpot, { shift: number; outing: Outing }>();
   private toPlan: ResidentSpot[] = [];
+  private readonly urgentPlans = new Set<ResidentSpot>();
+  private planning?: { spot: ResidentSpot; shift: number; urgent: boolean; steps: Generator<void, Outing> };
   private area?: Neighbourhood;
   private refreshIn = 0;
   private calendar = calendarAt(0);
@@ -257,13 +259,18 @@ export class Residents {
       ...village, physics,
       wakeDelay: person => this.sleepingSeeds.has(person.voiceSeed) ? 4 + person.voiceSeed % 7 : 0,
       area: () => (this.area ??= this.neighbourhood()),
+      gatherPending: () => this.urgentPlans.size > 0 || !!this.planning?.urgent,
       gather: (at, radius) => this.population().flatMap(spot => {
         if (npcInfected(ctx.state.infectedPeople, residentId(spot))) return [];
         const fighter = this.fighters.get(spot);
         if (!fighter && Math.hypot(spot.x - at.x, spot.z - at.z) > radius + MAX_ROAM) return [];
         const time = this.schedule(spot);
-        if (!fighter && time.activity !== 'sleep' && this.routes.get(spot)?.shift !== time.shift)
-          this.plan(spot, time);
+        if (!fighter && time.activity !== 'sleep' && this.routes.get(spot)?.shift !== time.shift) {
+          // Determine offscreen residents' real positions over subsequent frames.
+          if (this.planning?.spot === spot) this.planning.urgent = true;
+          else this.urgentPlans.add(spot);
+          return [];
+        }
         const pos = fighter?.position ?? this.poseFor(spot, time);
         if (time.activity === 'sleep' && !fighter?.busy && Math.hypot(pos.x - spot.x, pos.z - spot.z) < 1.8)
           this.sleepingSeeds.add(spot.seed);
@@ -283,10 +290,34 @@ export class Residents {
     return residentSchedule(spot.seed, this.calendar.day, this.calendar.hour, this.daylight, this.patrol.has(spot));
   }
 
-  private plan(spot: ResidentSpot, time = this.schedule(spot)) {
-    this.area ??= this.neighbourhood();
-    const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
-    this.routes.set(spot, { shift: time.shift, outing: planOuting(this.area, spot, job, time.shift, time.duration, time.activity) });
+  /** Long or unreachable trips must not hold a whole frame at the change of a shift. */
+  private planPending(): void {
+    if (this.planning && (!this.spots.includes(this.planning.spot) ||
+        npcInfected(this.ctx.state.infectedPeople, residentId(this.planning.spot)) ||
+        this.schedule(this.planning.spot).shift !== this.planning.shift ||
+        this.routes.get(this.planning.spot)?.shift === this.planning.shift)) this.planning = undefined;
+    const until = performance.now() + 1.5;
+    do {
+      while (!this.planning && (this.urgentPlans.size || this.toPlan.length)) {
+        const urgent = this.urgentPlans.size > 0;
+        const spot = urgent ? this.urgentPlans.values().next().value! : this.toPlan.shift()!;
+        this.urgentPlans.delete(spot);
+        if (!this.spots.includes(spot) || npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+        const time = this.schedule(spot);
+        if (this.routes.get(spot)?.shift === time.shift) continue;
+        this.area ??= this.neighbourhood();
+        const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
+        this.planning = { spot, shift: time.shift, urgent,
+          steps: planOutingSteps(this.area, spot, job, time.shift, time.duration, time.activity) };
+      }
+      const pending = this.planning;
+      if (!pending) return;
+      const result = pending.steps.next();
+      if (result.done) {
+        this.routes.set(pending.spot, { shift: pending.shift, outing: result.value });
+        this.planning = undefined;
+      }
+    } while (performance.now() < until);
   }
 
   private poseFor(spot: ResidentSpot, time = this.schedule(spot)) {
@@ -426,8 +457,7 @@ export class Residents {
       }
     }
     // Budget path searches separately from model loads in large towns.
-    const next = this.toPlan.shift();
-    if (next) this.plan(next);
+    this.planPending();
     // Spread skeleton creation across frames when entering a dense settlement.
     for (const spot of this.wanted) {
       if (this.loading.size) break;
@@ -537,6 +567,9 @@ export class Residents {
   }
 
   dispose(): void {
+    this.planning = undefined;
+    this.toPlan.length = 0;
+    this.urgentPlans.clear();
     this.expedition?.dispose();
     if (this.alarmVillage) npcBattles(this.ctx).alarms.unregister(this.alarmVillage);
     this.stopSurvey();

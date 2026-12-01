@@ -1,4 +1,6 @@
 import type { GameContext } from '@/game/types';
+import { TUNING } from '@/content/tuning';
+import { pathsOf } from '@/world/wilderness/paths';
 import { hashAt, unit } from '@/world/math/hash';
 import { smoothstep } from '@/world/math/noise';
 import { waterCurrentsOf } from '@/world/wilderness/water-current';
@@ -48,6 +50,7 @@ export class RiverSpray {
   private readonly tiles = new Map<string, SurveyTile>();
   private cellX = NaN;
   private cellZ = NaN;
+  private surveying: Generator<void, void> | null = null;
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -115,7 +118,11 @@ export class RiverSpray {
     return tile;
   }
 
-  private survey(cx: number, cz: number, clock: number): void {
+  private *survey(cx: number, cz: number): Generator<void, void> {
+    // Shoreline heights can trigger road earthworks too. Include jittered sites,
+    // bank normals and their interpolation corners in the cooperative survey.
+    const pad = SURVEY_RADIUS + STEP + TUNING.world.cellSize;
+    yield* pathsOf(this.ctx.wilderness).prepareGround(cx - pad, cz - pad, cx + pad, cz + pad);
     const bank: Breaker[] = [];
     const channel: Breaker[] = [];
     for (let z = cz - SURVEY_RADIUS; z < cz + SURVEY_RADIUS; z += STEP) {
@@ -124,23 +131,34 @@ export class RiverSpray {
         bank.push(...tile.bank);
         if (tile.channel) channel.push(tile.channel);
       }
+      yield;
     }
     // Evict old cells incrementally so long walks do not invalidate the current survey.
     while (this.tiles.size > CACHE_LIMIT) this.tiles.delete(this.tiles.keys().next().value!);
     while (this.heights.size > CACHE_LIMIT) this.heights.delete(this.heights.keys().next().value!);
+    const clock = performance.now() / 1000 * BANK_LAP_RATE;
     this.sites = [...nearestBreakers(bank, cx, cz, 6), ...nearestBreakers(channel, cx, cz, 4)]
       .map((site) => ({ ...site, phase: phaseAt(site, clock) }));
   }
 
   update(): void {
     const { x, z } = this.ctx.player.position;
-    const clock = performance.now() / 1000 * BANK_LAP_RATE;
     const cx = Math.round(x / 8) * 8, cz = Math.round(z / 8) * 8;
-    if (cx !== this.cellX || cz !== this.cellZ) {
+    if (this.surveying && Math.hypot(cx - this.cellX, cz - this.cellZ) > SURVEY_RADIUS) {
+      this.surveying.return();
+      this.surveying = null;
+    }
+    if (!this.surveying && (cx !== this.cellX || cz !== this.cellZ)) {
       this.cellX = cx;
       this.cellZ = cz;
-      this.survey(cx, cz, clock);
+      this.surveying = this.survey(cx, cz);
     }
+    const until = performance.now() + 1;
+    while (this.surveying) {
+      if (this.surveying.next().done) this.surveying = null;
+      if (performance.now() >= until) break;
+    }
+    const clock = performance.now() / 1000 * BANK_LAP_RATE;
     for (const site of this.sites) {
       const phase = phaseAt(site, clock);
       const trigger = site.bankNormal ? BANK_CREST_PHASE - 0.08 : 0.68;
@@ -155,5 +173,13 @@ export class RiverSpray {
     const v = waterCurrentsOf(this.ctx.wilderness).at(x, z);
     this.ctx.renderer.ripple(x, z, true, Math.min(1, 0.45 + strength));
     this.ctx.renderer.waterSplash(x, z, strength, v.x, v.z);
+  }
+
+  dispose(): void {
+    this.surveying?.return();
+    this.surveying = null;
+    this.sites = [];
+    this.heights.clear();
+    this.tiles.clear();
   }
 }

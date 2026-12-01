@@ -13,6 +13,8 @@ const SLOW_FOR = 1500;
 const FAST_FOR = 8000;
 const SETTLE = 8000;
 const GAP = 100;
+/** Average over ordinary cadence jitter, including frames withheld by the GPU queue. */
+const SMOOTH_MS = 250;
 const STEP = 0.1;
 /** The lowest it goes, as a share of where it started. */
 const MIN = 0.5;
@@ -23,6 +25,7 @@ export class ResolutionGovernor {
   private floor = MIN;
   private cap = 1;
   private last = -1;
+  private frameMs = 0;
   private slowFor = 0;
   private fastFor = 0;
   private lastRaise = -Infinity;
@@ -35,6 +38,8 @@ export class ResolutionGovernor {
     this.slowFor = 0;
     this.fastFor = 0;
     this.lastRaise = -Infinity;
+    this.last = -1;
+    this.frameMs = 0;
   }
 
   /** Call once per frame with the current time in ms; true when the scale changed. */
@@ -44,12 +49,14 @@ export class ResolutionGovernor {
     if (dt <= 0 || dt > GAP) {
       this.slowFor = 0;
       this.fastFor = 0;
+      this.frameMs = 0;
       return false;
     }
-    if (dt > SLOW_MS) {
+    this.frameMs = this.frameMs ? this.frameMs + (dt - this.frameMs) * -Math.expm1(-dt / SMOOTH_MS) : dt;
+    if (this.frameMs > SLOW_MS) {
       this.slowFor += dt;
       this.fastFor = 0;
-    } else if (dt < FAST_MS) {
+    } else if (this.frameMs < FAST_MS) {
       this.fastFor += dt;
       this.slowFor = 0;
     }

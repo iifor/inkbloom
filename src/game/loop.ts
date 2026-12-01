@@ -6,6 +6,8 @@ export class Loop {
   private frame = 0;
   private last = 0;
   private running = false;
+  /** Completed simulation updates, separate from the renderer's submitted frames. */
+  steps = 0;
   /** While profiling (dev tools): milliseconds spent in each system and in drawing, summed. */
   profile: Map<string, number> | null = null;
 
@@ -47,6 +49,7 @@ export class Loop {
     if (!profile) {
       for (const s of this.systems) s.update?.(dt);
       this.after();
+      this.steps++;
       return;
     }
     for (const s of this.systems) {
@@ -57,6 +60,7 @@ export class Loop {
     const t = performance.now();
     this.after();
     profile.set('(draw)', (profile.get('(draw)') ?? 0) + performance.now() - t);
+    this.steps++;
   }
 
   stop(): void {

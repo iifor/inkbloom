@@ -89,6 +89,14 @@ function step(g: NavGrid, ax: number, az: number, bx: number, bz: number): boole
  * close as the grid allows.
  */
 export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2500): Waypoint[] | null {
+  const search = findPathSteps(g, from, to, maxExpand);
+  let result = search.next();
+  while (!result.done) result = search.next();
+  return result.value;
+}
+
+/** Same search, yielding bounded chunks for background resident planning. */
+export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2500): Generator<void, Waypoint[] | null> {
   const c = g.cell;
   const ox = g.ox ?? 0;
   const oz = g.oz ?? 0;
@@ -106,6 +114,7 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
   const open = new Heap();
   const gScore = new Map<number, number>();
   const came = new Map<number, number>();
+  const settled = new Set<number>();
   const start = key(sx, sz);
   gScore.set(start, 0);
   open.push(start, h(sx, sz));
@@ -115,6 +124,10 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
   let reached = -1;
   while (open.size && expanded < maxExpand) {
     const k = open.pop();
+    // Octile distance is consistent with our edge costs. The first expansion is final;
+    // improved entries can leave older copies in the heap, but must not expand again.
+    if (settled.has(k)) continue;
+    settled.add(k);
     const ix = Math.floor(k / 65536) - OFFSET;
     const iz = (k % 65536) - OFFSET;
     expanded++;
@@ -141,6 +154,7 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
       came.set(nk, k);
       open.push(nk, ng + h(nx, nz));
     }
+    if (expanded % 64 === 0) yield;
   }
   if (reached < 0) {
     // unreachable within budget: only accept a partial path for a blocked goal
@@ -151,7 +165,7 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
   for (let k = reached; k !== start; k = came.get(k)!)
     cells.push([Math.floor(k / 65536) - OFFSET, (k % 65536) - OFFSET]);
   cells.reverse();
-  const pts = smooth(g, [sx, sz], cells).map(([ix, iz]) => ({
+  const pts = (yield* smooth(g, [sx, sz], cells)).map(([ix, iz]) => ({
     x: ox + (ix + 0.5) * c,
     z: oz + (iz + 0.5) * c,
   }));
@@ -160,10 +174,11 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
 }
 
 /** Drop waypoints that can be skipped in a straight, walkable line. */
-function smooth(g: NavGrid, start: [number, number], cells: [number, number][]): [number, number][] {
+function* smooth(g: NavGrid, start: [number, number], cells: [number, number][]): Generator<void, [number, number][]> {
   const out: [number, number][] = [];
   let anchor = start;
   for (let i = 0; i < cells.length; i++) {
+    if (i && i % 16 === 0) yield;
     const next = cells[i + 1];
     if (next && clearLine(g, anchor, next)) continue;
     out.push(cells[i]!);

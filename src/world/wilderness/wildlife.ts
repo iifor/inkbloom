@@ -6,6 +6,7 @@ import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
 import { pathsOf } from './paths';
+import { finishSteps, StepCache } from '../math/steps';
 
 export interface Herd {
   /** `d<gx>_<gz>` */
@@ -26,6 +27,10 @@ const WOODS = 0.15;
 
 /** The herd of a cell, if it has one: in a meadow with woods close by to run to. */
 export function herdInCell(w: Wilderness, gx: number, gz: number): Herd | null {
+  return finishSteps(herdSteps(w, gx, gz));
+}
+
+function* herdSteps(w: Wilderness, gx: number, gz: number): Generator<void, Herd | null> {
   const h0 = hashAt(w.seed, 'herd', gx, gz);
   if (unit(h0) >= HERD_CHANCE) return null;
   const span = HERD_GRID * SIZE;
@@ -43,6 +48,8 @@ export function herdInCell(w: Wilderness, gx: number, gz: number): Herd | null {
       woods = w.climate(x + Math.cos(ang) * 45, z + Math.sin(ang) * 45).moisture >= WOODS;
     }
     if (!woods) continue;
+    const pad = TUNING.world.cellSize;
+    yield* pathsOf(w).prepareGround(x - pad, z - pad, x + pad, z + pad);
     const y = w.heightAt(x, z);
     if (y < WATER_LEVEL + 1) continue;
     if (w.townAt(x, z, 60)) continue;
@@ -52,19 +59,22 @@ export function herdInCell(w: Wilderness, gx: number, gz: number): Herd | null {
   return null;
 }
 
-const herds = new WeakMap<Wilderness, Map<string, Herd | null>>();
+const herds = new WeakMap<Wilderness, StepCache<string, Herd | null>>();
 
 /** Herds grazing within `reach` metres of (x, z), nearest first. */
 export function herdsNear(w: Wilderness, x: number, z: number, reach: number): Herd[] {
+  return finishSteps(herdsNearSteps(w, x, z, reach));
+}
+
+export function* herdsNearSteps(w: Wilderness, x: number, z: number, reach: number): Generator<void, Herd[]> {
   let m = herds.get(w);
-  if (!m) herds.set(w, (m = new Map()));
+  if (!m) herds.set(w, (m = new StepCache()));
   const cell = (v: number): number => Math.floor(v / (HERD_GRID * SIZE));
   const out: Herd[] = [];
   for (let gx = cell(x - reach); gx <= cell(x + reach); gx++)
     for (let gz = cell(z - reach); gz <= cell(z + reach); gz++) {
       const key = `${gx},${gz}`;
-      if (!m.has(key)) m.set(key, herdInCell(w, gx, gz));
-      const herd = m.get(key);
+      const herd = yield* m.prepare(key, () => herdSteps(w, gx, gz));
       if (herd && Math.hypot(herd.x - x, herd.z - z) <= reach) out.push(herd);
     }
   return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
