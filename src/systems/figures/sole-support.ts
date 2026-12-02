@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleSolePose, type SolePose } from './sole-pose';
 
 /** Cache only the boot vertices; checking the full skinned character each frame is expensive. */
 export class SoleSupport {
@@ -11,21 +12,17 @@ export class SoleSupport {
   private readonly base = new THREE.Vector3();
   private readonly weighted = new THREE.Vector3();
 
-  constructor(private readonly model: THREE.Object3D) {
-    model.updateWorldMatrix(true, false);
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model, true);
+  constructor(private readonly model: THREE.Object3D, pose: SolePose = sampleSolePose(model)) {
+    const { bounds } = pose;
     const ankle = bounds.min.y + (bounds.max.y - bounds.min.y) * 0.15;
-    model.traverse((mesh) => {
-      if (!(mesh instanceof THREE.Mesh)) return;
+    for (const { mesh, heights } of pose.meshes) {
       const positions = mesh.geometry.getAttribute('position');
       const skin = mesh.geometry.getAttribute('skinIndex');
       const weights = mesh.geometry.getAttribute('skinWeight');
       const indices: number[] = [];
       const seen = new Set<string>();
       for (let i = 0; i < positions.count; i++) {
-        mesh.getVertexPosition(i, this.point).applyMatrix4(mesh.matrixWorld);
-        if (this.point.y > ankle) continue;
+        if (heights[i]! > ankle) continue;
         const key = [
           positions.getX(i),
           positions.getY(i),
@@ -47,7 +44,7 @@ export class SoleSupport {
         seen.add(key);
         indices.push(i);
       }
-      if (!indices.length) return;
+      if (!indices.length) continue;
       let palette: Map<number, THREE.Matrix4> | undefined;
       if (mesh instanceof THREE.SkinnedMesh) {
         palette = this.palettes.get(mesh.skeleton);
@@ -68,7 +65,7 @@ export class SoleSupport {
         return { index, influences };
       });
       this.samples.push({ mesh, vertices });
-    });
+    }
   }
 
   /** Only settle a stationary grounded pose downward; moving poses retain their authored lift. */

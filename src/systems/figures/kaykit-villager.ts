@@ -8,6 +8,7 @@ import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { SoleSupport } from './sole-support';
+import { canReuseSolePose, sampleSolePose } from './sole-pose';
 import { residentBounds } from './resident-bounds';
 import { shareResidentSkeletons } from './resident-skeletons';
 import { AnimationCadence } from './animation-cadence';
@@ -144,12 +145,16 @@ export class ResidentFigure {
     this.current = this.action('Idle');
     this.current.play();
     this.mixer.update(phase % this.current.getClip().duration);
-    this.model.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.model, true);
+    const pose = sampleSolePose(this.model),
+      box = pose.bounds;
     const scale = 1.65 / (box.max.y - box.min.y);
+    const reuse = canReuseSolePose(pose, scale, (1 - scale) * this.model.position.y - box.min.y * scale);
     this.model.scale.multiplyScalar(scale);
     this.model.position.y -= box.min.y * scale;
-    this.soles = new SoleSupport(this.model);
+    this.model.updateMatrixWorld(true);
+    // Uniform sizing preserves boot membership for attached rigs. Detached/external
+    // skeletons and non-normalized skin weights need the fitted pose measured again.
+    this.soles = new SoleSupport(this.model, reuse ? pose : undefined);
     residentBounds(this.root, this.model);
     this.mixer.addEventListener('finished', () => {
       if (!this.preview) this.play('Idle');
