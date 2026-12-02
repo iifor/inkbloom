@@ -73,8 +73,12 @@ export class Heap {
     return top;
   }
   private swap(a: number, b: number): void {
-    [this.keys[a], this.keys[b]] = [this.keys[b]!, this.keys[a]!];
-    [this.f[a], this.f[b]] = [this.f[b]!, this.f[a]!];
+    const key = this.keys[a]!,
+      priority = this.f[a]!;
+    this.keys[a] = this.keys[b]!;
+    this.f[a] = this.f[b]!;
+    this.keys[b] = key;
+    this.f[b] = priority;
   }
 }
 
@@ -142,7 +146,13 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
       break;
     }
     const gk = node.cost;
-    for (const [dx, dz, cost] of DIRS) {
+    // A generator can retain for-of/destructuring iterator objects across its yields.
+    // The fixed neighbour table needs no temporary arrays or iterators per expansion.
+    for (let direction = 0; direction < DIRS.length; direction++) {
+      const delta = DIRS[direction]!;
+      const dx = delta[0],
+        dz = delta[1],
+        cost = delta[2];
       const nx = ix + dx;
       const nz = iz + dz;
       if (!step(g, ix, iz, nx, nz)) continue;

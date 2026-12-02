@@ -23,6 +23,7 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
         const defines = (object.material as THREE.ShaderMaterial).defines;
         if ('BOAT' in defines) wilderness.add('boat');
         if (object instanceof THREE.InstancedMesh) {
+          if ('TREE' in defines && !object.instanceColor) wilderness.add('tree');
           if ('WATERWEED' in defines && !object.instanceColor) wilderness.add('weed');
           if ('FISH' in defines && object.instanceColor && object.geometry.hasAttribute('uv'))
             wilderness.add('fish');
@@ -40,7 +41,7 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
   const preparation = warmShaders(renderer as unknown as InkRenderer, vi.fn(), async () => {});
   expect(camera.children.length).toBeGreaterThan(0);
   await preparation;
-  expect([...wilderness].sort()).toEqual(['boat', 'fish', 'web', 'weed']);
+  expect([...wilderness].sort()).toEqual(['boat', 'fish', 'tree', 'web', 'weed']);
   for (const kind of ['character', 'plain'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
       expect(variants.has(`${kind}:bare:${joints}`)).toBe(true);

@@ -13,6 +13,7 @@ import { createDrainage, type Drainage } from './drainage';
 import { TERRAIN_VERSION, type TerrainVersion } from './terrain-version';
 import { RIVER_LANE, RIVER_X } from './river-corridors';
 import { createSettlementSiting } from './settlement-siting';
+import { heightInterpolator } from './height-interpolator';
 
 export { WATER_LEVEL } from './water-level';
 /** Rivers run north–south, this many metres apart, the first this far east of spawn. */
@@ -384,20 +385,7 @@ export function createWilderness(
     if (Number.isNaN(tile[i])) tile[i] = ground(ix * W.cellSize, iz * W.cellSize);
     return tile[i]!;
   };
-  const interpolate = (x: number, z: number, sample: (ix: number, iz: number) => number): number => {
-    const gx = x / W.cellSize,
-      gz = z / W.cellSize;
-    const ix = Math.floor(gx),
-      iz = Math.floor(gz);
-    const u = gx - ix,
-      v = gz - iz;
-    if (u === 0 && v === 0) return sample(ix, iz);
-    const east = sample(ix + 1, iz),
-      south = sample(ix, iz + 1);
-    if (u + v <= 1) return (1 - u - v) * sample(ix, iz) + u * east + v * south;
-    return (u + v - 1) * sample(ix + 1, iz + 1) + (1 - v) * east + (1 - u) * south;
-  };
-  const terrainHeightAt = (x: number, z: number): number => interpolate(x, z, corner);
+  const terrainHeightAt = heightInterpolator(W.cellSize, corner);
   const roadTiles = new Map<string, Float32Array>();
   // Feet sample several points in the same tile, often thousands per frame in a crowd.
   // Keep the hot tile directly: avoid rebuilding its string key and looking it up each time.
@@ -435,7 +423,7 @@ export function createWilderness(
     }
     return tile[i]!;
   };
-  const heightAt = (x: number, z: number): number => interpolate(x, z, roadCorner);
+  const heightAt = heightInterpolator(W.cellSize, roadCorner);
 
   const sampleRiver = (lane: number, z: number) => {
     const old = { x: riverMiddle(lane, z), half: riverHalf(z) };

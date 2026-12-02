@@ -76,6 +76,13 @@ export async function warmShaders(
   }
   const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   wind.needsUpdate = true;
+  // Tree batches can first become visible far from spawn. Their TREE program is
+  // distinct from the generic instanced ink mesh.
+  const tree = makeInkMaterial({ tree: true });
+  materials.push(tree);
+  const treeMesh = new THREE.InstancedMesh(geometry, tree, 1);
+  treeMesh.setMatrixAt(0, new THREE.Matrix4());
+  group.add(treeMesh);
   const reeds = makeInkMaterial({ wind, reeds: true, side: THREE.DoubleSide });
   materials.push(reeds);
   group.add(new THREE.Mesh(geometry, reeds));
