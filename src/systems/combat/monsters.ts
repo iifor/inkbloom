@@ -28,6 +28,7 @@ import { findPathSteps, type NavGrid, type Waypoint } from '@/world/nav/path';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { npcBattles, Regroup, type NpcFighter, type NpcEnemy } from './npc-combat';
 import { MonsterFigures, type Pose } from './monster-figure';
+import { MonsterContacts } from './monster-contacts';
 
 const FEEL = TUNING.combat.feel;
 /** A hit's flinch lasts 0.12 s; the colour flash shows while more than this is left. */
@@ -76,7 +77,7 @@ const ROAM_RADIUS = 6;
 /** Ids are unique across every group, so overlays can track one monster. */
 let nextId = 1;
 // City, tide, infection and wilderness groups share the same physical space.
-const contacts = new WeakMap<PhysicsWorld, Set<Monster>>();
+const contacts = new WeakMap<PhysicsWorld, MonsterContacts<Monster>>();
 
 interface Monster {
   readonly regroup: Regroup;
@@ -86,6 +87,8 @@ interface Monster {
   readonly def: EnemyDef;
   readonly hitCenterHeight: number;
   readonly body: Body;
+  /** Distant guards can stay at their spawn until their first active physics update. */
+  fresh: boolean;
   readonly home: THREE.Vector3;
   /** Stolen colours it wears (palette indices). */
   readonly colors: readonly number[];
@@ -187,7 +190,7 @@ export class MonsterGroup implements TargetSource {
   private pathFrame = 0;
   private readonly pathPlans = new Map<Monster, PathPlan>();
   private readonly figures: MonsterFigures;
-  private readonly contacts: Set<Monster>;
+  private readonly contacts: MonsterContacts<Monster>;
   private readonly nearby: Monster[] = [];
   /** Walkability of the scene, optional for local routes. */
   nav: NavGrid | null = null;
@@ -201,7 +204,7 @@ export class MonsterGroup implements TargetSource {
     this.release = ctx.combat.addTargets(this);
     this.figures = new MonsterFigures(root, material);
     let bodies = contacts.get(physics);
-    if (!bodies) contacts.set(physics, (bodies = new Set()));
+    if (!bodies) contacts.set(physics, (bodies = new MonsterContacts()));
     this.contacts = bodies;
   }
 
@@ -211,6 +214,7 @@ export class MonsterGroup implements TargetSource {
       id: nextId++,
       def,
       body: makeBody(pos, def.halfWidth, def.height, 0.55),
+      fresh: true,
       hitCenterHeight: ((def.hitBottom ?? 0) + def.height) / 2,
       home: opts.destination ? new THREE.Vector3(opts.destination.x, pos.y, opts.destination.z) : pos.clone(),
       roamRadius: opts.roamRadius ?? ROAM_RADIUS,
@@ -603,13 +607,7 @@ export class MonsterGroup implements TargetSource {
     if (dt <= 0) return;
     const b = m.body;
     const travel = b.vel.length() * dt + 5 * dt;
-    this.nearby.length = 0;
-    for (const other of this.contacts) {
-      if (other === m) continue;
-      const reach = b.halfW + other.body.halfW + travel;
-      if ((b.pos.x - other.body.pos.x) ** 2 + (b.pos.z - other.body.pos.z) ** 2 < reach ** 2)
-        this.nearby.push(other);
-    }
+    this.contacts.nearby(m, travel, this.nearby);
     const steps = Math.max(1, Math.ceil((b.vel.length() * dt) / Math.max(0.1, b.halfW * 0.5)));
     const step = dt / steps;
     for (let i = 0; i < steps; i++) {
@@ -647,6 +645,7 @@ export class MonsterGroup implements TargetSource {
       }
       this.physics.moveBody(b, step);
     }
+    this.contacts.update(m);
   }
 
   update(dt: number): void {
@@ -667,12 +666,13 @@ export class MonsterGroup implements TargetSource {
         !m.aggro &&
         !m.act &&
         b.pos.distanceToSquared(playerPos) > DRAW_RANGE ** 2 &&
-        b.onGround &&
+        (b.onGround || m.fresh) &&
         m.knockT <= 0 &&
         !m.returning &&
         b.pos.distanceToSquared(m.home) < (ROAM_RADIUS + 1) ** 2
       )
         continue;
+      m.fresh = false;
       if (b.pos.y < -50) {
         this.remove(m);
         continue;
@@ -844,7 +844,8 @@ export class MonsterGroup implements TargetSource {
         else m.detour = null;
       }
       // Keep personal space while following either a direct or a detour heading.
-      for (const o of this.contacts) {
+      this.contacts.nearby(m, 0.35, this.nearby);
+      for (const o of this.nearby) {
         if (o === m || o.dead) continue;
         if (b.pos.y >= o.body.pos.y + o.body.height || b.pos.y + b.height <= o.body.pos.y) continue;
         const dx = b.pos.x - o.body.pos.x;

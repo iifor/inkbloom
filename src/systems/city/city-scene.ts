@@ -10,6 +10,7 @@ import { SurfaceStateTexture, makeInkMaterial, shared } from '@/engine/render/in
 import { disposeTree } from '@/engine/resources';
 import type { GameContext, GameScene } from '@/game/types';
 import { type CityLayout, groundAt } from '@/world/city/layout';
+import { cityFlightClearance } from '@/world/city/flight-clearance';
 import { isColored } from '@/world/paint/surfaces';
 import { blockState, type BlockState } from '@/world/city/blocks';
 import { type TideSave, cityStates } from '@/world/state';
@@ -43,6 +44,8 @@ export class CityScene implements GameScene {
   private readonly paving = new PavingHeight();
   readonly ref: { readonly kind: 'city'; readonly id: string };
   readonly name: string;
+  /** Above all solid scenery, so flight can safely wait for streamed construction. */
+  readonly clearFlightAbove: number;
   readonly root = new THREE.Group();
   readonly states: Uint8Array;
   private readonly texture: SurfaceStateTexture;
@@ -81,6 +84,7 @@ export class CityScene implements GameScene {
   ) {
     this.ref = { kind: 'city', id: layout.id };
     this.name = layout.name;
+    this.clearFlightAbove = cityFlightClearance(layout);
     this.root.name = `city:${layout.id}`;
     const { states, stains, defeated, tide, reset } = cityStates(ctx.state, layout.id, layout);
     this.states = states;

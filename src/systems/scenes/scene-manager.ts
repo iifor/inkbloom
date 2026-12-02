@@ -126,6 +126,9 @@ export class SceneManager implements SceneApi, System {
       // a whole metre inside the wall, not just on it
       if (p.x < e.ox + THRESHOLD || p.z < e.oz + THRESHOLD) continue;
       if (p.x > e.ox + e.size - THRESHOLD || p.z > e.oz + e.size - THRESHOLD) continue;
+      // Crossing a town high overhead does not need every house/collider this frame.
+      // Near the scenery (or on foot), finish first so solid walls and safe footing remain ready.
+      if (!town.ready && this.ctx.player.flying && p.y > town.clearFlightAbove) continue;
       // walked in faster than it went up: have the rest of it now
       town.finish();
       this.city = town;
