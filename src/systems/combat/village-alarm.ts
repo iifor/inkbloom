@@ -1,10 +1,11 @@
 import { Vector3 } from 'three';
+import type { PathJob } from '@/world/nav/path-queue';
 import { TUNING } from '@/content/tuning';
 import type { GameContext } from '@/game/types';
 import type { PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import type { Neighbourhood } from '@/world/city/resident-routine';
-import { findPath, type Waypoint } from '@/world/nav/path';
-import { npcDetour, walkNpc } from '@/systems/figures/npc-walking';
+import { findPathSteps, type Waypoint } from '@/world/nav/path';
+import { npcDetourSteps, walkNpc } from '@/systems/figures/npc-walking';
 import type { NpcBattles, NpcEnemy, NpcFighter } from './npc-combat';
 
 export interface AlarmVillage {
@@ -53,6 +54,7 @@ export class VillageAlarms {
   private readonly villages = new Map<NpcFighter, AlarmVillage>();
   private readonly incidents = new Map<AlarmVillage, Incident>();
   private readonly orders = new Map<NpcFighter, Response>();
+  private readonly paths = new WeakMap<Movement, { job: PathJob; origin: Vector3; goal: Waypoint; timing: { repath: number } }>();
   private readonly returning = new WeakMap<NpcFighter, Movement>();
   private readonly quietUntil = new Map<AlarmVillage, number>();
   private checkedAt = -Infinity;
@@ -422,35 +424,51 @@ export class VillageAlarms {
 
   followPath(person: NpcFighter, goal: Waypoint, dt: number, ground: (x: number, z: number) => number,
     visitors: readonly Vec3Like[], speed: number, order: Movement, village: AlarmVillage): void {
+    this.battles.updatePaths();
     order.repath -= dt;
-    if (order.blocked > 1.5 && order.path?.length) {
-      const detour = npcDetour(person, order.path[0]!, ground);
-      if (detour?.length) {
-        order.path = [...detour, ...order.path.slice(1)];
-        order.repath = 8;
-        order.blocked = 0;
-      }
+    let pending = this.paths.get(order);
+    if (pending && (pending.job.cancelled || pending.origin.distanceToSquared(person.position) > 3 ** 2 ||
+        Math.hypot(pending.goal.x - goal.x, pending.goal.z - goal.z) > 2)) {
+      this.battles.paths.cancel(pending.job);
+      this.paths.delete(order);
+      pending = undefined;
+      order.repath = 0;
     }
-    if (!order.path || order.repath <= 0 || order.blocked > 1.5) {
-      const grid = village.area().grid;
-      let path = findPath(grid, person.position, goal, 6000);
-      const distance = Math.hypot(goal.x - person.position.x, goal.z - person.position.z);
-      // Long village crossings can exhaust A*. Make bounded progress, then plan again.
-      if (!path && distance > 40)
-        path = findPath(
-          grid,
-          person.position,
-          {
-            x: person.position.x + ((goal.x - person.position.x) * 40) / distance,
-            z: person.position.z + ((goal.z - person.position.z) * 40) / distance,
-          },
-          2500,
-        );
-      const outside = village.contains?.(person.position) === false || village.contains?.(goal) === false;
-      order.path = path?.length ? path : this.returning.has(person) || outside ? npcDetour(person, goal, ground) : [];
-      order.repath = 2;
+    if (pending?.job.done) {
+      order.path = pending.job.result ?? [];
+      order.repath = pending.timing.repath;
       order.blocked = 0;
+      this.paths.delete(order);
+      pending = undefined;
     }
+    if (!pending && (!order.path || order.repath <= 0 || order.blocked > 1.5)) {
+      const origin = person.position.clone(), target = { x: goal.x, z: goal.z };
+      const repair = order.blocked > 1.5 ? order.path?.slice() : undefined;
+      const outside = village.contains?.(origin) === false || village.contains?.(target) === false;
+      const allowDetour = this.returning.has(person) || outside;
+      const timing = { repath: 2 };
+      const steps = (function* (): Generator<void, Waypoint[]> {
+        if (repair?.length) {
+          const detour = yield* npcDetourSteps(person, repair[0]!, ground);
+          if (detour.length) {
+            timing.repath = 8;
+            return [...detour, ...repair.slice(1)];
+          }
+        }
+        const grid = village.area().grid;
+        let path = yield* findPathSteps(grid, origin, target, 6000, 16);
+        const distance = Math.hypot(target.x - origin.x, target.z - origin.z);
+        // Long village crossings can exhaust A*. Make bounded progress, then plan again.
+        if (!path && distance > 40)
+          path = yield* findPathSteps(grid, origin, {
+            x: origin.x + ((target.x - origin.x) * 40) / distance,
+            z: origin.z + ((target.z - origin.z) * 40) / distance,
+          }, 2500, 16);
+        return path?.length ? path : allowDetour ? yield* npcDetourSteps(person, target, ground) : [];
+      })();
+      this.paths.set(order, { job: this.battles.paths.add(person, steps), origin, goal: target, timing });
+    }
+    order.path ??= [];
     while (
       order.path.length &&
       Math.hypot(person.position.x - order.path[0]!.x, person.position.z - order.path[0]!.z) < 0.7

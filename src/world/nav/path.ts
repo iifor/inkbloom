@@ -96,7 +96,7 @@ export function findPath(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2
 }
 
 /** Same search, yielding bounded chunks for background resident planning. */
-export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2500): Generator<void, Waypoint[] | null> {
+export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpand = 2500, yieldEvery = 64): Generator<void, Waypoint[] | null> {
   const c = g.cell;
   const ox = g.ox ?? 0;
   const oz = g.oz ?? 0;
@@ -158,7 +158,7 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
       } else nodes.set(nk, { cost: ng, parent: k, settled: false });
       open.push(nk, ng + h(nx, nz));
     }
-    if (expanded % 64 === 0) yield;
+    if (expanded % yieldEvery === 0) yield;
   }
   if (reached < 0) {
     // unreachable within budget: only accept a partial path for a blocked goal

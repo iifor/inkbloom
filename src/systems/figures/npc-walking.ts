@@ -2,8 +2,9 @@ import { Vector3 } from 'three';
 import type { Box, PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import { pathBlockedByPerson, PERSON_SPACING } from '@/engine/physics/character-contact';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
-import { localDetour } from '@/world/nav/local-detour';
+import { localDetourSteps } from '@/world/nav/local-detour';
 import type { Waypoint } from '@/world/nav/path';
+import type { PathJob } from '@/world/nav/path-queue';
 
 // Try the straight route first, then progressively wider turns on either side.
 const turns = [0, 25, -25, 50, -50, 75, -75, 95, -95].map((d) => (d * Math.PI) / 180);
@@ -29,8 +30,8 @@ function hasRoom(physics: PhysicsWorld, x: number, y: number, z: number, radius 
 
 type Ground = (x: number, z: number) => number;
 
-export function npcDetour(person: NpcFighter, goal: Waypoint, ground: Ground): Waypoint[] {
-  return localDetour(person.position, goal, (x, z) => {
+export function npcDetourSteps(person: NpcFighter, goal: Waypoint, ground: Ground): Generator<void, Waypoint[]> {
+  return localDetourSteps({ x: person.position.x, z: person.position.z }, { x: goal.x, z: goal.z }, (x, z) => {
     const y = footHeight(person.physics, x, ground(x, z), z);
     return hasRoom(person.physics, x, y, z, 0.42) ? y : null;
   }, 0.55);
@@ -50,7 +51,7 @@ export function npcSpawnPosition(physics: PhysicsWorld, pose: Waypoint, ground: 
   return at;
 }
 
-const routes = new WeakMap<NpcFighter, { goal: Waypoint; path: Waypoint[]; retry: number }>();
+const routes = new WeakMap<NpcFighter, { goal: Waypoint; path: Waypoint[]; retry: number; job?: PathJob; origin?: Vector3 }>();
 const neighbours: Vec3Like[] = [];
 
 /** Follow the scheduled route at walking speed, steering the visible body around occupied space. */
@@ -64,16 +65,24 @@ export function walkNpc(
 ): number | undefined {
   const at = fighter.position,
     physics = fighter.physics;
+  fighter.battles.updatePaths();
   let route = routes.get(fighter);
-  if (route && Math.hypot(route.goal.x - goal.x, route.goal.z - goal.z) > 2) {
+  if (route && (Math.hypot(route.goal.x - goal.x, route.goal.z - goal.z) > 2 ||
+      route.job?.cancelled || (route.job && route.origin!.distanceToSquared(at) > 1.5 ** 2))) {
+    if (route.job) fighter.battles.paths.cancel(route.job);
     routes.delete(fighter);
     route = undefined;
   }
   if (route) {
+    if (route.job?.done) {
+      route.path = route.job.result ?? [];
+      route.job = undefined;
+      route.retry = 1.2;
+    }
     route.retry -= dt;
     while (route.path.length && Math.hypot(route.path[0]!.x - at.x, route.path[0]!.z - at.z) < 0.07)
       route.path.shift();
-    if (!route.path.length && route.retry <= 0) {
+    if (!route.job && !route.path.length && route.retry <= 0) {
       routes.delete(fighter);
       route = undefined;
     }
@@ -89,8 +98,9 @@ export function walkNpc(
   const px = at.x + dx * probe / length, pz = at.z + dz * probe / length;
   const py = footHeight(physics, px, ground(px, pz), pz);
   if (Math.abs(py - at.y) > 0.55 || !hasRoom(physics, px, py, pz)) {
-    if (!route || route.retry <= 0)
-      routes.set(fighter, { goal: { x: goal.x, z: goal.z }, path: npcDetour(fighter, goal, ground), retry: 1.2 });
+    if (!route || (!route.job && route.retry <= 0))
+      routes.set(fighter, { goal: { x: goal.x, z: goal.z }, path: [], retry: 1.2, origin: at.clone(),
+        job: fighter.battles.paths.add(fighter, npcDetourSteps(fighter, goal, ground)) });
     return;
   }
   // Every candidate segment fits inside this circle. Gather once, rather than

@@ -15,7 +15,7 @@
 // design: docs/game-design.md section 8
 import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
-import { localDetour } from '@/world/nav/local-detour';
+import { localDetourSteps } from '@/world/nav/local-detour';
 import { ENEMIES, type EnemyDef } from '@/content/enemies';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
@@ -141,6 +141,14 @@ interface Spit {
   life: number;
 }
 
+interface DetourPlan {
+  origin: THREE.Vector3;
+  goal: Waypoint;
+  pursuing: boolean;
+  steps: Generator<void, Waypoint[]>;
+  frame: number;
+}
+
 interface PathPlan {
   readonly nav: NavGrid;
   readonly goal: Waypoint;
@@ -189,6 +197,8 @@ export class MonsterGroup implements TargetSource {
   private plans = 0;
   private pathFrame = 0;
   private readonly pathPlans = new Map<Monster, PathPlan>();
+  private readonly detourPlans = new Map<Monster, DetourPlan>();
+  private nextDetour = false;
   private readonly figures: MonsterFigures;
   private readonly contacts: MonsterContacts<Monster>;
   private readonly nearby: Monster[] = [];
@@ -392,6 +402,7 @@ export class MonsterGroup implements TargetSource {
 
   private remove(m: Monster): void {
     this.pathPlans.delete(m);
+    this.detourPlans.delete(m);
     m.dead = true;
     this.contacts.delete(m);
     if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
@@ -478,12 +489,27 @@ export class MonsterGroup implements TargetSource {
   private planPaths(): void {
     for (const [m, plan] of this.pathPlans)
       if (m.dead || plan.frame !== this.pathFrame || plan.nav !== this.nav) this.pathPlans.delete(m);
+    for (const [m, plan] of this.detourPlans)
+      if (m.dead || plan.frame !== this.pathFrame) this.detourPlans.delete(m);
     const until = performance.now() + PATH_MS;
     for (
       let step = 0;
-      step < PATH_STEPS_PER_FRAME && this.pathPlans.size && performance.now() < until;
+      step < PATH_STEPS_PER_FRAME && (this.pathPlans.size || this.detourPlans.size) && performance.now() < until;
       step++
     ) {
+      // Coarse routes and body-sized avoidance share one budget; neither can starve the other.
+      const detour = this.detourPlans.size && (this.nextDetour || !this.pathPlans.size);
+      this.nextDetour = !detour;
+      if (detour) {
+        const [m, plan] = this.detourPlans.entries().next().value!;
+        this.detourPlans.delete(m);
+        const result = plan.steps.next();
+        if (result.done) {
+          m.detour = { goal: plan.goal, pursuing: plan.pursuing, path: result.value };
+          m.detourRetry = 1.2;
+        } else this.detourPlans.set(m, plan);
+        continue;
+      }
       const [m, plan] = this.pathPlans.entries().next().value!;
       this.pathPlans.delete(m);
       const result = plan.steps.next();
@@ -496,6 +522,7 @@ export class MonsterGroup implements TargetSource {
 
   private pauseRoam(m: Monster): void {
     this.pathPlans.delete(m);
+    this.detourPlans.delete(m);
     m.detour = null;
     m.detourRetry = 0;
     m.roamGoal = null;
@@ -695,6 +722,7 @@ export class MonsterGroup implements TargetSource {
         const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange), def.elite);
         if (victim !== m.victim) {
           this.pathPlans.delete(m);
+          this.detourPlans.delete(m);
           m.act = null;
           m.path = null;
           m.repathT = 0;
@@ -830,6 +858,15 @@ export class MonsterGroup implements TargetSource {
       const destination = retreat ?? (m.aggro ? pp : (m.roamGoal ?? m.home));
       const pursuing = !!retreat || !m.aggro || !m.canSee || _dir.dot(_to) > 0.5;
       const wantsMovement = _dir.lengthSq() > 0.04;
+      const pendingDetour = this.detourPlans.get(m);
+      if (pendingDetour) {
+        if (!wantsMovement || m.act || reeling || m.knockT > 0 || pendingDetour.pursuing !== pursuing ||
+            Math.hypot(destination.x - pendingDetour.goal.x, destination.z - pendingDetour.goal.z) > 3 ||
+            Math.hypot(b.pos.x - pendingDetour.origin.x, b.pos.z - pendingDetour.origin.z) > 1.5 ||
+            Math.abs(b.pos.y - pendingDetour.origin.y) > b.stepHeight)
+          this.detourPlans.delete(m);
+        else pendingDetour.frame = this.pathFrame;
+      }
       if (m.detour && (m.detour.pursuing !== pursuing ||
         Math.hypot(destination.x - m.detour.goal.x, destination.z - m.detour.goal.z) > 3)) {
         m.detour = null;
@@ -907,8 +944,9 @@ export class MonsterGroup implements TargetSource {
         b.vel.y = Math.sqrt(2 * GRAVITY * (rise + JUMP_MARGIN));
         m.jumpT = 0.6;
         m.detour = null;
+        this.detourPlans.delete(m);
       } else if (b.hitWall && b.onGround && wantsMovement && !m.act && !reeling && m.knockT <= 0 &&
-        m.detourRetry <= 0 && this.plans < PLANS_PER_FRAME && _dir.lengthSq() > 0.04) {
+        m.detourRetry <= 0 && !this.detourPlans.has(m) && this.plans < PLANS_PER_FRAME && _dir.lengthSq() > 0.04) {
         this.plans++;
         // Backpedalling or circling enemies keep their distance by following the wall.
         const normal = b.wallNormal;
@@ -918,16 +956,17 @@ export class MonsterGroup implements TargetSource {
           x: b.pos.x + normal.x * 0.6 - normal.z * side * 4,
           z: b.pos.z + normal.z * 0.6 + normal.x * side * 4,
         };
-        const path = localDetour(b.pos, localGoal, (x, z) => {
-          const y = this.physics.groundBelow(x, b.pos.y + b.stepHeight + 0.06, z, 6);
+        const origin = b.pos.clone();
+        const steps = localDetourSteps(origin, { x: localGoal.x, z: localGoal.z }, (x, z) => {
+          const y = this.physics.groundBelow(x, origin.y + b.stepHeight + 0.06, z, 6);
           if (y === null || y < WATER_LEVEL) return null;
           const radius = b.halfW + 0.18;
           const obstacles = this.physics.query({ x: x - radius, y: y + 0.06, z: z - radius },
             { x: x + radius, y: y + b.height, z: z + radius });
           return obstacles.length ? null : y;
         }, b.stepHeight);
-        m.detour = { goal: { x: destination.x, z: destination.z }, path, pursuing };
-        m.detourRetry = 1.2;
+        this.detourPlans.set(m, { origin, goal: { x: destination.x, z: destination.z },
+          steps, pursuing, frame: this.pathFrame });
       }
       // face the player when after them, otherwise the way it walks; turn smoothly
       const moving = m.travelSpeed = dt > 0 ? Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ) / dt : 0;
@@ -1041,6 +1080,7 @@ export class MonsterGroup implements TargetSource {
 
   dispose(): void {
     this.pathPlans.clear();
+    this.detourPlans.clear();
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();

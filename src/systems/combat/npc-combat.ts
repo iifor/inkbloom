@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { PathQueue } from '@/world/nav/path-queue';
 import { npcInfected, inInfectionArea } from '@/world/infection';
 import type { GameContext } from '@/game/types';
 import type { PhysicsWorld, Vec3Like } from '@/engine/physics/world';
@@ -112,7 +113,17 @@ export class NpcBattles {
   readonly id = 'npc-battles';
   readonly alarms: VillageAlarms;
   readonly projectiles = new NpcProjectiles(this);
+  readonly paths = new PathQueue();
+  private pathsAt = -Infinity;
   private steppedAt = -Infinity;
+
+  /** Walking civilians also call this, even when no fighter is in combat. */
+  updatePaths(): void {
+    const now = this.ctx?.state.clock;
+    if (now !== undefined && now === this.pathsAt) return;
+    this.pathsAt = now ?? this.pathsAt + 1;
+    this.paths.update();
+  }
   constructor(readonly ctx?: GameContext) { this.alarms = new VillageAlarms(this, ctx); }
   readonly people = new Set<NpcFighter>();
   /** Census includes residents whose model is still loading or outside the draw budget. */
@@ -125,6 +136,7 @@ export class NpcBattles {
     const now = this.ctx?.state.clock;
     if (now !== undefined && now === this.steppedAt) return;
     this.steppedAt = now ?? this.steppedAt + dt;
+    this.updatePaths();
     this.alarms.update();
     this.projectiles.update(dt);
   }
@@ -141,7 +153,7 @@ export class NpcBattles {
     }
   }
 
-  dispose(): void { this.projectiles.shots.clear(); }
+  dispose(): void { this.paths.clear(); this.projectiles.shots.clear(); }
 
   visible(physics: PhysicsWorld, from: Vector3, to: Vector3): boolean {
     this.origin.copy(from).y += 1;
@@ -288,6 +300,7 @@ export class NpcFighter {
     this.hurt = 0.3;
     this.quiet = 0;
     if (this.hp === 0) {
+      this.battles.paths.remove(this);
       this.onDefeated?.(attacker);
       this.down = 18;
       this.target = undefined;
@@ -541,6 +554,7 @@ export class NpcFighter {
     }
   }
   dispose(): void {
+    this.battles.paths.remove(this);
     this.battles.projectiles.remove(this);
     this.battles.alarms.remove(this);
     this.disposed = true;
