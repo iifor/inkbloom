@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { BuiltCity } from '@/game/types';
 import { CityScene } from '@/systems/city/city-scene';
 import { cityGroup } from '@/systems/city/build-city';
+import { cityColliders, packCityColliders } from '@/systems/city/city-colliders';
 import { Homecomings } from '@/world/city/homecoming';
 import { townLayout } from '@/world/city/layout';
 import { createWilderness } from '@/world/wilderness/generator';
@@ -94,5 +95,39 @@ it('can dispose a waiting town without consuming or completing its worker job', 
   scene.build(2);
   scene.dispose();
   expect(takeBuilt).not.toHaveBeenCalled();
+  expect(h.physics.boxCount).toBe(0);
+});
+
+it('decodes packed colliders only in budgeted batches and drops the remainder on unload', () => {
+  const { h, scene, worker } = fixture();
+  const packed = packCityColliders(
+    Array.from({ length: 257 }, (_, i) => ({
+      group: cityGroup(scene.layout.id),
+      min: { x: i, y: 0, z: 0 },
+      max: { x: i + 1, y: 1, z: 1 },
+      yaw: 0,
+      data: {},
+    })),
+  );
+  let reads = 0;
+  const data = new Proxy(packed.data, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  worker.pending = false;
+  worker.built = { tiles: [], boxes: cityColliders({ ...packed, data }) };
+  let clock = 0;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock++);
+  try {
+    scene.build(2);
+    expect(reads).toBe(128);
+    expect(h.physics.boxCount).toBe(128);
+  } finally {
+    now.mockRestore();
+    scene.dispose();
+  }
+  expect(reads).toBe(128);
   expect(h.physics.boxCount).toBe(0);
 });

@@ -7,6 +7,7 @@ import { TUNING } from '@/content/tuning';
 import { savedProgress } from '@/world/state';
 import type { Entrance } from '@/world/wilderness/generator';
 import type { CityJob, CityResult } from './city-worker';
+import { cityColliders } from './city-colliders';
 
 /** Prebuilt cities kept waiting at most (a big one is ~12 MB of geometry). */
 const KEEP_BUILT = 2;
@@ -67,12 +68,12 @@ export class CityRegistry implements CityApi {
     this.worker.addEventListener('message', (event: MessageEvent<CityResult>) => {
       const { cityId, layout, built } = event.data;
       // a layout made on the main thread meanwhile is identical; keep whichever came first
-      if (!this.layouts.has(cityId)) this.layouts.set(cityId, layout);
+      if (layout && !this.layouts.has(cityId)) this.layouts.set(cityId, layout);
       // Keep the request pending until its geometry arrives; repeated prefetches must not
       // enqueue duplicate builds after the worker publishes its early layout.
       if (!built) return;
       this.pending.delete(cityId);
-      this.built.set(cityId, built);
+      this.built.set(cityId, { tiles: built.tiles, boxes: cityColliders(built.boxes) });
       while (this.built.size > KEEP_BUILT) this.built.delete(this.built.keys().next().value!);
     });
     this.worker.addEventListener('error', (e) => {

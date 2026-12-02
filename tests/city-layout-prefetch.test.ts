@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CityRegistry } from '@/systems/city/city-registry';
 import type { CityResult } from '@/systems/city/city-worker';
+import { packCityColliders } from '@/systems/city/city-colliders';
 import type { BuiltCity, GameContext } from '@/game/types';
 import type { CityLayout } from '@/world/city/layout';
 import type { Entrance } from '@/world/wilderness/generator';
@@ -46,11 +47,13 @@ it('lets an arriving player use the layout while geometry is pending, without du
   expect(worker.postMessage).toHaveBeenCalledTimes(1);
   expect(heightAt).not.toHaveBeenCalled();
   const built: BuiltCity = { tiles: [], boxes: [] };
-  worker.result({ cityId: town.cityId, layout: { ...layout }, built });
+  worker.result({ cityId: town.cityId, built: { tiles: built.tiles, boxes: packCityColliders([]) } });
   expect(registry.layout(town)).toBe(layout);
   expect(registry.ready(town.cityId)).toBe(true);
   expect(registry.isPending(town.cityId)).toBe(false);
-  expect(registry.takeBuilt(town.cityId)).toBe(built);
+  const received = registry.takeBuilt(town.cityId)!;
+  expect(received.tiles).toBe(built.tiles);
+  expect([...received.boxes]).toEqual([]);
   expect(registry.takeBuilt(town.cityId)).toBeUndefined();
   registry.dispose();
   expect(worker.terminate).toHaveBeenCalledOnce();
@@ -74,4 +77,27 @@ it('retains a usable layout if the geometry worker fails after publishing it', (
     warn.mockRestore();
     registry.dispose();
   }
+});
+
+it('keeps collision decoding out of the worker message callback and cache lookup', () => {
+  const { registry, worker, town } = setup();
+  worker.result({ cityId: town.cityId, layout: { id: town.cityId } as CityLayout });
+  const packed = packCityColliders([
+    { group: 'city', min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 }, yaw: 0, data: {} },
+  ]);
+  const read = vi.fn(() => packed.data);
+  const boxes = {
+    coordinates: packed.coordinates,
+    groups: packed.groups,
+    get data() {
+      return read();
+    },
+  };
+  worker.result({ cityId: town.cityId, built: { tiles: [], boxes } });
+  expect(registry.ready(town.cityId)).toBe(true);
+  const received = registry.takeBuilt(town.cityId)!;
+  expect(read).not.toHaveBeenCalled();
+  expect([...received.boxes]).toHaveLength(1);
+  expect(read).toHaveBeenCalledOnce();
+  registry.dispose();
 });

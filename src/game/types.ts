@@ -126,18 +126,21 @@ export interface SceneApi {
   enterCity(entrance: Entrance): void;
 }
 
+/** One addBox call to replay into a city's physics world. */
+export interface CityCollider {
+  readonly group: string;
+  readonly min: Vec3Like;
+  readonly max: Vec3Like;
+  readonly data: ColliderData;
+  readonly yaw: number;
+}
+
 /** A city's geometry and colliders, built ahead of time (off the main thread). */
 export interface BuiltCity {
   /** Per district (see buildCity): in full, and with the houses as shells for far off. */
   readonly tiles: readonly { readonly full: GeometryData; readonly far: GeometryData; readonly paving: Float32Array }[];
-  /** addBox calls to replay into the city's physics world. */
-  readonly boxes: readonly {
-    readonly group: string;
-    readonly min: Vec3Like;
-    readonly max: Vec3Like;
-    readonly data: ColliderData;
-    readonly yaw: number;
-  }[];
+  /** Decoded as the scene's budgeted build consumes them, rather than all at reception. */
+  readonly boxes: Iterable<CityCollider>;
 }
 
 export interface CityApi {

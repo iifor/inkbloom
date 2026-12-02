@@ -2,7 +2,8 @@
 // geometry and colliders buildCity makes from it. The main thread asks as soon as a city's
 // town comes near, so by the time the player walks up to it nothing is left to compute.
 // Same code, same seed: the result is identical to building it on the main thread.
-import type { BuiltCity } from '@/game/types';
+import type { BuiltCity, CityCollider } from '@/game/types';
+import { packCityColliders, type PackedCityColliders } from './city-colliders';
 import { type CityLayout, townLayout } from '@/world/city/layout';
 import { type Entrance, type Wilderness, createWilderness } from '@/world/wilderness/generator';
 import { type GeometryBuilder, geometryData } from '@/engine/render/geometry-builder';
@@ -19,12 +20,14 @@ export interface CityJob {
 
 let wilderness: Wilderness | null = null;
 
-export interface CityResult {
-  readonly cityId: string;
-  readonly layout: CityLayout;
-  /** Omitted in the early layout message, while geometry is still being built. */
-  readonly built?: BuiltCity;
-}
+/** Layout is sent once, before geometry, and is not cloned again with the finished city. */
+export type CityResult =
+  | { readonly cityId: string; readonly layout: CityLayout; readonly built?: never }
+  | {
+      readonly cityId: string;
+      readonly layout?: never;
+      readonly built: { readonly tiles: BuiltCity['tiles']; readonly boxes: PackedCityColliders };
+    };
 
 self.addEventListener('message', (event: MessageEvent<CityJob>) => {
   const { town, worldSeed, legacyTowns, terrainVersion } = event.data;
@@ -39,7 +42,7 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
   // Publish the cheap-to-use layout before building all meshes. A player reaching the town
   // meanwhile can start its incremental scene build without regenerating the layout on the UI thread.
   (self as unknown as Worker).postMessage({ cityId, layout } satisfies CityResult);
-  const boxes: BuiltCity['boxes'][number][] = [];
+  const boxes: CityCollider[] = [];
   const transfer: ArrayBuffer[] = [];
   const pack = (g: GeometryBuilder) => {
     const packed = geometryData(g.build());
@@ -54,6 +57,8 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
     transfer.push(paving.buffer);
     return { full: pack(t.full), far: pack(t.far), paving };
   });
-  const result: CityResult = { cityId, layout, built: { tiles, boxes } };
+  const packedBoxes = packCityColliders(boxes);
+  transfer.push(packedBoxes.coordinates.buffer as ArrayBuffer);
+  const result: CityResult = { cityId, built: { tiles, boxes: packedBoxes } };
   (self as unknown as Worker).postMessage(result, transfer);
 });
