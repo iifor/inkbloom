@@ -4,8 +4,8 @@
 // AI: notice the player within `aggro` metres with line of sight. With the player in sight,
 // blots run straight at them and bite, spitters keep their distance and spit, weasels close in,
 // crouch and spring straight through where the player stood. Out of sight,
-// a monster follows an A* path over the scene's NavGrid (re-planned every ~1 s, a few plans
-// per frame at most). A monster dragged too far from its post gives up and paths home.
+// a monster follows an A* path over the scene's NavGrid (re-planned every ~1 s, with long
+// searches shared over several frames). A monster dragged too far from its post gives up and paths home.
 // With no target it strolls between nearby spots, pausing independently between walks.
 // Local collider routes handle walls missed by the scene grid. A monster that runs into a ledge
 // no higher than `combat.monsterJump`, with room on top, jumps up onto it.
@@ -24,7 +24,7 @@ import { avoidPerson, entersPerson } from '@/engine/physics/character-contact';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { Point3 } from '@/game/events';
 import type { GameContext, HitOptions, TargetHit, TargetSource } from '@/game/types';
-import { findPath, type NavGrid, type Waypoint } from '@/world/nav/path';
+import { findPathSteps, type NavGrid, type Waypoint } from '@/world/nav/path';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { npcBattles, Regroup, type NpcFighter, type NpcEnemy } from './npc-combat';
 import { MonsterFigures, type Pose } from './monster-figure';
@@ -37,8 +37,11 @@ const GRAVITY = 22;
 const ACCEL = 18;
 const SPIT_GRAVITY = 6;
 const SPIT_LIFE = 3;
-/** Path plans allowed per frame across the whole group. */
+/** New path searches and local detours allowed per frame across the whole group. */
 const PLANS_PER_FRAME = 3;
+/** A long or unreachable route must yield before it holds up movement and drawing. */
+const PATH_MS = 1.5;
+const PATH_STEPS_PER_FRAME = 12;
 /** Line-of-sight checks are refreshed this often (seconds). */
 const SIGHT_INTERVAL = 0.25;
 
@@ -135,6 +138,13 @@ interface Spit {
   life: number;
 }
 
+interface PathPlan {
+  readonly nav: NavGrid;
+  readonly goal: Waypoint;
+  readonly steps: Generator<void, Waypoint[] | null>;
+  frame: number;
+}
+
 let spitGeometry: THREE.BufferGeometry | null = null;
 function spitGeo(): THREE.BufferGeometry {
   if (!spitGeometry) {
@@ -174,6 +184,8 @@ export class MonsterGroup implements TargetSource {
   private readonly spits: Spit[] = [];
   private readonly release: () => void;
   private plans = 0;
+  private pathFrame = 0;
+  private readonly pathPlans = new Map<Monster, PathPlan>();
   private readonly figures: MonsterFigures;
   private readonly contacts: Set<Monster>;
   private readonly nearby: Monster[] = [];
@@ -375,6 +387,7 @@ export class MonsterGroup implements TargetSource {
   }
 
   private remove(m: Monster): void {
+    this.pathPlans.delete(m);
     m.dead = true;
     this.contacts.delete(m);
     if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
@@ -426,13 +439,29 @@ export class MonsterGroup implements TargetSource {
   private follow(m: Monster, goal: Waypoint): void {
     const p = m.body.pos;
     if (!this.nav) {
+      this.pathPlans.delete(m);
       _dir.set(goal.x - p.x, 0, goal.z - p.z).normalize();
       return;
     }
-    if (m.repathT <= 0 && this.plans < PLANS_PER_FRAME) {
+    let pending = this.pathPlans.get(m);
+    if (
+      pending &&
+      (pending.nav !== this.nav ||
+        Math.hypot(goal.x - pending.goal.x, goal.z - pending.goal.z) > this.nav.cell * 2)
+    ) {
+      this.pathPlans.delete(m);
+      pending = undefined;
+    }
+    if (pending) pending.frame = this.pathFrame;
+    else if (m.repathT <= 0 && this.plans < PLANS_PER_FRAME) {
       this.plans++;
-      m.path = findPath(this.nav, p, goal);
-      m.repathT = 0.7 + Math.random() * 0.5;
+      const target = { x: goal.x, z: goal.z };
+      this.pathPlans.set(m, {
+        nav: this.nav,
+        goal: target,
+        frame: this.pathFrame,
+        steps: findPathSteps(this.nav, { x: p.x, z: p.z }, target),
+      });
     }
     while (m.path && m.path.length && Math.hypot(m.path[0]!.x - p.x, m.path[0]!.z - p.z) < 1.0)
       m.path.shift();
@@ -441,7 +470,28 @@ export class MonsterGroup implements TargetSource {
     if (_dir.lengthSq() > 1e-6) _dir.normalize();
   }
 
+  /** Share the frame budget fairly; keep walking while a replacement route is prepared. */
+  private planPaths(): void {
+    for (const [m, plan] of this.pathPlans)
+      if (m.dead || plan.frame !== this.pathFrame || plan.nav !== this.nav) this.pathPlans.delete(m);
+    const until = performance.now() + PATH_MS;
+    for (
+      let step = 0;
+      step < PATH_STEPS_PER_FRAME && this.pathPlans.size && performance.now() < until;
+      step++
+    ) {
+      const [m, plan] = this.pathPlans.entries().next().value!;
+      this.pathPlans.delete(m);
+      const result = plan.steps.next();
+      if (result.done) {
+        m.path = result.value;
+        m.repathT = 0.7 + Math.random() * 0.5;
+      } else this.pathPlans.set(m, plan);
+    }
+  }
+
   private pauseRoam(m: Monster): void {
+    this.pathPlans.delete(m);
     m.detour = null;
     m.detourRetry = 0;
     m.roamGoal = null;
@@ -603,6 +653,7 @@ export class MonsterGroup implements TargetSource {
     const { player, combat } = this.ctx;
     const playerPos = player.position;
     this.plans = 0;
+    this.pathFrame++;
     for (const m of this.monsters) {
       if (m.dead) {
         m.melt += dt / MELT_TIME;
@@ -643,6 +694,7 @@ export class MonsterGroup implements TargetSource {
         const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? b.pos.distanceTo(playerPos) : Infinity;
         const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange), def.elite);
         if (victim !== m.victim) {
+          this.pathPlans.delete(m);
           m.act = null;
           m.path = null;
           m.repathT = 0;
@@ -888,6 +940,7 @@ export class MonsterGroup implements TargetSource {
       m.yaw += wrapAngle(want - m.yaw) * Math.min(1, dt * 10);
       m.walk += moving * dt * (def.attack.kind === 'spit' ? 2.6 : def.attack.kind === 'lunge' ? 4.6 : 3.4);
     }
+    this.planPaths();
     for (let i = this.monsters.length - 1; i >= 0; i--) {
       const m = this.monsters[i]!;
       if (m.dead && m.melt >= 1) this.monsters.splice(i, 1);
@@ -986,6 +1039,7 @@ export class MonsterGroup implements TargetSource {
   }
 
   dispose(): void {
+    this.pathPlans.clear();
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();
