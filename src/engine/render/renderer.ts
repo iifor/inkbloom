@@ -342,9 +342,14 @@ export class InkRenderer {
     const requested = Math.min(this.pixelRatio, Math.max(1, Math.sqrt(budget / (w * h))));
     const ratio = Math.min(requested, Math.sqrt(this.resumeResolution.pixelBudget / (w * h)));
     this.resumeScale = ratio / requested;
+    // Keep presentation at the quality setting's maximum while the expensive scene
+    // passes adapt below it. Resizing the canvas during play can stall the browser's
+    // drawing buffer even when the GPU queue has room for another frame.
+    const outputBudget = this.pixelBudget / this.startScale ** 2;
+    const outputRatio = Math.min(this.maxPixelRatio, Math.max(1, Math.sqrt(outputBudget / (w * h))));
     this.renderer.getSize(_size);
-    if (_size.x !== w || _size.y !== h || this.renderer.getPixelRatio() !== ratio)
-      this.renderer.setDrawingBufferSize(w, h, ratio);
+    if (_size.x !== w || _size.y !== h || this.renderer.getPixelRatio() !== outputRatio)
+      this.renderer.setDrawingBufferSize(w, h, outputRatio);
     const rw = Math.floor(w * ratio);
     const rh = Math.floor(h * ratio);
     this.rt.setSize(rw, rh);

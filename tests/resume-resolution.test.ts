@@ -128,6 +128,42 @@ it('does not shrink an already small display during recovery', () => {
   expect(ink.resolutionScale).toBe(1);
 });
 
+it('keeps the canvas stable across automatic resolution and recovery while resizing scene passes', () => {
+  const { ink, fields, governor, resume, renderer } = fixture();
+  for (const scale of [0.9, 1, 0.8, 0.5, 1]) {
+    governor.scale = scale;
+    ink['pixelRatio'] = scale;
+    ink.resize();
+    expect(fields.rt.width).toBe(Math.floor(3840 * scale));
+    expect(fields.paintRt.width).toBe(fields.rt.width);
+    expect(fields.brushRt.width).toBe(fields.rt.width);
+    expect(fields.fxaa.uniforms.resolution.value.x).toBe(1 / fields.rt.width);
+  }
+  resume.update(1000, 1000);
+  ink.resize();
+  expect(fields.rt.width).toBe(960);
+  expect(renderer.setDrawingBufferSize).not.toHaveBeenCalled();
+  expect(renderer.getPixelRatio()).toBe(1);
+});
+
+it('still applies display and quality changes to the presentation buffer on high-DPI screens', () => {
+  vi.stubGlobal('window', { devicePixelRatio: 2 });
+  const { ink, fields, renderer } = fixture(1920, 1080);
+  ink.setQuality('high');
+  const outputRatio = renderer.getPixelRatio();
+  expect(outputRatio).toBeGreaterThan(1);
+  expect(outputRatio).toBeLessThanOrEqual(2);
+  fields.governor.scale = 0.5;
+  ink['pixelRatio'] = 1;
+  renderer.setDrawingBufferSize.mockClear();
+  ink.resize();
+  expect(renderer.setDrawingBufferSize).not.toHaveBeenCalled();
+  expect(renderer.getPixelRatio()).toBe(outputRatio);
+  ink.setQuality('low');
+  expect(renderer.setDrawingBufferSize).toHaveBeenCalledExactlyOnceWith(1920, 1080, 1);
+  expect(fields.rt.width).toBe(1920);
+});
+
 it('preserves automatic quality when unrelated settings reapply the same quality', () => {
   vi.stubGlobal('window', { devicePixelRatio: 1 });
   const { ink, fields, governor, renderer } = fixture();
