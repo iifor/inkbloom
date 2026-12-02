@@ -14,6 +14,7 @@ import { travelAltar } from '@/world/city/travel-altar';
 import { TravelVeil } from './travel-veil';
 import { friendLanding } from '@/world/friend-landing';
 import { TUNING } from '@/content/tuning';
+import { cityApproachClearance } from '@/world/city/approach-clearance';
 import type { CityScene } from '../city/city-scene';
 import type { WildScene } from '../wilderness/wild-scene';
 
@@ -49,6 +50,7 @@ export class SceneManager implements SceneApi, System {
   /** The town the player is in. */
   private city: CityScene | null = null;
   private readonly veil = new TravelVeil();
+  private flightApproach: { id: string; x: number; z: number; height: number } | null = null;
   private transfer: {
     id: string;
     near?: () => { pos: THREE.Vector3; name: string } | null;
@@ -108,9 +110,26 @@ export class SceneManager implements SceneApi, System {
       const d = townDistance(e, p.x, p.z);
       if (d > PREFETCH) continue;
       this.ctx.cities.prefetch(e);
-      if (d < SHOW_NOW || (d < SHOW && this.ctx.cities.ready(e.cityId))) this.show(e);
+      if ((d < SHOW_NOW && !this.canAwaitLayout(e)) || (d < SHOW && this.ctx.cities.ready(e.cityId)))
+        this.show(e);
     }
     for (const town of this.towns.values()) if (townDistance(town.entrance, p.x, p.z) > HIDE) this.hide(town);
+  }
+
+  /** High flight can wait for the early layout instead of generating it on both threads.
+   * Walking, low flight and failed/unavailable workers keep the immediate collision fallback. */
+  private canAwaitLayout(e: Entrance): boolean {
+    const { player, cities, wilderness } = this.ctx;
+    if (!player.flying || cities.byId(e.cityId) || !cities.isPending(e.cityId)) return false;
+    const p = player.position;
+    const x = Math.floor((p.x - e.ox) / TUNING.city.cell);
+    const z = Math.floor((p.z - e.oz) / TUNING.city.cell);
+    let check = this.flightApproach;
+    if (!check || check.id !== e.cityId || check.x !== x || check.z !== z) {
+      check = { id: e.cityId, x, z, height: cityApproachClearance(e, wilderness.heightAt, p.x, p.z) };
+      this.flightApproach = check;
+    }
+    return p.y > check.height;
   }
 
   /** Make the town the player stands in the active scene, or the wilderness once they leave. */
