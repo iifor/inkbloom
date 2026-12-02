@@ -40,6 +40,7 @@ it('lets an arriving player use the layout while geometry is pending, without du
   expect(registry.layout(town)).toBe(layout);
   expect(registry.nameOf(town)).toBe('Early town');
   expect(registry.ready(town.cityId)).toBe(false);
+  expect(registry.isPending(town.cityId)).toBe(true);
   expect(registry.takeBuilt(town.cityId)).toBeUndefined();
   for (let frame = 0; frame < 60; frame++) registry.prefetch(town);
   expect(worker.postMessage).toHaveBeenCalledTimes(1);
@@ -48,6 +49,7 @@ it('lets an arriving player use the layout while geometry is pending, without du
   worker.result({ cityId: town.cityId, layout: { ...layout }, built });
   expect(registry.layout(town)).toBe(layout);
   expect(registry.ready(town.cityId)).toBe(true);
+  expect(registry.isPending(town.cityId)).toBe(false);
   expect(registry.takeBuilt(town.cityId)).toBe(built);
   expect(registry.takeBuilt(town.cityId)).toBeUndefined();
   registry.dispose();
@@ -67,6 +69,7 @@ it('retains a usable layout if the geometry worker fails after publishing it', (
     expect(registry.layout(town)).toBe(layout);
     expect(heightAt).not.toHaveBeenCalled();
     expect(registry.ready(town.cityId)).toBe(false);
+    expect(registry.isPending(town.cityId)).toBe(false);
   } finally {
     warn.mockRestore();
     registry.dispose();

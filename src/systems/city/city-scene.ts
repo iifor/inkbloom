@@ -73,6 +73,7 @@ export class CityScene implements GameScene {
   private residents?: Residents;
   /** The rest of putting the town together, a step at a time; null once it stands. */
   private building: Generator<void, void, void> | null;
+  private buildStarted = false;
 
   constructor(
     private readonly ctx: GameContext,
@@ -128,13 +129,21 @@ export class CityScene implements GameScene {
 
   /** Put more of the town together, for about `ms` milliseconds. Returns whether it is done. */
   build(ms: number): boolean {
+    if (!this.building) return true;
+    // A nearby town may be shown before the worker finishes. Reuse that work instead
+    // of generating the same houses on both threads. Immediate entry uses finish().
+    if (!this.buildStarted && this.ctx.cities.isPending(this.layout.id)) return false;
     const until = performance.now() + ms;
-    while (this.building && performance.now() < until) if (this.building.next().done) this.building = null;
+    while (this.building && performance.now() < until) {
+      this.buildStarted = true;
+      if (this.building.next().done) this.building = null;
+    }
     return this.ready;
   }
 
   /** Put the rest of the town together now (the player is about to stand in it). */
   finish(): void {
+    this.buildStarted = true;
     while (this.building) if (this.building.next().done) this.building = null;
   }
 

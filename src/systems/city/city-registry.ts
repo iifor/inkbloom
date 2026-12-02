@@ -51,6 +51,10 @@ export class CityRegistry implements CityApi {
     return this.built.has(id);
   }
 
+  isPending(id: string): boolean {
+    return this.pending.has(id);
+  }
+
   takeBuilt(id: string): BuiltCity | undefined {
     const b = this.built.get(id);
     this.built.delete(id);

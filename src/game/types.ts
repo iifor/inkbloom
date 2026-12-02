@@ -149,6 +149,8 @@ export interface CityApi {
   nameOf(entrance: Entrance): string | null;
   /** Whether the city's prebuilt geometry and colliders are waiting to be taken. */
   ready(id: string): boolean;
+  /** Whether a worker is still preparing this city; normal streaming can wait for it. */
+  isPending(id: string): boolean;
   /** The city's prebuilt geometry and colliders, if ready; each is handed out once. */
   takeBuilt(id: string): BuiltCity | undefined;
   /** Layout by id, if it has been generated this session. */

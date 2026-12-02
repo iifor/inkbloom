@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { lerp, smoothstep } from '@/world/math/noise';
 import { Rng } from '@/world/math/rng';
 
+// Grass and each town's flags use the same seed. Retain one tile's pixels, while
+// giving every caller its own texture and writable array with an independent lifetime.
+let lastTile: { seed: number; data: Uint8Array } | undefined;
+
 /** Bilinearly sample a smooth, periodic lattice. Adjacent wind tiles share their edges. */
 function noiseLayer(cells: number, rng: Rng) {
   const grid = Float32Array.from({ length: cells * cells }, () => rng.next());
@@ -20,19 +24,24 @@ function noiseLayer(cells: number, rng: Rng) {
 /** One 96 m tile. Red is gust strength and green is lateral wind variation. */
 export function makeWindMap(seed: number): THREE.DataTexture {
   const size = 128;
-  const rng = new Rng(seed);
-  const broad = noiseLayer(9, rng),
-    small = noiseLayer(25, rng),
-    crosswind = noiseLayer(17, rng);
-  const data = new Uint8Array(size * size * 2);
-  for (let z = 0; z < size; z++) {
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / size,
-        v = (z + 0.5) / size;
-      const i = 2 * (z * size + x);
-      data[i] = Math.round(255 * lerp(broad(u, v), small(u, v), 0.27));
-      data[i + 1] = Math.round(255 * crosswind(u, v));
+  let data: Uint8Array;
+  if (lastTile?.seed === seed) data = lastTile.data.slice();
+  else {
+    const rng = new Rng(seed);
+    const broad = noiseLayer(9, rng),
+      small = noiseLayer(25, rng),
+      crosswind = noiseLayer(17, rng);
+    data = new Uint8Array(size * size * 2);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x + 0.5) / size,
+          v = (z + 0.5) / size;
+        const i = 2 * (z * size + x);
+        data[i] = Math.round(255 * lerp(broad(u, v), small(u, v), 0.27));
+        data[i + 1] = Math.round(255 * crosswind(u, v));
+      }
     }
+    lastTile = { seed, data: data.slice() };
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

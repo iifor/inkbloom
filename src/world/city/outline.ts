@@ -4,6 +4,8 @@ import { hashAt, unit } from '../math/hash';
 
 const SECTORS = 96;
 const TAU = Math.PI * 2;
+const SHOULDER = 0.26;
+const SHOULDER_SECTORS = Math.ceil((SHOULDER / TAU) * SECTORS);
 interface Outline {
   readonly radii: Float64Array;
   readonly points: readonly Point[];
@@ -30,9 +32,13 @@ export function villageOutline(city: CityLayout): Outline {
   const include = (x: number, z: number) => {
     const a = Math.atan2(z - cz, x - cx),
       d = Math.hypot(x - cx, z - cz) + 6;
-    for (let i = 0; i < SECTORS; i++) {
+    // A corner expands only the nearby angular sectors. Keep the original angle
+    // calculation for those sectors so enclosure geometry stays exactly the same.
+    const sector = (a / TAU) * SECTORS;
+    for (let at = Math.floor(sector) - SHOULDER_SECTORS; at <= Math.ceil(sector) + SHOULDER_SECTORS; at++) {
+      const i = (at + SECTORS) % SECTORS;
       const delta = Math.atan2(Math.sin(a - (i / SECTORS) * TAU), Math.cos(a - (i / SECTORS) * TAU));
-      const shoulder = Math.max(0, 1 - (delta / 0.26) ** 2);
+      const shoulder = Math.max(0, 1 - (delta / SHOULDER) ** 2);
       if (shoulder > 0) radii[i] = Math.max(radii[i]!, d * shoulder);
     }
   };

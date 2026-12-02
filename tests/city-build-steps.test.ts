@@ -92,7 +92,7 @@ it.each([false, true])('disposes a streamed-out city without finishing it (start
     land = createWilderness(4242);
   const town = land.entrancesNear(388, 188, 0).find((e) => e.cityId === 'c2_1')!;
   const layout = townLayout(town, land);
-  Object.assign(h.ctx, { wilderness: land, cities: { takeBuilt: () => undefined } });
+  Object.assign(h.ctx, { wilderness: land, cities: { takeBuilt: () => undefined, isPending: () => false } });
   const scene = new CityScene(h.ctx, town, layout, h.physics, new Homecomings(land, h.ctx.state));
   const finish = vi.spyOn(scene, 'finish').mockImplementation(() => {
     throw Error('unexpected finish');

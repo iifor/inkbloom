@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { Matrix4 } from 'three';
 import { generateCity, placeCity, groundAt, groundSurfaceAt } from '@/world/city/layout';
 import { boundarySpans } from '@/world/city/boundary';
@@ -6,6 +7,28 @@ import { villageOutline, villageGroundEdge } from '@/world/city/outline';
 import { cityNav } from '@/world/nav/grids';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { buildCity } from '@/systems/city/build-city';
+
+it('preserves every radius across angular sectors and the wraparound seam', () => {
+  const city = generateCity('outline-seam', 17, 1);
+  const hash = createHash('sha256');
+  for (let i = 0; i < 384; i++) {
+    const angle = (i / 384) * Math.PI * 2 - Math.PI;
+    for (const epsilon of [-1e-12, 0, 1e-12]) {
+      const layout = {
+        ...city,
+        buildings: city.buildings.map((b, k) => ({
+          ...b,
+          x: city.size / 2 + Math.cos(angle + epsilon) * 40,
+          z: city.size / 2 + Math.sin(angle + epsilon) * 40,
+          angle: angle + k * 0.17,
+        })),
+      };
+      hash.update(Buffer.from(villageOutline(layout).radii.buffer));
+    }
+  }
+  // Captured from the original all-sector calculation: all 110,592 doubles match.
+  expect(hash.digest('hex')).toBe('db6c12ec7ae4b14c48f0cb37e721ace2d69b4db50570911b51d02618fa99ad22');
+});
 
 it.each([1, 2, 3, 5])('gives %i-chunk villages an irregular border with safe road crossings', (chunks) => {
   const city = generateCity('outline', 77, chunks);
