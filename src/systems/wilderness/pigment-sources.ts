@@ -12,7 +12,10 @@ import { buildSource } from './build-source';
 
 interface Shown {
   readonly src: PigmentSource;
-  readonly mesh: THREE.Mesh;
+  mesh?: THREE.Mesh;
+  readonly off: () => void;
+  released: boolean;
+  distance: number;
 }
 
 export class WildSources {
@@ -20,6 +23,10 @@ export class WildSources {
   private readonly foliageMaterial = makeInkMaterial({ side: THREE.DoubleSide });
   private readonly reedMaterial: THREE.ShaderMaterial;
   private checkT = 0;
+  private readonly pending: Shown[] = [];
+  private viewX = Infinity;
+  private viewZ = Infinity;
+  private disposed = false;
 
   constructor(
     private readonly ctx: GameContext,
@@ -32,35 +39,36 @@ export class WildSources {
 
   /** Show a chunk's sources. Returns a function that removes them again. */
   add(sources: readonly PigmentSource[]): () => void {
-    const releases = sources.map((src) => {
-      const kind = PIGMENT_SOURCES[src.kind]!.key;
-      const mesh = new THREE.Mesh(
-        buildSource(src, this.ctx.wilderness.heightAt),
-        kind === 'flowers' || kind === 'berries' ? this.foliageMaterial : this.material,
-      );
-      if (kind === 'reeds') {
-        mesh.material = this.reedMaterial;
-        mesh.layers.set(NO_SHADOW_LAYER);
-      }
-      this.root.add(mesh);
-      this.shown.set(src.id, { src, mesh });
-      const off = this.ctx.interactions.add({
-        requiresHuman: true,
-        scene: 'wild',
-        pos: new THREE.Vector3(src.x, src.y, src.z),
-        radius: 3.5,
-        label: () => this.label(src),
-        activate: () => this.harvest(src),
-      });
-      this.refresh();
-      return () => {
-        off();
-        mesh.geometry.dispose();
-        mesh.removeFromParent();
-        this.shown.delete(src.id);
+    if (this.disposed) return () => {};
+    const entries = sources.map((src): Shown => {
+      const entry: Shown = {
+        src, released: false, distance: Infinity,
+        off: this.ctx.interactions.add({
+          requiresHuman: true,
+          scene: 'wild',
+          pos: new THREE.Vector3(src.x, src.y, src.z),
+          radius: 3.5,
+          label: () => this.label(src),
+          activate: () => this.harvest(src),
+        }),
       };
+      const previous = this.shown.get(src.id);
+      if (previous) this.release(previous);
+      this.shown.set(src.id, entry);
+      return entry;
     });
-    return () => releases.forEach((r) => r());
+    // Discovery must not generate meshes that are harvested or hundreds of metres away.
+    this.checkT = 0;
+    return () => { for (const entry of entries) this.release(entry); };
+  }
+
+  private release(entry: Shown): void {
+    if (entry.released) return;
+    entry.released = true;
+    entry.off();
+    entry.mesh?.geometry.dispose();
+    entry.mesh?.removeFromParent();
+    if (this.shown.get(entry.src.id) === entry) this.shown.delete(entry.src.id);
   }
 
   private label(src: PigmentSource): string {
@@ -89,24 +97,50 @@ export class WildSources {
     this.refresh();
   }
 
-  /** Re-check regrowth about once a second. */
+  /** Re-check regrowth and visibility; prepare at most one nearby source per frame. */
   update(dt: number): void {
+    if (this.disposed) return;
     this.checkT -= dt;
-    if (this.checkT > 0) return;
-    this.checkT = 1;
-    this.refresh();
+    const p = this.ctx.player.position;
+    if (this.checkT <= 0 || Math.hypot(p.x - this.viewX, p.z - this.viewZ) > 16) {
+      this.checkT = 1;
+      this.refresh();
+    }
+    while (this.pending.length) {
+      const entry = this.pending.pop()!, src = entry.src;
+      if (entry.released || entry.mesh || !sourceReady(this.ctx.state, src.id) ||
+          Math.hypot(src.x - p.x, src.z - p.z) >= TUNING.economy.sourceView) continue;
+      const kind = PIGMENT_SOURCES[src.kind]!.key;
+      const material = kind === 'reeds' ? this.reedMaterial
+        : kind === 'flowers' || kind === 'berries' ? this.foliageMaterial : this.material;
+      const mesh = entry.mesh = new THREE.Mesh(buildSource(src, this.ctx.wilderness.heightAt), material);
+      if (kind === 'reeds') mesh.layers.set(NO_SHADOW_LAYER);
+      this.root.add(mesh);
+      return;
+    }
   }
 
   private refresh(): void {
-    // a bush a long way off is a few pixels of thousands of triangles: leave it out
     const p = this.ctx.player.position;
-    for (const { src, mesh } of this.shown.values())
-      mesh.visible =
-        sourceReady(this.ctx.state, src.id) &&
-        Math.hypot(src.x - p.x, src.z - p.z) < TUNING.economy.sourceView;
+    this.viewX = p.x;
+    this.viewZ = p.z;
+    this.pending.length = 0;
+    for (const entry of this.shown.values()) {
+      const { src, mesh } = entry;
+      entry.distance = Math.hypot(src.x - p.x, src.z - p.z);
+      const visible = sourceReady(this.ctx.state, src.id) && entry.distance < TUNING.economy.sourceView;
+      if (mesh) mesh.visible = visible;
+      else if (visible) this.pending.push(entry);
+    }
+    // Nearest first, so approaching a collectible does not wait behind distant scenery.
+    this.pending.sort((a, b) => b.distance - a.distance);
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const entry of this.shown.values()) this.release(entry);
+    this.pending.length = 0;
     this.foliageMaterial.dispose();
     this.reedMaterial.dispose();
   }

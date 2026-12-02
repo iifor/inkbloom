@@ -25,12 +25,29 @@ function pavingOf(l: CityLayout): Uint8Array {
         az = a.z - l.oz,
         bx = b.x - l.ox,
         bz = b.z - l.oz;
-      const len2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
-      const r = Math.hypot(bx - ax, bz - az) / 2 + half;
-      stamp((ax + bx) / 2, (az + bz) / 2, r, (x, z) => {
-        const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / len2));
-        return Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)) < half;
-      });
+      const dx = bx - ax, dz = bz - az;
+      const len2 = dx ** 2 + dz ** 2 || 1;
+      // Sweep along the major axis. Only the narrow band around the segment can
+      // be paved; a diagonal road must not scan its entire bounding rectangle.
+      const alongX = Math.abs(dx) >= Math.abs(dz);
+      const aMajor = alongX ? ax : az, bMajor = alongX ? bx : bz;
+      const aMinor = alongX ? az : ax, bMinor = alongX ? bz : bx;
+      const majorDelta = bMajor - aMajor, minorDelta = bMinor - aMinor;
+      const band = majorDelta ? half * Math.hypot(dx, dz) / Math.abs(majorDelta) : half;
+      const lo = Math.max(0, Math.floor(Math.min(aMajor, bMajor) - half));
+      const hi = Math.min(side - 1, Math.ceil(Math.max(aMajor, bMajor) + half));
+      for (let major = lo; major <= hi; major++) {
+        const centre = aMinor + (majorDelta ? (major + 0.5 - aMajor) * minorDelta / majorDelta : 0);
+        // A spare cell makes the bounds conservative at floating-point seams.
+        const from = Math.max(0, Math.floor(Math.max(Math.min(aMinor, bMinor) - half, centre - band - 1)));
+        const to = Math.min(side - 1, Math.ceil(Math.min(Math.max(aMinor, bMinor) + half, centre + band + 1)));
+        for (let minor = from; minor <= to; minor++) {
+          const ix = alongX ? major : minor, iz = alongX ? minor : major;
+          const x = ix + 0.5, z = iz + 0.5;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+          if (Math.hypot(x - ax - t * dx, z - az - t * dz) < half) grid[iz * side + ix] = 1;
+        }
+      }
     }
   }
   const sq = l.square;
