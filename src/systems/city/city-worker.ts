@@ -22,7 +22,8 @@ let wilderness: Wilderness | null = null;
 export interface CityResult {
   readonly cityId: string;
   readonly layout: CityLayout;
-  readonly built: BuiltCity;
+  /** Omitted in the early layout message, while geometry is still being built. */
+  readonly built?: BuiltCity;
 }
 
 self.addEventListener('message', (event: MessageEvent<CityJob>) => {
@@ -35,6 +36,9 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
     wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion);
   const layout = townLayout(town, wilderness);
   const cityId = layout.id;
+  // Publish the cheap-to-use layout before building all meshes. A player reaching the town
+  // meanwhile can start its incremental scene build without regenerating the layout on the UI thread.
+  (self as unknown as Worker).postMessage({ cityId, layout } satisfies CityResult);
   const boxes: BuiltCity['boxes'][number][] = [];
   const transfer: ArrayBuffer[] = [];
   const pack = (g: GeometryBuilder) => {

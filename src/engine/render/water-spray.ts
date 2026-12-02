@@ -184,6 +184,29 @@ export class WaterSpray {
     this.latest = time;
   }
 
+  async prepare(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): Promise<void> {
+    await r.compileAsync(this.scene, camera);
+  }
+
+  warmUp(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    const instances = this.crests.instanceCount;
+    const slots = this.crestSlots.array.slice();
+    const { start, count } = this.drops.drawRange;
+    try {
+      // Unused slots contain -1, which is not a valid shader uniform-array index.
+      this.crestSlots.array.fill(0);
+      this.crestSlots.needsUpdate = true;
+      this.crests.instanceCount = BURSTS;
+      this.drops.setDrawRange(0, Infinity);
+      r.render(this.scene, camera);
+    } finally {
+      this.crestSlots.array.set(slots);
+      this.crestSlots.needsUpdate = true;
+      this.crests.instanceCount = instances;
+      this.drops.setDrawRange(start, count);
+    }
+  }
+
   setSize(width: number, height: number): void {
     this.uniforms.uRes.value.set(width, height);
   }

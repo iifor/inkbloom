@@ -22,10 +22,11 @@ describe('critters', () => {
     const calm = { windX: 0, windZ: 0 };
     for (let i = 0; i < 60; i++) c.update(1 / 30, 0, 0, flat, { fireflies: 0, butterflies: 0, ...calm });
     expect(points(c).glow.every((g) => g === 0)).toBe(true);
-    expect(points(c).flap.every((f) => f < 0)).toBe(true);
+    expect(c['bflyGeom'].drawRange.count).toBe(0);
+    expect(c['flyGeom'].drawRange.count).toBe(0);
     for (let i = 0; i < 120; i++) c.update(1 / 30, 0, 0, flat, { fireflies: 1, butterflies: 0.5, ...calm });
     expect(points(c).glow.some((g) => g > 0.5)).toBe(true);
-    const out = points(c).flap.filter((f) => f >= 0).length;
+    const out = c['bflyGeom'].drawRange.count;
     expect(out).toBeGreaterThan(5);
     expect(out).toBeLessThan(points(c).flap.length);
   });

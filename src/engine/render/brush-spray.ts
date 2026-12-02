@@ -87,6 +87,21 @@ export class BrushSpray {
     if (this.uniforms.uFrom.value.distanceToSquared(this.uniforms.uTo.value) < 0.0001) this.clear();
   }
 
+  async prepare(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): Promise<void> {
+    await r.compileAsync(this.scene, camera);
+  }
+
+  warmUp(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    const to = this.uniforms.uTo.value.clone();
+    try {
+      // Give the vertex shader a direction even before the first brush stroke.
+      this.uniforms.uTo.value.copy(this.uniforms.uFrom.value).addScalar(1);
+      r.render(this.scene, camera);
+    } finally {
+      this.uniforms.uTo.value.copy(to);
+    }
+  }
+
   clear(): void {
     this.active = false;
     this.uniforms.uTime.value = 0;

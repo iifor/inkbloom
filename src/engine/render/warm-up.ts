@@ -16,6 +16,7 @@ function triangle(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0], 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
   g.setAttribute('aColor', new THREE.Float32BufferAttribute([0, 0, 0], 1));
   g.setAttribute('aSurface', new THREE.Float32BufferAttribute([-1, -1, -1], 1));
   g.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(6), 2));
@@ -64,17 +65,37 @@ export async function warmShaders(
   const cloth = makeInkMaterial({ cloth: true, side: THREE.DoubleSide });
   materials.push(cloth);
   group.add(new THREE.Mesh(geometry, cloth));
-  // Imported villagers and animals use skinning even when spawn has no visible actor.
-  const character = makeInkMaterial({ cloth: true });
-  enableCharacterPaint(character);
-  materials.push(character);
-  group.add(new THREE.Mesh(geometry, character));
-  skinned(character);
+  // Residents use CLOTH, but river crews inherit the wilderness's plain material.
+  // CHARACTER_PAINT without CLOTH is a separate program, even for the same imported rig.
+  for (const cloth of [false, true]) {
+    const character = makeInkMaterial({ cloth });
+    enableCharacterPaint(character);
+    materials.push(character);
+    group.add(new THREE.Mesh(geometry, character));
+    skinned(character);
+  }
   const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   wind.needsUpdate = true;
   const reeds = makeInkMaterial({ wind, reeds: true, side: THREE.DoubleSide });
   materials.push(reeds);
   group.add(new THREE.Mesh(geometry, reeds));
+  // These can first enter view far from the spawn point. Match their actual geometry
+  // and instance-colour variants, not just their material defines.
+  const boat = makeInkMaterial({ boat: true });
+  const weed = makeInkMaterial({ waterweed: true, side: THREE.DoubleSide });
+  const fish = makeInkMaterial({ fishPaint: wind, side: THREE.DoubleSide });
+  materials.push(boat, weed, fish);
+  group.add(new THREE.Mesh(geometry, boat));
+  for (const material of [weed, fish]) {
+    const mesh = new THREE.InstancedMesh(geometry, material, 1);
+    mesh.setMatrixAt(0, new THREE.Matrix4());
+    if (material === fish) mesh.setColorAt(0, new THREE.Color(0, 0, 0));
+    group.add(mesh);
+  }
+  // Wilderness spider webs use the line program rather than the ink mesh program.
+  const web = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
+  materials.push(web);
+  group.add(new THREE.LineSegments(geometry, web));
   for (const side of [THREE.FrontSide, THREE.DoubleSide]) {
     const material = makeInkMaterial({ side, state });
     materials.push(material);

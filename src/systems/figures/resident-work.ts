@@ -1,22 +1,38 @@
 import * as THREE from 'three';
 import type { ActivitySite } from '@/world/city/resident-routine';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
+import { color, type ColorKey } from '@/content/palette';
+import { makeInkMaterial } from '@/engine/render/ink-material';
 
-const shaft = new THREE.CylinderGeometry(1, 1, 1, 7);
-const blade = new THREE.BoxGeometry(1, 1, 1);
-const float = new THREE.SphereGeometry(1, 8, 6);
-const wood = new THREE.MeshStandardMaterial({ color: 0x81522e });
-const iron = new THREE.MeshStandardMaterial({ color: 0x596268 });
-const cork = new THREE.MeshStandardMaterial({ color: 0xb65038 });
-const thread = new THREE.MeshBasicMaterial({ color: 0xbec7bf });
+function painted(shape: THREE.BufferGeometry, pigment: ColorKey): THREE.BufferGeometry {
+  const count = shape.getAttribute('position').count;
+  shape.setAttribute(
+    'aColor',
+    new THREE.Float32BufferAttribute(new Float32Array(count).fill(color(pigment)), 1),
+  );
+  shape.setAttribute(
+    'aSurface',
+    new THREE.Float32BufferAttribute(new Float32Array(count).fill(-2), 1),
+  );
+  shape.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  return shape;
+}
+
+// Work props go through the same G-buffer as the village. Standard/basic RGB materials
+// both encode the wrong channels here and introduce new programs on the first working NPC.
+const material = makeInkMaterial();
+const shaft = painted(new THREE.CylinderGeometry(1, 1, 1, 7), 'brown');
+const blade = painted(new THREE.BoxGeometry(1, 1, 1), 'charcoal');
+const float = painted(new THREE.SphereGeometry(1, 8, 6), 'clayTile');
+const thread = painted(new THREE.CylinderGeometry(1, 1, 1, 7), 'cream');
 const up = new THREE.Vector3(0, 1, 0);
 
 export class ResidentWork {
   readonly root = new THREE.Group();
-  private handle = new THREE.Mesh(shaft, wood);
-  private head = new THREE.Mesh(blade, iron);
-  private line = new THREE.Mesh(shaft, thread);
-  private bobber = new THREE.Mesh(float, cork);
+  private handle = new THREE.Mesh(shaft, material);
+  private head = new THREE.Mesh(blade, material);
+  private line = new THREE.Mesh(thread, material);
+  private bobber = new THREE.Mesh(float, material);
   private grip = new THREE.Vector3();
   private tip = new THREE.Vector3();
   private delta = new THREE.Vector3();

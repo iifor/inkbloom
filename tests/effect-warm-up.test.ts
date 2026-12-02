@@ -11,28 +11,41 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
   const camera = new THREE.PerspectiveCamera();
   scene.add(camera);
   const variants = new Set<string>();
+  const wilderness = new Set<string>();
   const renderer = {
     scene,
     camera,
     async prepareShaders() {
       await Promise.resolve();
       scene.traverse((object) => {
+        if (object instanceof THREE.LineSegments) wilderness.add('web');
         if (!(object instanceof THREE.Mesh)) return;
+        const defines = (object.material as THREE.ShaderMaterial).defines;
+        if ('BOAT' in defines) wilderness.add('boat');
+        if (object instanceof THREE.InstancedMesh) {
+          if ('WATERWEED' in defines && !object.instanceColor) wilderness.add('weed');
+          if ('FISH' in defines && object.instanceColor && object.geometry.hasAttribute('uv'))
+            wilderness.add('fish');
+        }
         const paint = (object.material as THREE.ShaderMaterial).defines.CHARACTER_PAINT !== undefined;
         const joints =
           object instanceof THREE.SkinnedMesh
             ? object.geometry.getAttribute('skinIndex').array.constructor.name
             : 'rigid';
-        variants.add(`${paint ? 'character' : 'plain'}:${joints}`);
+        const cloth = (object.material as THREE.ShaderMaterial).defines.CLOTH !== undefined;
+        variants.add(`${paint ? 'character' : 'plain'}:${cloth ? 'cloth' : 'bare'}:${joints}`);
       });
     },
   };
   const preparation = warmShaders(renderer as unknown as InkRenderer, vi.fn(), async () => {});
   expect(camera.children.length).toBeGreaterThan(0);
   await preparation;
+  expect([...wilderness].sort()).toEqual(['boat', 'fish', 'web', 'weed']);
   for (const kind of ['character', 'plain'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
-      expect(variants.has(`${kind}:${joints}`)).toBe(true);
+      expect(variants.has(`${kind}:bare:${joints}`)).toBe(true);
+  for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
+    expect(variants.has(`character:cloth:${joints}`)).toBe(true);
   expect(scene.children).toEqual([camera]);
   expect(camera.children).toHaveLength(0);
 });

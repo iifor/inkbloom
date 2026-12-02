@@ -254,6 +254,29 @@ export class Critters {
     upload(this.bflyGeom, butterflies, 'aFlap');
   }
 
+  async prepare(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): Promise<void> {
+    await r.compileAsync(this.scene, camera);
+  }
+
+  /** Sleeping populations still need their first GPU draw behind the loading screen. */
+  warmUp(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    const points = [this.flyPoints, this.bflyPoints];
+    const saved = points.map((p) => ({ visible: p.visible, ...p.geometry.drawRange }));
+    try {
+      for (const p of points) {
+        p.visible = true;
+        p.geometry.setDrawRange(0, Infinity);
+      }
+      r.render(this.scene, camera);
+    } finally {
+      points.forEach((p, i) => {
+        const old = saved[i]!;
+        p.visible = old.visible;
+        p.geometry.setDrawRange(old.start, old.count);
+      });
+    }
+  }
+
   setSize(width: number, height: number): void {
     (this.uniforms.uRes!.value as THREE.Vector2).set(width, height);
   }

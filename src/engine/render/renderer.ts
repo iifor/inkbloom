@@ -519,6 +519,10 @@ export class InkRenderer {
   /** Conditional effects may first appear long after the initial scene has loaded. */
   warmEffects(): void {
     this.precipitation.warmUp(this.renderer, this.camera);
+    this.critters.warmUp(this.renderer, this.camera);
+    this.birds.warmUp(this.renderer, this.camera);
+    this.spray.warmUp(this.renderer, this.camera);
+    this.brushSpray.warmUp(this.renderer, this.camera);
     this.steam.warmUp(this.renderer, this.camera);
     this.smoke.warmUp(this.renderer, this.camera);
     this.wakes.warmUp(this.renderer);
@@ -567,6 +571,10 @@ export class InkRenderer {
       async () => {
         r.setRenderTarget(this.brushRt);
         await this.precipitation.prepare(r, this.camera);
+        await this.critters.prepare(r, this.camera);
+        await this.birds.prepare(r, this.camera);
+        await this.spray.prepare(r, this.camera);
+        await this.brushSpray.prepare(r, this.camera);
         await this.steam.prepare(r, this.camera);
         await this.smoke.prepare(r, this.camera);
       },

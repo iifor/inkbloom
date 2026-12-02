@@ -62,9 +62,12 @@ export class CityRegistry implements CityApi {
     this.worker = new Worker(new URL('./city-worker.ts', import.meta.url), { type: 'module' });
     this.worker.addEventListener('message', (event: MessageEvent<CityResult>) => {
       const { cityId, layout, built } = event.data;
-      this.pending.delete(cityId);
       // a layout made on the main thread meanwhile is identical; keep whichever came first
       if (!this.layouts.has(cityId)) this.layouts.set(cityId, layout);
+      // Keep the request pending until its geometry arrives; repeated prefetches must not
+      // enqueue duplicate builds after the worker publishes its early layout.
+      if (!built) return;
+      this.pending.delete(cityId);
       this.built.set(cityId, built);
       while (this.built.size > KEEP_BUILT) this.built.delete(this.built.keys().next().value!);
     });
