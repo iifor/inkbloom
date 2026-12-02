@@ -112,11 +112,11 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
   };
   const open = new Heap();
-  const gScore = new Map<number, number>();
-  const came = new Map<number, number>();
-  const settled = new Set<number>();
+  // Keep search state together: each neighbour needs one lookup instead of separate
+  // score, parent and settled tables. State stays local to this suspended search.
+  const nodes = new Map<number, { cost: number; parent: number; settled: boolean }>();
   const start = key(sx, sz);
-  gScore.set(start, 0);
+  nodes.set(start, { cost: 0, parent: start, settled: false });
   open.push(start, h(sx, sz));
   let best = start;
   let bestH = h(sx, sz);
@@ -126,8 +126,9 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     const k = open.pop();
     // Octile distance is consistent with our edge costs. The first expansion is final;
     // improved entries can leave older copies in the heap, but must not expand again.
-    if (settled.has(k)) continue;
-    settled.add(k);
+    const node = nodes.get(k)!;
+    if (node.settled) continue;
+    node.settled = true;
     const ix = Math.floor(k / 65536) - OFFSET;
     const iz = (k % 65536) - OFFSET;
     expanded++;
@@ -140,7 +141,7 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
       reached = k;
       break;
     }
-    const gk = gScore.get(k)!;
+    const gk = node.cost;
     for (const [dx, dz, cost] of DIRS) {
       const nx = ix + dx;
       const nz = iz + dz;
@@ -149,9 +150,12 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
       if (dx !== 0 && dz !== 0 && (!step(g, ix, iz, ix + dx, iz) || !step(g, ix, iz, ix, iz + dz))) continue;
       const nk = key(nx, nz);
       const ng = gk + cost;
-      if (ng >= (gScore.get(nk) ?? Infinity)) continue;
-      gScore.set(nk, ng);
-      came.set(nk, k);
+      const next = nodes.get(nk);
+      if (ng >= (next?.cost ?? Infinity)) continue;
+      if (next) {
+        next.cost = ng;
+        next.parent = k;
+      } else nodes.set(nk, { cost: ng, parent: k, settled: false });
       open.push(nk, ng + h(nx, nz));
     }
     if (expanded % 64 === 0) yield;
@@ -162,7 +166,7 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     reached = best;
   }
   const cells: [number, number][] = [];
-  for (let k = reached; k !== start; k = came.get(k)!)
+  for (let k = reached; k !== start; k = nodes.get(k)!.parent)
     cells.push([Math.floor(k / 65536) - OFFSET, (k % 65536) - OFFSET]);
   cells.reverse();
   const pts = (yield* smooth(g, [sx, sz], cells)).map(([ix, iz]) => ({
