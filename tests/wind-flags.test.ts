@@ -52,8 +52,17 @@ it('hangs down in still air and does not keep fluttering as time passes', () => 
   expect(f.tip().y).toBeLessThan(-spec.width * 0.8);
   expect(Math.hypot(f.tip().x, f.tip().z)).toBeLessThan(spec.width * 0.3);
   const before = f.positions();
+  const position = f.flag.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const normal = f.flag.mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
+  const versions = [position.version, normal.version];
   f.step(3);
   expect(f.positions()).toEqual(before);
+  expect([position.version, normal.version]).toEqual(versions);
+  shared.uWind.value.set(3, 1);
+  f.step(1 / 60);
+  expect(position.version).toBeGreaterThan(versions[0]!);
+  expect(normal.version).toBeGreaterThan(versions[1]!);
+  expect(f.positions()).not.toEqual(before);
   f.dispose();
 });
 
@@ -79,8 +88,10 @@ it('lifts and flutters downwind while the hoist stays fixed, then settles when w
   f.step(8);
   expect(f.tip().y).toBeLessThan(-spec.width * 0.8);
   const calm = f.positions();
+  const version = (f.flag.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).version;
   f.step(1);
   expect(Math.max(...f.positions().map((v, i) => Math.abs(v - calm[i]!)))).toBeLessThan(0.00001);
+  expect((f.flag.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).version).toBe(version);
   f.dispose();
 });
 

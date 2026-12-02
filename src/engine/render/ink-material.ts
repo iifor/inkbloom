@@ -270,28 +270,32 @@ void main() {
       root = (modelMatrix * instanceMatrix[3]).xz;
       height *= instanceMatrix[1].y;
     #endif
-    // Every vertex on a plant feels the same travelling gust at its root.
-    vec2 air = texture2D(uWindMap, (root - uWindDrift) / 96.0).rg;
-    float gust = smoothstep(0.22, 0.80, air.r);
-    float side = 2.0 * air.g - 1.0;
-    #ifdef USE_INSTANCING_COLOR
-      seed = instanceColor.b;
-    #endif
-    float phase = seed;
-    float flex = height;
-    #ifdef BLADES
-      phase += aBladePhase;
-      flex *= uv.y * (0.84 + 0.30 * seed);
-    #elif defined(REEDS)
-      flex *= 0.53 * smoothstep(0.0, 1.6, height);
-    #endif
-    float flutter = sin(uTime * (2.4 + 0.9 * seed) + 6.2832 * phase + side);
-    float speed = length(uWind);
-    vec2 along = uWind / (4.0 + speed);
-    vec2 across = vec2(-along.y, along.x);
-    world.xz += flex * (along * (0.06 + 0.39 * gust + 0.095 * flutter)
-                      + across * (0.25 * side + 0.075 * flutter));
-    vGust = gust * speed / (3.0 + speed);
+    vGust = 0.0;
+    // Uniform branch: still air skips the wind texture fetch and flutter maths for every plant.
+    if (dot(uWind, uWind) > 0.0) {
+      // Every vertex on a plant feels the same travelling gust at its root.
+      vec2 air = texture2D(uWindMap, (root - uWindDrift) / 96.0).rg;
+      float gust = smoothstep(0.22, 0.80, air.r);
+      float side = 2.0 * air.g - 1.0;
+      #ifdef USE_INSTANCING_COLOR
+        seed = instanceColor.b;
+      #endif
+      float phase = seed;
+      float flex = height;
+      #ifdef BLADES
+        phase += aBladePhase;
+        flex *= uv.y * (0.84 + 0.30 * seed);
+      #elif defined(REEDS)
+        flex *= 0.53 * smoothstep(0.0, 1.6, height);
+      #endif
+      float flutter = sin(uTime * (2.4 + 0.9 * seed) + 6.2832 * phase + side);
+      float speed = length(uWind);
+      vec2 along = uWind / (4.0 + speed);
+      vec2 across = vec2(-along.y, along.x);
+      world.xz += flex * (along * (0.06 + 0.39 * gust + 0.095 * flutter)
+                        + across * (0.25 * side + 0.075 * flutter));
+      vGust = gust * speed / (3.0 + speed);
+    }
     #ifdef REEDS
       vTip = smoothstep(0.0, 1.2, height);
     #elif defined(PLANTS)
@@ -304,15 +308,28 @@ void main() {
     vGust = 0.0;
   #endif
   #if defined(FIELD) && defined(USE_INSTANCING)
-    // Compress the small capsule under a resting body, including the feet and supporting
-    // hands. Roots stay planted; blades recover gradually with the standing-up blend.
     vec3 plantRoot = (modelMatrix * instanceMatrix[3]).xyz;
-    vec2 fromBody = plantRoot.xz - uRestArea.xz;
-    float alongBody = clamp(dot(fromBody, uRestDirection), -0.85, 0.75);
-    float bodyDistance = length(fromBody - uRestDirection * alongBody);
-    float press = uRestArea.w * (1.0 - smoothstep(0.40, 0.72, bodyDistance));
-    press *= 1.0 - smoothstep(0.35, 0.65, abs(plantRoot.y - uRestArea.y));
-    world.y = mix(world.y, plantRoot.y + (world.y - plantRoot.y) * 0.025, press);
+    vec2 fromFeet = plantRoot.xz - uField.xz;
+    float feetDistanceSq = dot(fromFeet, fromFeet);
+    // Walking contact is independent of wind. Only nearby, grounded plants need bending;
+    // the distance falloff releases them smoothly as the player leaves, keeping roots fixed.
+    if (feetDistanceSq < 1.21 && abs(plantRoot.y - uField.y) < 0.65) {
+      float feetDistance = sqrt(feetDistanceSq);
+      float touch = (1.0 - smoothstep(0.25, 1.1, feetDistance))
+                  * (1.0 - smoothstep(0.25, 0.65, abs(plantRoot.y - uField.y)));
+      float stemHeight = max(world.y - plantRoot.y, 0.0);
+      world.xz += fromFeet / max(feetDistance, 0.15) * stemHeight * touch * 0.55;
+      world.y -= stemHeight * touch * 0.3;
+    }
+    if (uRestArea.w > 0.0) {
+      // Resting-body compression also sleeps until there is an actual resting body.
+      vec2 fromBody = plantRoot.xz - uRestArea.xz;
+      float alongBody = clamp(dot(fromBody, uRestDirection), -0.85, 0.75);
+      float bodyDistance = length(fromBody - uRestDirection * alongBody);
+      float press = uRestArea.w * (1.0 - smoothstep(0.40, 0.72, bodyDistance));
+      press *= 1.0 - smoothstep(0.35, 0.65, abs(plantRoot.y - uRestArea.y));
+      world.y = mix(world.y, plantRoot.y + (world.y - plantRoot.y) * 0.025, press);
+    }
   #endif
   #ifdef CHARACTER_PAINT
     vInkHeight = world.y;

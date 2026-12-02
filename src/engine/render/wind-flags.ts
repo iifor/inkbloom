@@ -57,21 +57,27 @@ export class FlagCloth {
   }
 
   update(dt: number, windMap: THREE.DataTexture): void {
-    this.mesh.getWorldPosition(this.location);
-    sampleWindMap(
-      windMap,
-      this.location.x - shared.uWindDrift.value.x,
-      this.location.z - shared.uWindDrift.value.y,
-      this.air,
-    );
     const wind = shared.uWind.value;
     const speed = wind.length();
-    const gust = THREE.MathUtils.smoothstep(this.air.x, 0.22, 0.8);
-    const target = speed * (0.65 + 0.5 * gust);
+    // A settled, hanging flag has no changing vertices or normals to upload.
+    if (speed === 0 && this.settled && this.strength === 0) return;
+    let target = 0;
+    if (speed > 0) {
+      this.mesh.getWorldPosition(this.location);
+      sampleWindMap(
+        windMap,
+        this.location.x - shared.uWindDrift.value.x,
+        this.location.z - shared.uWindDrift.value.y,
+        this.air,
+      );
+      const gust = THREE.MathUtils.smoothstep(this.air.x, 0.22, 0.8);
+      target = speed * (0.65 + 0.5 * gust);
+    }
     // Keep the last direction in still air; blend direction across +/- PI by the shortest arc.
     const angle = speed > 0.02 ? Math.atan2(wind.y, wind.x) + (this.air.y - 0.5) * 0.28 : this.angle;
     const follow = this.settled ? 1 - Math.exp(-dt * 3) : 1;
     this.strength += (target - this.strength) * follow;
+    if (speed === 0 && this.strength < 0.0001) this.strength = 0;
     this.angle += Math.atan2(Math.sin(angle - this.angle), Math.cos(angle - this.angle)) * follow;
     this.settled = true;
     this.pose(shared.uTime.value);
@@ -87,8 +93,10 @@ export class FlagCloth {
       for (let col = 0; col <= this.columns; col++) {
         const u = col / this.columns;
         const wave =
-          Math.sin(u * 10 - time * 4.2 + phase + v * 1.8) +
-          0.3 * Math.sin(u * 19 - time * 6.3 + phase - v * 2.5);
+          lift === 0
+            ? 0
+            : Math.sin(u * 10 - time * 4.2 + phase + v * 1.8) +
+              0.3 * Math.sin(u * 19 - time * 6.3 + phase - v * 2.5);
         const fold = Math.sin(v * Math.PI * 4 + u * 2 + phase) * width * 0.045 * u;
         const along = width * u * (0.24 + 0.76 * lift);
         const cross = fold * (1 - lift) + width * 0.095 * u ** 1.4 * wave * lift;

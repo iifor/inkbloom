@@ -101,6 +101,23 @@ interface Home {
   y: number;
   /** 0..1, fixed: its phase, and the share of the swarm it belongs to (low ones come out first). */
   seed: number;
+  placed?: boolean;
+}
+
+function visibleCount(level: number, capacity: number): number {
+  return level <= 0.01 ? 0 : Math.max(0, Math.min(capacity, Math.ceil(level * capacity - 0.5)));
+}
+
+function upload(geometry: THREE.BufferGeometry, active: number, value: string): void {
+  if (!active) return;
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const attribute = geometry.getAttribute(value) as THREE.BufferAttribute;
+  position.clearUpdateRanges();
+  position.addUpdateRange(0, active * 3);
+  position.needsUpdate = true;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, active);
+  attribute.needsUpdate = true;
 }
 
 export class Critters {
@@ -118,7 +135,8 @@ export class Critters {
   private readonly bflyMat: THREE.ShaderMaterial;
   private levels: CritterLevels = { fireflies: 0, butterflies: 0, windX: 0, windZ: 0 };
   private time = 0;
-  private placed = false;
+  private readonly flyPoints: THREE.Points;
+  private readonly bflyPoints: THREE.Points;
 
   constructor(depth: THREE.Texture) {
     this.uniforms = {
@@ -153,12 +171,11 @@ export class Critters {
       });
     this.flyMat = material(fireflyVert, fireflyFrag, true);
     this.bflyMat = material(butterflyVert, butterflyFrag, false);
-    for (const [geom, mat] of [
-      [this.flyGeom, this.flyMat],
-      [this.bflyGeom, this.bflyMat],
-    ] as const) {
-      const pts = new THREE.Points(geom, mat);
+    this.flyPoints = new THREE.Points(this.flyGeom, this.flyMat);
+    this.bflyPoints = new THREE.Points(this.bflyGeom, this.bflyMat);
+    for (const pts of [this.flyPoints, this.bflyPoints]) {
       pts.frustumCulled = false;
+      pts.visible = false;
       this.scene.add(pts);
     }
     for (let i = 0; i < FIREFLIES; i++) this.flies.push({ x: 0, z: 0, y: 0, seed: (i + 0.5) / FIREFLIES });
@@ -180,6 +197,7 @@ export class Critters {
     h.x = x + Math.cos(a) * d;
     h.z = z + Math.sin(a) * d;
     h.y = ground(h.x, h.z);
+    h.placed = true;
   }
 
   /**
@@ -196,44 +214,44 @@ export class Critters {
     this.levels = levels;
     this.time += dt;
     const t = this.time;
-    if (!this.placed) {
-      for (const h of [...this.flies, ...this.butterflies])
-        this.rehome(h, x, z, ground, Math.random() * Math.PI * 2);
-      this.placed = true;
+    // Seeds are ordered: only the visible prefix needs a home, animation or GPU upload.
+    const flies = visibleCount(levels.fireflies, FIREFLIES);
+    const butterflies = visibleCount(levels.butterflies, BUTTERFLIES);
+    this.flyPoints.visible = flies > 0;
+    this.bflyPoints.visible = butterflies > 0;
+    this.flyGeom.setDrawRange(0, flies);
+    this.bflyGeom.setDrawRange(0, butterflies);
+    for (let i = 0; i < flies; i++) {
+      const h = this.flies[i]!;
+      if (!h.placed) this.rehome(h, x, z, ground, Math.random() * Math.PI * 2);
+      else if (Math.hypot(h.x - x, h.z - z) > LEAVE)
+        this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
+      const p = h.seed * 97;
+      // a slow loop round its home, hovering knee to head high
+      this.flyPos[i * 3] = h.x + Math.sin(t * 0.37 + p) * 1.6 + Math.sin(t * 0.9 + p * 2.1) * 0.4;
+      this.flyPos[i * 3 + 1] = h.y + 0.5 + 1.4 * ((p * 0.37) % 1) + Math.sin(t * 0.6 + p) * 0.35;
+      this.flyPos[i * 3 + 2] = h.z + Math.cos(t * 0.29 + p * 1.3) * 1.6;
+      // each blinks on its own slow beat: a soft rise, a glow, a fade, then dark a while
+      const beat = (t / (2.2 + 1.8 * ((p * 0.71) % 1)) + p) % 1;
+      const blink = beat < 0.5 ? Math.sin((beat / 0.5) * Math.PI) : 0;
+      this.flyGlow[i] = blink * blink;
     }
-    if (levels.fireflies > 0.01)
-      for (let i = 0; i < FIREFLIES; i++) {
-        const h = this.flies[i]!;
-        if (Math.hypot(h.x - x, h.z - z) > LEAVE) this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
-        const p = h.seed * 97;
-        // a slow loop round its home, hovering knee to head high
-        this.flyPos[i * 3] = h.x + Math.sin(t * 0.37 + p) * 1.6 + Math.sin(t * 0.9 + p * 2.1) * 0.4;
-        this.flyPos[i * 3 + 1] = h.y + 0.5 + 1.4 * ((p * 0.37) % 1) + Math.sin(t * 0.6 + p) * 0.35;
-        this.flyPos[i * 3 + 2] = h.z + Math.cos(t * 0.29 + p * 1.3) * 1.6;
-        // each blinks on its own slow beat: a soft rise, a glow, a fade, then dark a while
-        const beat = (t / (2.2 + 1.8 * ((p * 0.71) % 1)) + p) % 1;
-        const blink = beat < 0.5 ? Math.sin((beat / 0.5) * Math.PI) : 0;
-        this.flyGlow[i] = h.seed < levels.fireflies ? blink * blink : 0;
-      }
-    else this.flyGlow.fill(0);
-    if (levels.butterflies > 0.01)
-      for (let i = 0; i < BUTTERFLIES; i++) {
-        const h = this.butterflies[i]!;
-        if (Math.hypot(h.x - x, h.z - z) > LEAVE) this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
-        // a wandering flutter, nudged downwind
-        h.x += levels.windX * 0.04 * dt;
-        h.z += levels.windZ * 0.04 * dt;
-        const p = h.seed * 61;
-        this.bflyPos[i * 3] = h.x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5;
-        this.bflyPos[i * 3 + 1] = h.y + 0.8 + Math.abs(Math.sin(t * 1.1 + p)) * 0.9;
-        this.bflyPos[i * 3 + 2] = h.z + Math.cos(t * 0.43 + p * 1.7) * 3;
-        this.bflyFlap[i] = h.seed < levels.butterflies ? 0.2 + 0.8 * Math.abs(Math.sin(t * 13 + p)) : -1;
-      }
-    else this.bflyFlap.fill(-1);
-    this.flyGeom.attributes.position!.needsUpdate = true;
-    (this.flyGeom.attributes.aGlow as THREE.BufferAttribute).needsUpdate = true;
-    this.bflyGeom.attributes.position!.needsUpdate = true;
-    (this.bflyGeom.attributes.aFlap as THREE.BufferAttribute).needsUpdate = true;
+    for (let i = 0; i < butterflies; i++) {
+      const h = this.butterflies[i]!;
+      if (!h.placed) this.rehome(h, x, z, ground, Math.random() * Math.PI * 2);
+      else if (Math.hypot(h.x - x, h.z - z) > LEAVE)
+        this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
+      // a wandering flutter, nudged downwind
+      h.x += levels.windX * 0.04 * dt;
+      h.z += levels.windZ * 0.04 * dt;
+      const p = h.seed * 61;
+      this.bflyPos[i * 3] = h.x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5;
+      this.bflyPos[i * 3 + 1] = h.y + 0.8 + Math.abs(Math.sin(t * 1.1 + p)) * 0.9;
+      this.bflyPos[i * 3 + 2] = h.z + Math.cos(t * 0.43 + p * 1.7) * 3;
+      this.bflyFlap[i] = 0.2 + 0.8 * Math.abs(Math.sin(t * 13 + p));
+    }
+    upload(this.flyGeom, flies, 'aGlow');
+    upload(this.bflyGeom, butterflies, 'aFlap');
   }
 
   setSize(width: number, height: number): void {

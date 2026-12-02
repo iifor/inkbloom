@@ -78,7 +78,6 @@ export class Birds {
   private readonly places: { lag: number; side: number; up: number; beat: number }[] = [];
   private level = 0;
   private time = 0;
-  private placed = false;
 
   constructor(depth: THREE.Texture) {
     this.uniforms = {
@@ -143,14 +142,16 @@ export class Birds {
   update(dt: number, x: number, z: number, ground: (x: number, z: number) => number, level: number): void {
     this.level = level;
     this.time += dt;
-    if (!this.placed) {
-      for (const f of this.flocks) this.rehome(f, x, z, ground, Math.random() * Math.PI * 2);
-      for (const f of this.flocks) f.age = 10;
-      this.placed = true;
-    }
-    if (level <= 0.01) return;
+    const active = level <= 0.01 ? 0 : Math.min(FLOCKS, Math.ceil(level * FLOCKS));
+    this.geometry.setDrawRange(0, active * PER_FLOCK);
+    if (!active) return;
     const t = this.time;
-    this.flocks.forEach((f, n) => {
+    for (let n = 0; n < active; n++) {
+      const f = this.flocks[n]!;
+      if (f.radius === 0) {
+        this.rehome(f, x, z, ground, Math.random() * Math.PI * 2);
+        f.age = 10;
+      }
       if (Math.hypot(f.x - x, f.z - z) > LEAVE) this.rehome(f, x, z, ground, Math.atan2(z - f.z, x - f.x));
       f.age += dt;
       // the circle itself drifts a little, so the flock wanders over the land
@@ -175,10 +176,13 @@ export class Birds {
         this.flap[i] = cycle < 0.45 ? Math.sin(t * 11 + p.beat * 20) : 0.15;
         this.alpha[i] = fade * out;
       }
-    });
-    this.geometry.attributes.position!.needsUpdate = true;
-    (this.geometry.attributes.aFlap as THREE.BufferAttribute).needsUpdate = true;
-    (this.geometry.attributes.aAlpha as THREE.BufferAttribute).needsUpdate = true;
+    }
+    for (const name of ['position', 'aFlap', 'aAlpha']) {
+      const attribute = this.geometry.getAttribute(name) as THREE.BufferAttribute;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, active * PER_FLOCK * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   }
 
   setSize(width: number, height: number): void {

@@ -118,13 +118,17 @@ export class Steam {
   set(springs: readonly SteamSource[], strength: number, windX: number, windZ: number): void {
     const slots = this.uniforms.uSprings!.value as THREE.Vector4[];
     const opacity = this.uniforms.uOpacity!.value as Float32Array;
+    let activeEnd = 0;
     slots.forEach((v, i) => {
       const s = springs[i];
       if (s) v.set(s.x, s.y, s.z, s.r);
       else v.set(0, 0, 0, 0);
       opacity[i] = s && s.r > 0.01 ? (s.opacity ?? 1) : 0;
+      if (opacity[i]! > 0) activeEnd = i + 1;
     });
-    this.any = springs.length > 0;
+    this.any = activeEnd > 0;
+    const puffs = this.geometry.getAttribute('position').count / slots.length;
+    this.geometry.setDrawRange(0, activeEnd * puffs);
     this.strength = strength;
     (this.uniforms.uWind!.value as THREE.Vector2).set(windX, windZ);
   }
@@ -140,7 +144,14 @@ export class Steam {
   }
 
   warmUp(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
-    r.render(this.scene, camera);
+    // Pre-upload the whole pool even if the current weather has put every source to sleep.
+    const count = this.geometry.drawRange.count;
+    this.geometry.setDrawRange(0, Infinity);
+    try {
+      r.render(this.scene, camera);
+    } finally {
+      this.geometry.setDrawRange(0, count);
+    }
   }
 
   render(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, time: number, night: number): void {
