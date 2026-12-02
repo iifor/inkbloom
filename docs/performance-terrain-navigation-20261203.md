@@ -74,3 +74,41 @@ plus crowded-village end-to-end acceptance, remain work to complete.
 Local raw evidence: `artifacts/frame-stalls-20261203/` contains `nav-ab.json`, the before/after
 flight JSON, CPU profiles, GC traces, timing anchors and analysis scripts. Temporary instrumentation
 and unrelated shared-worktree changes are excluded from the commit.
+
+## Crowded village follow-up
+
+The first 60-second rotating-view follow-up (`crowd-after.json`) used the actual window
+resolution, 2548 × 1348, rather than 4K. CDP viewport overrides did not survive the separate
+setup invocation. Its CPU max was 27.6 ms, frame interval max 30.1 ms, GPU max 18.04 ms, with
+no long tasks or long animation frames. The previous resident-preparation report has been
+corrected for the same issue. The flight measurements set the override in the measurement
+invocation and are not affected.
+
+A new 60-second run (`crowd-4k.json`) set 3840 × 2160 in the same invocation as measurement.
+It used high quality, the normal resolution governor, sustained rain, two full camera turns,
+and 39–44 active resident models in the 1,129-person village. The framebuffer ramped through
+960 × 540 and 1920 × 1080 during entry, then reached 3840 × 2160.
+
+| Metric | 4K crowded rain result |
+| --- | ---: |
+| Frames | 3,367 |
+| CPU p99 / max | 19.6 / 27.1 ms |
+| Frame interval p99 / max | 24.5 / 44.7 ms |
+| GPU p99 / max | 18.84 / 28.46 ms |
+| CPU / frame interval / GPU > 50 ms | 0 / 0 / 0 |
+| Long tasks / long animation frames | 0 / 1 |
+
+The one long animation frame lasted 51.1 ms during measurement; it must not be hidden by the
+smaller CPU-step and RAF-interval maxima. A separate untimed eight-view draw check submitted
+11–26 resident models per view and all 44 across the sweep. This verifies rendering submissions,
+not absence of building occlusion. The player remained grounded, the page remained focused and
+visible, no disjoint GPU events occurred, and WebGL returned no error. The screenshot
+`crowd-4k.jpg` confirms rain and the rendered street. The authorized other loop was restored.
+
+A separate 30-second heap sampling run, after the timed window-size run, retained samples of
+both live and already-collected objects. Its estimated cumulative allocation volume is about
+1.94 GB, not retained heap size. The largest application stacks are foot support and its terrain
+sampling calls (`SoleSupport.lift`, `roadCorner` and the city ground callback). Heap sampling can
+perturb execution; this identifies further investigation targets, not a measured allocation
+reduction or a proven cause of every frame spike. See `crowd-allocation.json` and
+`crowd-allocations-analysis.json`. No grounding behavior was changed in this batch.

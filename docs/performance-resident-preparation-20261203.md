@@ -33,7 +33,7 @@ A separate non-interleaved final burst recorded one 171.9 ms creation, despite a
 
 ## Game measurements
 
-All game samples used native RAF, high quality, a 3840 x 2160 viewport and the normal resolution governor. Rain, wetness and cloud were forced to 1. CPU sampling and per-draw GL wrappers were disabled. Tests and builds were finished before sampling, and the authorized Watch card review loop was restored after every bounded sample.
+All game samples used native RAF, high quality and the normal resolution governor. The flight used a 3840 x 2160 viewport. The three crowd runs actually returned to the 2548 x 1348 window size after a setup invocation ended; their recorded framebuffers confirm this, so they must not be treated as 4K results. A subsequent 4K crowd check is recorded in `performance-terrain-navigation-20261203.md`. Rain, wetness and cloud were forced to 1. CPU sampling and per-draw GL wrappers were disabled. Tests and builds were finished before sampling, and the authorized Watch card review loop was restored after every bounded sample.
 
 | Sample | Frames | CPU p99 / max | RAF p99 / max | GPU p99 / max | >50 ms CPU / RAF / GPU |
 | --- | ---: | --- | --- | --- | --- |
