@@ -1,3 +1,4 @@
+import { FifoCache } from '../fifo-cache';
 import { smoothstep } from '../math/noise';
 import { type ChannelGuide, riverBankWidth, riverPool } from './drainage';
 import type { Wilderness } from './generator';
@@ -29,8 +30,8 @@ export function waterCurrentsOf(world: Wilderness): WaterCurrents {
 }
 
 export class WaterCurrents {
-  private readonly samples = new Map<string, Velocity>();
-  private readonly surfaceSamples = new Map<string, Velocity>();
+  private readonly samples = new FifoCache<string, Velocity>(CACHE_LIMIT);
+  private readonly surfaceSamples = new FifoCache<string, Velocity>(CACHE_LIMIT);
 
   constructor(private readonly world: Wilderness) {}
 
@@ -44,12 +45,11 @@ export class WaterCurrents {
     return this.sample(this.surfaceSamples, x, z, true);
   }
 
-  private sample(cache: Map<string, Velocity>, x: number, z: number, surface: boolean): Velocity {
+  private sample(cache: FifoCache<string, Velocity>, x: number, z: number, surface: boolean): Velocity {
     const key = `${x},${z}`;
     let result = cache.get(key);
     if (!result) {
       result = this.compute(x, z, surface);
-      if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
       cache.set(key, result);
     }
     return result;

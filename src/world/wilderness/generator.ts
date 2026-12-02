@@ -14,6 +14,7 @@ import { TERRAIN_VERSION, type TerrainVersion } from './terrain-version';
 import { RIVER_LANE, RIVER_X } from './river-corridors';
 import { createSettlementSiting } from './settlement-siting';
 import { heightInterpolator } from './height-interpolator';
+import { FifoCache } from '../fifo-cache';
 
 export { WATER_LEVEL } from './water-level';
 /** Rivers run north–south, this many metres apart, the first this far east of spawn. */
@@ -434,12 +435,11 @@ export function createWilderness(
   };
   // Terrain rows share the same river section across hundreds of x samples. Cache
   // exact coordinates (including fractional z), with a fixed memory ceiling.
-  const riverSections = new Map<string, { x: number; half: number }>();
+  const riverSections = new FifoCache<string, { x: number; half: number }>(8192);
   const riverAt = (lane: number, z: number) => {
     const key = `${lane},${z}`;
     let river = riverSections.get(key);
     if (!river) {
-      if (riverSections.size >= 8192) riverSections.delete(riverSections.keys().next().value!);
       riverSections.set(key, (river = sampleRiver(lane, z)));
     }
     return { ...river };
