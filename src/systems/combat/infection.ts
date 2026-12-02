@@ -1,4 +1,5 @@
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
+import { pathsOf } from '@/world/wilderness/paths';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { defaultLook, type Look } from '@/content/characters';
 import { inkForm, inkLevel, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
@@ -34,6 +35,7 @@ export class InfectionSystem implements System {
   private avatar?: MonsterFigures;
   private foe?: NpcEnemy;
   private readonly spawned = new Set<string>();
+  private readonly preparing = new Map<string, { site: InkSite; steps: Generator<void, void> | null }>();
   private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
   private swing = 0;
   private readonly cooldowns = [0, 0, 0];
@@ -127,6 +129,21 @@ export class InfectionSystem implements System {
         if (site.defeated || !near(site)) continue;
         present.add(id);
         if (this.group?.has(id)) continue;
+        // A saved infected traveller can arrive ahead of streamed terrain. Its first
+        // foot/visibility query must not synchronously drain a cold road search.
+        if (this.ctx.wilderness && scene.physics.ground) {
+          let work = this.preparing.get(id);
+          if (!work || work.site !== site) {
+            work?.steps?.return();
+            const reach = ENEMIES[0]!.aggro * 2.5 + TUNING.world.cellSize + 2;
+            work = { site, steps: pathsOf(this.ctx.wilderness).prepareGround(
+              site.x - reach, site.z - reach, site.x + reach, site.z + reach,
+            ) };
+            this.preparing.set(id, work);
+          }
+          if (work.steps) continue;
+          this.preparing.delete(id);
+        }
         this.group ??= new MonsterGroup(this.ctx, scene.physics, this.root, this.material);
         this.group.spawn(0, new THREE.Vector3(site.x, site.y, site.z), {
           tag: 'infected',
@@ -162,6 +179,30 @@ export class InfectionSystem implements System {
     this.visibleAreas.forEach(({ site }, i) => shared.uInkAreas.value[i]!.set(site.x, site.z));
   }
 
+  /** Share preparation across frames; already present monsters keep fighting normally. */
+  private prepareSpawns(): void {
+    if (!this.preparing.size) return;
+    const { state, player } = this.ctx;
+    const until = performance.now() + 1.5;
+    let remaining = 24;
+    for (const [id, work] of this.preparing) {
+      if (this.ctx.arena?.inside || state.infectedPeople.get(id) !== work.site ||
+          state.infectedPeople.get(id)?.defeated ||
+          Math.hypot(work.site.x - player.position.x, work.site.z - player.position.z) >= 105) {
+        work.steps?.return();
+        this.preparing.delete(id);
+        continue;
+      }
+      while (work.steps && remaining > 0 && performance.now() < until) {
+        remaining--;
+        if (work.steps.next().done) {
+          work.steps = null;
+          this.refresh = 0;
+        }
+      }
+    }
+  }
+
   private reset(): void {
     this.resetAttack();
     if (this.foe) npcBattles(this.ctx).enemies.delete(this.foe);
@@ -171,6 +212,8 @@ export class InfectionSystem implements System {
     this.group?.dispose();
     this.group = undefined;
     this.spawned.clear();
+    for (const work of this.preparing.values()) work.steps?.return();
+    this.preparing.clear();
     shared.uInkAreaCount.value = 0;
   }
 
@@ -316,6 +359,7 @@ export class InfectionSystem implements System {
       this.refresh = 0.45;
       this.syncScene();
     }
+    this.prepareSpawns();
     this.visibleAreas.forEach((area, i) => {
       shared.uInkAreaStrength.value[i] = inkCoverage(area, this.colourTime);
     });
