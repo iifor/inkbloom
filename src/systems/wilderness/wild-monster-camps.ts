@@ -13,7 +13,7 @@ import { shared } from '@/engine/render/ink-material';
 import { OccupationWatch, occupationAmount } from '@/world/wilderness/occupation';
 import { hashAt } from '@/world/math/hash';
 import { stolenColors } from '@/world/paint/stolen';
-import { terrainNav } from '@/world/nav/grids';
+import { cachedTerrainNav } from '@/world/nav/terrain-cache';
 import { wildMonsterBack } from '@/world/state';
 import { chunkKey, type WildChunk } from '@/world/wilderness/chunk';
 import { inkWellInChunk, wellGuards, wellOfGuard } from '@/world/wilderness/ink-wells';
@@ -32,6 +32,7 @@ export class WildMonsterCamps {
   private readonly colors = new Map<string, readonly number[]>();
   private guardT = 0;
   private readonly blocked = new Set<string>();
+  private readonly navigation: ReturnType<typeof cachedTerrainNav>;
   private readonly occupation = new OccupationWatch();
 
   constructor(
@@ -53,12 +54,13 @@ export class WildMonsterCamps {
     };
     // towns are off limits: their walls and houses are not in the terrain
     const cell = TUNING.world.cellSize;
-    this.group.nav = terrainNav(
+    this.navigation = cachedTerrainNav(
       height,
       (ix, iz) =>
         this.blocked.has(`${ix},${iz}`) ||
         ctx.wilderness.townAt((ix + 0.5) * cell, (iz + 0.5) * cell) !== null,
     );
+    this.group.nav = this.navigation;
   }
 
   /** Show a loaded chunk's monsters. Returns a function that removes them again. */
@@ -76,6 +78,8 @@ export class WildMonsterCamps {
     for (const r of chunk.ruins)
       for (let dx = -10; dx <= 10; dx += cell)
         for (let dz = -10; dz <= 10; dz += cell) block(r.x + dx, r.z + dz);
+    // Loaded heights replace the procedural fallback, and trees/towers change obstacles.
+    this.navigation.invalidate();
 
     // they wear the land's colours: its pigment sources first, then its ground and trees
     const biome =
@@ -106,6 +110,7 @@ export class WildMonsterCamps {
       this.chunks.delete(key);
       this.colors.delete(key);
       for (const k of mine) this.blocked.delete(k);
+      this.navigation.invalidate();
     };
   }
 
