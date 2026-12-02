@@ -22,20 +22,32 @@ function fixture() {
   return { gl, queue, status, fences: () => gl.fenceSync.mock.results.map((r) => r.value as WebGLSync) };
 }
 
-it('allows three in-flight frames and polls them without a blocking wait', () => {
+it('allows four in-flight frames and polls them without a blocking wait', () => {
   const h = fixture();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     expect(h.queue.ready()).toBe(true);
     h.queue.submitted();
   }
   for (let i = 0; i < 20; i++) expect(h.queue.ready()).toBe(false);
-  expect(h.gl.fenceSync).toHaveBeenCalledTimes(3);
-  expect(h.gl.flush).toHaveBeenCalledTimes(3);
+  expect(h.gl.fenceSync).toHaveBeenCalledTimes(4);
+  expect(h.gl.flush).toHaveBeenCalledTimes(4);
   expect(h.gl.clientWaitSync.mock.calls.every((args) => args[1] === 0 && args[2] === 0)).toBe(true);
   h.status.set(h.fences()[0]!, h.gl.CONDITION_SATISFIED);
   expect(h.queue.ready()).toBe(true);
   expect(h.gl.deleteSync).toHaveBeenCalledWith(h.fences()[0]);
   h.queue.submitted();
+  expect(h.queue.ready()).toBe(false);
+});
+
+it('keeps drawing when completion notifications arrive four updates behind', () => {
+  const h = fixture();
+  for (let i = 0; i < 20; i++) {
+    if (i >= 4) h.status.set(h.fences()[i - 4]!, h.gl.CONDITION_SATISFIED);
+    expect(h.queue.ready()).toBe(true);
+    h.queue.submitted();
+  }
+  expect(h.gl.fenceSync).toHaveBeenCalledTimes(20);
+  expect(h.gl.deleteSync).toHaveBeenCalledTimes(16);
   expect(h.queue.ready()).toBe(false);
 });
 
@@ -122,25 +134,25 @@ it('continues input and simulation and draws the latest state when capacity retu
   expect(input).toBe(10);
   expect(world).toBe(10);
   expect(loop.steps).toBe(10);
-  expect(drawn).toEqual([1, 2, 3]);
-  expect(h.renderer.frameStats).toEqual({ frames: 3, calls: 12, triangles: 600 });
+  expect(drawn).toEqual([1, 2, 3, 4]);
+  expect(h.renderer.frameStats).toEqual({ frames: 4, calls: 16, triangles: 800 });
   h.status.set(h.fences()[0]!, h.gl.ALREADY_SIGNALED);
   loop.step(1 / 60);
-  expect(drawn).toEqual([1, 2, 3, 11]);
+  expect(drawn).toEqual([1, 2, 3, 4, 11]);
 });
 
 it('keeps explicit loading/capture renders unpaced and restores the camera after errors', () => {
   const h = rendererFixture();
-  for (let i = 0; i < 3; i++) h.renderer.renderFrame();
+  for (let i = 0; i < 4; i++) h.renderer.renderFrame();
   expect(h.renderer.renderFrame()).toBe(false);
   h.renderer.render();
-  expect(h.renderer.frameStats.frames).toBe(4);
+  expect(h.renderer.frameStats.frames).toBe(5);
   h.status.set(h.fences()[0]!, h.gl.ALREADY_SIGNALED);
   h.draw.mockImplementation(() => {
     throw Error('draw failed');
   });
   expect(() => h.renderer.renderFrame(undefined, {} as typeof h.renderer.camera)).toThrow('draw failed');
   expect(h.renderer.camera.visible).toBe(true);
-  expect(h.renderer.frameStats.frames).toBe(4);
-  expect(h.gl.fenceSync).toHaveBeenCalledTimes(4);
+  expect(h.renderer.frameStats.frames).toBe(5);
+  expect(h.gl.fenceSync).toHaveBeenCalledTimes(5);
 });

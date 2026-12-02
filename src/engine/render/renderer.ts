@@ -519,6 +519,31 @@ export class InkRenderer {
     this.wakes.warmUp(this.renderer);
   }
 
+  /** Keep both paint programs ready: changing quality must not compile in a gameplay frame. */
+  private async preparePaint(yieldFrame: () => Promise<void>): Promise<void> {
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    const cheap = 'CHEAP' in this.post.defines;
+    const select = (value: boolean): void => {
+      if (value) this.post.defines.CHEAP = '';
+      else delete this.post.defines.CHEAP;
+      this.post.needsUpdate = true;
+    };
+    try {
+      for (const value of [!cheap, cheap]) {
+        select(value);
+        r.setRenderTarget(this.paintRt);
+        await r.compileAsync(this.postScene, this.postCam);
+        // First use also creates driver-side bindings; finish it while loading is still shown.
+        r.render(this.postScene, this.postCam);
+        await this.waitForFrame(yieldFrame);
+      }
+    } finally {
+      select(cheap);
+      r.setRenderTarget(target);
+    }
+  }
+
   /** Compile off the main thread where supported, yielding between actual completed passes. */
   async prepareShaders(progress: WorkProgress, yieldFrame: () => Promise<void>): Promise<void> {
     const r = this.renderer;
@@ -530,7 +555,7 @@ export class InkRenderer {
     const jobs = [
       () => compile(this.scene, this.camera, this.rt),
       () => this.shadows.prepare(r, this.scene),
-      () => compile(this.postScene, this.postCam, this.paintRt),
+      () => this.preparePaint(yieldFrame),
       () => compile(this.brushScene, this.postCam, this.brushRt),
       () => compile(this.fxaaScene, this.postCam, null),
       () => this.glow.prepare(r, this.postCam),

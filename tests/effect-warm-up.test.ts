@@ -4,7 +4,7 @@ import { Steam } from '@/engine/render/steam';
 import { WakeField } from '@/engine/render/wake-field';
 import { warmShaders } from '@/engine/render/warm-up';
 import { SunShadows } from '@/engine/render/sun-shadows';
-import type { InkRenderer } from '@/engine/render/renderer';
+import { InkRenderer } from '@/engine/render/renderer';
 
 it('keeps all character probes until asynchronous preparation finishes, then removes them', async () => {
   const scene = new THREE.Scene();
@@ -118,5 +118,85 @@ it('prepares the ripple target without adding a wake or changing the render targ
   expect(render).toHaveBeenCalledTimes(2);
   expect(wakes.render(renderer, new THREE.Vector3(), 13)).toBe(false);
   wakes.dispose();
+  target.dispose();
+});
+
+it.each([false, true])(
+  'prepares both paint qualities before gameplay and restores cheap=%s',
+  async (cheap) => {
+    const material = new THREE.ShaderMaterial({ defines: { OTHER: 1, ...(cheap ? { CHEAP: '' } : {}) } });
+    const target = new THREE.WebGLRenderTarget(2, 2);
+    const order: string[] = [];
+    const setRenderTarget = vi.fn();
+    const renderer = {
+      getRenderTarget: () => target,
+      setRenderTarget,
+      async compileAsync() {
+        order.push(`compile:${'CHEAP' in material.defines}`);
+        await Promise.resolve();
+        order.push('compiled');
+      },
+      render() {
+        order.push(`draw:${'CHEAP' in material.defines}`);
+      },
+    };
+    const ink = Object.assign(Object.create(InkRenderer.prototype), {
+      renderer,
+      post: material,
+      paintRt: {},
+      postScene: {},
+      postCam: {},
+      async waitForFrame(yieldFrame: () => Promise<void>) {
+        await yieldFrame();
+        order.push('ready');
+      },
+    }) as InkRenderer;
+    await ink['preparePaint'](async () => {
+      order.push('yield');
+    });
+    expect(order).toEqual([
+      `compile:${!cheap}`,
+      'compiled',
+      `draw:${!cheap}`,
+      'yield',
+      'ready',
+      `compile:${cheap}`,
+      'compiled',
+      `draw:${cheap}`,
+      'yield',
+      'ready',
+    ]);
+    expect('CHEAP' in material.defines).toBe(cheap);
+    expect(material.defines.OTHER).toBe(1);
+    expect(setRenderTarget).toHaveBeenLastCalledWith(target);
+    material.dispose();
+    target.dispose();
+  },
+);
+
+it('restores the selected paint quality and target if asynchronous preparation fails', async () => {
+  const post = new THREE.ShaderMaterial({ defines: { CHEAP: '' } });
+  const target = new THREE.WebGLRenderTarget(2, 2),
+    setRenderTarget = vi.fn(),
+    render = vi.fn();
+  const ink = Object.assign(Object.create(InkRenderer.prototype), {
+    post,
+    paintRt: {},
+    postScene: {},
+    postCam: {},
+    renderer: {
+      getRenderTarget: () => target,
+      setRenderTarget,
+      render,
+      async compileAsync() {
+        throw Error('context lost');
+      },
+    },
+  }) as InkRenderer;
+  await expect(ink['preparePaint'](async () => {})).rejects.toThrow('context lost');
+  expect('CHEAP' in post.defines).toBe(true);
+  expect(render).not.toHaveBeenCalled();
+  expect(setRenderTarget).toHaveBeenLastCalledWith(target);
+  post.dispose();
   target.dispose();
 });

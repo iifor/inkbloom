@@ -26,9 +26,10 @@ export class GpuFrameQueue {
       this.pending.shift();
       gl.deleteSync(sync);
     }
-    // Three allows for the browser's asynchronous fence notification without
-    // accumulating a long sequence of stale cameras during GPU contention.
-    return this.pending.length < 3;
+    // Leave one more slot for the browser's delayed fence notifications. With
+    // only three, a regular 60 Hz simulation can discard otherwise usable views.
+    // Keep a hard bound instead of queueing stale cameras indefinitely.
+    return this.pending.length < 4;
   }
 
   submitted(): void {
