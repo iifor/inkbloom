@@ -12,7 +12,6 @@ import { PlayerFigures } from './player-figure';
 import { ACTION_SECONDS } from './player-hold';
 import { loadCourier } from './quaternius-courier';
 import { FirstPersonPreview } from './preview-first-person';
-import { spawnStoneDistance } from '@/world/wilderness/spawn-circle';
 import { ResidentFigure, type VillagerMotion } from './kaykit-villager';
 import { loadResident, residentMotions, isKayKit, type ResidentModel } from './resident-models';
 
@@ -36,6 +35,7 @@ const BODY_CENTER = 0.9;
 // underwater pull needs clearance, and the outstretched arm reaches toward the camera.
 const SWIM_CLEARANCE = 1.12;
 const HOP = 0.4;
+const TURN_SECONDS = 12;
 type Perspective = 'first' | 'third';
 
 export class CharacterPreview {
@@ -54,6 +54,9 @@ export class CharacterPreview {
   private frame = 0;
   private act: PreviewAct = 'idle';
   private turn = 0;
+  private automatic = true;
+  private motionButtons: HTMLButtonElement[] = [];
+  private turnInput?: HTMLInputElement;
   private perspective: Perspective = 'third';
   private firstPerson: FirstPersonPreview | null = null;
   private controls: HTMLElement | null = null;
@@ -165,10 +168,11 @@ export class CharacterPreview {
     panel.setAttribute('aria-label', '角色动作预览');
     panel.innerHTML = `<div class="preview-heading">
       <span data-status>动作预览</span>
-      <div role="group" aria-label="预览视角">
-        <button type="button" ${this.villagerKey && !isKayKit(this.villagerKey) ? 'hidden' : ''} data-perspective="first" aria-pressed="${this.perspective === 'first'}">第一人称</button>
+      <div class="preview-views" role="group" aria-label="预览视角">
         <button type="button" data-perspective="third" aria-pressed="${this.perspective === 'third'}">第三人称</button>
+        <button type="button" ${this.villagerKey && !isKayKit(this.villagerKey) ? 'hidden' : ''} data-perspective="first" aria-pressed="${this.perspective === 'first'}">第一人称</button>
       </div>
+      <button type="button" data-auto aria-pressed="${this.automatic}">自动轮播</button>
       </div><div role="group" aria-label="动作">${(this.villagerKey
         ? Object.entries(residentMotions(this.villagerKey)).map(([key, motion]) => [key, motion!.label])
         : Object.entries(ACTS)
@@ -178,13 +182,18 @@ export class CharacterPreview {
             `<button type="button" data-motion="${key}" aria-pressed="${key === this.act}">${label}</button>`,
         )
         .join('')}</div>
-      <label data-turn ${this.perspective === 'first' ? 'hidden' : ''}>转身 <input aria-label="角色转身" type="range" min="-180" max="180" value="0"></label>`;
-    const motions = panel.querySelectorAll<HTMLButtonElement>('[data-motion]');
-    motions.forEach((button) => {
+      <label data-turn ${this.perspective === 'first' ? 'hidden' : ''}>转身 <input aria-label="角色转身" type="range" min="0" max="360" value="${Math.round(THREE.MathUtils.radToDeg(this.turn))}"></label>`;
+    const auto = panel.querySelector<HTMLButtonElement>('[data-auto]')!;
+    const setAuto = (on: boolean) => {
+      this.automatic = on;
+      auto.setAttribute('aria-pressed', String(on));
+    };
+    auto.onclick = () => setAuto(!this.automatic);
+    this.motionButtons = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-motion]'));
+    this.motionButtons.forEach((button) => {
       button.onclick = () => {
-        this.act = button.dataset.motion as PreviewAct;
-        this.actionT = 0;
-        motions.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+        setAuto(false);
+        this.selectMotion(button);
       };
     });
     const views = panel.querySelectorAll<HTMLButtonElement>('[data-perspective]');
@@ -196,10 +205,18 @@ export class CharacterPreview {
         panel.querySelector<HTMLElement>('[data-turn]')!.hidden = this.perspective === 'first';
       };
     });
-    panel.querySelector<HTMLInputElement>('input')!.oninput = (e) => {
+    this.turnInput = panel.querySelector<HTMLInputElement>('input')!;
+    this.turnInput.oninput = (e) => {
+      setAuto(false);
       this.turn = (Number((e.target as HTMLInputElement).value) * Math.PI) / 180;
     };
     this.controls = panel;
+  }
+
+  private selectMotion(button: HTMLButtonElement): void {
+    this.act = button.dataset.motion as PreviewAct;
+    this.actionT = 0;
+    for (const b of this.motionButtons) b.setAttribute('aria-pressed', String(b === button));
   }
 
   mount(stage: HTMLElement, controls: HTMLElement): void {
@@ -238,15 +255,23 @@ export class CharacterPreview {
   private groundAt(x: number, z: number): number {
     const top = this.ctx.renderer.camera.position.y + 4;
     const hit = this.ctx.scenes.active.physics.raycast({ x, y: top, z }, { x: 0, y: -1, z: 0 }, 30);
-    const ground = hit ? hit.point.y : this.ctx.player.position.y;
-    // The spawn paving is drawn above the terrain but has no separate physics surface.
-    if (this.ctx.scenes.active.ref.kind === 'wild' && spawnStoneDistance(x, z) < -0.24)
-      return Math.max(ground, this.ctx.wilderness.heightAt(x, z) + 0.13);
-    return ground;
+    return hit ? hit.point.y : this.ctx.player.position.y;
   }
 
   private update(dt: number): void {
     if (!this.look) return;
+    if (this.villagerKey && !this.villager) return;
+    this.actionT += dt;
+    if (this.automatic) {
+      if (this.perspective === 'third') {
+        this.turn = (this.turn + dt * 2 * Math.PI / TURN_SECONDS) % (2 * Math.PI);
+        if (this.turnInput) this.turnInput.value = String(Math.round(THREE.MathUtils.radToDeg(this.turn)));
+      }
+      if (this.actionT >= TURN_SECONDS / 3 && this.motionButtons.length) {
+        const index = this.motionButtons.findIndex(b => b.dataset.motion === this.act);
+        this.selectMotion(this.motionButtons[(index + 1) % this.motionButtons.length]!);
+      }
+    }
     if (this.villagerKey) {
       if (!this.villager) return;
       const first = this.perspective === 'first',
@@ -267,7 +292,6 @@ export class CharacterPreview {
     }
     // Opening the menu can precede the player's first camera update after spawning.
     this.t += dt;
-    this.actionT += dt;
     this.hopT = Math.max(0, this.hopT - dt);
     const hop = this.hopT > 0 ? Math.sin((1 - this.hopT / HOP) * Math.PI) : 0;
     const targetStride = this.act === 'run' ? 1.7 : this.act === 'jog' ? 1.25 : this.act === 'walk' ? 1 : 0;
@@ -318,8 +342,7 @@ export class CharacterPreview {
       x: this.at.x,
       y: this.at.y + hop * 0.35 + this.lift + (this.act === 'swim' ? SWIM_CLEARANCE : 0),
       z: this.at.z,
-      // turn slowly to each side and back, so the hat and hair read from more than the front
-      yaw: this.facing + this.turn + Math.sin(this.t * 0.6) * 0.12,
+      yaw: this.facing + this.turn,
       pitch: Math.sin(this.t * 0.9) * 0.15,
       walk: this.walkPhase,
       stride,
@@ -360,6 +383,10 @@ export class CharacterPreview {
     this.controls?.remove();
     this.controls = null;
     this.turn = 0;
+    this.automatic = true;
+    this.actionT = 0;
+    this.motionButtons = [];
+    this.turnInput = undefined;
     this.perspective = 'third';
     this.act = 'idle';
     this.stride = this.lift = this.hopT = 0;

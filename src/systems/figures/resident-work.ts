@@ -22,15 +22,95 @@ export class ResidentWork {
   private delta = new THREE.Vector3();
   private hand?: THREE.Object3D;
 
+  private readonly arms: { hand: THREE.Object3D; joints: THREE.Object3D[]; front: boolean }[] = [];
+  private readonly base = new Map<THREE.Object3D, THREE.Quaternion>();
+  private posed = false;
+  private torso?: THREE.Object3D;
+  private readonly target = new THREE.Vector3();
+  private readonly pivot = new THREE.Vector3();
+  private readonly from = new THREE.Vector3();
+  private readonly towards = new THREE.Vector3();
+  private readonly rotation = new THREE.Quaternion();
+  private readonly inverse = new THREE.Quaternion();
+  private readonly parent = new THREE.Quaternion();
+
   constructor(model: THREE.Object3D) {
+    const bones = new Map<string, THREE.Object3D>();
+    model.traverse(node => bones.set(node.name.toLowerCase().replace(/[_.]/g, ''), node));
+    this.torso = bones.get('abdomen') ?? bones.get('spine');
+    if (this.torso) this.base.set(this.torso, new THREE.Quaternion());
+    for (const side of ['r', 'l']) {
+      const hand = bones.get('handslot' + side) ?? bones.get('fist' + side) ?? bones.get('hand' + side);
+      const elbow = bones.get('lowerarm' + side), shoulder = bones.get('upperarm' + side);
+      if (!hand || !elbow || !shoulder) continue;
+      this.arms.push({ hand, joints: [elbow, shoulder], front: side === 'l' });
+      for (const joint of [elbow, shoulder]) this.base.set(joint, new THREE.Quaternion());
+    }
     model.traverse(node => {
       if (!this.hand && /^(handslot[.]r|fist[_.]r|hand[_.]r|righthand)$/i.test(node.name)) this.hand = node;
     });
     this.root.add(this.handle, this.head, this.line, this.bobber);
   }
 
-  update(task: NonNullable<ActivitySite['task']>, clock: number, actor: THREE.Group) {
+  resetPose() {
+    if (!this.posed) return;
+    for (const [joint, rotation] of this.base) joint.quaternion.copy(rotation);
+    this.posed = false;
+  }
+
+  private rotateWorld(joint: THREE.Object3D) {
+    joint.parent!.getWorldQuaternion(this.parent);
+    this.rotation.premultiply(this.inverse.copy(this.parent).invert()).multiply(this.parent);
+    joint.quaternion.premultiply(this.rotation);
+  }
+
+  private hoe(clock: number, actor: THREE.Group, ground?: (x: number, z: number) => number) {
+    this.resetPose();
+    for (const [joint, rotation] of this.base) rotation.copy(joint.quaternion);
+    this.posed = true;
+    const phase = (clock % 2.65) / 2.65;
+    const ease = THREE.MathUtils.smoothstep;
+    const lift = ease(phase, 0, 0.40) * (1 - ease(phase, 0.44, 0.61));
+    const pull = ease(phase, 0.62, 0.84) * (1 - ease(phase, 0.84, 1));
+    const reach = 0.91 - 0.16 * pull;
+    this.target.set(0.39, 0, reach);
+    actor.localToWorld(this.target);
+    const height = ground?.(this.target.x, this.target.z);
+    const floor = Number.isFinite(height) ? height! - actor.getWorldPosition(this.pivot).y : 0;
+    const pitch = -0.70 + 1.12 * lift;
+    this.delta.set(0.42 * Math.cos(pitch), Math.sin(pitch), Math.sqrt(1 - 0.42 ** 2) * Math.cos(pitch));
+    this.tip.set(0.39, floor + 0.20 + 1.09 * lift, reach);
+    this.handle.position.copy(this.tip).addScaledVector(this.delta, -0.67);
+    this.handle.quaternion.setFromUnitVectors(up, this.delta);
+    this.handle.scale.set(0.026, 1.34, 0.026);
+    this.head.visible = true;
+    this.head.rotation.x = 0.22 - lift * 1.15;
+    this.head.scale.set(0.235, 0.20, 0.047);
+    this.head.position.set(0, -0.09, 0).applyQuaternion(this.head.quaternion).add(this.tip);
+    this.line.visible = this.bobber.visible = false;
+
+    if (this.torso) {
+      this.from.set(1, 0, 0).transformDirection(actor.matrixWorld);
+      this.rotation.setFromAxisAngle(this.from, 0.13 + 0.30 * (1 - lift));
+      this.rotateWorld(this.torso);
+    }
+    for (const arm of this.arms) {
+      this.target.copy(this.tip).addScaledVector(this.delta, arm.front ? -0.76 : -1.18);
+      actor.localToWorld(this.target);
+      for (let pass = 0; pass < 7; pass++) for (const joint of arm.joints) {
+        joint.getWorldPosition(this.pivot);
+        arm.hand.getWorldPosition(this.from).sub(this.pivot).normalize();
+        this.towards.subVectors(this.target, this.pivot).normalize();
+        this.rotation.setFromUnitVectors(this.from, this.towards);
+        this.rotateWorld(joint);
+      }
+    }
+  }
+
+  update(task: NonNullable<ActivitySite['task']>, clock: number, actor: THREE.Group, ground?: (x: number, z: number) => number) {
     this.root.visible = true;
+    if (task === 'farm') return this.hoe(clock, actor, ground);
+    this.resetPose();
     const fishing = task === 'fish';
     if (this.hand) actor.worldToLocal(this.hand.getWorldPosition(this.grip));
     else this.grip.set(-0.31, 0.92, 0.18);
@@ -47,7 +127,7 @@ export class ResidentWork {
     if (!fishing) {
       this.head.position.copy(this.tip);
       this.head.rotation.x = -pitch;
-      this.head.scale.set(task === 'farm' ? 0.26 : 0.09, 0.27, task === 'farm' ? 0.06 : 0.24);
+      this.head.scale.set(0.09, 0.27, 0.24);
       return;
     }
     this.bobber.position.set(0, WATER_LEVEL - actor.position.y + 0.035 * Math.sin(clock * 2), 2.8);

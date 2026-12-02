@@ -21,6 +21,7 @@ import { ClockSystem } from '@/systems/clock/clock';
 import { DebugPanel } from '@/systems/debug/debug-panel';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { PlayerSystem } from '@/systems/player/player';
+import { PlayerSpectator } from '@/systems/player/spectator';
 import { SaveSystem } from '@/systems/save/save-system';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import { Brush } from '@/systems/tools/brush';
@@ -80,6 +81,7 @@ export async function startOpenWorld(opts: {
   kv?: KeyValue | null;
   /** Joined to a world server (multiplayer); absent when playing alone. */
   net?: Connection;
+  spectate?: boolean;
   onError: (e: unknown) => void;
   loading: LoadingProgress;
   look: Look;
@@ -100,7 +102,7 @@ export async function startOpenWorld(opts: {
   ctx.events = new EventBus<GameEvents>();
   ctx.renderer = new InkRenderer(opts.canvas, loading.track('textures'));
   ctx.renderer.setQuality(opts.quality);
-  ctx.input = new Input(opts.canvas, lifetime.signal);
+  ctx.input = new Input(opts.canvas, lifetime.signal, !opts.spectate);
   ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion);
   const cities = new CityRegistry(ctx);
   ctx.cities = cities;
@@ -147,7 +149,7 @@ export async function startOpenWorld(opts: {
   ctx.combat = combat;
   const interactions = new InteractionSystem(ctx);
   ctx.interactions = interactions;
-  const player = new PlayerSystem(ctx);
+  const player = new PlayerSystem(ctx, opts.spectate);
   ctx.player = player;
   const homecomings = new Homecomings(ctx.wilderness, ctx.state);
   const wild = new WildScene(ctx, homecomings);
@@ -161,6 +163,7 @@ export async function startOpenWorld(opts: {
   weapons.setLook(opts.look);
   player.setLook(opts.look);
   const belt = new ToolBelt(ctx, [new Brush(ctx), weapons, new Marker(ctx)]);
+  const spectator = opts.spectate ? new PlayerSpectator(ctx, player, belt, opts.canvas, lifetime.signal) : null;
   const inkDrop = new InkDropSystem(ctx);
   const save = new SaveSystem(ctx, opts.store);
   const clock = new ClockSystem(ctx);
@@ -249,6 +252,7 @@ export async function startOpenWorld(opts: {
     ...(arena ? [arena] : []),
     interactions,
     belt,
+    ...(spectator ? [spectator] : []),
     { id: 'walking-hands', update: (dt) => player.updateHands(dt, belt.inHand()) },
     inkDrop,
     objectives,
@@ -297,7 +301,8 @@ export async function startOpenWorld(opts: {
     systems,
     () => ctx.input.update(),
     () => {
-      ctx.renderer.renderFrame(ctx.player.position);
+      if (spectator) spectator.render();
+      else ctx.renderer.renderFrame(ctx.player.position);
     },
     opts.onError,
   );

@@ -98,7 +98,7 @@ it('reaches planted gardens, timber and fishing banks and works only on arrival'
       if (trip.task !== task) return false;
       const pose = residentPose(h, role, trip, 4.5 + trip.distance / (role === 'woodcutter' ? 1.65 : 1.55));
       expect(pose.task).toBe(task);
-      expect(pose.motion).toBe(task === 'fish' ? 'interact' : 'slash');
+      expect(pose.motion).toBe(task === 'fish' ? 'interact' : task === 'farm' ? 'idle' : 'slash');
       expect(residentPose(h, role, trip, 0).task).toBeUndefined();
       if (task === 'fish') {
         expect(area.ground(pose.x, pose.z)).toBeGreaterThan(WATER_LEVEL);

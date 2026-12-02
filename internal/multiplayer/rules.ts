@@ -95,7 +95,7 @@ export function command(id: number, raw: string) {
       return JSON.stringify(
         arena(
           m.a === 'join'
-            ? host.arena.join(id)
+            ? host.joinArena(id)
             : m.a === 'leave'
               ? host.arena.leave(id)
               : host.arena.vote(id, m.mode),

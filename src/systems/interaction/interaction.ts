@@ -13,6 +13,7 @@ import {
 export class InteractionSystem implements System, InteractionApi {
   readonly id = 'interaction';
   private readonly items = new Set<Interactable>();
+  get registered(): Iterable<Interactable> { return this.items; }
   focused: Interactable | null = null;
   private charging: {
     item: Interactable;
@@ -46,7 +47,7 @@ export class InteractionSystem implements System, InteractionApi {
     let best: Interactable | null = null;
     let bestD = Infinity;
     for (const it of this.items) {
-      if (it.scene !== here || (it.requiresHuman && this.ctx.combat.infected)) continue;
+      if ((this.ctx.state.observing && !it.availableToObserver) || it.scene !== here || (it.requiresHuman && this.ctx.combat.infected)) continue;
       const d = it.pos.distanceTo(player.position);
       if (d > (it.holdSeconds ? it.radius : Math.max(it.radius, TUNING.interaction.radius))) continue;
       if (d < bestD && it.label() !== null) {

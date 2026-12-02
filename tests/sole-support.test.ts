@@ -151,3 +151,13 @@ it.each([
     actor.dispose();
   },
 );
+
+it('plants the spectated courier on a flat platform while idle', async () => {
+  const source = await load(characterModelPath('courier')!);
+  const actor = new CourierActor(source.scene, makeInkMaterial({ cloth: true }));
+  for (let frame = 0; frame < 8; frame++) {
+    actor.pose(defaultLook('courier'), { ...pose, t: frame / 60, ground: () => pose.y - 1 });
+    expect(floor(actor.model)).toBeCloseTo(pose.y, 3);
+  }
+  actor.dispose();
+});

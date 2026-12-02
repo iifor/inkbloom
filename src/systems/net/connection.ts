@@ -17,6 +17,7 @@ import type { KeyValue } from '@/world/store';
 export type Welcome = Extract<ServerMessage, { t: 'welcome' }>;
 
 export class Connection {
+  readonly disconnected = new AbortController();
   private queue: ServerMessage[] = [];
   /** Why the line went down, once it has. */
   closed: string | null = null;
@@ -28,10 +29,13 @@ export class Connection {
   ) {
     ws.onmessage = (e) => {
       const m = parseServerMessage(String(e.data));
+      if (m?.t === 'refused') this.closed = m.reason;
       if (m) this.queue.push(m);
     };
     ws.onclose = () => {
+      const retry = this.closed === null;
       this.closed ??= '和服务器的连接断开了';
+      this.disconnected.abort(retry);
     };
   }
 

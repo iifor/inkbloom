@@ -71,7 +71,8 @@ export interface WorldState {
   clock: number;
   /** Extra environment seconds accumulated by time acceleration; never used for cooldowns. */
   calendarOffset: number;
-  /** Wilderness source id -> clock time it was last harvested. */
+  /** A new player observes until baptism or entry into a seeping well. */
+  observing: boolean;
   infectedAt: PlayerInfection | null;
   infectedPeople: Map<string, InfectedPerson>;
   inkAreas: Map<string, InkSite>;
@@ -84,6 +85,7 @@ export interface WorldState {
   hunted: Map<string, number>;
   /** Ink well id -> clock time it was cleansed (for good: it never seeps again). */
   cleansed: Map<string, number>;
+  heldWells: Set<string>;
   growth: Growth;
   /** Ruins already found, by id. */
   discovered: string[];
@@ -198,6 +200,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     player: null,
     clock: 0,
     calendarOffset: 0,
+    observing: true,
     infectedAt: null,
     infectedPeople: new Map(),
     inkAreas: new Map(),
@@ -207,6 +210,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     drop: null,
     hunted: new Map(),
     cleansed: new Map(),
+    heldWells: new Set(),
     growth: createGrowth(),
     discovered: [],
     marks: [],
@@ -383,6 +387,7 @@ interface WorldJson {
   travellerLegs?: Record<string, TravelLeg>;
   harvested?: Record<string, number>;
   drop?: InkDrop | null;
+  observing?: boolean;
   infectedAt?: PlayerInfection | null;
   infectedPeople?: Record<string, InfectedPerson>;
   inkAreas?: Record<string, InkSite>;
@@ -390,6 +395,7 @@ interface WorldJson {
   wildOccupations?: Record<string, WildOccupation>;
   hunted?: Record<string, number>;
   cleansed?: Record<string, number>;
+  heldWells?: string[];
   growth?: Growth;
   discovered?: string[];
   marks?: InkMark[];
@@ -460,6 +466,7 @@ export function serializeWorld(state: WorldState): string {
     clock: state.clock,
     calendarOffset: state.calendarOffset,
     drop: state.drop,
+    observing: state.observing,
     infectedAt: state.infectedAt,
     infectedPeople: Object.fromEntries(state.infectedPeople),
     inkAreas: Object.fromEntries(state.inkAreas),
@@ -467,6 +474,7 @@ export function serializeWorld(state: WorldState): string {
     wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) =>
       a.clearedAt === undefined || occupationAmount(a, state.clock) > 0)),
     hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id))),
+    ...(state.heldWells.size ? { heldWells: [...state.heldWells] } : {}),
     cleansed: Object.fromEntries(state.cleansed),
     growth: state.growth,
     discovered: state.discovered,
@@ -591,14 +599,16 @@ export function deserializeWorld(text: string): WorldState {
       (m) => typeof m?.id === 'string' && [m.x, m.y, m.z].every(Number.isFinite),
     ),
     nextMark: Number.isInteger(json.nextMark) ? json.nextMark! : 1,
+    observing: json.observing === true && !validInkSite(json.infectedAt),
     infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
-    infectedPeople: new Map(Object.entries(json.infectedPeople ?? {}).filter(([,v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && v.returnedAt === undefined ? { ...v, returnedAt: clock } : v])),
+    infectedPeople: new Map(Object.entries(json.infectedPeople ?? {}).filter(([,v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && !v.lost && v.returnedAt === undefined ? { ...v, returnedAt: clock } : v])),
     inkAreas: new Map(Object.entries(json.inkAreas ?? {}).filter(([,v]) => validInkSite(v))),
     rescueHomes: new Map(Object.entries(json.rescueHomes ?? {}).filter(([, v]) => v && typeof v.city === "string" && Number.isFinite(v.since))),
     wildOccupations: new Map(Object.entries(json.wildOccupations ?? {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
     hunted: new Map(
       Object.entries(json.hunted ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),
+    heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter(id => /^w-?\d+_-?\d+$/.test(id))),
     cleansed: new Map(
       Object.entries(json.cleansed ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),

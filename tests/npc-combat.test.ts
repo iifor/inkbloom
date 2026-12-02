@@ -115,7 +115,7 @@ it('walls prevent NPC fights and NPC kills have distinct attribution', () => {
   const hit = group.inSphere(new Vector3(0, 0, -8), 20)[0]!;
   hit.damage(56, new Vector3(), { byNpc: true });
   h.run(5, tick);
-  expect(defeated).toHaveBeenCalledExactlyOnceWith(true);
+  expect(defeated).toHaveBeenCalledExactlyOnceWith(true, expect.any(Vector3));
   expect(h.count('monster:died')).toBe(0);
   expect(npc.busy).toBe(false);
   npc.dispose();

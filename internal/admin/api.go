@@ -22,10 +22,11 @@ import (
 )
 
 type API struct {
-	DB             func() *sql.DB
-	Live           func() *multiplayer.Server
-	Planner        *traveller.Planner
-	User, Password string
+	DB                 func() *sql.DB
+	Live               func() *multiplayer.Server
+	Planner            *traveller.Planner
+	User, Password     string
+	ModelEncryptionKey string
 }
 
 func secret() string { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -60,7 +61,17 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		var limit int64 = 8192
+		if path == "ai-player/decide" {
+			limit = 24 << 10
+		}
+		if path == "ai-player/prompt" || path == "ai-player/prompts" || path == "ai-player/profiles" {
+			limit = 32 << 10
+		}
+		if path == "ai-player/providers" || path == "speech/voices" || path == "speech/preview" {
+			limit = 64 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
 	db := a.DB()
 	if db == nil || a.Password == "" {
@@ -119,6 +130,42 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	if path == "ai-player/catalog" || path == "ai-player/select" {
+		a.aiCatalog(w, r, db, path)
+		return
+	}
+	if path == "ai-player/providers" {
+		a.aiProviders(w, r, db)
+		return
+	}
+	if path == "speech/config" || path == "speech/voices" || path == "speech/catalog" || path == "speech/preview" {
+		a.azureSpeech(w, r, db, path)
+		return
+	}
+	if path == "ai-player/profiles" {
+		a.aiProfiles(w, r, db)
+		return
+	}
+	if path == "ai-player/prompt" {
+		gamePromptSettings(w, r, db)
+		return
+	}
+	if path == "ai-player/prompts" {
+		aiSharedPrompts(w, r, db)
+		return
+	}
+	if path == "ai-player/prompts/delete" {
+		deleteSharedPrompt(w, r, db)
+		return
+	}
+	if path == "ai-player/memory" {
+		profileMemory(w, r, db)
+		return
+	}
+	if path == "ai-player" || path == "ai-player/decide" {
+		a.aiPlayer(w, r, db, path)
+		return
+	}
 	if r.Method == "GET" {
 		switch path {
 		case "session":
@@ -145,7 +192,15 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			records, next, err := traveller.ListTraces(ctx, db, r.URL.Query().Get("mode"), before)
+			query := r.URL.Query()
+			search := strings.TrimSpace(query.Get("q"))
+			if len(search) > 512 || strings.ContainsRune(search, 0) {
+				w.WriteHeader(400)
+				return
+			}
+			records, next, err := traveller.ListTraces(ctx, db, traveller.TraceFilter{
+				Mode: query.Get("mode"), Before: before, Search: search, IssuesOnly: query.Get("issues") == "1",
+			})
 			if err != nil {
 				http.Error(w, "无法读取调用历史，请检查数据库及 003 迁移", 503)
 				return
@@ -158,7 +213,16 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if id, ok := strings.CutPrefix(path, "traces/"); ok {
 				record, err := traveller.ReadTrace(ctx, db, id)
 				if err == nil {
-					respond(w, record)
+					replays, more, err := traveller.ListReplays(ctx, db, id)
+					if err != nil {
+						http.Error(w, "读取关联重放失败", 503)
+						return
+					}
+					respond(w, struct {
+						traveller.Trace
+						Replays     []traveller.Trace
+						MoreReplays bool
+					}{record, replays, more})
 					return
 				}
 				if !errors.Is(err, sql.ErrNoRows) {

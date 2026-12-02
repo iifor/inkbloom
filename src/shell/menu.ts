@@ -5,6 +5,8 @@ import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 import './character-picker.css';
 import './multiplayer-menu.css';
 import { inkKit } from '@/content/ink-player';
+import { ENEMIES } from '@/content/enemies';
+import { inkForm, inkLevel } from '@/world/infection';
 import {
   CHARACTERS,
   HAIR_COLORS,
@@ -34,7 +36,7 @@ import { mountFriends } from './friends-panel';
 import { RESIDENT_MODELS, residentInfo, type ResidentModel } from '@/systems/figures/resident-models';
 
 export type Screen =
-  'main' | 'pause' | 'character' | 'join' | 'settings' | 'worlds' | 'controls' | 'arena' | 'friends';
+  'main' | 'pause' | 'character' | 'join' | 'settings' | 'worlds' | 'controls' | 'arena' | 'friends' | 'ai';
 
 /** The arena as the menu shows it. */
 export interface ArenaInfo {
@@ -88,6 +90,8 @@ export interface MenuActions {
   enterRoom(room: RoomRequest, password: string): void;
   joinServer(address: string): void;
   leaveServer(): void;
+  inviteAi(): void;
+  mountAi(root: HTMLElement): () => void;
   /** The arena, or null when playing alone (there is one only on a server). */
   arena(): ArenaInfo | null;
   arenaJoin(): void;
@@ -178,9 +182,12 @@ export class Menu {
     const toolsScroll = this.root.querySelector('.picker-tools')?.scrollTop ?? 0;
     const w = this.world;
     const profile = this.actions.profile();
-    const who = profile ? `角色：${esc(profile.name)} · ${characterDef(profile.look.character).name}` : '';
+    const arena = this.actions.arena();
+    const ink = !arena?.inside && w.infectedAt;
+    const role = ink ? `墨怪（${ENEMIES[inkForm(ink.kills)].name}）` : profile && characterDef(profile.look.character).name;
+    const who = role ? `角色：${profile ? esc(profile.name) + ' · ' : ''}${role}` : '';
     const online = this.actions.online();
-    const summary = `${online ? '' : `${w.name} · `}Lv ${levelOf(w.growth.xp)}`;
+    const summary = `${online ? '' : `${w.name} · `}Lv ${ink ? inkLevel(ink.kills) : levelOf(w.growth.xp)}`;
     // in a server world: where, who else is here, and a way out
     const net = online
       ? `<p class="online">${
@@ -191,7 +198,6 @@ export class Menu {
               }`
         }</p>`
       : '';
-    const arena = this.actions.arena();
     const arenaButton = arena
       ? `<button data-a="arena">竞技场${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
       : '<button disabled title="联机时可用">竞技场（联机时可用）</button>';
@@ -203,6 +209,7 @@ export class Menu {
           ${profile ? `<button data-a="character">${who}</button>` : ''}
           ${net}
           ${online ? '<button data-a="leave">离开联机</button>' : '<button data-a="join">联机</button>'}
+          ${online ? '<button data-a="invite-ai">邀请 AI 玩家</button>' : '<button data-a="ai">AI 玩家 · 观战</button>'}
           ${arenaButton}
           ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
           <button data-a="new">新世界</button>
@@ -218,6 +225,7 @@ export class Menu {
           ${arenaButton}
           ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
           ${online ? '<button data-a="leave">离开联机</button>' : ''}
+          ${online ? '<button data-a="invite-ai">邀请 AI 玩家</button>' : '<button data-a="ai">AI 玩家 · 观战</button>'}
           <button data-a="settings">设置</button>
           <button data-a="controls">操作说明</button>
           <button data-a="report">导出试玩报告</button>
@@ -250,6 +258,10 @@ export class Menu {
             <button type="submit">连接世界</button></form>
           </details>
           <footer class="join-footer"><button data-a="back"><span aria-hidden="true">←</span> 返回</button><span>沿途的风景，一起慢慢看。</span></footer>`;
+        break;
+      case 'ai':
+        body = `<h2>AI 玩家</h2><p>选择一位 AI 玩家，进入游戏以第三人称观战。</p>
+          <div data-ai-setup></div><button data-a="back">返回</button>`;
         break;
       case 'friends':
         body = `<h2>在线伙伴</h2><p class="hint">定位后，画面会持续显示方向和距离。传送会在伙伴附近寻找安全地面，竞技场内不可用。</p><div data-friends></div><button data-a="play">回到游戏</button><button data-a="back">返回</button>`;
@@ -378,7 +390,6 @@ export class Menu {
         break;
       }
       case 'controls': {
-        const ink = !arena?.inside && this.world.infectedAt;
         const kit = inkKit(ink ? ink.kills : 0);
         const controls = ink ? [
           ['WASD / Shift', '移动 / 加速'], ['空格', '跃起'], ['左键', kit.attack],
@@ -402,6 +413,7 @@ export class Menu {
     const characterList = this.root.querySelector('.chars');
     if (characterList) characterList.scrollTop = characterScroll;
     this.bind();
+    if (this.screen === 'ai') this.stopPanel = this.actions.mountAi(this.root.querySelector('[data-ai-setup]')!);
     if (this.screen === 'join') {
       this.stopPanel?.();
       this.stopPanel = mountRooms(
@@ -554,6 +566,7 @@ export class Menu {
       case 'settings':
       case 'controls':
       case 'join':
+      case 'ai':
       case 'arena':
       case 'friends':
         this.show(a);
@@ -594,6 +607,9 @@ export class Menu {
         if (addr) this.actions.joinServer(addr);
         break;
       }
+      case 'invite-ai':
+        this.actions.inviteAi();
+        break;
       case 'leave':
         this.actions.leaveServer();
         break;

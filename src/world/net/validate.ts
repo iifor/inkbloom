@@ -67,7 +67,7 @@ export function placeOf(patch: Patch): { x: number; z: number } | null {
     const m = /^(-?\d+),(-?\d+):/.exec(wild);
     return m ? chunk(m[1]!, m[2]!) : null;
   }
-  if (patch.kind === 'cleanse') {
+  if (patch.kind === 'cleanse' || patch.kind === 'enterInkWell') {
     const m = /^w(-?\d+)_(-?\d+)$/.exec(patch.well);
     return m ? chunk(m[1]!, m[2]!) : null;
   }
@@ -125,6 +125,7 @@ export function validPatch(raw: unknown): Patch | null {
       return validCity(p.city) && isIndex(p.guard, 3)
         ? { kind: 'defeatAltarGuard', city: p.city, guard: p.guard, ...(p.npc === true ? { npc: true as const } : {}) }
         : null;
+    case 'baptize':
     case 'restoreAltar':
     case 'complete':
     case 'tideHeld':
@@ -137,13 +138,19 @@ export function validPatch(raw: unknown): Patch | null {
       return typeof p.monster === 'string' && WILD_ID.test(p.monster)
         ? { kind: 'hunt', monster: p.monster, ...(p.npc === true ? { npc: true as const } : {}) }
         : null;
+    case 'enterInkWell':
     case 'cleanse':
-      return typeof p.well === 'string' && WELL_ID.test(p.well) ? { kind: 'cleanse', well: p.well } : null;
+      return typeof p.well === 'string' && WELL_ID.test(p.well) ? { kind: p.kind, well: p.well } : null;
     case 'discover':
       return typeof p.ruin === 'string' && RUIN_ID.test(p.ruin) ? { kind: 'discover', ruin: p.ruin } : null;
+    case 'residentArrived':
+      return typeof p.person === 'string' && PERSON_ID.test(p.person) && p.person.startsWith('resident:') &&
+        typeof p.returnedAt === 'number' && Number.isFinite(p.returnedAt)
+        ? { kind: 'residentArrived', person: p.person, returnedAt: p.returnedAt } : null;
     case 'defeatInfected':
+      if (p.site !== undefined && (!validInkSite(p.site) || !validScene(p.site.scene))) return null;
       return typeof p.person === 'string' && PERSON_ID.test(p.person)
-        ? { kind: 'defeatInfected', person: p.person }
+        ? { kind: 'defeatInfected', person: p.person, ...(p.npc === true ? { npc: true as const } : {}), ...(validInkSite(p.site) ? { site: { x: p.site.x, y: p.site.y, z: p.site.z, scene: validScene(p.site.scene)! } } : {}) }
         : null;
     case 'infectNpc':
     case 'overrun': {

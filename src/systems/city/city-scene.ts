@@ -27,6 +27,7 @@ import { Studios } from './studios';
 import { buildWaterwheel } from './waterwheel';
 import { WheelWater } from '../effects/wheel-water';
 import { TravelAltar } from './travel-altar';
+import { npcBattles } from '../combat/npc-combat';
 import { travelAltar } from '@/world/city/travel-altar';
 
 /** Metres from a district's middle beyond which its houses are drawn as shells. A district is
@@ -107,6 +108,12 @@ export class CityScene implements GameScene {
     this.material.polygonOffset = true;
     this.material.polygonOffsetFactor = towards;
     this.material.polygonOffsetUnits = 2 * towards;
+    const battles = npcBattles(ctx);
+    for (const b of layout.buildings) {
+      const point = (offset: number) => new THREE.Vector3(b.x + Math.sin(b.angle) * (b.hd + offset),
+        b.base, b.z + Math.cos(b.angle) * (b.hd + offset));
+      this.release.push(battles.addShelter(physics, point(0.85), point(-1.2)));
+    }
     this.building = this.steps(stains, defeated, tide);
   }
 
@@ -295,7 +302,7 @@ export class CityScene implements GameScene {
   }
 
   private checkComplete(): void {
-    if (this.peaceful) return;
+    if (this.ctx.state.observing || this.peaceful) return;
     // this player's own restore: in a server world someone else may have finished the town
     if (this.completed && this.ctx.state.growth.milestones.includes(`city:${this.layout.id}:restored`)) return;
     if (!this.completed && !this.blocks().every((b) => b === 'colored' || b === 'thriving')) return;

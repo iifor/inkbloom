@@ -164,6 +164,31 @@ it.each([
   expect(sample().values).toEqual(original.values);
 });
 
+it.each([['guard', 'sword'], ['mage', 'staff']] as const)(
+  '%s equipment keeps its authored length when equipped during recovery', async (job, weapon) => {
+    const { NpcFighter, NpcBattles } = await import('@/systems/combat/npc-combat');
+    const { PhysicsWorld } = await import('@/engine/physics/world');
+    const source = await readModel('animated/BaseCharacter');
+    const actor = new ResidentFigure(source, 0, residentMotions('animated/BaseCharacter'));
+    const fighter = new NpcFighter(new NpcBattles(), new PhysicsWorld(), actor.root.position, undefined, job);
+    fighter.swing = 0.5;
+    actor.showInfection(0.998);
+    actor.combatPose(1 / 60, fighter);
+    actor.showInfection(0);
+    const prop = actor.model.getObjectByName('NPC_' + weapon) as THREE.Mesh;
+    prop.geometry.computeBoundingBox();
+    const bounds = prop.geometry.boundingBox!;
+    for (let i = 0; i < 20; i++) {
+      actor.combatPose(1 / 60, fighter);
+      const base = prop.localToWorld(new THREE.Vector3(0, bounds.min.y, 0));
+      const tip = prop.localToWorld(new THREE.Vector3(0, bounds.max.y, 0));
+      expect(tip.distanceTo(base)).toBeCloseTo(bounds.max.y - bounds.min.y, 3);
+    }
+    fighter.dispose();
+    actor.dispose();
+  },
+);
+
 it('returns to routine animation after a held combat or down pose', async () => {
   const { NpcFighter, NpcBattles } = await import('@/systems/combat/npc-combat');
   const { PhysicsWorld } = await import('@/engine/physics/world');
@@ -186,3 +211,37 @@ it('returns to routine animation after a held combat or down pose', async () => 
   fighter.dispose();
   actor.dispose();
 });
+
+it.each(['rogue', 'animated/CasualFemale', 'rpg/Wizard'] as const)(
+  '%s lifts the hoe then draws its cutting edge along sloping soil', async key => {
+    const source = await readModel(key, isKayKit(key) ? 'kaykit' : 'quaternius');
+    if (key.startsWith('animated/')) source.animations = shared;
+    const ground = (x: number, z: number) => 2 + 0.09 * x + 0.05 * z;
+    const actor = new ResidentFigure(source, 0, residentMotions(key), 3, ground);
+    actor.root.position.set(10, ground(10, 8), 8);
+    actor.root.rotation.y = 0.8;
+    const sample = (phase: number) => {
+      actor.update(1 / 60, false);
+      actor.workPose('farm', phase * 2.65);
+      const tool = actor.root.children[1]!;
+      const shaft = tool.children[0]!;
+      for (const [side, axial] of [['r', -0.51 / 1.34], ['l', -0.09 / 1.34]] as const) {
+        const hand = actor.model.getObjectByProperty('name', isKayKit(key) ? 'handslot' + side : 'Fist_' + side.toUpperCase()) ??
+          actor.model.getObjectByName('Fist' + side.toUpperCase());
+        expect(hand).toBeDefined();
+        const grip = shaft.localToWorld(new THREE.Vector3(0, axial, 0));
+        expect(hand!.getWorldPosition(new THREE.Vector3()).distanceTo(grip), key + side + phase).toBeLessThan(0.09);
+      }
+      const edge = tool.children[1]!.localToWorld(new THREE.Vector3(0, -0.5, 0));
+      return { edge, height: edge.y - ground(edge.x, edge.z) };
+    };
+    const high = sample(0.42), contact = sample(0.62), pulled = sample(0.84);
+    expect(high.height).toBeGreaterThan(1);
+    expect(contact.height).toBeGreaterThanOrEqual(0);
+    expect(contact.height).toBeLessThan(0.09);
+    expect(pulled.edge.distanceTo(actor.root.position)).toBeLessThan(contact.edge.distanceTo(actor.root.position));
+    actor.workPose(undefined, 3);
+    expect(actor.root.children[1]!.visible).toBe(false);
+    actor.dispose();
+  },
+);

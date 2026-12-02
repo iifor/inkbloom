@@ -1,10 +1,11 @@
 import { color } from '@/content/palette';
 import type { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { Wilderness } from '@/world/wilderness/generator';
+import { PavingHeight } from '@/world/city/paving-height';
 import { SPAWN_CENTER, SPAWN_STONE_RADIUS } from '@/world/wilderness/spawn-circle';
 
 /** Low paving with concentric stone courses and a central compass rose. */
-export function appendSpawnCircle(world: Wilderness, g: GeometryBuilder): void {
+export function appendSpawnCircle(world: Wilderness, g: Pick<GeometryBuilder, 'quad'>): void {
   const stone = color('stone');
   const rock = color('rock');
   const dark = color('bark');
@@ -41,4 +42,20 @@ export function appendSpawnCircle(world: Wilderness, g: GeometryBuilder): void {
     const d = mark(0.55, i - 1.5);
     g.quad(a, b, c, d, up, i % 12 === 0 ? dark : rock);
   }
+}
+
+/** Sample the same triangles as the visible stones, including the tapered rim and raised compass. */
+export function spawnWalkSurface(world: Wilderness): (x: number, z: number) => number {
+  const paving = new PavingHeight();
+  appendSpawnCircle(world, {
+    quad(a, b, c, d) {
+      paving.add([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z]);
+    },
+  });
+  return (x, z) => {
+    const ground = world.heightAt(x, z);
+    if (Math.abs(x - SPAWN_CENTER) > SPAWN_STONE_RADIUS || Math.abs(z - SPAWN_CENTER) > SPAWN_STONE_RADIUS)
+      return ground;
+    return paving.height(x, z, ground);
+  };
 }

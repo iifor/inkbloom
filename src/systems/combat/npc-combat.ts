@@ -10,6 +10,7 @@ import { NpcProjectiles } from './npc-projectiles';
 import { TUNING } from '@/content/tuning';
 
 export interface NpcEnemy {
+  readonly elite?: boolean;
   readonly attacking?: NpcFighter;
   readonly localPlayer?: true;
   readonly thrown?: true;
@@ -58,7 +59,7 @@ export class Regroup {
           (enemy.localPlayer && battles.ctx && battles.ctx.state.clock < this.playerHitUntil))) threat(enemy.position);
     }
     const ctx = battles.ctx;
-    const playerHere = ctx && ctx.scenes.active.physics === self.physics && ctx.combat.alive && !ctx.combat.infected;
+    const playerHere = ctx && !ctx.state.observing && ctx.scenes.active.physics === self.physics && ctx.combat.alive && !ctx.combat.infected;
     if (!human && playerHere && (target === ctx.player || ctx.state.clock < this.playerHitUntil)) threat(ctx.player.position);
     if (opponents < 2) {
       this.goal = undefined;
@@ -101,6 +102,13 @@ export function npcBattles(ctx: GameContext): NpcBattles {
 
 /** Scene-local combatants; unloaded actors must unregister to avoid invisible attacks. */
 export class NpcBattles {
+  readonly shelters = new Set<{ physics: PhysicsWorld; entrance: Vector3; inside: Vector3 }>();
+
+  addShelter(physics: PhysicsWorld, entrance: Vector3, inside: Vector3): () => void {
+    const house = { physics, entrance, inside };
+    this.shelters.add(house);
+    return () => { this.shelters.delete(house); };
+  }
   readonly id = 'npc-battles';
   readonly alarms: VillageAlarms;
   readonly projectiles = new NpcProjectiles(this);
@@ -142,7 +150,7 @@ export class NpcBattles {
     return distance < 0.01 || !physics.raycast(this.origin, this.direction.divideScalar(distance), distance);
   }
 
-  victim(physics: PhysicsWorld, from: Vector3, range: number): NpcFighter | undefined {
+  victim(physics: PhysicsWorld, from: Vector3, range: number, elite = false): NpcFighter | undefined {
     let result: NpcFighter | undefined,
       best = range * range;
     for (const person of this.people) {
@@ -150,6 +158,7 @@ export class NpcBattles {
       if (
         person.physics === physics &&
         person.alive &&
+        (!person.sheltered || elite) &&
         d < best &&
         Math.abs(person.position.y - from.y) < 1.8 &&
         this.visible(physics, from, person.position)
@@ -182,7 +191,34 @@ export function populationSurvey(ctx:GameContext, physics:PhysicsWorld,
 
 /** A defender can close the gap, but stays within sight of the spot where the fight started. */
 export class NpcFighter {
+  private refuge?: { physics: PhysicsWorld; entrance: Vector3; inside: Vector3 };
+  private insideRefuge = false;
+  private refugeQuiet = 0;
+  private refugeTravel = 0;
+  private retryRefuge = 0;
+  get sheltered(): boolean { return this.insideRefuge; }
+
+  seekShelter(): boolean {
+    if (this.refuge) return true;
+    if (this.retryRefuge > 0) return false;
+    this.retryRefuge = 3;
+    let best = 90 ** 2;
+    for (const house of this.battles.shelters) {
+      if (house.physics !== this.physics) continue;
+      const d = this.position.distanceToSquared(house.entrance);
+      if (d < best) { this.refuge = house; best = d; }
+    }
+    if (!this.refuge) return false;
+    this.refugeTravel = 0;
+    this.refugeQuiet = 0;
+    this.swing = -1;
+    this.target = undefined;
+    this.patient = undefined;
+    return true;
+  }
   expedition?: ExpeditionOrder;
+  /** Posted sentries only pursue enemies inside their perimeter. */
+  defends?: (position: Vector3) => boolean;
   private readonly regroup = new Regroup();
   readonly eye = new Vector3();
   private static nextBar = 1;
@@ -231,13 +267,13 @@ export class NpcFighter {
   }
   get attacking(): NpcEnemy | undefined { return this.regroup.goal || this.searching ? undefined : this.target; }
   get busy(): boolean {
-    return !!this.expedition || this.down > 0 || !!this.target || !!this.alarmRole || !!this.patient || this.healing > 0;
+    return !!this.refuge || !!this.expedition || this.down > 0 || !!this.target || !!this.alarmRole || !!this.patient || this.healing > 0;
   }
   get alarmRole(): 'report' | 'help' | undefined { return this.battles.alarms.role(this); }
-  get running(): boolean { return (!!this.alarmRole || !!this.regroup.goal) && this.approachHeading !== undefined; }
+  get running(): boolean { return (!!this.refuge || !!this.alarmRole || !!this.regroup.goal) && this.approachHeading !== undefined; }
   get attackDamage(): number { return this.job.damage * (1 + (this.encouraged > 0 ? this.encouragement : 0)); }
   damage(amount: number, attacker?: NpcEnemy): void {
-    if (!this.alive || amount <= 0) return;
+    if (!this.alive || amount <= 0 || (this.sheltered && !attacker?.elite)) return;
     if (attacker?.localPlayer && this.battles.ctx) this.regroup.hitByPlayer(this.battles.ctx.state.clock);
     this.battles.alarms.attacked(this, attacker);
     const reduction = Math.max(attacker ? this.job.shield ?? 0 : 0, this.protected > 0 ? this.protection : 0);
@@ -273,6 +309,31 @@ export class NpcFighter {
     this.encouraged = Math.max(0, this.encouraged - dt);
     this.protected = Math.max(0, this.protected - dt);
     this.battles.update(dt);
+    this.retryRefuge -= dt;
+    const house = this.refuge;
+    if (house) {
+      if (this.alive && this.battles.shelters.has(house)) {
+        if (this.insideRefuge) {
+          this.refugeQuiet += dt;
+          if (this.refugeQuiet >= 3) {
+            if ([...this.battles.enemies].some(e => e.physics === this.physics && e.alive() &&
+                e.position.distanceToSquared(house.entrance) < 22 ** 2)) this.refugeQuiet = 0;
+          }
+          if (this.refugeQuiet < 3) return;
+        } else if ((this.refugeTravel += dt) < 40) {
+          this.approachHeading = walkNpc(this, house.entrance, ground ?? (() => this.position.y), visitors, dt, 4.4);
+          if (this.position.distanceToSquared(house.entrance) < 0.75 ** 2) {
+            this.position.copy(house.inside);
+            this.insideRefuge = true;
+          }
+          return;
+        }
+      }
+      if (this.insideRefuge) this.position.copy(house.entrance);
+      this.refuge = undefined;
+      this.insideRefuge = false;
+      this.retryRefuge = 4;
+    }
     const response = this.alarmRole;
     if (response && this.battles.alarms.waking(this)) return;
     if (response === 'report' && this.alive) {
@@ -282,19 +343,21 @@ export class NpcFighter {
       this.battles.alarms.report(this, dt, ground ?? (() => this.position.y), visitors);
       return;
     }
-    if (this.target && (!this.target.alive() || this.battles.alarms.standsDown(this, this.target))) {
+    if (this.target && (!this.target.alive() || (this.defends && !this.defends(this.target.position)) || this.battles.alarms.standsDown(this, this.target))) {
       this.target = undefined;
       this.swing = -1;
     }
+    const checkSight = this.searchIn <= 0;
+    if (checkSight) this.searchIn = 0.25;
     if (response === 'help' && this.alive) this.target = this.battles.alarms.enemy(this);
-    else if (!this.target && this.searchIn <= 0) {
-      this.searchIn = 0.25;
+    else if (!this.target && checkSight) {
       if (!this.target) this.guardSpot.copy(this.position);
       let best = this.job.notice ** 2;
       this.target = undefined;
       for (const enemy of this.battles.enemies) {
         const d = enemy.position.distanceToSquared(this.position);
         if (
+          (!this.defends || this.defends(enemy.position)) &&
           enemy.physics === this.physics &&
           enemy.alive() &&
           d < best &&
@@ -307,6 +370,7 @@ export class NpcFighter {
           best = d;
         }
       }
+      this.target ??= this.battles.alarms.fieldThreat(this);
     }
     if (this.alive && this.target) {
       const enemy = this.target;
@@ -322,6 +386,7 @@ export class NpcFighter {
       }
       const trail = this.trail;
       if (seen) {
+        if (checkSight && !response) alarms.sighted(this, enemy);
         trail.witnessed = true;
         if (Math.hypot(enemy.position.x - trail.last.x, enemy.position.z - trail.last.z) > 0.001)
           trail.direction.copy(enemy.position).sub(trail.last).setY(0).normalize();
@@ -364,7 +429,7 @@ export class NpcFighter {
       this.approachHeading = walkNpc(this, this.regroup.goal, ground ?? (() => this.position.y), visitors, dt, this.job.speed * 1.35);
       return;
     }
-    if (this.regroup.counterattack && this.target) {
+    if (this.regroup.counterattack && this.target && this.battles.enemies.has(this.target)) {
       this.guardSpot.copy(this.position);
       this.searchIn = 0.75;
       for (const ally of this.battles.people) {

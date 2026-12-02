@@ -36,6 +36,7 @@ export interface Fix {
   readonly hunted?: [string, number | null][];
   /** Ink well id -> clock time it was cleansed, or null: not cleansed (a refused cleanse is
    * taken back). Wells, unlike sources and monsters, never come back by themselves. */
+  readonly heldWell?: [string, boolean];
   readonly cleansed?: [string, number | null][];
 }
 
@@ -146,6 +147,11 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
     if (typeof k !== 'string') continue;
     else if (t === null) state.hunted.delete(k);
     else if (Number.isFinite(t)) state.hunted.set(k, t);
+  if (fix.heldWell) {
+    const [id, held] = fix.heldWell;
+    if (held) state.heldWells.add(id);
+    else state.heldWells.delete(id);
+  }
   for (const [k, t] of fix.cleansed ?? [])
     if (typeof k !== 'string') continue;
     else if (t === null) state.cleansed.delete(k);

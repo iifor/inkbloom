@@ -1,3 +1,4 @@
+import { Residents } from '@/systems/city/residents';
 import { expect, it, vi } from 'vitest';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
@@ -29,7 +30,7 @@ it.each([0, 2, 5])('uses the current ink skill once per cooldown at %i kills', k
   defender.dispose();
 });
 
-it('unlocks throw, roll and charge from personal villager defeats', () => {
+it('can throw immediately after transforming and unlocks roll and charge from defeats', () => {
   const h = headless();
   const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
   h.ctx.state.infectedAt = site;
@@ -45,12 +46,18 @@ it('unlocks throw, roll and charge from personal villager defeats', () => {
   };
   const cast = (slot: string) => { key = slot; h.run(0.6, dt => sys.update(dt)); };
   cast('slot1');
-  expect(target.alive).toBe(true);
+  expect(target.alive).toBe(false);
+  expect(h.ctx.state.infectedAt?.kills).toBe(1);
+  const second = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -8), 'resident:second');
+  cast('slot1');
+  expect(second.hp).toBe(second.maxHp);
+  h.run(3, dt => sys.update(dt));
+  cast('slot1');
+  expect(second.hp).toBeLessThan(second.maxHp);
+  second.dispose();
   const infect = (person: string) => h.ctx.apply({ kind: 'infectNpc', person, site, byPlayer: true });
   infect('resident:first');
   infect('resident:first');
-  cast('slot1');
-  expect(target.alive).toBe(false);
   expect(h.ctx.state.infectedAt?.kills).toBe(2);
   cast('slot2');
   expect(dash).toHaveBeenCalledWith(h.ctx.player.forward, 5, 0.36);
@@ -383,4 +390,73 @@ it('waits for the last healthy resident then saves the local ink area and both i
   npc.dispose();
   sys.dispose();
   expect(shared.uInkAreaCount.value).toBe(0);
+});
+
+it('walks the original resident from the defeat site to their door and saves the arrival', () => {
+  const h = headless();
+  const site = { scene: { kind: 'wild' as const }, x: 5, y: 0, z: 0 };
+  const spot = { x: 25, y: 0, z: 0, seed: 7, angle: 0, name: 'local' };
+  const person = 'resident:7';
+  h.ctx.apply({ kind: 'infectNpc', person, site });
+  h.ctx.apply({ kind: 'defeatInfected', person, site: { ...site, x: 10 } });
+  const people = [spot];
+  const controller = new Residents(h.ctx, () => people, new Group(),
+    () => ({ ground: () => 0, grid: { cell: 1, walkable: () => true },
+      sites: { guard: [], mage: [], villager: [], woodcutter: [] }, streets: [] }), h.physics);
+  // Outside model draw range, the same return route still ticks without a WebGL renderer.
+  h.ctx.player.position.set(115, 0, 0);
+  vi.stubGlobal('window', {});
+  try {
+    h.run(1, dt => controller.update(dt));
+    const checkpoint = h.ctx.state.infectedPeople.get(person)?.returnFrom;
+    expect(checkpoint?.x).toBeGreaterThan(10);
+    expect(checkpoint?.x).toBeLessThan(15);
+    h.ctx.player.position.set(145, 0, 0);
+    h.run(6, dt => controller.update(dt));
+    expect(deserializeWorld(serializeWorld(h.ctx.state)).infectedPeople.get(person)).toMatchObject({ defeated: true });
+    expect(h.ctx.state.infectedPeople.get(person)?.returnFrom).toBeUndefined();
+  } finally {
+    controller.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['traveller:21', 'outing:21'])('does not return a homeless %s after defeat', person => {
+  const h = headless();
+  const site = { scene: { kind: 'wild' as const }, x: 5, y: 0, z: 0 };
+  h.ctx.apply({ kind: 'infectNpc', person, site });
+  h.ctx.apply({ kind: 'defeatInfected', person, site });
+  const record = deserializeWorld(serializeWorld(h.ctx.state)).infectedPeople.get(person);
+  expect(record?.lost).toBe(true);
+  expect(record?.returnFrom).toBeUndefined();
+  expect(record?.returnedAt).toBeUndefined();
+});
+
+it('grows between skill unlocks and keeps the displayed height continuous when the form changes', () => {
+  const h = headless();
+  const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
+  h.ctx.state.infectedAt = { ...site, kills: 1 };
+  const sys = new InfectionSystem(h.ctx);
+  const draw = vi.spyOn(MonsterFigures.prototype, 'draw');
+  const sample = (kills: number, dt: number) => {
+    h.ctx.state.infectedAt = { ...site, kills };
+    sys.update(dt);
+    const [form, pose] = draw.mock.lastCall!;
+    return { key: form.key, height: pose.height! };
+  };
+  try {
+    const saved = sample(1, 0);
+    expect(saved.height).toBeCloseTo(1.46);
+    expect(sample(2, 0)).toEqual({ key: 'weasel', height: saved.height });
+    const halfway = sample(2, 0.8).height;
+    expect(halfway).toBeGreaterThan(saved.height);
+    expect(halfway).toBeLessThan(1.72);
+    expect(sample(5, 0)).toEqual({ key: 'giant', height: halfway });
+    expect(sample(5, 1.6).height).toBe(2.5);
+    expect(sample(2, 0.8).height).toBeCloseTo(2.11);
+    expect(sample(2, 0.8).height).toBeCloseTo(1.72);
+  } finally {
+    draw.mockRestore();
+    sys.dispose();
+  }
 });

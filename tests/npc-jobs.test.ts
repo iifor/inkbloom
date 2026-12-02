@@ -247,7 +247,7 @@ it('an arrow can kill a real monster with NPC attribution and no player loot', (
   const group = new MonsterGroup(s.h.ctx, s.h.physics, new Group(), new MeshBasicMaterial());
   group.spawn(0, new Vector3(0, 0, 20), { tag: 'archery', onDefeat: defeated });
   s.h.run(8, s.tick);
-  expect(defeated).toHaveBeenCalledExactlyOnceWith(true);
+  expect(defeated).toHaveBeenCalledExactlyOnceWith(true, expect.any(Vector3));
   expect(group.living()).toHaveLength(0);
   expect(s.h.count('monster:died')).toBe(0);
   group.dispose();

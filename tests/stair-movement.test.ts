@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
+import { EventBus, type GameEvents } from '@/game/events';
 import { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
 import { PlayerSystem } from '@/systems/player/player';
 
-function stairs(angle = 0, sprint = false) {
+function stairs(angle = 0, sprint = false, inkKills?: number) {
   const physics = new PhysicsWorld(4);
   physics.ground = () => 10;
   const c = Math.cos(angle),
@@ -39,9 +40,9 @@ function stairs(angle = 0, sprint = false) {
         return false;
       },
     },
-    combat: { alive: true },
-    state: { inventory: { glider: false } },
-    events: { emit() {} },
+    combat: { alive: true, infected: inkKills !== undefined },
+    state: { clock: 0, inventory: { glider: false }, infectedAt: inkKills === undefined ? null : { kills: inkKills } },
+    events: new EventBus<GameEvents>(),
     renderer: { camera },
   };
   const player = new PlayerSystem(ctx as unknown as GameContext);
@@ -57,6 +58,25 @@ function stairs(angle = 0, sprint = false) {
     along: () => -(player.position.x * s + player.position.z * c),
   };
 }
+
+it.each([0, 2, 5])('accelerates ink form %i while sprint is held and slows on release', kills => {
+  const h = stairs(0, false, kills);
+  h.player.teleport(new THREE.Vector3(20, 10, 0));
+  const settledSpeed = () => {
+    for (let i = 0; i < 60; i++) h.player.update(1 / 60);
+    return h.player.speed;
+  };
+  try {
+    const walking = settledSpeed();
+    expect(walking).toBeGreaterThan(0);
+    h.held.add('sprint');
+    expect(settledSpeed()).toBeCloseTo(walking * 3);
+    h.held.delete('sprint');
+    expect(settledSpeed()).toBeCloseTo(walking);
+  } finally {
+    h.player.dispose();
+  }
+});
 
 it.each([0, 0.6, Math.PI / 2])(
   'climbs consecutive stairs without losing forward speed at yaw %s',

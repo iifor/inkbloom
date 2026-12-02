@@ -20,6 +20,7 @@ import { villageLawnKind } from '@/world/city/lawn';
 import { chunkKey, generateWildChunkSteps } from '@/world/wilderness/chunk';
 import { waterCurrentsOf } from '@/world/wilderness/water-current';
 import { buildTerrainSteps, addChunkColliders } from './build-chunk';
+import { spawnWalkSurface } from './build-spawn-circle';
 import { WildTrees } from './wild-trees';
 import { WildSources } from './pigment-sources';
 import { WildMonsterCamps } from './wild-monster-camps';
@@ -117,8 +118,7 @@ export class WildScene implements GameScene {
     this.riverDrift = new RiverDrift(ctx.wilderness, this.root, this.material);
     this.riverSpray = new RiverSpray(ctx);
     this.landscape = new DistantTerrain(ctx.wilderness, this.root);
-    // rolling hills: bodies stand on the height function itself, not on colliders
-    this.physics.ground = (x, z) => ctx.wilderness.heightAt(x, z);
+    this.physics.ground = spawnWalkSurface(ctx.wilderness);
     this.grass = new GrassField(
       ctx.wilderness,
       this.root,

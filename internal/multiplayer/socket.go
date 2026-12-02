@@ -16,11 +16,13 @@ type packet struct {
 	last bool
 }
 type peer struct {
-	ws     *websocket.Conn
-	ctx    context.Context
-	cancel context.CancelFunc
-	out    chan packet
-	motion chan packet
+	ws          *websocket.Conn
+	ctx         context.Context
+	cancel      context.CancelFunc
+	out         chan packet
+	motion      chan packet
+	playerToken [32]byte
+	playerName  string
 }
 
 func (p *peer) queue(m any, last bool) {
@@ -101,7 +103,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer ws.CloseNow()
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	p := &peer{ws, ctx, cancel, make(chan packet, 128), make(chan packet, 1)}
+	p := &peer{ws: ws, ctx: ctx, cancel: cancel, out: make(chan packet, 128), motion: make(chan packet, 1)}
 	ws.SetReadLimit(32 * 1024)
 	go p.write()
 	go func() {

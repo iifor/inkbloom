@@ -1,3 +1,4 @@
+import { residentWorld } from './support/identified-player';
 import { describe, expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { TUNING } from '@/content/tuning';
@@ -13,7 +14,6 @@ import { ORIGINAL } from '@/world/paint/surfaces';
 import { applyPatch } from '@/world/patch';
 import {
   cityStates,
-  createWorldState,
   deserializeWorld,
   peacefulVillage,
   savedProgress,
@@ -26,7 +26,7 @@ const SEED = 7;
 const wilderness = createWilderness(SEED);
 const first = wilderness.entranceInCell(0, 0)!;
 const layout = townLayout(first, wilderness);
-const makeWorld = () => createWorldState('peaceful-test', SEED);
+const makeWorld = () => residentWorld('peaceful-test', SEED);
 
 function context(state: ReturnType<typeof makeWorld>) {
   return worldPatchContext(wilderness, layoutCache(wilderness), (id) => savedProgress(state, id));

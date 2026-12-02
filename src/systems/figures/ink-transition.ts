@@ -1,5 +1,7 @@
 import type { GameContext } from '@/game/types';
 
+import { ENEMIES } from '@/content/enemies';
+
 const DURATION = 2.4;
 function ease(value: number): number {
   const t = Math.max(0, Math.min(1, value));
@@ -11,7 +13,34 @@ export class InkTransition {
   amount: number;
   kills = 0;
   skillCooldown = 0;
-  constructor(infected: boolean) { this.amount = Number(infected); }
+  private growth: number;
+  private from: number;
+  private target: number;
+  private elapsed = 0;
+  constructor(infected: boolean, kills = 0) {
+    this.amount = Number(infected);
+    this.kills = kills;
+    this.growth = this.from = this.target = Math.min(5, Math.max(0, kills));
+  }
+
+  /** Intermediate infections contribute size even between skill unlocks. */
+  grow(kills: number, dt: number): void {
+    const next = Math.min(5, Math.max(0, kills));
+    if (next !== this.target) {
+      this.from = this.growth;
+      this.target = next;
+      this.elapsed = 0;
+    }
+    this.elapsed = Math.min(1.6, this.elapsed + Math.max(0, dt));
+    this.growth = this.from + (this.target - this.from) * ease(this.elapsed / 1.6);
+  }
+
+  get height(): number {
+    return ENEMIES[0].height + (ENEMIES[2].height - ENEMIES[0].height) * this.growth / 5;
+  }
+  get halfWidth(): number {
+    return ENEMIES[0].halfWidth + (ENEMIES[2].halfWidth - ENEMIES[0].halfWidth) * this.growth / 5;
+  }
   step(infected: boolean, dt: number): void {
     const delta = Math.max(0, dt) / DURATION;
     this.amount = infected ? Math.min(1, this.amount + delta) : Math.max(0, this.amount - delta);

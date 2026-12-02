@@ -11,7 +11,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 17;
+export const PROTOCOL = 18;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -32,6 +32,7 @@ export const AIMING = 32;
 export const FLYING = 64;
 export const DOWNED = 128;
 export const INFECTED = 256;
+export const OBSERVING = 512;
 // Infection is assigned by the host from the player's saved state.
 const CLIENT_FLAGS = 255;
 
@@ -266,6 +267,7 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'cleanse',
   'infectNpc',
   'defeatInfected',
+  'residentArrived',
   'overrun',
   'captureVillage',
   'rescueInvader',

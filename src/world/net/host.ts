@@ -9,6 +9,8 @@
 // A client is not trusted beyond what it may do (messages are checked in protocol.ts and
 // validate.ts first): it may only act near where it stands, only a town's keeper may drain it or
 // claim its tide, and a patch that fails leaves nothing behind.
+import { ALTAR_RADIUS } from '../city/travel-altar';
+import { inWellPool, wellOfGuard } from '../wilderness/ink-wells';
 import { ENEMIES } from '@/content/enemies';
 import { inkForm, areaKey, inInfectionArea, inkStrength, INK_GROWTH, INK_THROW_RANGE, INK_MOVES } from '../infection';
 import { pathsOf } from '../wilderness/paths';
@@ -19,7 +21,7 @@ import type { TravelOption, Sighting } from '../wilderness/traveller-options';
 import type { Look } from '@/content/characters';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import { applyPatch, rescueKey, type Patch, type PatchResult } from '../patch';
+import { applyPatch, type Patch, type PatchResult } from '../patch';
 import { DRAINED } from '../paint/surfaces';
 import { cleanName, validLook } from '../profile';
 import {
@@ -37,7 +39,9 @@ import {
   DEFAULT_MAX_PLAYERS,
   DOWNED,
   INFECTED,
+  OBSERVING,
   FLYING,
+  GROUNDED,
   GLIDING,
   type FriendLocation,
   type ServerMessage,
@@ -320,7 +324,7 @@ export class WorldHost {
       )
         return;
     }
-    m.motion = { ...motion, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~INFECTED) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
+    m.motion = { ...motion, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~(INFECTED | OBSERVING)) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
     m.motionAt = this.uptime;
     // a town a player claims to be in has to be where they stand (it makes them its keeper)
     const inTown =
@@ -361,12 +365,14 @@ export class WorldHost {
   private truth(patch: Patch): Fix | null {
     const city = 'city' in patch ? this.state.cities.get(patch.city) : undefined;
     const fix: { -readonly [K in keyof Fix]?: Fix[K] } = {};
-    const rescued = rescueKey(patch);
-    if (rescued) fix.rescueHome = [rescued, this.state.rescueHomes.get(rescued) ?? null];
     if (patch.kind === 'occupyWild') fix.wildOccupations = [[patch.area, this.state.wildOccupations.get(patch.area) ?? null]];
+    if (patch.kind === 'hunt') {
+      const well = wellOfGuard(patch.monster);
+      if (well) fix.heldWell = [well, this.state.heldWells.has(well)];
+    }
     if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];
-    if (patch.kind === 'infectNpc' || patch.kind === 'defeatInfected')
+    if (patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'residentArrived')
       fix.infectedPerson = [patch.person, this.state.infectedPeople.get(patch.person) ?? null];
     if (city && 'city' in patch) fix.city = cityFix(patch.city, undefined, city);
     if (patch.kind === 'harvest' && this.state.harvested.has(patch.source))
@@ -379,9 +385,14 @@ export class WorldHost {
     return Object.keys(fix).length ? fix : null;
   }
 
+  joinArena(id: number): Outgoing[] {
+    const member = this.members.get(id);
+    return member && !member.slice.observing ? this.arena.join(id) : [];
+  }
+
   inkTouch(id: number, target: number, cure: boolean): Outgoing[] {
     const a = this.members.get(id), b = this.members.get(target);
-    if (!a?.motion || !b?.motion || a === b || this.arena.has(id) || this.arena.has(target) ||
+    if (!a?.motion || !b?.motion || a === b || a.slice.observing || b.slice.observing || this.arena.has(id) || this.arena.has(target) ||
         (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 ||
         this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure ||
         !!b.slice.infectedAt !== cure || (cure && a.motion.h !== 'brush')) return [];
@@ -438,23 +449,25 @@ export class WorldHost {
     if (patch.kind === 'captureVillage') {
       const site = this.state.infectedPeople.get(patch.person);
       if (!site || this.arena.has(id) || [...this.members.values()].some(p =>
-        !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
+        !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
         return fail('附近还有未感染的玩家');
     }
-    if (patch.kind === 'baptize') return fail('联机时需要伙伴用画笔恢复');
+    if (patch.kind === 'baptize' && !m.slice.observing) return fail('联机时需要伙伴用画笔恢复');
     if (
       patch.kind === 'infectNpc' || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
       (patch.kind === 'death' && patch.inkMonster)
     ) {
       const site = patch.kind === 'death' ? patch
         : patch.kind === 'defeatInfected' ? this.state.infectedPeople.get(patch.person) : patch.site;
+      if (patch.kind === 'defeatInfected' && patch.site && (!m.motion ||
+          Math.hypot(m.motion.p[0] - patch.site.x, m.motion.p[2] - patch.site.z) > 110)) return fail('不在交战现场');
       // Towns and wilderness share world coordinates; a border is not a combat boundary.
       if (
         !site || this.arena.has(id) || !m.motion || !m.slice.player ||
         Math.hypot(m.motion.p[0] - site.x, m.motion.p[2] - site.z) > (patch.kind === 'death' ? 12 : 110)
       )
         return fail('不在感染现场');
-      if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player &&
+      if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player &&
           inInfectionArea(site,p.slice.player))) return fail('附近还有未感染的玩家');
       if (patch.kind === 'infectNpc' && patch.byPlayer) {
         const form = m.slice.infectedAt;
@@ -465,8 +478,19 @@ export class WorldHost {
           return fail('村民超出了攻击范围');
       }
     }
+    if (patch.kind === 'enterInkWell') {
+      if (!m.motion || this.arena.has(id) || m.motion.f & (DOWNED | FLYING) || !this.near(m.motion, patch)) return fail('请站进墨泉');
+      const site = this.patchContext.inkWellOf?.(patch.well);
+      if (!site || !inWellPool(site.well, ...m.motion.p)) return fail('请站进墨泉');
+    }
     if (!this.near(m.motion, patch)) return fail('离那里太远了');
     if ('city' in patch && !this.townAllowed(m, patch.city)) return fail('一下子去了太多城');
+    if (patch.kind === 'baptize') {
+      const altar = this.patchContext.altarOf?.(patch.city);
+      if (!altar || !m.motion || this.arena.has(id) || !(m.motion.f & GROUNDED) || (m.motion.f & (DOWNED | GLIDING | FLYING)) ||
+          Math.hypot(m.motion.p[0] - altar.x, m.motion.p[1] - (altar.y + 0.21), m.motion.p[2] - altar.z) > ALTAR_RADIUS)
+        return fail('请站到祭坛上洗礼');
+    }
     if (patch.kind === 'restoreAltar') {
       const altar = this.patchContext.altarOf?.(patch.city);
       if (!altar || !m.motion || this.arena.has(id) || m.slice.infectedAt ||
@@ -513,12 +537,10 @@ export class WorldHost {
       const c = cityFix(patch.city, cityBefore, city);
       if (c) fix.city = c;
     }
-    const rescued = rescueKey(patch);
-    if (rescued) fix.rescueHome = [rescued, this.state.rescueHomes.get(rescued)!];
     if (patch.kind === 'harvest') fix.harvested = [[patch.source, this.state.harvested.get(patch.source)!]];
     if (patch.kind === 'hunt') fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)!]];
     if (patch.kind === 'cleanse') fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)!]];
-    if (patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
+    if (patch.kind === 'residentArrived' || patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
       Object.assign(fix, this.truth(patch));
     return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
   }
@@ -660,7 +682,7 @@ export class WorldHost {
    * too many. The server only passes it on; nothing about it is judged. */
   gesture(id: number): number[] {
     const m = this.members.get(id);
-    if (!m || m.gestures < 1) return [];
+    if (!m || m.slice.observing || m.gestures < 1) return [];
     m.gestures -= 1;
     return this.nearby(id).map((o) => o.id);
   }

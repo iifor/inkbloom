@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 // The arena through the world host (no sockets), then over real WebSockets.
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -267,3 +268,5 @@ describe('the arena over WebSockets', () => {
     expect(left).toMatchObject({ t: 'arena', state: { members: [{ id: expect.any(Number) }] } });
   });
 });
+
+useResidentPlayers();

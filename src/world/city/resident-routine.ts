@@ -191,7 +191,7 @@ export function residentPose(home: ResidentHome, job: Occupation, outing: Outing
       z: at.z,
       angle: outing.facing + (job === 'guard' ? Math.sin(workTime * 0.5) * 0.8 : 0),
       task: outing.task,
-      motion: outing.task === 'farm' || outing.task === 'chop'
+      motion: outing.task === 'farm' ? 'idle' as const : outing.task === 'chop'
         ? (workTime % 3 < 1.7 ? 'slash' as const : 'idle' as const)
         : outing.working && workTime % (outing.task === 'fish' ? 8 : 5) < 2 ? (outing.task === 'fish' ? 'interact' : spec.motion) : ('idle' as const),
     };

@@ -159,7 +159,7 @@ func (p *Planner) run(ctx context.Context, f facts, mode, world, trail, parent, 
 		return nil, &tr
 	}
 	var answer struct {
-		Usage   *modelUsage
+		Usage   *ModelUsage
 		Choices []struct{ Message struct{ Content string } }
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024+1))

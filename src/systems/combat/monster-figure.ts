@@ -39,6 +39,7 @@ export interface Pose {
   /** Just hit: for a blink the whole body shows the colour it stole. */
   readonly flash?: boolean;
   readonly emergence?: number;
+  readonly height?: number;
   readonly washing?: boolean;
 }
 
@@ -218,7 +219,7 @@ const ease = (x: number): number => {
   return c * c * (3 - 2 * c);
 };
 
-function pose(r: Rig, p: Pose): void {
+function pose(r: Rig, p: Pose, fit = r.fit): void {
   const s = Math.sin(p.walk);
   const w = p.stride;
   const brute = r.kind.type === 'brute';
@@ -341,7 +342,7 @@ function pose(r: Rig, p: Pose): void {
   r.root.position.set(p.x, p.y, p.z);
   r.root.rotation.set(-(p.roll ?? 0), p.yaw, 0, 'YXZ');
   if (p.roll) {
-    const radius = r.hipsY * r.fit;
+    const radius = r.hipsY * fit;
     r.root.position.y += radius * (1 - Math.cos(p.roll));
     r.root.translateZ(radius * Math.sin(p.roll));
   }
@@ -350,7 +351,7 @@ function pose(r: Rig, p: Pose): void {
     const d = Math.min(1, p.dying);
     r.root.scale.set(1 + 0.8 * d, Math.max(0.05, 1 - 0.95 * d), 1 + 0.8 * d);
   } else r.root.scale.set(1, 1, 1);
-  r.root.scale.multiplyScalar(r.fit);
+  r.root.scale.multiplyScalar(fit);
   if (p.rest && p.dying < 0) {
     const { sitting, lying, groundPitch, groundRoll } = p.rest;
     const blend = sitting + lying;
@@ -364,7 +365,7 @@ function pose(r: Rig, p: Pose): void {
     r.root.rotation.x += groundPitch * blend + 0.16 * sitting + Math.PI * 0.49 * lying;
     r.root.rotation.z += groundRoll * blend;
     // Rest the rounded back on the surface as the feet swing forward.
-    r.root.position.y += 0.43 * r.fit * lying;
+    r.root.position.y += 0.43 * fit * lying;
   }
 }
 
@@ -417,7 +418,7 @@ export class MonsterFigures {
       }
     }
     const r = this.rig(def);
-    pose(r, p);
+    pose(r, p, r.fit * ((p.height ?? def.height) / def.height));
     r.root.scale.multiplyScalar(p.emergence ?? 1);
     r.root.updateMatrixWorld(true);
     const a = p.colors[0] ?? INK;
@@ -425,7 +426,7 @@ export class MonsterFigures {
     this.figures.add(r.parts, (part) => {
       const paint = part.paint as Paint;
       if (p.washing && paint === 'ink' && part.node.matrixWorld.elements[13]! >
-          p.y + def.height * (p.emergence ?? 1) ** 2) return color('slateTile');
+          p.y + (p.height ?? def.height) * (p.emergence ?? 1) ** 2) return color('slateTile');
       return paint === 'ink' ? (p.flash ? a : INK) : paint === 'a' ? a : b;
     });
   }

@@ -93,6 +93,7 @@ export class NpcVoices {
     this.scan -= dt;
     if (this.scan > 0) return;
     this.scan = 0.25;
+    if (this.ctx.state.observing) return;
     const { player } = this.ctx;
     const battles = npcBattles(this.ctx);
     let chosen: NpcFighter | undefined,

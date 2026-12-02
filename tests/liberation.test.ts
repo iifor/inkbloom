@@ -233,7 +233,7 @@ it.each([
   begin();
   run(seconds + 0.2);
   expect(h.combat.infected).toBe(true);
-  expect(validPatch({ kind: 'baptize', city: h.layout.id })).toBeNull();
+  expect(validPatch({ kind: 'baptize', city: h.layout.id })).toEqual({ kind: 'baptize', city: h.layout.id });
   Object.assign(h.ctx, { net: undefined });
   begin();
   run(2);

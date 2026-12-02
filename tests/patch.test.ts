@@ -1,3 +1,4 @@
+import { residentWorld } from './support/identified-player';
 import { describe, expect, it } from 'vitest';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
@@ -7,7 +8,6 @@ import {
   SaveError,
   SAVE_VERSION,
   cityStates,
-  createWorldState,
   deserializeWorld,
   savedProgress,
   serializeWorld,
@@ -64,7 +64,7 @@ const ctx: PatchContext = {
 const withSurfaces = (surfaces: SurfaceInfo[]): CitySkeleton => ({ ...SKEL, surfaces });
 
 it('returns infected residents once and rejects stale spread before allowing reinfection', () => {
-  const state = createWorldState('infection-patch', 1);
+  const state = residentWorld('infection-patch', 1);
   const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
   const person = 'resident:7';
   const defeat = { kind: 'defeatInfected', person } as const;
@@ -83,7 +83,7 @@ it('returns infected residents once and rejects stale spread before allowing rei
 
 describe('patches', () => {
   it('restores a drained surface for one generic pigment', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const before = s.inventory.generic;
     expect(applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx)).toEqual({ ok: true });
     expect(cityStates(s, 'c', SKEL).states[0]).toBe(ORIGINAL);
@@ -91,7 +91,7 @@ describe('patches', () => {
   });
 
   it('charges double for large surfaces and refuses a second restore', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const before = s.inventory.generic;
     applyPatch(s, { kind: 'restore', city: 'c', surface: 1 }, ctx);
     expect(s.inventory.generic).toBe(before - 2);
@@ -100,7 +100,7 @@ describe('patches', () => {
   });
 
   it('paints only with unlocked colours the player has pigment for', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'paint', city: 'c', surface: 0, color: color('purple') }, ctx).ok).toBe(
       false,
     );
@@ -114,7 +114,7 @@ describe('patches', () => {
   });
 
   it('fails without spending when pigment runs out', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 0;
     const r = applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     expect(r.ok).toBe(false);
@@ -122,7 +122,7 @@ describe('patches', () => {
   });
 
   it('drains for free and counts coloured ratio per chunk', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 2 }, ctx);
     const states = cityStates(s, 'c', SKEL).states;
@@ -133,7 +133,7 @@ describe('patches', () => {
   });
 
   it('rejects unknown cities and surfaces', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'restore', city: 'nope', surface: 0 }, ctx).ok).toBe(false);
     expect(applyPatch(s, { kind: 'restore', city: 'c', surface: 99 }, ctx).ok).toBe(false);
   });
@@ -142,7 +142,7 @@ describe('patches', () => {
 describe('saves', () => {
   it('round-trips through a store', async () => {
     const store = new KeyValueStore(new MemoryKeyValue());
-    const s = createWorldState('w1', 123, '测试');
+    const s = residentWorld('w1', 123, '测试');
     applyPatch(s, { kind: 'restore', city: 'c', surface: 1 }, ctx);
     s.player = { scene: { kind: 'city', id: 'c' }, x: 1, y: 2, z: 3, yaw: 0.5 };
     await store.save(s);
@@ -162,7 +162,7 @@ describe('saves', () => {
     await expect(store.load('bad')).rejects.toThrow();
     expect(() =>
       deserializeWorld(
-        serializeWorld(createWorldState('a', 1)).replace(
+        serializeWorld(residentWorld('a', 1)).replace(
           `"version":${SAVE_VERSION}`,
           `"version":${SAVE_VERSION + 1}`,
         ),
@@ -179,7 +179,7 @@ describe('skeleton fingerprints', () => {
   const REORDERED: SurfaceInfo[] = [SURFACES[1]!, SURFACES[0]!, SURFACES[2]!];
 
   it('preserves old kills and adds guards only to uncleared strongholds', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const guards = [0, 1, 1, 0, 1].map((chunk, x) => ({ type: 0, x, z: 0, chunk }));
     cityStates(s, 'c', { ...SKEL, monsters: guards.slice(0, 3) }).defeated.set([1, 1, 0]);
     const loaded = deserializeWorld(serializeWorld(s));
@@ -187,7 +187,7 @@ describe('skeleton fingerprints', () => {
   });
 
   it('keeps states for the same skeleton', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     const again = cityStates(s, 'c', SKEL);
     expect(again.reset).toBe(false);
@@ -198,7 +198,7 @@ describe('skeleton fingerprints', () => {
     ['a different surface count', OTHER],
     ['the same count in a different order', REORDERED],
   ])('resets instead of throwing for %s', (_, changed) => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     const r = cityStates(s, 'c', withSurfaces(changed));
     expect(r.reset).toBe(true);
@@ -207,7 +207,7 @@ describe('skeleton fingerprints', () => {
   });
 
   it('ignores original colour changes so palette tweaks keep progress', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     const recoloured = SURFACES.map((x) => ({ ...x, color: color('purple') }));
     expect(cityStates(s, 'c', withSurfaces(recoloured)).reset).toBe(false);
@@ -251,7 +251,7 @@ describe('save recovery', () => {
 
 describe('pigment economy', () => {
   it('soaks up each ink stain once', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'collect', city: 'c', stain: 1 }, ctx).ok).toBe(true);
     expect(s.inventory.ink).toBe(TUNING.economy.inkPerStain);
     expect(applyPatch(s, { kind: 'collect', city: 'c', stain: 1 }, ctx).ok).toBe(false);
@@ -260,7 +260,7 @@ describe('pigment economy', () => {
   });
 
   it('refines ink into generic pigment at an open studio, keeping the remainder', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const before = s.inventory.generic;
     s.inventory.ink = 2 * TUNING.economy.inkPerGeneric + 1;
     expect(applyPatch(s, { kind: 'refine', city: 'c', studio: 0 }, ctx).ok).toBe(true);
@@ -270,7 +270,7 @@ describe('pigment economy', () => {
   });
 
   it('keeps other studios closed until their chunk has colour', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.ink = 10;
     expect(applyPatch(s, { kind: 'refine', city: 'c', studio: 1 }, ctx)).toEqual({
       ok: false,
@@ -281,7 +281,7 @@ describe('pigment economy', () => {
   });
 
   it('harvests a source, unlocks its colour and waits for regrowth', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const orange = color('orange');
     expect(s.unlocked).not.toContain(orange);
     expect(applyPatch(s, { kind: 'harvest', source: SOURCE.id }, ctx).ok).toBe(true);
@@ -295,7 +295,7 @@ describe('pigment economy', () => {
   });
 
   it('resets stain flags without touching painting progress when stains move', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, ctx);
     applyPatch(s, { kind: 'collect', city: 'c', stain: 0 }, ctx);
     const moved = { ...SKEL, stains: [{ x: 99, z: 99, chunk: 0, size: 1 }] };
@@ -306,7 +306,7 @@ describe('pigment economy', () => {
   });
 
   it('saves ink, clock, cooldowns and stain flags', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'collect', city: 'c', stain: 1 }, ctx);
     applyPatch(s, { kind: 'harvest', source: SOURCE.id }, ctx);
     s.clock = 42;
@@ -318,7 +318,7 @@ describe('pigment economy', () => {
   });
 
   it('drops grown-back cooldowns from the save', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'harvest', source: SOURCE.id }, ctx);
     s.clock = TUNING.economy.regrowSeconds + 1;
     expect(deserializeWorld(serializeWorld(s)).harvested.size).toBe(0);
@@ -327,7 +327,7 @@ describe('pigment economy', () => {
 
 describe('spend', () => {
   it('pays pigment and ink, and refuses when short', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.ink = 3;
     const g = s.inventory.generic;
     expect(applyPatch(s, { kind: 'spend', generic: 2, ink: 1 }, ctx).ok).toBe(true);
@@ -344,7 +344,7 @@ describe('city completion', () => {
   const one: PatchContext = { ...ctx, cityOf: (id) => (id === 'c' ? ONE : null) };
 
   it('needs every block coloured, pays once, and reads as fully restored', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 100;
     expect(applyPatch(s, { kind: 'complete', city: 'c' }, one)).toEqual({
       ok: false,
@@ -362,7 +362,7 @@ describe('city completion', () => {
 
 describe('brush upgrades', () => {
   it('buy the next tier, refuse when short, stop at the top', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 0;
     expect(applyPatch(s, { kind: 'upgrade', tool: 'brush' }, ctx).ok).toBe(false);
     s.inventory.generic = 1000;
@@ -391,7 +391,7 @@ describe('combat rules', () => {
   const g: PatchContext = { ...ctx, cityOf: (id) => (id === 'c' ? GUARDED : null) };
 
   it('refuses painting a block while its stronghold stands, and allows it after', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, g).ok).toBe(true); // block 0 is unguarded
     expect(applyPatch(s, { kind: 'restore', city: 'c', surface: 2 }, g)).toEqual({
       ok: false,
@@ -406,7 +406,7 @@ describe('combat rules', () => {
   });
 
   it('pays ink once per defeated monster', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'defeat', city: 'c', monster: 1 }, g).ok).toBe(true);
     expect(s.inventory.ink).toBe(ENEMIES[1]!.ink);
     expect(applyPatch(s, { kind: 'defeat', city: 'c', monster: 1 }, g).ok).toBe(false);
@@ -415,7 +415,7 @@ describe('combat rules', () => {
   });
 
   it('drops a share of ink on death and gives it back once', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.ink = 41;
     applyPatch(s, { kind: 'death', scene: { kind: 'city', id: 'c' }, x: 1, y: 0, z: 2 }, ctx);
     const lost = Math.floor(41 * TUNING.combat.deathInkShare);
@@ -429,7 +429,7 @@ describe('combat rules', () => {
   });
 
   it('dying again replaces the old drop', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.ink = 20;
     applyPatch(s, { kind: 'death', scene: { kind: 'wild' }, x: 0, y: 0, z: 0 }, ctx);
     applyPatch(s, { kind: 'death', scene: { kind: 'wild' }, x: 5, y: 0, z: 5 }, ctx);
@@ -438,7 +438,7 @@ describe('combat rules', () => {
   });
 
   it('resets defeat flags without touching painting when strongholds move', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, g);
     applyPatch(s, { kind: 'defeat', city: 'c', monster: 0 }, g);
     const moved = { ...GUARDED, monsters: [{ type: 0, x: 1, z: 1, chunk: 0 }] };
@@ -451,7 +451,7 @@ describe('combat rules', () => {
 
 describe('wilderness hunting', () => {
   it('pays ink once, then the monster comes back after the respawn time', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'hunt', monster: WILD.id }, ctx).ok).toBe(true);
     expect(s.inventory.ink).toBe(ENEMIES[0]!.ink);
     expect(applyPatch(s, { kind: 'hunt', monster: WILD.id }, ctx).ok).toBe(false);
@@ -461,7 +461,7 @@ describe('wilderness hunting', () => {
   });
 
   it('keeps fresh kills in the save and drops ones that came back', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     applyPatch(s, { kind: 'hunt', monster: WILD.id }, ctx);
     expect(deserializeWorld(serializeWorld(s)).hunted.get(WILD.id)).toBe(0);
     s.clock = TUNING.combat.wildRespawnSeconds + 1;
@@ -481,7 +481,7 @@ describe('growth', () => {
   });
 
   it('pays experience for newly coloured surfaces only, and the block milestones once', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 100;
     applyPatch(s, { kind: 'restore', city: 'c', surface: 0 }, one);
     expect(s.growth.xp).toBe(XP.surface);
@@ -498,7 +498,7 @@ describe('growth', () => {
   });
 
   it('pays the city, tide and monster rewards', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 100;
     for (let i = 0; i < 3; i++) applyPatch(s, { kind: 'restore', city: 'c', surface: i }, one);
     const before = s.growth.points;
@@ -513,7 +513,7 @@ describe('growth', () => {
   });
 
   it('spends points on attributes that change stats, with armour reducing damage', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(applyPatch(s, { kind: 'assign', attr: 'health' }, ctx).ok).toBe(false);
     s.growth.points = 2;
     const base = stats(s.growth);
@@ -530,7 +530,7 @@ describe('growth', () => {
 
 describe('ruins', () => {
   it('unlock their colour once, or give pigment when the colour is known', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(s.unlocked).not.toContain(RUIN.color);
     expect(applyPatch(s, { kind: 'discover', ruin: RUIN.id }, ctx).ok).toBe(true);
     expect(s.unlocked).toContain(RUIN.color);
@@ -560,7 +560,7 @@ describe('thriving studios', () => {
   const rc: PatchContext = { ...ctx, cityOf: (id) => (id === 'c' ? R : null) };
 
   it('starts production when the last surface is restored', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.clock = 700;
     s.inventory.generic = 30;
     for (const i of [0, 1, 3, 4])
@@ -582,7 +582,7 @@ describe('thriving studios', () => {
     expect(back.stockFrom).toEqual(saved.stockFrom);
   });
   it('lets a fully coloured v6 block collect once even if its studio never started', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     cityStates(s, 'c', R).states.fill(ORIGINAL);
     const raw = JSON.parse(serializeWorld(s));
     raw.version = 6;
@@ -595,7 +595,7 @@ describe('thriving studios', () => {
   });
 
   it('reads a v6 town, drops obsolete flags and keeps its earned stock and inventory', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const { states } = cityStates(s, 'c', R);
     states.fill(ORIGINAL);
     states[0] = DRAINED;
@@ -618,7 +618,7 @@ describe('thriving studios', () => {
 
 describe('ink marks and the paper plane', () => {
   it('costs pigment, caps at the limit, and can be pulled back', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 100;
     for (let i = 0; i < TUNING.marks.max; i++)
       expect(applyPatch(s, { kind: 'mark', x: i, y: 0, z: 0 }, ctx).ok).toBe(true);
@@ -636,7 +636,7 @@ describe('ink marks and the paper plane', () => {
   it('grants the paper plane with the first restored city', () => {
     const ONE: CitySkeleton = { ...SKEL, chunks: 1, surfaces: SURFACES.map((x) => ({ ...x, chunk: 0 })) };
     const one: PatchContext = { ...ctx, cityOf: (id) => (id === 'c' ? ONE : null) };
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 100;
     for (let i = 0; i < 3; i++) applyPatch(s, { kind: 'restore', city: 'c', surface: i }, one);
     expect(s.inventory.glider).toBe(false);
@@ -648,7 +648,7 @@ describe('ink marks and the paper plane', () => {
 
 describe('weapon unlocks', () => {
   it('start with the rifle and unlock the rest by growth', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     expect(s.inventory.weapons).toEqual(['rifle']);
     s.growth.milestones.push('first-block');
     expect(unlockWeapons(s)).toEqual(['katana']);
@@ -666,13 +666,13 @@ describe('weapon unlocks', () => {
 
 describe('ink tide save', () => {
   it('starts a new city with the first-tide delay and no wave', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const { tide } = cityStates(s, 'c', SKEL);
     expect(tide).toEqual({ nextIn: TUNING.tide.firstDelay, wave: null });
   });
 
   it('round-trips a wave in progress', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const { tide } = cityStates(s, 'c', SKEL);
     tide.nextIn = 0;
     tide.wave = { chunk: 3, from: 2, startsIn: 0, endsIn: 41.26, front: 7.04 };
@@ -681,13 +681,13 @@ describe('ink tide save', () => {
   });
 
   it('drops a wave aimed at a block the city does not have', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     cityStates(s, 'c', SKEL).tide.wave = { chunk: 9, from: 0, startsIn: 5, endsIn: 95, front: 0 };
     expect(cityStates(deserializeWorld(serializeWorld(s)), 'c', SKEL).tide.wave).toBeNull();
   });
 
   it('reads saves without a tide as a fresh timer', () => {
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     cityStates(s, 'c', SKEL);
     const json = JSON.parse(serializeWorld(s)) as { cities: Record<string, { td?: unknown }> };
     delete json.cities.c!.td;

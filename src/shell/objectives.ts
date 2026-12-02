@@ -38,7 +38,9 @@ export class ObjectiveSystem implements System {
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.25;
-    const o = objective(this.situation());
+    const o = this.ctx.state.observing
+      ? { text: '旁观中 · 在和平村庄的祭坛长按 E 加入村民，或在墨泉中心按 E 加入墨怪', target: null, teach: undefined }
+      : objective(this.situation());
     if (o.text !== this.last) {
       this.last = o.text;
       this.changedAt = this.ctx.state.clock;

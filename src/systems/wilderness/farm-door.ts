@@ -5,6 +5,7 @@ import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
 import { DOOR_HEIGHT, DOOR_WIDTH } from '@/systems/city/country-house';
+import { npcBattles } from '@/systems/combat/npc-combat';
 
 export interface FarmDoor {
   readonly x: number;
@@ -76,6 +77,9 @@ export function mountFarmDoor(
     );
   };
   set(0);
+  const releaseShelter = npcBattles(ctx).addShelter(physics,
+    new THREE.Vector3(door.x, door.y, door.z + door.front * 0.85),
+    new THREE.Vector3(door.x, door.y + 0.03, door.z - door.front * 1.2));
   const off = ctx.interactions.add({
     scene: 'wild',
     pos: new THREE.Vector3(door.x, door.y + 0.45, door.z),
@@ -106,6 +110,7 @@ export function mountFarmDoor(
     },
   });
   return () => {
+    releaseShelter();
     off();
     physics.removeGroup(group);
     mesh.removeFromParent();

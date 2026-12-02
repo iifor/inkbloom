@@ -19,6 +19,7 @@ import { TUNING } from '@/content/tuning';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { type Daylight, daylightAt } from './daylight';
 import { ResolutionGovernor } from './resolution';
+import { ResumeResolution } from './resume-resolution';
 import { Critters } from './critters';
 import { SMOKE_CHIMNEYS, Steam } from './steam';
 import { Birds } from './birds';
@@ -48,6 +49,7 @@ const PIXEL_RATIO = { high: { start: 1.5, most: 2 }, low: { start: 1, most: 1 } 
 const _grey = new THREE.Vector3();
 const _avg = new THREE.Vector3();
 const _eye = new THREE.Vector3();
+const _size = new THREE.Vector2();
 /** What a lightning flash adds to the light: a cold white-violet. */
 const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 
@@ -84,6 +86,10 @@ export class InkRenderer {
   private pixelBudget: number = PIXEL_BUDGET.high;
   /** Automatic resolution: how much of maxPixelRatio is drawn now. */
   private readonly governor = new ResolutionGovernor();
+  private readonly resumeResolution = new ResumeResolution();
+  private resumeScale = 1;
+  private quality: 'high' | 'low' = 'high';
+  private qualityDpr = 0;
   /** Sun shadows: a depth map from the sun's side, covering a square around the camera. */
   private readonly shadows = new SunShadows();
   private readonly canopyBrush = makeCanopyBrush();
@@ -290,7 +296,10 @@ export class InkRenderer {
   }
 
   setQuality(quality: 'high' | 'low'): void {
-    this.pickResolution(quality);
+    // Audio and control settings also reapply quality. Preserve the GPU's chosen
+    // resolution unless the quality or display pixel ratio actually changed.
+    if (quality !== this.quality || this.qualityDpr !== (window.devicePixelRatio || 1))
+      this.pickResolution(quality);
     // smaller patches on the faster setting (the filter cost does not change, the look does)
     this.brushSpread = quality === 'high' ? 2.1 : 1.6;
     // and a lighter paint pass: half the contact shadow's taps, no dabs on the ground
@@ -311,6 +320,8 @@ export class InkRenderer {
    * and let the governor find its level, up to the most the setting and the screen allow. */
   private pickResolution(quality: 'high' | 'low'): void {
     const dpr = window.devicePixelRatio || 1;
+    this.quality = quality;
+    this.qualityDpr = dpr;
     const r = PIXEL_RATIO[quality];
     this.maxPixelRatio = Math.min(dpr, r.most);
     this.startScale = Math.min(1, Math.min(dpr, r.start) / this.maxPixelRatio);
@@ -328,9 +339,12 @@ export class InkRenderer {
     // (the budget grows as the governor steps up from where it started, so it starts where it
     // always did and only a GPU that keeps up draws more)
     const budget = this.pixelBudget * (this.governor.scale / this.startScale) ** 2;
-    const ratio = Math.min(this.pixelRatio, Math.max(1, Math.sqrt(budget / (w * h))));
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w, h, false);
+    const requested = Math.min(this.pixelRatio, Math.max(1, Math.sqrt(budget / (w * h))));
+    const ratio = Math.min(requested, Math.sqrt(this.resumeResolution.pixelBudget / (w * h)));
+    this.resumeScale = ratio / requested;
+    this.renderer.getSize(_size);
+    if (_size.x !== w || _size.y !== h || this.renderer.getPixelRatio() !== ratio)
+      this.renderer.setDrawingBufferSize(w, h, ratio);
     const rw = Math.floor(w * ratio);
     const rh = Math.floor(h * ratio);
     this.rt.setSize(rw, rh);
@@ -391,7 +405,7 @@ export class InkRenderer {
 
   /** How much of the quality setting's resolution is drawn now (automatic resolution). */
   get resolutionScale(): number {
-    return this.governor.scale;
+    return this.governor.scale * this.resumeScale;
   }
 
   setRivers(
@@ -545,10 +559,10 @@ export class InkRenderer {
   }
 
   /** Gameplay output: keep input/world updates running when the GPU queue is full. */
-  renderFrame(playerPosition?: THREE.Vector3Like): boolean {
+  renderFrame(playerPosition?: THREE.Vector3Like, camera = this.camera): boolean {
     if (!this.frameQueue.ready()) return false;
     try {
-      this.render(playerPosition);
+      this.render(playerPosition, camera);
     } finally {
       // Include any partial submission if drawing throws; the loop reports the error.
       this.frameQueue.submitted();
@@ -557,16 +571,23 @@ export class InkRenderer {
   }
 
   /** Unpaced output for loading, shader warm-up and explicit diagnostic captures. */
-  render(playerPosition?: THREE.Vector3Like): void {
-    this.draw(playerPosition);
-    this.frameStats.frames++;
-    this.frameStats.calls += this.renderer.info.render.calls;
-    this.frameStats.triangles += this.renderer.info.render.triangles;
+  render(playerPosition?: THREE.Vector3Like, camera = this.camera): void {
+    const restore = this.camera.visible;
+    if (camera !== this.camera) this.camera.visible = false;
+    try {
+      this.draw(camera, playerPosition);
+      this.frameStats.frames++;
+      this.frameStats.calls += this.renderer.info.render.calls;
+      this.frameStats.triangles += this.renderer.info.render.triangles;
+    } finally {
+      this.camera.visible = restore;
+    }
   }
 
-  private draw(playerPosition?: THREE.Vector3Like): void {
+  private draw(camera: THREE.PerspectiveCamera, playerPosition?: THREE.Vector3Like): void {
     if (playerPosition) this.smokeAnchor.copy(playerPosition);
     const now = performance.now();
+    const resumed = this.resumeResolution.update(now, now - this.lastFrame);
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const w = this.atmosphere.weather;
@@ -574,34 +595,38 @@ export class InkRenderer {
     this.drift.addScaledVector(shared.uWind.value, dt);
     shared.uWindDrift.value.copy(this.drift);
     shared.uTime.value = now / 1000;
-    if (this.governor.frame(now)) {
+    const adjusted = this.governor.frame(now);
+    if (adjusted) {
       this.pixelRatio = this.maxPixelRatio * this.governor.scale;
-      this.resize();
     }
-    this.camera.updateMatrixWorld();
+    if (adjusted || resumed) this.resize();
+    if (camera.aspect !== this.camera.aspect) {
+      camera.aspect = this.camera.aspect;
+      camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
     daylightAt(this.atmosphere.hour, this.atmosphere.declination, this.day);
     this.applyWeather();
-    shared.uLightDir.value.copy(this.day.dir).transformDirection(this.camera.matrixWorldInverse);
+    shared.uLightDir.value.copy(this.day.dir).transformDirection(camera.matrixWorldInverse);
     const r = this.renderer;
     r.info.reset();
     this.pass('wake');
     this.post.uniforms.uHasWakes!.value =
-      this.post.uniforms.uWildWater!.value &&
-      this.wakes.render(r, this.camera.getWorldPosition(_eye), now / 1000);
+      this.post.uniforms.uWildWater!.value && this.wakes.render(r, camera.getWorldPosition(_eye), now / 1000);
     this.pass('shadows');
-    this.shadows.update(r, this.scene, this.camera, this.day.dir);
+    this.shadows.update(r, this.scene, camera, this.day.dir);
     this.pass('scene');
     r.setRenderTarget(this.rt);
     r.setClearColor(this.clearColor, 0);
     r.clear(true, true, false);
-    r.render(this.scene, this.camera);
+    r.render(this.scene, camera);
     this.pass('paint');
     const u = this.post.uniforms;
-    u.uNear!.value = this.camera.near;
-    u.uFar!.value = this.camera.far;
-    u.uInvProj!.value.copy(this.camera.projectionMatrixInverse);
-    u.uInvView!.value.copy(this.camera.matrixWorld);
-    u.uViewProj!.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    u.uNear!.value = camera.near;
+    u.uFar!.value = camera.far;
+    u.uInvProj!.value.copy(camera.projectionMatrixInverse);
+    u.uInvView!.value.copy(camera.matrixWorld);
+    u.uViewProj!.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uSkySat!.value = this.atmosphere.colour;
     u.uGloom!.value = this.atmosphere.gloom;
     u.uYear!.value = this.atmosphere.year;
@@ -626,7 +651,7 @@ export class InkRenderer {
     u.uTime!.value = shared.uTime.value;
     // which windows and chimneys are nearest changes slowly: look every few frames
     if (this.lampFrame++ % 6 === 0) {
-      const eye = this.camera.getWorldPosition(_eye);
+      const eye = camera.getWorldPosition(_eye);
       this.lamps.lampsNear(eye, u.uLamps!.value as THREE.Vector4[]);
       // The town and its hearth schedules control smoke independently of the viewer's surroundings.
       const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS, this.atmosphere.hour);
@@ -641,13 +666,13 @@ export class InkRenderer {
     r.render(this.brushScene, this.postCam);
     this.pass('weather');
     // after the brush pass, which would smear one-pixel streaks away
-    this.precipitation.render(r, this.camera, { ...w, night: this.day.night }, u.uTime!.value);
-    this.critters.render(r, this.camera, this.day.night);
-    this.steam.render(r, this.camera, u.uTime!.value, this.day.night);
-    if (u.uWildWater!.value) this.spray.render(r, this.camera, now / 1000, this.day.night, this.day.dir);
-    this.smoke.render(r, this.camera, u.uTime!.value, this.day.night);
-    this.birds.render(r, this.camera, this.day.night);
-    this.brushSpray.render(r, this.camera, this.day.night);
+    this.precipitation.render(r, camera, { ...w, night: this.day.night }, u.uTime!.value);
+    this.critters.render(r, camera, this.day.night);
+    this.steam.render(r, camera, u.uTime!.value, this.day.night);
+    if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
+    this.smoke.render(r, camera, u.uTime!.value, this.day.night);
+    this.birds.render(r, camera, this.day.night);
+    this.brushSpray.render(r, camera, this.day.night);
     this.pass('fxaa');
     r.setRenderTarget(null);
     r.render(this.fxaaScene, this.postCam);

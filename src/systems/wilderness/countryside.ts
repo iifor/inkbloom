@@ -281,23 +281,31 @@ export class CountrysideProps {
       : null;
     if (plot) {
       this.plots.add(plot);
-      const point = (x: number, z: number, rise: number) => ({ x, y: heightAt(x, z) + rise, z });
-      for (const x of new Set(crops.map((s) => s.x))) {
-        for (let z = plot.z0; z < plot.z1; z += 0.45) {
-          const end = Math.min(z + 0.45, plot.z1);
-          for (const side of [-1, 1]) {
-            const left = side < 0 ? x - rowWidth : x,
-              right = side < 0 ? x : x + rowWidth;
-            const low = 0.025,
-              high = 0.07;
-            ground.quad(
-              point(left, end, side < 0 ? low : high),
-              point(right, end, side < 0 ? high : low),
-              point(right, z, side < 0 ? high : low),
-              point(left, z, side < 0 ? low : high),
-              { x: side * 0.12, y: 0.99, z: 0 },
-              color(side < 0 ? 'brown' : 'bark'),
-            );
+      const rows = [...new Set(crops.map(c => c.x))].sort((a, b) => a - b);
+      const spacing = rows.length > 1 ? rows[1]! - rows[0]! : rowWidth * 2;
+      const sections = Math.ceil((plot.z1 - plot.z0) / 0.32);
+      // Each shared furrow uses identical vertices. Only the outside fades into turf.
+      const point = (row: number, across: number, j: number) => {
+        const u = row + across;
+        const t = j / sections;
+        const z = plot.z0 + (plot.z1 - plot.z0) * t +
+          0.14 * Math.sin(u * 1.7 + plot.x0) + 0.06 * Math.cos(u * 3.2 - t * 2.5);
+        const x = rows[row]! + across * spacing + 0.055 * Math.sin(z * 2.8 + u);
+        const edge = Math.min(1, j, sections - j, (u + 0.5) * 4, (rows.length - 0.5 - u) * 4);
+        const crown = Math.cos(across * Math.PI) ** 2;
+        const rise = 0.018 + edge * (0.025 + crown * (0.062 + 0.022 * Math.sin(z * 3 + row)));
+        return { x, y: heightAt(x, z) + rise, z };
+      };
+      for (let row = 0; row < rows.length; row++) {
+        for (let j = 0; j < sections; j++) {
+          for (let k = 0; k < 4; k++) {
+            const u = k / 4 - 0.5;
+            const a = point(row, u, j), b = point(row, u, j + 1);
+            const c = point(row, u + 0.25, j + 1), d = point(row, u + 0.25, j);
+            const normal = new THREE.Vector3().crossVectors(
+              new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z),
+              new THREE.Vector3(d.x - a.x, d.y - a.y, d.z - a.z)).normalize();
+            ground.quad(a, b, c, d, normal, color('brown'), -3);
           }
         }
       }
@@ -321,7 +329,7 @@ export class CountrysideProps {
             if (/_wheel_|_fan_/.test(obj.name)) rotor = obj;
           });
           root.scale.setScalar(site.width);
-          root.position.set(site.x, site.y, site.z);
+          root.position.set(site.x, site.y + (/_[1-4]$/.test(site.model) ? 0.07 : 0), site.z);
           if (rotor || ['market', 'Column_Broken', 'Column', 'Statue_Horse'].includes(site.model)) {
             const box = new THREE.Box3().setFromObject(root, true);
             this.physics.addBox(group, box.min, box.max, {}, site.yaw);

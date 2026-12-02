@@ -23,7 +23,9 @@ export class Input {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     signal: AbortSignal,
+    physical = true,
   ) {
+    if (!physical) return;
     const on = <K extends keyof WindowEventMap>(
       target: Window | Document | HTMLElement,
       type: K,
@@ -158,6 +160,11 @@ export class Input {
     this.lookX = 0;
     this.lookY = 0;
     return out;
+  }
+
+  turnDegrees(right: number, up: number): void {
+    this.lookX += (right * Math.PI) / (180 * this.sensitivity);
+    this.lookY -= (up * Math.PI) / (180 * this.sensitivity);
   }
 
   takeWheel(): number {

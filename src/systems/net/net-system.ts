@@ -253,7 +253,7 @@ export class NetSystem implements System, NetApi {
     this.remotePatches.flush();
     this.sendMotion(dt);
     this.brushRetry -= dt;
-    if (this.brushRetry <= 0 && this.ctx.combat.alive && !this.ctx.combat.infected &&
+    if (!this.ctx.state.observing && this.brushRetry <= 0 && this.ctx.combat.alive && !this.ctx.combat.infected &&
         this.inHand().item === 'brush' && this.ctx.input.held('use')) {
       this.brushRetry = 0.25;
       this.touchInkPeer(true, 3);

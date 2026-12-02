@@ -56,14 +56,17 @@ export class VillageAlarms {
   private readonly returning = new WeakMap<NpcFighter, Movement>();
   private readonly quietUntil = new Map<AlarmVillage, number>();
   private checkedAt = -Infinity;
+  private readonly fieldCalls = new WeakMap<NpcEnemy, { time: number; at: Vector3 }>();
+  private readonly heardInField = new WeakMap<NpcFighter, { enemy: NpcEnemy; time: number; position: Vector3 }>();
 
   constructor(
     private readonly battles: NpcBattles,
     private readonly ctx?: GameContext,
   ) {}
 
-  enrol(person: NpcFighter, village: AlarmVillage): void {
+  enrol(person: NpcFighter, village: AlarmVillage, returning = false): void {
     this.villages.set(person, village);
+    if (returning) this.returning.set(person, { repath: 0, blocked: 0 });
   }
 
   active(village: AlarmVillage): boolean { return this.incidents.has(village); }
@@ -95,14 +98,28 @@ export class VillageAlarms {
 
   withinPursuit(person: NpcFighter, p: Waypoint, start: Waypoint): boolean {
     const village = this.villages.get(person);
-    if (village?.outsideDistance) return village.outsideDistance(p) <= TUNING.villageAlarm.pursuitBeyondVillage;
+    if (village?.outsideDistance && village.contains?.(start) !== false) return village.outsideDistance(p) <= TUNING.villageAlarm.pursuitBeyondVillage;
     const centre = this.orders.get(person)?.incident.centre ?? start;
     if (village?.contains?.(p)) return true;
     return Math.hypot(p.x - centre.x, p.z - centre.z) <= TUNING.villageAlarm.pursuitBeyondVillage;
   }
 
   lastReport(person: NpcFighter, enemy: NpcEnemy) {
-    return this.orders.get(person)?.incident.sightings.get(enemy);
+    const field = this.heardInField.get(person);
+    return this.orders.get(person)?.incident.sightings.get(enemy) ??
+      (field?.enemy === enemy && (this.ctx?.state.clock ?? 0) - field.time < TUNING.villageAlarm.searchSeconds ? field : undefined);
+  }
+
+  fieldThreat(person: NpcFighter): NpcEnemy | undefined {
+    const report = this.heardInField.get(person);
+    if (!report) return;
+    if ((this.ctx?.state.clock ?? 0) - report.time >= TUNING.villageAlarm.searchSeconds ||
+        !report.enemy.alive() || !this.battles.enemies.has(report.enemy) ||
+        (person.defends && !person.defends(report.enemy.position))) {
+      this.heardInField.delete(person);
+      return;
+    }
+    return report.enemy;
   }
 
   observed(person: NpcFighter, enemy: NpcEnemy): void {
@@ -157,7 +174,7 @@ export class VillageAlarms {
 
   sighted(person: NpcFighter, enemy: NpcEnemy): boolean {
     const village = this.villages.get(person);
-    if (!village || (this.ctx?.state.clock ?? 0) < (this.quietUntil.get(village) ?? 0)) return false;
+    if (village && village.contains?.(person.position) !== false && (this.ctx?.state.clock ?? 0) < (this.quietUntil.get(village) ?? 0)) return false;
     return this.attacked(person, enemy);
   }
 
@@ -165,15 +182,36 @@ export class VillageAlarms {
     const village = this.villages.get(person);
     if (
       !this.ctx ||
-      !village ||
       !enemy?.alive() ||
       enemy.physics !== person.physics ||
-      this.ctx.arena?.inside || !person.alive || this.waking(person) ||
-      (person.expedition && village.contains?.(enemy.position) === false && !enemy.localPlayer) ||
-      (enemy.localPlayer && village.contains?.(enemy.position) === false) || !this.canNotice(person, enemy)
+      this.ctx.arena?.inside || !person.alive || person.sheltered || this.waking(person) ||
+      !this.canNotice(person, enemy)
     )
       return false;
     const now = this.ctx.state.clock;
+    const radiusSq = TUNING.villageAlarm.shoutRadius ** 2;
+    const playerHears = !this.ctx.state.observing && !this.ctx.combat.infected && this.ctx.combat.alive &&
+      this.ctx.scenes.active.physics === person.physics && this.ctx.player.position.distanceToSquared(person.position) <= radiusSq;
+    if (!village || village.contains?.(person.position) === false || village.contains?.(enemy.position) === false) {
+      if (this.orders.has(person)) return false;
+      const previous = this.fieldCalls.get(enemy);
+      if (previous && now - previous.time < TUNING.villageAlarm.cooldownSeconds &&
+          previous.at.distanceToSquared(person.position) <= radiusSq) return true;
+      const heard = [...this.battles.people].filter(p => p !== person && p.alive && p.physics === person.physics &&
+        p.position.distanceToSquared(person.position) <= radiusSq);
+      if (!heard.length && !playerHears) return person.seekShelter();
+      this.fieldCalls.set(enemy, { time: now, at: person.position.clone() });
+      this.shout(person, 'attack');
+      const responders = heard.filter(p => (!p.target || p.target === enemy) && !p.alarmRole &&
+        (!p.defends || p.defends(enemy.position))).sort((a, b) =>
+          Number(!!person.expedition && b.expedition?.village === person.expedition.village) -
+          Number(!!person.expedition && a.expedition?.village === person.expedition.village) ||
+          a.position.distanceToSquared(person.position) - b.position.distanceToSquared(person.position));
+      for (const p of responders.slice(0, 4)) {
+        this.heardInField.set(p, { enemy, time: now, position: enemy.position.clone() });
+      }
+      return true;
+    }
     let incident = this.incidents.get(village);
     if (incident) {
       incident.threats.add(enemy);
@@ -182,6 +220,12 @@ export class VillageAlarms {
       else incident.sightings.set(enemy, { position: enemy.position.clone(), time: now });
       return true;
     }
+    if (this.battles.shelters.size && !playerHears &&
+        ![...this.battles.people].some(p => p !== person && p.alive && p.physics === person.physics &&
+          p.position.distanceToSquared(person.position) <= radiusSq) &&
+        !village.gather(person.position, TUNING.villageAlarm.shoutRadius).some(p => p !== person && p.alive) &&
+        !village.gatherPending?.() &&
+        person.seekShelter()) return true;
     incident = {
       village,
       centre: person.position.clone(),
@@ -224,10 +268,15 @@ export class VillageAlarms {
 
   private recruit(incident: Incident): void {
     const { village, centre, relayed } = incident;
-    const heard = village.gather(relayed && village.altar ? village.altar : centre,
-      relayed ? TUNING.villageAlarm.altarRadius : TUNING.villageAlarm.shoutRadius);
+    const at = relayed && village.altar ? village.altar : centre;
+    const radius = relayed ? TUNING.villageAlarm.altarRadius : TUNING.villageAlarm.shoutRadius;
+    const heard = village.gather(at, radius);
     incident.waitingForResidents = !!village.gatherPending?.();
-    const free = new Set([incident.caller, ...heard].filter(p => p.alive && this.villages.get(p) === village && !this.orders.has(p)));
+    for (const p of this.battles.people) {
+      if (this.villages.get(p) !== village && p.physics === village.physics && !p.busy &&
+          Math.hypot(p.position.x - at.x, p.position.z - at.z) <= radius) heard.push(p);
+    }
+    const free = new Set([incident.caller, ...heard].filter(p => p.alive && !this.orders.has(p)));
     for (const threat of incident.threats) {
       const assigned = [...this.orders.values()].filter(o => o.incident === incident && o.threat === threat).length;
       let quota = incident.quotas.get(threat);
@@ -236,7 +285,7 @@ export class VillageAlarms {
         quota = 3 + Math.floor(Math.random() * 3) + Number(nearby >= 10);
         incident.quotas.set(threat, quota);
       }
-      const nearest = [...free].sort((a, b) => Number(b === incident.caller) - Number(a === incident.caller) ||
+      const nearest = [...free].filter(p => !p.defends || p.defends(threat.position)).sort((a, b) => Number(b === incident.caller) - Number(a === incident.caller) ||
         a.position.distanceToSquared(threat.position) - b.position.distanceToSquared(threat.position));
       for (const p of nearest.slice(0, Math.max(0, quota - assigned))) {
         this.assign(p, incident, threat, 'help', p === incident.caller);
@@ -249,7 +298,7 @@ export class VillageAlarms {
   private assign(person: NpcFighter, incident: Incident, threat: NpcEnemy, role: Response['role'], immediate = false): void {
     if (!person.alive) return;
     const readyAt = this.orders.get(person)?.readyAt ?? ((this.ctx?.state.clock ?? 0) +
-      (immediate ? 0 : incident.village.wakeDelay?.(person) ?? 0));
+      (immediate ? 0 : this.villages.get(person)?.wakeDelay?.(person) ?? 0));
     const order: Response = { incident, threat, role, repath: 0, blocked: 0, readyAt };
     if (role === 'report') {
       const altar = incident.village.altar!;
@@ -306,7 +355,7 @@ export class VillageAlarms {
         this.end(village);
         this.quietUntil.set(village, now + TUNING.villageAlarm.cooldownSeconds);
         const ctx = this.ctx!;
-        if (ctx.combat.alive && !ctx.combat.infected && !ctx.arena?.inside && nearby(ctx.player.position))
+        if (!ctx.state.observing && ctx.combat.alive && !ctx.combat.infected && !ctx.arena?.inside && nearby(ctx.player.position))
           ctx.events.emit('player:cheer', { village: village.id });
       } else if (incident.callsLeft && now >= incident.nextCall) {
         const caller = incident.caller.alive ? incident.caller :

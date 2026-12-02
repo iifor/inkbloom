@@ -108,6 +108,7 @@ export class CombatSystem implements System, CombatApi {
   }
 
   shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number): ShotResult {
+    if (this.ctx.state.observing) return { point: origin.clone().addScaledVector(dir, range), hitTarget: false, hitWorld: false, killed: false };
     const wall = this.ctx.scenes.active.physics.raycast(origin, dir, range);
     const wallDist = wall?.dist ?? range;
     let best: ReturnType<TargetSource['raycast']> = null;
@@ -140,6 +141,7 @@ export class CombatSystem implements System, CombatApi {
     halfAngle: number,
     damage: number,
   ): number {
+    if (this.ctx.state.observing) return 0;
     let n = 0;
     let killed = false;
     for (const s of this.sources)
@@ -152,6 +154,7 @@ export class CombatSystem implements System, CombatApi {
   }
 
   blast(point: THREE.Vector3, radius: number, damage: number, knock = 0): number {
+    if (this.ctx.state.observing) return 0;
     let n = 0;
     let killed = false;
     let direct = false;
@@ -184,7 +187,7 @@ export class CombatSystem implements System, CombatApi {
     opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number } = {},
   ): void {
     // in the arena only the server hurts the player
-    if (!this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return;
+    if (this.ctx.state.observing || !this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return;
     const melee = opts.melee === true;
     if (melee && from) {
       // a blow shoves the player away from it and checks their stride for a moment

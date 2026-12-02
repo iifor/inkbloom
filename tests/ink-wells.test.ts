@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { Group, Vector3 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { npcBattles } from '@/systems/combat/npc-combat';
+import { WellGarrison } from '@/systems/wilderness/well-garrison';
+import { headless } from './support/headless';
+import { describe, expect, it, vi } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { applyPatch } from '@/world/patch';
 import { layoutCache, worldPatchContext } from '@/world/net/patch-context';
@@ -8,6 +14,7 @@ import { createWorldState, deserializeWorld, serializeWorld } from '@/world/stat
 import { saturationAt } from '@/world/wilderness/drain';
 import { createWilderness } from '@/world/wilderness/generator';
 import {
+  wellGarrisonSize,
   inkWellById,
   inkWellInChunk,
   inkWellsNear,
@@ -50,9 +57,82 @@ describe('ink wells', () => {
   });
 });
 
+describe('ink spring occupation', () => {
+  it('posts visible guards, intercepts both intruders and returns to station', async () => {
+    const bytes = await readFile('public/models/kaykit/knight.glb');
+    const source = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const loader = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockResolvedValue(source);
+    const h = headless(), root = new Group();
+    Object.assign(h.ctx, { wilderness: { heightAt: () => 0 } });
+    const team = new WellGarrison(h.ctx, root, { ...well, seed: 0, x: 0, y: 0, z: 0 });
+    const battles = npcBattles(h.ctx);
+    const tick = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        h.ctx.state.clock += 0.05;
+        team.update(0.05);
+      }
+    };
+    try {
+      h.place(25, 0, 0);
+      tick(1);
+      await vi.waitFor(() => expect(root.children).toHaveLength(5));
+      const posts = root.children.map(p => p.position.clone());
+      h.place(0, 0, 6);
+      const hp = h.combat.hp;
+      h.ctx.state.observing = true;
+      tick(30);
+      expect([...battles.people].every(person => !person.target)).toBe(true);
+      expect(h.combat.hp).toBe(hp);
+      h.ctx.state.observing = false;
+      tick(20);
+      expect(h.combat.hp).toBeLessThan(hp);
+      h.place(25, 0, 0);
+      let hits = 0;
+      battles.enemies.add({ position: new Vector3(5, 0, 2), radius: 0.5, physics: h.physics,
+        alive: () => hits === 0, damage: () => hits++ });
+      tick(100);
+      expect(hits).toBe(1);
+      tick(120);
+      root.children.forEach((p, i) => expect(p.position.distanceTo(posts[i]!)).toBeLessThan(0.15));
+    } finally {
+      team.dispose();
+      loader.mockRestore();
+    }
+    expect(battles.people.size).toBe(0);
+  });
+
+  it('lets the visitor transform once while the spring seeps', () => {
+    const state = createWorldState('t', w.seed);
+    const enter = { kind: 'enterInkWell', well: well.id } as const;
+    expect(validPatch(enter)).toEqual(enter);
+    expect(applyPatch(state, enter, worldPatchContext(w, layoutCache(w), () => 1)).ok).toBe(false);
+    expect(applyPatch(state, enter, ctx).ok).toBe(true);
+    expect(state.observing).toBe(false);
+    expect(state.infectedAt).toMatchObject({ x: well.x, z: well.z, scene: { kind: 'wild' } });
+    expect(applyPatch(state, enter, ctx).ok).toBe(false);
+  });
+
+  it('assigns a persistent garrison when an NPC defeats the last defender', () => {
+    const state = createWorldState('t', w.seed);
+    const guards = wellGuards(w, well, chunkSaturation(w, well.cx, well.cz, grey));
+    for (const guard of guards) {
+      expect(state.heldWells.has(well.id)).toBe(false);
+      expect(applyPatch(state, { kind: 'hunt', monster: guard.id, npc: true }, ctx).ok).toBe(true);
+    }
+    expect(deserializeWorld(serializeWorld(state)).heldWells.has(well.id)).toBe(true);
+    for (const kind of ['enterInkWell', 'cleanse'] as const)
+      expect(applyPatch(state, { kind, well: well.id }, ctx).ok).toBe(false);
+    for (const spring of wells) {
+      expect(wellGarrisonSize(spring)).toBeGreaterThanOrEqual(5);
+      expect(wellGarrisonSize(spring)).toBeLessThanOrEqual(10);
+    }
+  });
+});
+
 describe('cleansing a well', () => {
   it('waits for its guards, then pays once and stops them coming back', () => {
     const state = createWorldState('t', w.seed);
+    state.observing = false;
     const blocked = applyPatch(state, { kind: 'cleanse', well: well.id }, ctx);
     expect(blocked.ok).toBe(false);
     const guards = wellGuards(w, well, chunkSaturation(w, well.cx, well.cz, grey));

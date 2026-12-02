@@ -16,7 +16,7 @@ func TestFrontend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, status := range map[string]int{"/?world=test": 200, "/multiplayer": 404, "/missing.png": 404} {
+	for path, status := range map[string]int{"/?world=test": 200, "/ai": 200, "/multiplayer": 404, "/missing.png": 404} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != status {

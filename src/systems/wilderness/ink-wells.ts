@@ -18,9 +18,12 @@ import {
   inkWellsNearSteps,
   cachedInkWellsNear,
   wellGuards,
+  inWellPool,
+  WELL_POOL_RADIUS,
   wellSeeping,
 } from '@/world/wilderness/ink-wells';
 import { chunkSaturation } from '@/world/wilderness/wild-monsters';
+import { WellGarrison } from './well-garrison';
 import { BOULDER } from './stone-shape';
 
 type Look = 'seeping' | 'clear' | 'dry';
@@ -29,7 +32,7 @@ const ROCK = BOULDER;
 const DISC = new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2);
 const BALL = new THREE.SphereGeometry(1, 6, 4);
 /** The pool's radius, metres. */
-const POOL = 1.7;
+const POOL = WELL_POOL_RADIUS;
 const BLOOMS = [color('pink'), color('yellow'), color('sky'), color('cream'), color('red')];
 
 const roll = (seed: number, k: number): number => {
@@ -112,6 +115,7 @@ interface Shown {
   readonly well: InkWell;
   readonly mesh: THREE.Mesh;
   look: Look;
+  garrison?: WellGarrison;
 }
 
 export class WildInkWells {
@@ -165,6 +169,7 @@ export class WildInkWells {
     this.root.add(mesh);
     this.shown.set(well.id, { well, mesh, look });
     const off = this.ctx.interactions.add({
+      availableToObserver: true,
       scene: 'wild',
       pos: new THREE.Vector3(well.x, well.y + 0.5, well.z),
       radius: TUNING.combat.wells.reach,
@@ -174,6 +179,7 @@ export class WildInkWells {
     this.updateShader();
     return () => {
       off();
+      this.shown.get(well.id)?.garrison?.dispose();
       mesh.geometry.dispose();
       mesh.removeFromParent();
       this.shown.delete(well.id);
@@ -183,8 +189,12 @@ export class WildInkWells {
 
   private label(well: InkWell): string {
     const look = this.lookOf(well);
+    if (this.ctx.state.heldWells.has(well.id)) return '驻防墨泉 · 禁止靠近';
     if (look === 'clear') return '清泉：颜色回来了';
     if (look === 'dry') return '干涸的墨泉';
+    const p = this.ctx.player.position;
+    if (inWellPool(well, p.x, p.y, p.z)) return this.ctx.state.infectedAt ? '你已化为墨怪' : 'E 接受泉墨，化为墨怪';
+    if (this.ctx.state.observing) return '进入泉心按 E，加入墨怪阵营';
     const n = this.standing(well);
     const W = TUNING.combat.wells;
     return n ? `墨泉：还有 ${n} 只墨怪守着` : `E 净化墨泉（墨 +${W.ink}，颜料 +${W.pigment}）`;
@@ -192,6 +202,14 @@ export class WildInkWells {
 
   private cleanse(well: InkWell): void {
     if (this.lookOf(well) !== 'seeping') return;
+    if (this.ctx.player.flying || !this.ctx.combat.alive || this.ctx.arena?.inside) return;
+    const p = this.ctx.player.position;
+    if (inWellPool(well, p.x, p.y, p.z)) {
+      const result = this.ctx.apply({ kind: 'enterInkWell', well: well.id });
+      this.ctx.events.emit('toast', { text: result.ok ? '泉墨漫过身体，你化为了墨怪' : result.reason });
+      return;
+    }
+    if (this.ctx.state.observing) return;
     const r = this.ctx.apply({ kind: 'cleanse', well: well.id });
     if (!r.ok) {
       this.ctx.events.emit('toast', { text: r.reason });
@@ -265,6 +283,17 @@ export class WildInkWells {
 
   update(dt: number): void {
     this.advanceSurvey();
+    const player = this.ctx.player.position;
+    for (const s of this.shown.values()) {
+      const nearby = Math.hypot(player.x - s.well.x, player.z - s.well.z) < 100;
+      if (nearby && this.ctx.state.heldWells.has(s.well.id)) {
+        s.garrison ??= new WellGarrison(this.ctx, this.root, s.well);
+        s.garrison.update(dt);
+      } else if (s.garrison) {
+        s.garrison.dispose();
+        s.garrison = undefined;
+      }
+    }
     this.checkT -= dt;
     if (this.checkT > 0) return;
     this.checkT = 1;
@@ -272,9 +301,9 @@ export class WildInkWells {
     // the first time one comes into view, say what it is
     const p = this.ctx.player.position;
     for (const s of this.shown.values())
-      if (s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
+      if (!this.ctx.state.heldWells.has(s.well.id) && s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
         this.ctx.events.emit('toast', {
-          text: '墨泉：墨从这里渗出来。打倒守着它的墨怪，按 E 净化，周围的颜色就会回来',
+          text: '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
           seconds: 7,
           once: 'ink-well',
         });
@@ -287,6 +316,7 @@ export class WildInkWells {
     this.release();
     for (const s of this.shown.values()) {
       s.mesh.geometry.dispose();
+      s.garrison?.dispose();
       s.mesh.removeFromParent();
     }
     this.shown.clear();

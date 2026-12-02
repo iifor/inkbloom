@@ -76,7 +76,7 @@ export class ToolBelt implements System {
 
   update(dt: number): void {
     const { player } = this.ctx;
-    const stowed =
+    const stowed = this.ctx.state.observing ||
       this.ctx.combat.infected || localInk.get(this.ctx)?.changing ||
       player.waterMode === 'swimming' ||
       player.gliding ||

@@ -129,7 +129,7 @@ it('continues input and simulation and draws the latest state when capacity retu
   expect(drawn).toEqual([1, 2, 3, 11]);
 });
 
-it('keeps explicit loading/capture renders unpaced without counting failed output', () => {
+it('keeps explicit loading/capture renders unpaced and restores the camera after errors', () => {
   const h = rendererFixture();
   for (let i = 0; i < 3; i++) h.renderer.renderFrame();
   expect(h.renderer.renderFrame()).toBe(false);
@@ -139,7 +139,8 @@ it('keeps explicit loading/capture renders unpaced without counting failed outpu
   h.draw.mockImplementation(() => {
     throw Error('draw failed');
   });
-  expect(() => h.renderer.renderFrame()).toThrow('draw failed');
+  expect(() => h.renderer.renderFrame(undefined, {} as typeof h.renderer.camera)).toThrow('draw failed');
+  expect(h.renderer.camera.visible).toBe(true);
   expect(h.renderer.frameStats.frames).toBe(4);
   expect(h.gl.fenceSync).toHaveBeenCalledTimes(4);
 });

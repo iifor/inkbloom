@@ -12,7 +12,9 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     proxy: {
-      '/api/admin/v1': 'http://127.0.0.1:5195',
+      // Keep the browser Host so the backend can verify the POST Origin through Vite.
+      '/api/admin/v1': { target: 'http://127.0.0.1:5195', changeOrigin: false },
+      '/api/ai-players/v1': { target: 'http://127.0.0.1:5195', changeOrigin: false },
       '/api/traveller-plan': 'http://127.0.0.1:5195',
       '/multiplayer': {
         target: 'ws://127.0.0.1:5195',

@@ -146,6 +146,7 @@ export const TUNING = {
     swimSpeed: 3,
     walkSpeed: 6,
     sprintSpeed: 10,
+    inkSprintMultiplier: 3,
     accelGround: 60,
     accelAir: 14,
     jumpSpeed: 7.6,

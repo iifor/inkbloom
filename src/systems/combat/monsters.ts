@@ -13,10 +13,7 @@
 // Hits: a big enough hit during the wind-up breaks the attack (破招) and leaves it reeling;
 // blades and shells shove it back; a heavy hit freezes its drawn pose for a moment.
 // design: docs/game-design.md section 8
-import { humanMelt, monsterSize, npcInk } from '@/systems/figures/ink-transition';
-import { ResidentFigure } from '@/systems/figures/kaykit-villager';
-import { loadResident, modelForResident, residentMotions } from '@/systems/figures/resident-models';
-import { hashInts, hashString } from '@/world/math/hash';
+import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
 import { localDetour } from '@/world/nav/local-detour';
 import { ENEMIES, type EnemyDef } from '@/content/enemies';
@@ -98,7 +95,7 @@ interface Monster {
   melt: number;
   readonly tag: string;
   readonly key: string | undefined;
-  readonly onDefeat: ((byNpc?: boolean) => void) | undefined;
+  readonly onDefeat: ((byNpc: boolean, position: Point3) => void) | undefined;
   hp: number;
   aggro: boolean;
   attackT: number;
@@ -164,7 +161,7 @@ export interface SpawnOptions {
   readonly destination?: Waypoint;
   /** Group label so a set (e.g. a tide's monsters) can be cleared together. */
   readonly tag: string;
-  readonly onDefeat?: (byNpc?: boolean) => void;
+  readonly onDefeat?: (byNpc: boolean, position: Point3) => void;
   /** The colours it stole from where it lives; see world/paint/stolen.ts. */
   readonly colors?: readonly number[];
   /** Its saved identity (a stronghold slot, a wild monster id), so a defeat elsewhere (another
@@ -174,7 +171,6 @@ export interface SpawnOptions {
 
 export class MonsterGroup implements TargetSource {
   private readonly monsters: Monster[] = [];
-  private readonly recoveries = new Map<Monster, { actor?: ResidentFigure; elapsed: number }>();
   private readonly spits: Spit[] = [];
   private readonly release: () => void;
   private plans = 0;
@@ -243,6 +239,7 @@ export class MonsterGroup implements TargetSource {
     this.monsters.push(m);
     this.contacts.add(m);
     m.foe = {
+      elite: def.elite,
       get attacking() { return m.aggro && !m.regroup.goal ? m.victim : undefined; },
       position: m.body.pos,
       radius: def.halfWidth,
@@ -277,33 +274,6 @@ export class MonsterGroup implements TargetSource {
   /** Take away the monster with this key, without rewards: someone else defeated it. */
   dismiss(key: string): void {
     for (const m of this.monsters) if (m.key === key && !m.dead) this.remove(m);
-  }
-
-  /** A confirmed rescue shows the same resident here briefly before they return home. */
-  rescue(key: string, household: string): void {
-    const monster = this.monsters.find(m => m.key === key && !m.dead) ??
-      this.monsters.find(m => m.key === key && m.dead);
-    if (!monster) return;
-    if (!monster.dead) this.remove(monster);
-    if (this.recoveries.has(monster) || !this.ctx.renderer ||
-        monster.body.pos.distanceToSquared(this.ctx.player.position) > DRAW_RANGE ** 2) return;
-    const home = this.ctx.state.rescueHomes.get(household);
-    const town = home && this.ctx.cities.entranceOf(home.city);
-    if (!town) return;
-    const seed = hashInts(town.seed, hashString(household));
-    const model = modelForResident(seed);
-    const recovery: { actor?: ResidentFigure; elapsed: number } = { elapsed: 0 };
-    this.recoveries.set(monster, recovery);
-    void loadResident(model).then(source => {
-      if (!this.recoveries.has(monster)) return;
-      const actor = new ResidentFigure(source, 0, residentMotions(model), seed);
-      recovery.actor = actor;
-      recovery.elapsed = 0;
-      actor.root.position.copy(monster.body.pos);
-      actor.root.rotation.y = monster.yaw;
-      actor.showInfection(1);
-      this.root.add(actor.root);
-    }).catch(() => this.recoveries.delete(monster));
   }
 
   raycast(o: THREE.Vector3, d: THREE.Vector3, max: number): TargetHit | null {
@@ -417,7 +387,7 @@ export class MonsterGroup implements TargetSource {
     m.hp = 0;
     this.remove(m);
     if (!byNpc) this.ctx.events.emit('monster:died', { at, id: m.id, amount, colors: m.colors });
-    m.onDefeat?.(byNpc);
+    m.onDefeat?.(byNpc, m.body.pos);
   }
 
   private sees(m: Monster, eye: THREE.Vector3): boolean {
@@ -630,18 +600,6 @@ export class MonsterGroup implements TargetSource {
   }
 
   update(dt: number): void {
-    for (const [monster, recovery] of this.recoveries) {
-      recovery.elapsed += dt;
-      const actor = recovery.actor;
-      if (recovery.elapsed >= (actor ? 4 : 12)) {
-        actor?.dispose();
-        this.recoveries.delete(monster);
-      } else if (actor) {
-        actor.update(dt, false);
-        actor.showInfection(humanMelt(Math.max(0, 1 - recovery.elapsed / 1.2)));
-        if (recovery.elapsed > 3.6) actor.root.scale.setScalar((4 - recovery.elapsed) / 0.4);
-      }
-    }
     const { player, combat } = this.ctx;
     const playerPos = player.position;
     this.plans = 0;
@@ -681,9 +639,9 @@ export class MonsterGroup implements TargetSource {
       m.seeT -= dt;
       m.jumpT -= dt;
       if (this.sinkInWater(m, dt)) continue;
-      if (m.seeT <= 0 || (m.victim && !m.victim.alive)) {
-        const playerRange = combat.alive && !combat.infected ? b.pos.distanceTo(playerPos) : Infinity;
-        const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange));
+      if (m.seeT <= 0 || (m.victim && (!m.victim.alive || (m.victim.sheltered && !def.elite)))) {
+        const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? b.pos.distanceTo(playerPos) : Infinity;
+        const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange), def.elite);
         if (victim !== m.victim) {
           m.act = null;
           m.path = null;
@@ -694,7 +652,7 @@ export class MonsterGroup implements TargetSource {
       }
       const pp = m.victim?.position ?? playerPos;
       const eye = m.victim?.eye ?? player.eye;
-      const targetAlive = m.victim ? m.victim.alive : combat.alive && !combat.infected;
+      const targetAlive = m.victim ? m.victim.alive : !this.ctx.state.observing && combat.alive && !combat.infected;
       const damageTarget = (amount: number) =>
         m.victim
           ? m.victim.damage(amount, m.foe)
@@ -1015,7 +973,7 @@ export class MonsterGroup implements TargetSource {
       // distance from the spit to the player's body (feet to eye)
       const pp = s.victim?.position ?? player.position;
       const y = THREE.MathUtils.clamp(s.pos.y, pp.y, s.victim?.eye.y ?? player.eye.y);
-      const hitPlayer = Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
+      const hitPlayer = (!!s.victim || !this.ctx.state.observing) && Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
       if (hitPlayer && !wall) {
         if (s.victim) s.victim.damage(s.damage, s.attacker);
         else combat.damagePlayer(s.damage, s.pos, { inkMonster: true });
@@ -1028,8 +986,6 @@ export class MonsterGroup implements TargetSource {
   }
 
   dispose(): void {
-    for (const recovery of this.recoveries.values()) recovery.actor?.dispose();
-    this.recoveries.clear();
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();

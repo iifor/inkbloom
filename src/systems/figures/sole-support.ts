@@ -45,12 +45,12 @@ export class SoleSupport {
     });
   }
 
-  /** Positive correction only: preserve intentional foot lift and airborne poses. */
-  lift(floor: number, ground?: (x: number, z: number) => number): number {
+  /** Only settle a stationary grounded pose downward; moving poses retain their authored lift. */
+  lift(floor: number, ground?: (x: number, z: number) => number, settle = false): number {
     this.model.updateWorldMatrix(true, false);
     // SkinnedMesh refreshes bindMatrixInverse in updateMatrixWorld, not updateWorldMatrix.
     this.model.updateMatrixWorld(true);
-    let lift = 0;
+    let lift = -Infinity;
     for (const { mesh, indices } of this.samples) {
       if (!mesh.visible) continue;
       for (const i of indices) {
@@ -61,6 +61,6 @@ export class SoleSupport {
         lift = Math.max(lift, support - this.point.y);
       }
     }
-    return lift;
+    return Number.isFinite(lift) ? Math.max(settle ? -0.18 : 0, lift) : 0;
   }
 }

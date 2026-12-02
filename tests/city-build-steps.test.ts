@@ -4,6 +4,7 @@ import { buildCity, buildCitySteps, type ColliderSink, type CityTile } from '@/s
 import { generateCity, townLayout } from '@/world/city/layout';
 import { createWilderness } from '@/world/wilderness/generator';
 import { CityScene } from '@/systems/city/city-scene';
+import { npcBattles } from '@/systems/combat/npc-combat';
 import { Homecomings } from '@/world/city/homecoming';
 import { headless } from './support/headless';
 
@@ -96,6 +97,7 @@ it.each([false, true])('disposes a streamed-out city without finishing it (start
   const finish = vi.spyOn(scene, 'finish').mockImplementation(() => {
     throw Error('unexpected finish');
   });
+  expect(npcBattles(h.ctx).shelters.size).toBeGreaterThan(0);
   if (started) {
     for (let i = 0; i < 1000 && h.physics.boxCount === 0; i++) scene.build(0.001);
     expect(h.physics.boxCount).toBeGreaterThan(0);
@@ -104,4 +106,5 @@ it.each([false, true])('disposes a streamed-out city without finishing it (start
   scene.dispose();
   expect(finish).not.toHaveBeenCalled();
   expect(h.physics.boxCount).toBe(0);
+  expect(npcBattles(h.ctx).shelters.size).toBe(0);
 });

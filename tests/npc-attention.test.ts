@@ -14,6 +14,7 @@ const visible = () => true;
 it('collects local and remote visitors but ignores flight, and respects actual wall colliders', () => {
   const physics = new PhysicsWorld(8);
   const ctx = {
+    state: { observing: false },
     player: { position: new Vector3(0, 0, 2), eye: new Vector3(0, 1.65, 2), flying: false },
     combat: { alive: true },
     scenes: { active: { physics } },
@@ -29,6 +30,10 @@ it('collects local and remote visitors but ignores flight, and respects actual w
   physics.removeGroup('wall');
   physics.addBox('glass', { x: -1, y: 0, z: 0.9 }, { x: 1, y: 3, z: 1.1 }, { seeThrough: true });
   expect(visitors.canSee(origin, visitors.people[0]!)).toBe(true);
+  ctx.state.observing = true;
+  visitors.update();
+  expect(visitors.people.map(v => v.id)).toEqual([2]);
+  ctx.state.observing = false;
   ctx.player.flying = true;
   visitors.update();
   expect(visitors.people.map((v) => v.id)).toEqual([2]);

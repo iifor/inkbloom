@@ -404,7 +404,7 @@ export class CourierActor {
       THREE.MathUtils.lerp(relaxed, 1, held ? (this.rig.props[held].off ? this.fingerGrip : 0) : grip),
     );
     if (!pose.air && !pose.glide && !pose.swim && !pose.rest && !pose.flight?.blend && pose.dying < 0) {
-      this.groundLift = this.soles.lift(pose.y, pose.ground);
+      this.groundLift = this.soles.lift(pose.y, pose.ground, pose.stride < 0.01 && !pose.rowing);
       this.model.position.y += this.groundLift;
       this.rig.root.position.y += this.groundLift;
       this.rig.root.updateMatrixWorld(true);

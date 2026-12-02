@@ -21,8 +21,14 @@ export function npcEquipment(model: THREE.Object3D, job: NpcJob, material: THREE
     build(g);
     const mesh = new THREE.Mesh(g.build(), material);
     mesh.name = 'NPC_' + name;
-    hand.updateWorldMatrix(true, false);
-    const scale = hand.getWorldScale(new THREE.Vector3());
+    // Convert metres into the imported rig's hand units. The resident's outer
+    // transform can be flattened during infection and must still affect the prop.
+    const handInActor = new THREE.Matrix4();
+    for (let node: THREE.Object3D | null = hand; node && node !== model.parent; node = node.parent) {
+      if (node.matrixAutoUpdate) node.updateMatrix();
+      handInActor.premultiply(node.matrix);
+    }
+    const scale = new THREE.Vector3().setFromMatrixScale(handInActor);
     mesh.scale.set(1 / scale.x, 1 / scale.y, 1 / scale.z);
     if (!left) mesh.rotation.x = Math.PI / 2;
     hand.add(mesh);

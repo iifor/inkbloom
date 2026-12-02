@@ -151,7 +151,7 @@ export class TravelAltar {
       const saved = ctx.state.cities.get(layout.id);
       return saved ? liberation(layout, saved) : null;
     };
-    const offersBaptism = () => !ctx.net && ctx.combat.infected === true && recovered();
+    const offersBaptism = () => (ctx.state.observing || (!ctx.net && ctx.combat.infected === true)) && recovered();
     const baptismSeconds = () => 3 * inkLevel(ctx.state.infectedAt?.kills);
     const canBaptize = () => offersBaptism() && ctx.combat.alive && ctx.player.grounded &&
       !ctx.player.flying && !ctx.player.gliding && !ctx.player.resting && !ctx.player.gettingUp &&
@@ -161,6 +161,7 @@ export class TravelAltar {
         scene: `city:${layout.id}`,
         pos: new THREE.Vector3(at.x, at.y + 0.21, at.z),
         radius: ALTAR_RADIUS,
+        availableToObserver: true,
         get holdSeconds() { return baptismSeconds(); },
         label: () => offersBaptism()
           ? `长按 E 洗礼（${baptismSeconds()} 秒）${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}`
@@ -169,7 +170,7 @@ export class TravelAltar {
         onHold: (value) => { this.baptism = value; },
         activate: () => {
           if (canBaptize() && ctx.apply({ kind: 'baptize', city: layout.id }).ok)
-            ctx.events.emit('toast', { text: '洗礼完成，你恢复了人形' });
+            ctx.events.emit('toast', { text: '洗礼完成，你已加入村民阵营' });
         },
       }),
       ctx.interactions.add({

@@ -37,11 +37,11 @@ export class CityMonsters {
     this.release = ctx.events.on('patch:applied', ({ patch }) => {
       if (patch.kind === 'captureVillage' && patch.city === layout.id) this.spawnGarrison();
       if (patch.kind === 'defeat' && patch.city === layout.id)
-        this.group.rescue(`stronghold:${patch.monster}`, `${layout.id}:guard:${patch.monster}`);
+        this.group.dismiss(`stronghold:${patch.monster}`);
       if (patch.kind === 'defeatAltarGuard' && patch.city === layout.id)
-        this.group.rescue(`altar:${patch.guard}`, `${layout.id}:altar:${patch.guard}`);
+        this.group.dismiss(`altar:${patch.guard}`);
       if (patch.kind === 'rescueInvader' && patch.city === layout.id)
-        this.group.rescue(`${patch.wave}:${patch.slot}`, `${layout.id}:${patch.wave}:${patch.slot}`);
+        this.group.dismiss(`${patch.wave}:${patch.slot}`);
     });
     this.spawnGarrison();
   }

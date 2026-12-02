@@ -8,7 +8,7 @@ import { propFootprint } from '../wilderness/ground-props';
 import { pathsOf, type Trail } from '../wilderness/paths';
 import { countrysideSites } from '../wilderness/countryside';
 import { habitatAnimals } from '../wilderness/ambient-life';
-import { villageFields } from './fields';
+import { fieldOffset, fieldPhase, villageFields } from './fields';
 import { doorFront } from './features';
 import { groundAt, ROAD_MAIN, type CityLayout } from './layout';
 import type { ActivitySite, Neighbourhood } from './resident-routine';
@@ -154,9 +154,10 @@ export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neigh
   const banks = fishingBanks(l.ox, l.oz, l.n, l.cell, i => !!l.water[i], ground, grid);
   const fieldwork: ActivitySite[] = [...timber, ...banks].filter(p => outlineDistance(l, p.x, p.z) > 0);
   for (const f of villageFields(l)) {
-    block(f.x,f.z,f.rows*0.6+0.6,f.length/2+1);
+    block(f.x,f.z,f.rows*0.6-0.4,f.length/2+0.5);
     for (const side of [-1,1]) for(const along of [-0.32,0,0.32]) {
-      const x=f.x+(f.rows*0.6+2.2)*side, z=f.z+along*f.length;
+      const edge = fieldOffset(f.rows * 0.6 * side, along * f.length, fieldPhase(f.seed), f.length);
+      const x = f.x + edge.x + side * 0.72, z = f.z + edge.z;
       if (grid.walkable(Math.floor((x-l.ox)/grid.cell),Math.floor((z-l.oz)/grid.cell)))
         gardens.push({x,z,facing:-side*Math.PI/2,task:'farm'});
     }
@@ -242,8 +243,8 @@ export function farmActivities(
     const x = (left + right) / 2,
       z = (front + back) / 2;
     block(x, z, (right - left) / 2 + 0.4, (front - back) / 2 + 0.45);
-    work.push({ x: left - 1.45, z, facing: Math.PI / 2, task: 'farm' },
-      { x: right + 1.45, z, facing: -Math.PI / 2, task: 'farm' });
+    work.push({ x: left - 1.05, z, facing: Math.PI / 2, task: 'farm' },
+      { x: right + 1.05, z, facing: -Math.PI / 2, task: 'farm' });
   }
   for (const p of props) {
     if (p.model !== 'market' && p.model !== 'windmill') continue;

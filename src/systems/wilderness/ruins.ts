@@ -208,6 +208,7 @@ export class WildRuins {
   }
 
   update(dt: number): void {
+    if (this.ctx.state.observing) return;
     this.checkT -= dt;
     if (this.checkT > 0) return;
     this.checkT = 0.2;

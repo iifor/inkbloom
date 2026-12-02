@@ -328,17 +328,37 @@ export class Residents {
       route.outing, phase, time.duration) : { ...spot, motion: 'idle' as const, task: undefined };
   }
 
+  private recovery(spot: ResidentSpot) {
+    return this.ctx.state.infectedPeople.get(residentId(spot))?.returnFrom;
+  }
+
+  private walkHome(spot: ResidentSpot, fighter: NpcFighter, dt: number) {
+    const records = this.ctx.state.infectedPeople;
+    const id = residentId(spot);
+    const record = records.get(id)!;
+    const ground = this.visibleGround ?? (this.area ??= this.neighbourhood()).ground;
+    const heading = fighter.battles.alarms.resumeRoutine(fighter, spot, dt, ground, this.visitors.people);
+    const { x, y, z } = fighter.position;
+    const origin = record.returnFrom!;
+    if (Math.hypot(x - spot.x, z - spot.z) < 1.5) {
+      this.ctx.apply({ kind: 'residentArrived', person: id, returnedAt: record.returnedAt! });
+    } else if (Math.hypot(x - origin.x, z - origin.z) >= 0.5) {
+      records.set(id, { ...record, returnFrom: { scene: origin.scene, x, y, z } });
+    }
+    return heading;
+  }
+
   private fighterFor(spot: ResidentSpot): NpcFighter {
     let fighter = this.fighters.get(spot);
     if (fighter) return fighter;
     const pose = this.poseFor(spot);
     const ground = (this.area ??= this.neighbourhood()).ground;
-    const position = npcSpawnPosition(this.physics, pose, ground);
+    const position = npcSpawnPosition(this.physics, this.recovery(spot) ?? pose, ground);
     fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), combatJobForModel(modelForResident(spot.seed)));
     fighter.voiceSeed = spot.seed;
     fighter.facing = pose.angle;
     this.fighters.set(spot, fighter);
-    if (this.alarmVillage) npcBattles(this.ctx).alarms.enrol(fighter, this.alarmVillage);
+    if (this.alarmVillage) npcBattles(this.ctx).alarms.enrol(fighter, this.alarmVillage, !!this.recovery(spot));
     return fighter;
   }
 
@@ -411,7 +431,7 @@ export class Residents {
       }
       const candidates = spots
         .map((spot) => {
-          const p = this.fighters.get(spot)?.position ?? spot;
+          const p = this.fighters.get(spot)?.position ?? this.recovery(spot) ?? spot;
           return { spot, d: (p.x - player.x) ** 2 + (p.z - player.z) ** 2 };
         })
         .filter((entry) => entry.d <= (MAX_ROAM + 100) ** 2)
@@ -419,6 +439,12 @@ export class Residents {
       this.toPlan = [];
       const near: { spot: ResidentSpot; d: number }[] = [];
       for (const { spot } of candidates) {
+        if (this.recovery(spot)) {
+          const at = this.fighterFor(spot).position;
+          const d = (at.x - player.x) ** 2 + (at.z - player.z) ** 2;
+          if (d < 100 ** 2) near.push({ spot, d });
+          continue;
+        }
         const time = this.schedule(spot);
         if (time.activity === 'sleep') {
           const fighter = this.fighters.get(spot);
@@ -446,7 +472,7 @@ export class Residents {
       this.wanted = new Set(near.map((s) => s.spot));
       for (const [spot, actor] of this.actors) {
         if (!this.wanted.has(spot)) {
-          if (!this.fighters.get(spot)?.busy) {
+          if (!this.fighters.get(spot)?.busy && !this.recovery(spot)) {
             this.attention.get(spot)?.release(clock);
             this.fighters.get(spot)?.dispose();
             this.fighters.delete(spot);
@@ -495,6 +521,10 @@ export class Residents {
     // Reinforcements keep travelling outside the model budget; they become visible when near.
     for (const [spot, fighter] of this.fighters) {
       if (this.actors.has(spot)) continue;
+      if (this.recovery(spot) && spots.includes(spot) && !fighter.busy) {
+        this.walkHome(spot, fighter, dt);
+        continue;
+      }
       if (!spots.includes(spot) || npcInfected(this.ctx.state.infectedPeople, residentId(spot)) || !fighter.busy) {
         this.attention.get(spot)?.release(clock);
         fighter.dispose(); this.fighters.delete(spot); continue;
@@ -536,6 +566,16 @@ export class Residents {
           );
         fighter.facing = actor.root.rotation.y;
         actor.combatPose(dt, fighter);
+        continue;
+      }
+      if (this.recovery(spot)) {
+        attention.release(clock);
+        const heading = this.walkHome(spot, fighter, dt);
+        actor.root.position.copy(fighter.position);
+        if (heading !== undefined) actor.root.rotation.y = attentionYaw(actor.root.rotation.y, heading, dt);
+        fighter.facing = actor.root.rotation.y;
+        actor.workPose(undefined, clock);
+        actor.update(dt, false, heading === undefined ? 'idle' : 'walk');
         continue;
       }
       const heading = attention.target ? undefined : fighter.battles.alarms.resumeRoutine(fighter, pose, dt, ground, this.visitors.people);

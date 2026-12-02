@@ -327,6 +327,7 @@ export class RiverBoats {
           return p.z >= 1.04 ? '掌舵' : '下船';
         };
         boat.off = ctx.interactions.add({
+          observationName: boat.sail ? '大帆船' : '小船',
           get scene() {
             return sceneKey(ctx.scenes.active.ref);
           },

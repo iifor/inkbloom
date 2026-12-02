@@ -19,11 +19,13 @@ import type { GameContext, System } from '@/game/types';
 import { NameTags } from '@/shell/name-tags';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { FlightMotion } from '@/systems/figures/flight-motion';
+import { walkHeading } from '@/systems/figures/walk-heading';
 import type { Visitor } from '@/world/npc-attention';
 import {
   AIMING,
   DOWNED,
   INFECTED,
+  OBSERVING,
   FLYING,
   GLIDING,
   GROUNDED,
@@ -57,6 +59,7 @@ interface Remote {
   readonly samples: Sample[];
   morph?: InkTransition;
   walk: number;
+  walkYaw?: number;
   readonly flight: FlightMotion;
   /** 1 just hit, easing to 0. */
   hurt: number;
@@ -176,7 +179,7 @@ export class RemotePlayers implements System {
   npcVisitors(out: Visitor[]): void {
     for (const [id, r] of this.players) {
       const motion = r.samples.at(-1)?.m;
-      if (!r.drawn || r.dying >= 0 || !motion || motion.f & (DOWNED | FLYING | GLIDING | INFECTED)) continue;
+      if (!r.drawn || r.dying >= 0 || !motion || motion.f & (DOWNED | FLYING | GLIDING | INFECTED | OBSERVING)) continue;
       const rest = motion.rest;
       const eyeHeight = 1.5 - 0.65 * (rest?.sitting ?? 0) - 1.15 * (rest?.lying ?? 0);
       out.push({ id, x: r.at.x, y: r.at.y, z: r.at.z, eyeY: r.at.y + eyeHeight });
@@ -191,7 +194,7 @@ export class RemotePlayers implements System {
     const dir = new THREE.Vector3();
     for (const [id, r] of this.players) {
       const sample = r.samples.at(-1);
-      if (!sample || !r.drawn || this.t - sample.t >= STALE || sample.m.f & DOWNED ||
+      if (!sample || !r.drawn || this.t - sample.t >= STALE || sample.m.f & (DOWNED | OBSERVING) ||
           !!(sample.m.f & INFECTED) !== cure) continue;
       dir.set(r.at.x, r.at.y + 1, r.at.z).sub(origin);
       const d = dir.length();
@@ -204,9 +207,10 @@ export class RemotePlayers implements System {
   }
 
   avoidPlayers(body: Body, dt: number, me: number): void {
+    if (this.ctx.state.observing) return;
     for (const [id, r] of this.players) {
       const sample = r.samples.at(-1);
-      if (!sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & DOWNED) continue;
+      if (!sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & (DOWNED | OBSERVING)) continue;
       const { p, rest, f } = sample.m;
       const height =
         TUNING.player.height - (f & SWIMMING ? 0.65 : (rest?.lying ?? 0) * 1.2 + (rest?.sitting ?? 0) * 0.7);
@@ -244,6 +248,7 @@ export class RemotePlayers implements System {
     r.action = null;
     r.flight.reset();
     r.samples.length = 0;
+    r.walkYaw = yaw;
     r.samples.push({ t: this.t - 1, m: { p, v: [0, 0, 0], yaw, pitch: 0, f: GROUNDED } });
   }
 
@@ -285,6 +290,7 @@ export class RemotePlayers implements System {
       r.drawn = m !== null;
       if (!m) {
         r.morph = undefined;
+        r.walkYaw = undefined;
         r.flight.reset();
         this.tags.remove(id);
         continue;
@@ -330,13 +336,19 @@ export class RemotePlayers implements System {
         }
       }
       const sighted = (m.f & AIMING) !== 0 || this.t - r.fired < AIM_HOLD;
+      const walking = (m.f & GROUNDED) !== 0 && !(m.f & (SWIMMING | FLYING | GLIDING | PAINTING | DOWNED)) &&
+        !rest && !action && !sighted;
+      r.walkYaw = walking ? walkHeading(r.walkYaw ?? m.yaw, m.v[0], m.v[2], dt) : m.yaw;
+      const bodyYaw = rest?.yaw ?? r.walkYaw;
       const ease = 1 - Math.exp(-EASE * dt);
       r.aim += ((sighted ? 1 : 0) - r.aim) * ease;
       r.paint += (((m.f & PAINTING) !== 0 ? 1 : 0) - r.paint) * ease;
       const infected = !!(m.f & INFECTED);
-      const morph = r.morph ??= new InkTransition(infected);
+      const morph = r.morph ??= new InkTransition(infected, infected ? m.inkKills : 0);
       morph.step(infected, dt);
       if (infected) morph.kills = m.inkKills ?? 0;
+      else if (!morph.amount) morph.kills = 0;
+      morph.grow(morph.kills, dt);
       const melt = humanMelt(morph.amount);
       const emergence = monsterSize(morph.amount);
       if (emergence > 0) {
@@ -349,9 +361,9 @@ export class RemotePlayers implements System {
           this.ctx.events.emit('ink:attack', { at: { x: r.at.x, y: r.at.y + Math.min(1.2, form.height * 0.65), z: r.at.z },
             yaw: m.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage: 'swing', remote: true });
         }
-        this.inkFigures.draw(form,{x:r.at.x,y:r.at.y,z:r.at.z,yaw:rest?.yaw ?? m.yaw,rest:rest ?? undefined,walk:r.walk,stride,air:!(m.f&GROUNDED),
-          hurt:r.hurt,attack:phase,dying:r.dying,t:this.t,colors:[form.eyes], emergence, washing: !infected});
-        this.head.set(r.at.x,r.at.y+1.65,r.at.z);
+        this.inkFigures.draw(form,{x:r.at.x,y:r.at.y,z:r.at.z,yaw:bodyYaw,rest:rest ?? undefined,walk:r.walk,stride,air:!(m.f&GROUNDED),
+          hurt:r.hurt,attack:phase,dying:r.dying,t:this.t,colors:[form.eyes], height:morph.height, emergence, washing: !infected});
+        this.head.set(r.at.x,r.at.y + morph.height * emergence + 0.35,r.at.z);
         this.tags.place(id,r.info.name+' · '+form.name,this.head,r.accent);
         if (melt >= 1) continue;
       }
@@ -362,7 +374,7 @@ export class RemotePlayers implements System {
           y: m.p[1],
           z: m.p[2],
           ground: this.ctx.scenes.active.physics.ground ?? undefined,
-          yaw: rest?.yaw ?? m.yaw,
+          yaw: bodyYaw,
           pitch: m.pitch * (1 - resting),
           walk: r.walk,
           stride: swim || resting > 0.0001 ? 0 : stride,

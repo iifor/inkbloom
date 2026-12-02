@@ -11,18 +11,20 @@ export interface InkSite {
 export interface InfectedPerson extends InkSite {
   readonly defeated?: boolean;
   readonly returnedAt?: number;
+  readonly returnFrom?: InkSite;
+  readonly lost?: true;
   readonly since?: number;
 }
 
 export function npcInfected(people: ReadonlyMap<string, InfectedPerson>, id: string): boolean {
   const record = people.get(id);
-  return !!record && !record.defeated;
+  return !!record && (!record.defeated || !!record.lost);
 }
 
 export type PlayerInfection = InkSite & { readonly kills?: number; readonly infections?: number; readonly lostStacks?: number };
 export const INK_THROW_RANGE = 12;
 export const INK_MOVES = [
-  { key: 'slot1', name: '投掷', kills: 1, cooldown: 3 },
+  { key: 'slot1', name: '投掷', kills: 0, cooldown: 3 },
   { key: 'slot2', name: '滚动', kills: 2, cooldown: 4 },
   { key: 'slot3', name: '撞击', kills: 5, cooldown: 6 },
 ] as const;

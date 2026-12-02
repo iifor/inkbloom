@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 import { expect, it } from 'vitest';
 import { WorldHost } from '@/world/net/host';
 import { createWorldState } from '@/world/state';
@@ -46,3 +47,5 @@ it('shows only the health actually lost on a lethal blow',()=>{
  expect(h.combat.hp).toBe(0);
  expect(h.log.find(e=>e.type==='player:hurt')!.payload).toMatchObject({amount:5,absorbed:0});
 });
+
+useResidentPlayers();

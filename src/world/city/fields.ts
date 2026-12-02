@@ -4,6 +4,13 @@ import { Rng } from '../math/rng';
 import { WATER_LEVEL } from '../wilderness/water-level';
 
 export interface VillageField { x: number; z: number; seed: number; rows: number; length: number }
+export function fieldOffset(u: number, v: number, phase: number, length: number) {
+  return { x: u + 0.52 * Math.sin(v * 0.36 + phase) + 0.17 * Math.sin(v * 0.93 + u * 0.27),
+    z: v + 0.65 * Math.sin(u * 0.63 + phase) + v / length * Math.cos(u * 0.87) };
+}
+
+export const fieldPhase = (seed: number) => new Rng(seed).range(0, Math.PI * 2);
+
 const cache = new WeakMap<CityLayout, VillageField[]>();
 
 /** Prefer a broad field beyond the enclosure. Tight villages can use a shorter strip. */

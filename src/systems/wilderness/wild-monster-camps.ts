@@ -43,7 +43,7 @@ export class WildMonsterCamps {
     this.group = new MonsterGroup(ctx, physics, root, material);
     // a monster another player hunted (in a server world) is gone here too
     this.release = ctx.events.on('patch:applied', ({ patch }) => {
-      if (patch.kind === 'hunt') this.group.rescue(patch.monster, 'wild:' + patch.monster);
+      if (patch.kind === 'hunt') this.group.dismiss(patch.monster);
     });
     const n = TUNING.world.chunkSize / TUNING.world.cellSize;
     const height = (ix: number, iz: number): number => {
@@ -92,7 +92,7 @@ export class WildMonsterCamps {
     ]);
     this.colors.set(key, colors);
     const sat = chunkSaturation(this.ctx.wilderness, chunk.cx, chunk.cz, (c) => this.ctx.cities.progress(c));
-    const cleansed = this.ctx.state.cleansed.has(`w${chunk.cx}_${chunk.cz}`);
+    const cleansed = this.ctx.state.cleansed.has(`w${chunk.cx}_${chunk.cz}`) || this.ctx.state.heldWells.has(`w${chunk.cx}_${chunk.cz}`);
     for (const m of wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, sat, cleansed))
       if (wildMonsterBack(this.ctx.state, m.id)) this.spawn(m, key);
     for (const a of this.ctx.state.wildOccupations.values())
@@ -130,7 +130,7 @@ export class WildMonsterCamps {
   private returnGuards(): void {
     for (const [key, chunk] of this.chunks) {
       const well = inkWellInChunk(this.ctx.wilderness, chunk.cx, chunk.cz);
-      if (!well || this.ctx.state.cleansed.has(well.id)) continue;
+      if (!well || this.ctx.state.cleansed.has(well.id) || this.ctx.state.heldWells.has(well.id)) continue;
       const sat = chunkSaturation(this.ctx.wilderness, chunk.cx, chunk.cz, (c) =>
         this.ctx.cities.progress(c),
       );

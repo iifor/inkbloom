@@ -1,7 +1,7 @@
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { defaultLook, type Look } from '@/content/characters';
-import { inkForm, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
+import { inkForm, inkLevel, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
 import { inkKit, inkStats } from '@/content/ink-player';
 import * as THREE from 'three';
 import { ENEMIES } from '@/content/enemies';
@@ -59,8 +59,7 @@ export class InfectionSystem implements System {
   private humanMaterial?: THREE.ShaderMaterial;
   private readonly transition: InkTransition;
   constructor(private readonly ctx: GameContext, private readonly getLook: () => Look = () => defaultLook('courier')) {
-    this.transition = new InkTransition(!!ctx.combat.infected);
-    this.transition.kills = ctx.state.infectedAt?.kills ?? 0;
+    this.transition = new InkTransition(!!ctx.combat.infected, ctx.state.infectedAt?.kills);
     this.releaseHurt = ctx.events.on('player:hurt', ({ amount }) => {
       if (ctx.combat.infected && amount > 0) this.hurt = 0.24;
     });
@@ -100,7 +99,7 @@ export class InfectionSystem implements System {
       this.pending.delete(key);
       const { site, person } = event;
       if (state.inkAreas.has(key) || state.infectedPeople.get(person)?.defeated) continue;
-      if (!state.infectedAt && inInfectionArea(site, player.position)) continue;
+      if (!state.observing && !state.infectedAt && inInfectionArea(site, player.position)) continue;
       if (
         Array.from(battles.people).some(
           (p) => p.alive && p.physics === scene.physics && inInfectionArea(site, p.position),
@@ -132,7 +131,7 @@ export class InfectionSystem implements System {
         this.group.spawn(0, new THREE.Vector3(site.x, site.y, site.z), {
           tag: 'infected',
           key: id,
-          onDefeat: () => this.ctx.apply({ kind: 'defeatInfected', person: id }),
+          onDefeat: (byNpc, { x, y, z }) => this.ctx.apply({ kind: 'defeatInfected', ...(byNpc ? { npc: true as const } : {}), person: id, site: { scene: site.scene, x, y, z } }),
         });
         this.spawned.add(id);
       }
@@ -333,18 +332,21 @@ export class InfectionSystem implements System {
           this.ctx.events.emit('toast', { text: `已学会${move.name}，按 ${i + 1} 使用`, seconds: 3 });
       morph.kills = kills;
     } else if (!morph.amount) morph.kills = 0;
+    morph.grow(morph.kills, dt);
     const form = ENEMIES[inkForm(morph.kills)];
     const melt = humanMelt(morph.amount);
-    if (morph.changing && melt < 1 && !this.human) {
+    const showHuman = state.observing || (morph.changing && melt < 1);
+    if (state.observing) this.walk += player.speed * dt * 2.5;
+    if (showHuman && !this.human) {
       this.humanMaterial = makeInkMaterial({ cloth: true });
       this.humanMaterial.defines.LOCAL_TRANSFORM_BODY = '';
       this.human = new PlayerFigures(this.root, this.humanMaterial);
     }
     this.human?.begin();
-    if (morph.changing && melt < 1)
+    if (showHuman)
       this.human?.draw(this.getLook(), { x: player.position.x, y: player.position.y, z: player.position.z,
-        yaw: player.yaw, pitch: 0, walk: this.walk, stride: 0, glide: false, air: false,
-        hurt: 0, dying: melt, t: state.clock });
+        yaw: player.walkYaw, pitch: 0, walk: this.walk, stride: state.observing ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded,
+        hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
     this.human?.end();
     this.avatar?.begin();
     if (combat.infected && combat.alive && !this.ctx.arena?.inside) {
@@ -352,6 +354,7 @@ export class InfectionSystem implements System {
       if (!this.foe) {
         this.foe = {
           localPlayer: true,
+          get elite() { return inkLevel(morph.kills) === 3; },
           position: player.position,
           radius: 0.45,
           physics: scene.physics,
@@ -414,7 +417,7 @@ export class InfectionSystem implements System {
         x,
         y,
         z,
-        yaw: player.restMotion?.yaw ?? player.yaw,
+        yaw: player.restMotion?.yaw ?? (this.attackAge >= 0 || player.dashing || this.remaining > 0 ? player.yaw : player.walkYaw),
         rest: player.restMotion,
         roll: this.rolling > 0 ? (1 - this.rolling / 0.36) * Math.PI * 2 : 0,
         walk: this.walk,
@@ -425,7 +428,7 @@ export class InfectionSystem implements System {
         hurt: this.hurt / 0.24,
         flash: this.hurt > 0.16,
         dying: -1,
-        colors: [form.eyes], emergence, washing: !infected,
+        colors: [form.eyes], height: morph.height, emergence, washing: !infected,
       });
     }
     this.avatar?.end();

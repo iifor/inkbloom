@@ -86,6 +86,7 @@ export class ArenaSystem implements System, ArenaApi {
   }
 
   join(): void {
+    if (this.ctx.state.observing) { this.ctx.events.emit('toast', { text: '先在祭坛或墨泉选择阵营' }); return; }
     if (this.inside || this.back || this.net.down) return;
     // to come back here afterwards
     const player = this.ctx.player;

@@ -73,14 +73,14 @@ export class ResidentFigure {
 
   workPose(task: ActivitySite['task'], clock: number): void {
     if (!task) {
-      if (this.work) this.work.root.visible = false;
+      if (this.work) { this.work.resetPose(); this.work.root.visible = false; }
       return;
     }
     if (!this.work) {
       this.work = new ResidentWork(this.model);
       this.root.add(this.work.root);
     }
-    this.work.update(task, clock, this.root);
+    this.work.update(task, clock, this.root, this.ground);
   }
   private attackPhase = -1;
   private head?: THREE.Bone;
@@ -182,6 +182,7 @@ export class ResidentFigure {
   }
 
   combatPose(dt: number, fighter: NpcFighter): void {
+    this.work?.resetPose();
     dt = this.cadence.step(dt);
     this.equipment ??= npcEquipment(this.model, fighter.job, this.material);
     for (const prop of this.equipment) prop.visible = fighter.down <= 0;
@@ -240,6 +241,7 @@ export class ResidentFigure {
     lookAt?: { x: number; y: number; z: number },
     distanceSquared = 0,
   ): void {
+    this.work?.resetPose();
     dt = this.cadence.step(dt, close ? 0 : distanceSquared);
     if (!dt) return;
     for (const prop of this.equipment ?? []) prop.visible = false;

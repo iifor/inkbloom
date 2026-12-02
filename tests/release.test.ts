@@ -1,3 +1,4 @@
+import { residentWorld } from './support/identified-player';
 import { describe, expect, it } from 'vitest';
 import { color } from '@/content/palette';
 import { XP } from '@/content/progression';
@@ -7,7 +8,6 @@ import type { CitySkeleton } from '@/world/city/features';
 import { applyPatch, type PatchContext } from '@/world/patch';
 import { releaseAround } from '@/world/paint/release';
 import { DRAINED, ORIGINAL, graffiti, type SurfaceInfo } from '@/world/paint/surfaces';
-import { createWorldState } from '@/world/state';
 
 it('fades newly released surfaces by distance and cancels the wash when ink drains them again', () => {
   const texture = new SurfaceStateTexture(Uint8Array.of(DRAINED, DRAINED, ORIGINAL));
@@ -100,7 +100,7 @@ describe('colour freed by fighting', () => {
   it('a defeated stronghold monster gives back the colour around its post', () => {
     const skel = skeleton(row(rule.max + 6, 1));
     const ctx = ctxFor(skel);
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     const xp = s.growth.xp;
     expect(applyPatch(s, { kind: 'defeat', city: 'c', monster: 0 }, ctx).ok).toBe(true);
     const states = s.cities.get('c')!.states;
@@ -115,7 +115,7 @@ describe('colour freed by fighting', () => {
   it('leaves graffiti alone and frees nothing for a monster far from any wall', () => {
     const skel = skeleton(row(4, 1));
     const ctx = ctxFor(skel);
-    const s = createWorldState('w', 1);
+    const s = residentWorld('w', 1);
     s.inventory.generic = 50;
     expect(applyPatch(s, { kind: 'defeat', city: 'c', monster: 1 }, ctx).ok).toBe(true);
     expect([...s.cities.get('c')!.states]).toEqual([0, 0, 0, 0]);

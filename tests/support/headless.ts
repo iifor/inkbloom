@@ -39,6 +39,7 @@ export function headless(opts: { cities?: Record<string, CitySkeleton> } = {}): 
   const held = new Set<string>();
   const slowed: number[] = [];
   ctx.state = createWorldState('test', 1);
+  ctx.state.observing = false; // Existing gameplay scenarios start with a baptized player.
   const events = new EventBus<GameEvents>();
   const emit = events.emit.bind(events);
   events.emit = (type, payload) => {
@@ -75,6 +76,7 @@ export function headless(opts: { cities?: Record<string, CitySkeleton> } = {}): 
     resting: null,
     dashing: false,
     grounded: true,
+      walkYaw: 0,
     speed: 0,
     dash: () => {},
     shake: () => {},

@@ -42,7 +42,50 @@ it.each([[0, 5], [0.99, 10]])('assembles a daylight party, defeats an outlying m
   });
   expect(hp).toBeLessThanOrEqual(0);
   expect(people.filter(p => p.expedition || p.position.length() >= 8).map(p => p.position.toArray())).toEqual([]);
+  expect(h.count('npc:alarm')).toBeGreaterThan(0);
+});
+
+it('a wilderness witness calls when a listener comes within earshot and shares the sighting locally', () => {
+  const h = headless();
+  h.place(500, 0, 500);
+  const battles = npcBattles(h.ctx);
+  const witness = new NpcFighter(battles, h.physics, new Vector3());
+  const threat: NpcEnemy = { physics: h.physics, position: new Vector3(0, 0, 4), radius: 0.5,
+    alive: () => true, damage: vi.fn() };
+  battles.enemies.add(threat);
+  witness.update(0.1);
   expect(h.count('npc:alarm')).toBe(0);
+  const helper = new NpcFighter(battles, h.physics, new Vector3(30, 0, 0));
+  const distant = new NpcFighter(battles, h.physics, new Vector3(130, 0, 0));
+  h.run(1, dt => { witness.update(dt); helper.update(dt); distant.update(dt); });
+  expect(h.count('npc:alarm')).toBe(1);
+  expect(helper.target).toBe(threat);
+  expect(distant.target).toBeUndefined();
+});
+
+it('a lone witness runs to the entrance, is protected indoors, and emerges once the threat leaves', () => {
+  const h = headless();
+  h.place(500, 0, 500);
+  const battles = npcBattles(h.ctx);
+  const witness = new NpcFighter(battles, h.physics, new Vector3());
+  const entrance = new Vector3(5, 0, 0);
+  battles.addShelter(h.physics, entrance, new Vector3(7, 0, 0));
+  const threat: NpcEnemy = { physics: h.physics, position: new Vector3(0, 0, 3),
+    radius: 0.5, alive: () => true, damage: vi.fn() };
+  battles.enemies.add(threat);
+  const tick = (dt: number) => witness.update(dt, () => 0);
+  h.run(0.4, tick);
+  expect(witness.position.x).toBeGreaterThan(0);
+  expect(witness.sheltered).toBe(false);
+  h.run(5, tick);
+  expect(witness.sheltered).toBe(true);
+  expect(battles.victim(h.physics, threat.position, 20)).toBeUndefined();
+  witness.damage(10, threat);
+  expect(witness.hp).toBe(witness.maxHp);
+  battles.enemies.delete(threat);
+  h.run(3.2, tick);
+  expect(witness.sheltered).toBe(false);
+  expect(witness.position.distanceTo(entrance)).toBeLessThan(0.1);
 });
 
 it('keeps a small patrol through midnight and wakes the other households on alarm', () => {
@@ -108,10 +151,13 @@ it('recruits deferred listeners and an altar runner after background planning fi
     gather: () => [caller, ...helpers], gatherPending: () => pending,
   };
   battles.alarms.enrol(caller, village);
+  battles.addShelter(h.physics, new Vector3(5, 0, 0), new Vector3(7, 0, 0));
+  const shelter = vi.spyOn(caller, 'seekShelter');
   const threat: NpcEnemy = { physics: h.physics, position: new Vector3(0, 0, 3),
     radius: 0.5, alive: () => true, damage: vi.fn() };
   try {
     battles.alarms.attacked(caller, threat);
+    expect(shelter).not.toHaveBeenCalled();
     expect(battles.alarms.role(caller)).toBe('help');
     for (let i = 0; i < 2; i++) {
       const helper = new NpcFighter(battles, h.physics, new Vector3(10 + i, 0, 0));

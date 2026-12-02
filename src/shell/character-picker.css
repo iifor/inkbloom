@@ -147,9 +147,34 @@
   border: none;
   box-shadow: none;
 }
-.picker .preview-heading {
+#overlay .picker .character-motion-preview > .preview-heading {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 9px;
+  align-items: center;
+}
+.picker .preview-heading > .preview-views {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  gap: 0;
+  background: #eee5d2;
+  border: 1px solid #c8b997;
+  border-radius: 8px;
+  padding: 3px;
+}
+#overlay .picker .preview-views button {
+  border-color: transparent;
+  background: transparent;
+  min-height: 34px;
+}
+.picker .preview-views button:only-of-type,
+.picker .preview-views button:first-child:has(+ [hidden]) {
+  grid-column: 1 / -1;
+}
+#overlay .picker .preview-heading [data-auto] {
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline: 8px;
 }
 .picker .preview-heading > div,
 .picker [aria-label='动作'] {

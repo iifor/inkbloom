@@ -1,3 +1,4 @@
+import { residentWorld } from './support/identified-player';
 import { expect, it } from 'vitest';
 import type { GameContext } from '@/game/types';
 import { farmPopulation, villagePopulation } from '@/systems/city/residents';
@@ -8,13 +9,13 @@ import { applyFix, cityFix } from '@/world/net/fix';
 import { worldPatchContext } from '@/world/net/patch-context';
 import { applyPatch } from '@/world/patch';
 import { ORIGINAL } from '@/world/paint/surfaces';
-import { createWorldState, cityStates, deserializeWorld, serializeWorld } from '@/world/state';
+import { cityStates, deserializeWorld, serializeWorld } from '@/world/state';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { createWilderness } from '@/world/wilderness/generator';
 import { TUNING } from '@/content/tuning';
 
-it('gives a defeated guard a reproducible household even before the village is liberated', () => {
-  const state = createWorldState('guard-home', 4242);
+it('keeps native guard defeats separate from legacy rescued households', () => {
+  const state = residentWorld('guard-home', 4242);
   const w = createWilderness(state.seed);
   const town = w.entrancesNear(0, 0, 2).find(t => !startsPeaceful(w.seed, t.cityId))!;
   const layout = townLayout(town, w);
@@ -23,6 +24,8 @@ it('gives a defeated guard a reproducible household even before the village is l
   expect(applyPatch(state, killed, patchCtx).ok).toBe(true);
   expect(applyPatch(state, killed, patchCtx).ok).toBe(false);
   const people = (s: typeof state) => villagePopulation({ state: s } as GameContext, layout, town, new Homecomings(w, s))();
+  expect(people(state)).toEqual([]);
+  state.rescueHomes.set(town.cityId + ':guard:0', { city: town.cityId, since: 0 });
   const restored = people(state);
   expect(restored).toHaveLength(1);
   expect(restored[0]?.id).toBe('resident:rescued:' + town.cityId + ':guard:0');
@@ -30,7 +33,7 @@ it('gives a defeated guard a reproducible household even before the village is l
 });
 
 it('returns the same people one household at a time, including farms never visited before restoration', () => {
-  const state = createWorldState('test', 4242);
+  const state = residentWorld('test', 4242);
   const w = createWilderness(state.seed);
   const town = w.entrancesNear(0, 0, 2).find((t) => t.chunks === 2 && !startsPeaceful(w.seed, t.cityId))!;
   const layout = townLayout(town, w);

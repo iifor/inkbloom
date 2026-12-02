@@ -108,11 +108,12 @@ func (s *Server) handshake(p *peer, text string) (*room, int, bool) {
 	defer s.mu.Unlock()
 	var m struct {
 		T, Password, RoomPassword, Token string
+		Name                             string
 		V                                int
 		Room                             struct{ Action, Code string }
 	}
 	raw, err := s.parser.call("validate", text)
-	if err != nil || json.Unmarshal([]byte(raw), &m) != nil || (m.T != "listRooms" && m.T != "hello") || m.V != 17 || s.closing {
+	if err != nil || json.Unmarshal([]byte(raw), &m) != nil || (m.T != "listRooms" && m.T != "hello") || m.V != 18 || s.closing {
 		p.refuse("协议不兼容或服务暂不可用")
 		return nil, 0, false
 	}
@@ -190,10 +191,11 @@ func (s *Server) handshake(p *peer, text string) (*room, int, bool) {
 	if j.Replaced != nil {
 		if old := r.peers[*j.Replaced]; old != nil {
 			delete(r.peers, *j.Replaced)
-			old.cancel()
+			old.refuse("同一角色已在其他页面加入联机")
 			r.broadcast(map[string]any{"t": "left", "id": *j.Replaced}, 0)
 		}
 	}
+	p.playerName, p.playerToken = m.Name, key
 	r.peers[j.ID] = p
 	r.dirty = true
 	p.send(j.Welcome)
@@ -207,6 +209,27 @@ func (s *Server) handshake(p *peer, text string) (*room, int, bool) {
 	}
 	return r, j.ID, true
 }
+
+func (s *Server) PlayerWorld(code, name string, token [32]byte) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.lobby
+	if code != "" {
+		r = s.rooms[code]
+	}
+	if s.closing || r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.peers {
+		if p.playerToken == token && p.playerName == name && p.ctx.Err() == nil {
+			return r.id
+		}
+	}
+	return ""
+}
+
 func (s *Server) leave(p *peer, r *room, id int) {
 	s.mu.Lock()
 	delete(s.watchers, p)

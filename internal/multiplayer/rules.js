@@ -25,6 +25,18 @@ var Rules = (() => {
     return a;
   };
   var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+  var __objRest = (source, exclude) => {
+    var target = {};
+    for (var prop in source)
+      if (__hasOwnProp.call(source, prop) && exclude.indexOf(prop) < 0)
+        target[prop] = source[prop];
+    if (source != null && __getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(source)) {
+        if (exclude.indexOf(prop) < 0 && __propIsEnum.call(source, prop))
+          target[prop] = source[prop];
+      }
+    return target;
+  };
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
@@ -86,427 +98,55 @@ var Rules = (() => {
     validate: () => validate
   });
 
-  // src/content/wild-models.ts
-  var WILD_MODELS = [
-    { key: "skeleton/Skeleton_Mage", name: "\u9AB7\u9AC5\u6CD5\u5E08", halfWidth: 0.55, height: 1.6 },
-    { key: "skeleton/Skeleton_Minion", name: "\u9AB7\u9AC5\u55BD\u5570", halfWidth: 0.49, height: 1.6 },
-    { key: "skeleton/Skeleton_Rogue", name: "\u9AB7\u9AC5\u6E38\u8361\u8005", halfWidth: 0.46, height: 1.6 },
-    { key: "skeleton/Skeleton_Warrior", name: "\u9AB7\u9AC5\u6218\u58EB", halfWidth: 0.47, height: 1.6 },
-    { key: "cute/Alien", name: "\u6797\u5730\u661F\u5BA2", halfWidth: 0.57, height: 1.08 },
-    { key: "cute/Alien_Tall", name: "\u6797\u5730\u957F\u8EAB\u661F\u5BA2", halfWidth: 0.52, height: 1.08 },
-    { key: "cute/Bat", name: "\u6797\u5730\u8759\u8760", halfWidth: 0.72, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Bee", name: "\u6797\u5730\u8702", halfWidth: 0.58, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Cactus", name: "\u6797\u5730\u638C\u7403", halfWidth: 0.57, height: 1.08 },
-    { key: "cute/Chicken", name: "\u6797\u5730\u96CF\u9E21", halfWidth: 0.75, height: 1.08 },
-    { key: "cute/Crab", name: "\u6797\u5730\u8783\u87F9", halfWidth: 0.88, height: 1.08 },
-    { key: "cute/Cthulhu", name: "\u6797\u5730\u89E6\u987B\u517D", halfWidth: 0.81, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Cyclops", name: "\u6797\u5730\u72EC\u773C\u602A", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/Deer", name: "\u6797\u5730\u6797\u9E7F", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/Demon", name: "\u6797\u5730\u89D2\u9B54", halfWidth: 0.65, height: 1.08 },
-    { key: "cute/Ghost", name: "\u6797\u5730\u5E7D\u7075", halfWidth: 0.56, height: 1.08 },
-    { key: "cute/GreenDemon", name: "\u6797\u5730\u7EFF\u89D2\u9B54", halfWidth: 0.55, height: 1.08 },
-    { key: "cute/Mushroom", name: "\u6797\u5730\u8611\u83C7", halfWidth: 0.5, height: 1.08 },
-    { key: "cute/Panda", name: "\u6797\u5730\u718A\u732B", halfWidth: 0.6, height: 1.08 },
-    { key: "cute/Penguin", name: "\u6797\u5730\u4F01\u9E45", halfWidth: 0.75, height: 1.08 },
-    { key: "cute/Pig", name: "\u6797\u5730\u91CE\u732A", halfWidth: 0.62, height: 1.08 },
-    { key: "cute/Skull", name: "\u6797\u5730\u9AB7\u9AC5\u5934", halfWidth: 0.51, height: 1.08 },
-    { key: "cute/Tree", name: "\u6797\u5730\u6811\u7CBE", halfWidth: 0.53, height: 1.08 },
-    { key: "cute/YellowDragon", name: "\u6797\u5730\u9EC4\u9F99", halfWidth: 0.77, height: 1.08, hitBottom: 0.292 },
-    { key: "cute/Yeti", name: "\u6797\u5730\u96EA\u602A", halfWidth: 0.54, height: 1.08 },
-    { key: "big/Alien", name: "\u5DE8\u578B\u661F\u5BA2", halfWidth: 0.89, height: 1.85 },
-    { key: "big/Birb", name: "\u5DE8\u578B\u5706\u96C0", halfWidth: 0.96, height: 1.85 },
-    { key: "big/BlueDemon", name: "\u5DE8\u578B\u84DD\u89D2\u9B54", halfWidth: 1.1, height: 1.85 },
-    { key: "big/Bunny", name: "\u5DE8\u578B\u91CE\u5154", halfWidth: 0.86, height: 1.85 },
-    { key: "big/Cactoro", name: "\u5DE8\u578B\u4ED9\u4EBA\u638C", halfWidth: 0.79, height: 1.85 },
-    { key: "big/Demon", name: "\u5DE8\u578B\u89D2\u9B54", halfWidth: 1.15, height: 1.85 },
-    { key: "big/Dino", name: "\u5DE8\u578B\u6050\u9F99", halfWidth: 0.99, height: 1.85 },
-    { key: "big/Fish", name: "\u5DE8\u578B\u9C7C\u517D", halfWidth: 0.84, height: 1.85 },
-    { key: "big/Frog", name: "\u5DE8\u578B\u86D9\u517D", halfWidth: 1.19, height: 1.85 },
-    { key: "big/Monkroose", name: "\u5DE8\u578B\u957F\u8033\u602A", halfWidth: 1.07, height: 1.85 },
-    { key: "big/MushroomKing", name: "\u5DE8\u578B\u8611\u83C7\u738B", halfWidth: 0.91, height: 1.85 },
-    { key: "big/Ninja", name: "\u5DE8\u578B\u5FCD\u8005", halfWidth: 1, height: 1.85 },
-    { key: "big/Orc", name: "\u5DE8\u578B\u517D\u4EBA", halfWidth: 0.99, height: 1.85 },
-    { key: "big/Orc_Skull", name: "\u5DE8\u578B\u9AA8\u9762\u517D\u4EBA", halfWidth: 0.95, height: 1.85 },
-    { key: "big/Tribal", name: "\u5DE8\u578B\u9762\u5177\u602A", halfWidth: 0.81, height: 1.85 },
-    { key: "big/Yeti", name: "\u5DE8\u578B\u96EA\u602A", halfWidth: 1.13, height: 1.85 },
-    { key: "blob/Alien", name: "\u56E2\u5B50\u661F\u5BA2", halfWidth: 0.51, height: 0.85 },
-    { key: "blob/Birb", name: "\u56E2\u5B50\u5706\u96C0", halfWidth: 0.45, height: 0.85 },
-    { key: "blob/Cactoro", name: "\u56E2\u5B50\u4ED9\u4EBA\u638C", halfWidth: 0.48, height: 0.85 },
-    { key: "blob/Cat", name: "\u56E2\u5B50\u5C71\u732B", halfWidth: 0.46, height: 0.85 },
-    { key: "blob/Chicken", name: "\u56E2\u5B50\u96CF\u9E21", halfWidth: 0.42, height: 0.85 },
-    { key: "blob/Dog", name: "\u56E2\u5B50\u730E\u72AC", halfWidth: 0.5, height: 0.85 },
-    { key: "blob/Fish", name: "\u56E2\u5B50\u9C7C\u517D", halfWidth: 0.44, height: 0.85 },
-    { key: "blob/GreenBlob", name: "\u56E2\u5B50\u7EFF\u56E2", halfWidth: 0.51, height: 0.85 },
-    { key: "blob/GreenSpikyBlob", name: "\u56E2\u5B50\u523A\u56E2", halfWidth: 0.42, height: 0.85 },
-    { key: "blob/Mushnub", name: "\u56E2\u5B50\u83CC\u83C7", halfWidth: 0.35, height: 0.85 },
-    { key: "blob/Mushnub_Evolved", name: "\u56E2\u5B50\u83CC\u83C7\xB7\u8FDB\u5316", halfWidth: 0.34, height: 0.85 },
-    { key: "blob/Ninja", name: "\u56E2\u5B50\u5FCD\u8005", halfWidth: 0.38, height: 0.85 },
-    { key: "blob/Orc", name: "\u56E2\u5B50\u517D\u4EBA", halfWidth: 0.48, height: 0.85 },
-    { key: "blob/Pigeon", name: "\u56E2\u5B50\u5CA9\u9E3D", halfWidth: 0.55, height: 0.85 },
-    { key: "blob/PinkBlob", name: "\u56E2\u5B50\u7C89\u56E2", halfWidth: 0.39, height: 0.85 },
-    { key: "blob/Wizard", name: "\u56E2\u5B50\u5DEB\u5E08", halfWidth: 0.38, height: 0.85 },
-    { key: "blob/Yeti", name: "\u56E2\u5B50\u96EA\u602A", halfWidth: 0.45, height: 0.85 },
-    { key: "flying/Alpaking", name: "\u98DE\u7A7A\u9A7C\u738B", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Alpaking_Evolved", name: "\u98DE\u7A7A\u9A7C\u738B\xB7\u8FDB\u5316", halfWidth: 0.67, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Armabee", name: "\u98DE\u7A7A\u7532\u8702", halfWidth: 1.12, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Armabee_Evolved", name: "\u98DE\u7A7A\u7532\u8702\xB7\u8FDB\u5316", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Demon", name: "\u98DE\u7A7A\u89D2\u9B54", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Dragon", name: "\u98DE\u7A7A\u7FFC\u9F99", halfWidth: 1.43, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Dragon_Evolved", name: "\u98DE\u7A7A\u7FFC\u9F99\xB7\u8FDB\u5316", halfWidth: 0.76, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Ghost", name: "\u98DE\u7A7A\u5E7D\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Ghost_Skull", name: "\u98DE\u7A7A\u9AA8\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Glub", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D", halfWidth: 0.9, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Glub_Evolved", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D\xB7\u8FDB\u5316", halfWidth: 0.57, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Goleling", name: "\u98DE\u7A7A\u77F3\u7075", halfWidth: 1.4, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Goleling_Evolved", name: "\u98DE\u7A7A\u77F3\u7075\xB7\u8FDB\u5316", halfWidth: 0.84, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Hywirl", name: "\u98DE\u7A7A\u65CB\u98CE\u517D", halfWidth: 0.53, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Pigeon", name: "\u98DE\u7A7A\u5CA9\u9E3D", halfWidth: 1.49, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Squidle", name: "\u98DE\u7A7A\u5C0F\u9C7F", halfWidth: 0.91, height: 1.35, hitBottom: 0.365 },
-    { key: "flying/Tribal", name: "\u98DE\u7A7A\u9762\u5177\u602A", halfWidth: 0.38, height: 1.35, hitBottom: 0.365 },
-    { key: "outbreak/Zombie_Basic", name: "\u6E38\u8361\u50F5\u5C38", halfWidth: 0.79, height: 1.45 },
-    { key: "outbreak/Zombie_Arm", name: "\u5DE8\u81C2\u50F5\u5C38", halfWidth: 1.12, height: 1.55 },
-    { key: "outbreak/Zombie_Chubby", name: "\u80D6\u50F5\u5C38", halfWidth: 0.96, height: 1.72 },
-    { key: "outbreak/Zombie_Ribcage", name: "\u67AF\u9AA8\u50F5\u5C38", halfWidth: 0.32, height: 1.18 },
-    { key: "dinosaurs/Apatosaurus", name: "\u8FF7\u60D1\u9F99", halfWidth: 0.43, halfLength: 3.48, height: 1.65 },
-    { key: "dinosaurs/Parasaurolophus", name: "\u526F\u6809\u9F99", halfWidth: 0.27, halfLength: 1.35, height: 1.45 },
-    { key: "dinosaurs/Stegosaurus", name: "\u5251\u9F99", halfWidth: 0.4, halfLength: 1.65, height: 1.6 },
-    { key: "dinosaurs/Trex", name: "\u9738\u738B\u9F99", halfWidth: 0.52, halfLength: 1.8, height: 1.95 },
-    { key: "dinosaurs/Triceratops", name: "\u4E09\u89D2\u9F99", halfWidth: 0.49, halfLength: 1.7, height: 1.5 },
-    { key: "dinosaurs/Velociraptor", name: "\u8FC5\u731B\u9F99", halfWidth: 0.25, halfLength: 0.93, height: 1 },
-    { key: "cube/Demon", name: "\u65B9\u5757\u89D2\u9B54", halfWidth: 0.82, height: 1.6 },
-    { key: "cube/Giant", name: "\u65B9\u5757\u5DE8\u4EBA", halfWidth: 0.8, height: 2.1 },
-    { key: "cube/Goblin", name: "\u65B9\u5757\u5730\u7CBE", halfWidth: 0.44, height: 1.2 },
-    { key: "cube/Skeleton", name: "\u65B9\u5757\u9AB7\u9AC5", halfWidth: 0.47, height: 1.5 },
-    { key: "cube/Skeleton_Armor", name: "\u65B9\u5757\u91CD\u7532\u9AB7\u9AC5", halfWidth: 0.53, height: 1.72 },
-    { key: "cube/Wizard", name: "\u65B9\u5757\u5DEB\u5E08", halfWidth: 0.44, height: 1.8 },
-    { key: "cube/Yeti", name: "\u65B9\u5757\u96EA\u602A", halfWidth: 0.91, height: 1.85 },
-    { key: "cube/Zombie", name: "\u65B9\u5757\u50F5\u5C38", halfWidth: 0.45, height: 1.5 },
-    { key: "cyber/Enemy_2Legs", name: "\u53CC\u8DB3\u5DE1\u903B\u673A", halfWidth: 0.82, height: 0.9 },
-    { key: "cyber/Enemy_Flying", name: "\u60AC\u6D6E\u5DE1\u903B\u673A", halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
-    { key: "cyber/Enemy_Large", name: "\u91CD\u88C5\u5DE1\u903B\u673A", halfWidth: 1.32, height: 1.7 }
-  ];
+  // src/world/math/hash.ts
+  function hashString(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+  function mix(h) {
+    h = Math.imul(h ^ h >>> 16, 2246822507);
+    h = Math.imul(h ^ h >>> 13, 3266489909);
+    return (h ^ h >>> 16) >>> 0;
+  }
+  function hashInts(seed, ...values) {
+    let h = mix(seed >>> 0);
+    for (const v of values) h = mix(h ^ Math.imul((v | 0) + 2654435769, 668265261));
+    return h;
+  }
+  function hashAt(seed, salt, ...values) {
+    return hashInts(seed ^ hashString(salt), ...values);
+  }
+  var unit = (h) => (h >>> 0) / 4294967296;
 
-  // src/content/palette.ts
-  var PALETTE = [
-    { key: "blue", name: "\u5B9D\u84DD", rgb: [0.27, 0.43, 0.74], paintable: true },
-    { key: "red", name: "\u6731\u7EA2", rgb: [0.84, 0.34, 0.33], paintable: true },
-    { key: "orange", name: "\u6A59", rgb: [0.94, 0.6, 0.27], paintable: true },
-    { key: "yellow", name: "\u9E45\u9EC4", rgb: [0.96, 0.84, 0.43], paintable: true },
-    { key: "green", name: "\u7FE0\u7EFF", rgb: [0.36, 0.64, 0.37], paintable: true, texture: 0.4 },
-    { key: "teal", name: "\u9752", rgb: [0.2, 0.55, 0.54], paintable: true },
-    { key: "sky", name: "\u5929\u84DD", rgb: [0.48, 0.73, 0.88], paintable: true },
-    { key: "purple", name: "\u7D2B\u7F57\u5170", rgb: [0.56, 0.44, 0.71], paintable: true },
-    { key: "pink", name: "\u73AB\u7C89", rgb: [0.92, 0.6, 0.66], paintable: true },
-    { key: "brown", name: "\u6817\u68D5", rgb: [0.58, 0.39, 0.25], paintable: true },
-    { key: "cream", name: "\u7C73\u767D", rgb: [0.97, 0.93, 0.81], paintable: true },
-    { key: "charcoal", name: "\u70AD\u7070", rgb: [0.34, 0.35, 0.39], paintable: true },
-    // natural colours, not offered by the brush
-    { key: "grass", name: "\u8349\u5730", rgb: [0.47, 0.74, 0.3], paintable: false, texture: 1, season: "meadow" },
-    { key: "forest", name: "\u6797\u5730", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "meadow" },
-    { key: "rock", name: "\u5CA9\u77F3", rgb: [0.62, 0.58, 0.52], paintable: false, texture: 0.7 },
-    { key: "water", name: "\u6C34\u9762", rgb: [0.36, 0.7, 0.78], paintable: false, texture: 0.35 },
-    { key: "sand", name: "\u6C99\u571F", rgb: [0.86, 0.78, 0.6], paintable: false, texture: 0.5 },
-    { key: "stone", name: "\u77F3\u677F\u8DEF", rgb: [0.77, 0.75, 0.71], paintable: false, texture: 0.45 },
-    { key: "bark", name: "\u6811\u76AE", rgb: [0.4, 0.3, 0.22], paintable: false, texture: 0.6 },
-    { key: "snow", name: "\u96EA", rgb: [0.96, 0.97, 1], paintable: false, texture: 0.3 },
-    // the ink tide's own black, darker than any paint
-    { key: "ink", name: "\u58A8", rgb: [0.06, 0.06, 0.09], paintable: false, solid: true },
-    // window glass: blue-grey with the sky in it
-    { key: "glass", name: "\u73BB\u7483", rgb: [0.33, 0.46, 0.56], paintable: false, texture: 0.05 },
-    // plants that change with the seasons; the paintable 翠绿 stays put on walls and graffiti
-    { key: "leaf", name: "\u9614\u53F6", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "leaf" },
-    { key: "canopy", name: "\u6797\u51A0", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "leaf" },
-    { key: "cedar", name: "\u6749", rgb: [0.18, 0.42, 0.29], paintable: false, texture: 1 },
-    { key: "sprout", name: "\u5AE9\u8349", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "meadow" },
-    // player characters' skin, smooth: content/characters.ts
-    { key: "skinLight", name: "\u6D45\u80A4", rgb: [0.96, 0.82, 0.71], paintable: false, texture: 0.1 },
-    { key: "skinWarm", name: "\u6696\u80A4", rgb: [0.87, 0.67, 0.51], paintable: false, texture: 0.1 },
-    { key: "skinDeep", name: "\u6DF1\u80A4", rgb: [0.55, 0.36, 0.27], paintable: false, texture: 0.1 },
-    { key: "clayTile", name: "\u9676\u74E6", rgb: [0.68, 0.36, 0.26], paintable: false, texture: 0.38 },
-    { key: "slateTile", name: "\u9752\u74E6", rgb: [0.32, 0.43, 0.45], paintable: false, texture: 0.35 },
-    { key: "limewash", name: "\u7070\u6CE5", rgb: [0.9, 0.82, 0.66], paintable: false, texture: 0.26 }
-  ];
-  var INDEX = new Map(PALETTE.map((c, i) => [c.key, i]));
-  function color(key) {
-    const i = INDEX.get(key);
-    if (i === void 0) throw new Error(`Unknown colour: ${key}`);
-    return i;
-  }
-  var PAINTABLE = PALETTE.flatMap((c, i) => c.paintable ? [i] : []);
-  var MAX_COLORS = 32;
-  if (PALETTE.length > MAX_COLORS) throw new Error("Palette exceeds shader capacity");
+  // src/world/wilderness/water-level.ts
+  var WATER_LEVEL = -0.75;
 
-  // src/content/enemies.ts
-  var ENEMIES = [
-    {
-      key: "blot",
-      name: "\u58A8\u56E2",
-      hp: 60,
-      speed: 4.4,
-      halfWidth: 0.45,
-      height: 1.2,
-      aggro: 22,
-      ink: 5,
-      attack: { kind: "melee", range: 1.8, damage: 12, cooldown: 0.9 },
-      body: color("ink"),
-      eyes: color("red")
-    },
-    {
-      key: "spitter",
-      name: "\u58A8\u5410",
-      hp: 45,
-      speed: 3.2,
-      halfWidth: 0.4,
-      height: 1.7,
-      aggro: 28,
-      ink: 6,
-      attack: { kind: "spit", keepAway: [9, 16], range: 26, damage: 10, cooldown: 2.2, speed: 18 },
-      body: color("ink"),
-      eyes: color("yellow")
-    },
-    {
-      // a blot that has swallowed a street's worth of colour: slow, heavy, only the sniper and
-      // the launcher break its slam. Never in strongholds (saves fingerprint their types): it
-      // roams the greyest wilderness and leads some ink tides
-      key: "giant",
-      name: "\u58A8\u5DE8",
-      hp: 240,
-      speed: 3.1,
-      halfWidth: 0.85,
-      height: 2.5,
-      aggro: 24,
-      ink: 20,
-      attack: { kind: "melee", range: 3, damage: 26, cooldown: 1.7 },
-      poise: 50,
-      elite: true,
-      body: color("ink"),
-      eyes: color("orange")
-    },
-    {
-      // a low, quick slick of ink that circles in, crouches, and springs straight through where
-      // the player stood: step aside as it crouches. Wild and tide only, like the 墨巨
-      key: "weasel",
-      name: "\u58A8\u9F2C",
-      hp: 35,
-      speed: 5.6,
-      halfWidth: 0.35,
-      height: 0.8,
-      aggro: 26,
-      ink: 4,
-      attack: { kind: "lunge", range: 7, damage: 14, cooldown: 2.6, dash: 15 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "frog",
-      name: "\u58A8\u86D9",
-      hp: 40,
-      speed: 3.6,
-      halfWidth: 0.78,
-      height: 0.66,
-      aggro: 20,
-      ink: 5,
-      attack: { kind: "lunge", range: 6, damage: 12, cooldown: 2.8, dash: 12 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "rat",
-      name: "\u58A8\u9F20",
-      hp: 30,
-      speed: 5.1,
-      halfWidth: 0.34,
-      height: 0.7,
-      aggro: 20,
-      ink: 4,
-      attack: { kind: "melee", range: 1.5, damage: 8, cooldown: 0.8 },
-      body: color("ink"),
-      eyes: color("pink")
-    },
-    {
-      key: "snake",
-      name: "\u58A8\u86C7",
-      hp: 40,
-      speed: 3.3,
-      halfWidth: 0.32,
-      height: 1.12,
-      aggro: 20,
-      ink: 5,
-      attack: { kind: "melee", range: 1.7, damage: 12, cooldown: 1.3 },
-      body: color("ink"),
-      eyes: color("green")
-    },
-    {
-      key: "snake-angry",
-      name: "\u6012\u58A8\u86C7",
-      hp: 55,
-      speed: 4,
-      halfWidth: 0.34,
-      height: 1.22,
-      aggro: 24,
-      ink: 6,
-      attack: { kind: "lunge", range: 5, damage: 14, cooldown: 2.6, dash: 12 },
-      body: color("ink"),
-      eyes: color("red")
-    },
-    {
-      key: "spider",
-      name: "\u58A8\u86DB",
-      hp: 38,
-      speed: 4.5,
-      halfWidth: 0.74,
-      height: 0.6,
-      aggro: 22,
-      ink: 5,
-      attack: { kind: "melee", range: 1.7, damage: 10, cooldown: 1 },
-      body: color("ink"),
-      eyes: color("purple")
-    },
-    {
-      key: "wasp",
-      name: "\u58A8\u8702",
-      hp: 32,
-      speed: 4.8,
-      halfWidth: 0.44,
-      height: 1.2,
-      aggro: 23,
-      ink: 5,
-      attack: { kind: "lunge", range: 5.5, damage: 11, cooldown: 2.3, dash: 13 },
-      body: color("ink"),
-      eyes: color("yellow")
-    },
-    {
-      key: "star-mote",
-      name: "\u58A8\u661F\u5E7C\u4F53",
-      hp: 28,
-      speed: 5.2,
-      halfWidth: 0.31,
-      height: 0.72,
-      hitBottom: 0.16,
-      aggro: 22,
-      ink: 4,
-      attack: { kind: "lunge", range: 4, damage: 8, cooldown: 2.1, dash: 12 },
-      body: color("ink"),
-      eyes: color("sky")
-    },
-    {
-      key: "star-orb",
-      name: "\u58A8\u661F\u6D6E\u7403",
-      hp: 44,
-      speed: 3.7,
-      halfWidth: 0.4,
-      height: 1.05,
-      hitBottom: 0.24,
-      aggro: 23,
-      ink: 5,
-      attack: { kind: "melee", range: 1.65, damage: 11, cooldown: 1.1 },
-      body: color("ink"),
-      eyes: color("teal")
-    },
-    {
-      key: "star-wing",
-      name: "\u58A8\u661F\u98DE\u7FFC",
-      hp: 36,
-      speed: 5.1,
-      halfWidth: 0.53,
-      height: 1.24,
-      hitBottom: 0.3,
-      aggro: 24,
-      ink: 5,
-      attack: { kind: "lunge", range: 5.5, damage: 12, cooldown: 2.5, dash: 13 },
-      body: color("ink"),
-      eyes: color("purple")
-    },
-    {
-      key: "star-brute",
-      name: "\u58A8\u661F\u91CD\u517D",
-      hp: 95,
-      speed: 3.2,
-      halfWidth: 0.59,
-      height: 1.8,
-      aggro: 22,
-      ink: 9,
-      attack: { kind: "melee", range: 2.1, damage: 16, cooldown: 1.5 },
-      body: color("ink"),
-      eyes: color("orange")
-    },
-    ...WILD_MODELS.map((model) => {
-      const bulky = model.key.startsWith("big/") || "halfLength" in model && model.height >= 1.5 || model.key === "outbreak/Zombie_Chubby" || model.key === "cube/Giant" || model.key === "cube/Yeti" || model.key === "cyber/Enemy_Large";
-      const ranged = model.key === "skeleton/Skeleton_Mage" || model.key === "blob/Wizard" || model.key === "cube/Wizard";
-      const lunges = "hitBottom" in model || model.key === "skeleton/Skeleton_Rogue" || model.key === "dinosaurs/Velociraptor";
-      const attack = ranged ? { kind: "spit", keepAway: [6, 12], range: 20, damage: 10, cooldown: 2.1, speed: 15 } : lunges ? { kind: "lunge", range: 5, damage: 11, cooldown: 2.5, dash: 11 } : {
-        kind: "melee",
-        range: 1.3 + ("halfLength" in model ? model.halfLength : model.halfWidth),
-        damage: bulky ? 17 : 10,
-        cooldown: bulky ? 1.5 : 1
-      };
-      return __spreadProps(__spreadValues({}, model), {
-        hp: bulky ? 85 : 40,
-        speed: bulky ? 3.1 : 4,
-        aggro: 22,
-        ink: bulky ? 8 : 5,
-        attack,
-        body: color("ink"),
-        eyes: color("teal")
-      });
-    })
+  // src/content/names.ts
+  var CITY_PREFIX = ["\u9752", "\u767D", "\u58A8", "\u7EB8", "\u6674", "\u96FE", "\u6A58", "\u677E", "\u9E6D", "\u4E91", "\u781A", "\u67F3"];
+  var CITY_SUFFIX = ["\u5DDD\u57CE", "\u6865\u9547", "\u6E2F", "\u77F3\u57CE", "\u5761\u9547", "\u6E7E", "\u539F\u57CE", "\u6EAA\u9547"];
+  var RESIDENT_NAMES = [
+    "\u8001\u9648",
+    "\u963F\u6885",
+    "\u5C0F\u6797",
+    "\u5468\u5976\u5976",
+    "\u5927\u5218",
+    "\u963F\u9752",
+    "\u5434\u8001\u5E08",
+    "\u5C0F\u6EE1",
+    "\u8001\u8BB8",
+    "\u79E6\u59D0",
+    "\u963F\u798F",
+    "\u5C0F\u96E8",
+    "\u4F55\u5E08\u5085",
+    "\u8C46\u8C46",
+    "\u65B9\u5A76",
+    "\u8001\u6768",
+    "\u963F\u67DA",
+    "\u77F3\u5934",
+    "\u5B8B\u5148\u751F",
+    "\u5C0F\u67A3"
   ];
-  function enemyIndex(key) {
-    const i = ENEMIES.findIndex((e) => e.key === key);
-    if (i < 0) throw new Error(`Unknown enemy: ${key}`);
-    return i;
-  }
-
-  // src/world/infection.ts
-  var INK_THROW_RANGE = 12;
-  var INK_MOVES = [
-    { key: "slot1", name: "\u6295\u63B7", kills: 1, cooldown: 3 },
-    { key: "slot2", name: "\u6EDA\u52A8", kills: 2, cooldown: 4 },
-    { key: "slot3", name: "\u649E\u51FB", kills: 5, cooldown: 6 }
-  ];
-  var INK_GROWTH = { health: 10, attack: 2, resistance: 0.05 };
-  function infectionCount(form) {
-    var _a2;
-    const count = (_a2 = form == null ? void 0 : form.infections) != null ? _a2 : 0;
-    return Number.isSafeInteger(count) && count > 0 ? count : 0;
-  }
-  function inkLevel(kills = 0) {
-    if (kills >= 5) return 3;
-    if (kills >= 2) return 2;
-    return 1;
-  }
-  function inkStrength(form) {
-    var _a2;
-    const lost = (_a2 = form == null ? void 0 : form.lostStacks) != null ? _a2 : 0;
-    return Math.max(0, infectionCount(form) - (Number.isSafeInteger(lost) && lost > 0 ? lost : 0));
-  }
-  function loseInkGrowth(form) {
-    const level = inkLevel(form.kills);
-    const strength = inkStrength(form);
-    return __spreadProps(__spreadValues({}, form), {
-      kills: level === 3 ? 2 : 0,
-      lostStacks: infectionCount(form) - Math.max(0, strength - 1)
-    });
-  }
-  function inkForm(kills = 0) {
-    const forms = [0, 3, 2];
-    return forms[inkLevel(kills) - 1];
-  }
-  var INFECTION_RADIUS = 36;
-  function sameScene(a, b) {
-    return a.kind === b.kind && (a.kind === "wild" || b.kind === "city" && a.id === b.id);
-  }
-  function inInfectionArea(center, p) {
-    return (center.x - p.x) ** 2 + (center.z - p.z) ** 2 <= INFECTION_RADIUS ** 2;
-  }
-  function areaKey(p) {
-    return [p.scene.kind === "wild" ? "wild" : p.scene.id, Math.round(p.x), Math.round(p.z)].join(":");
-  }
-  function validInkSite(v) {
-    var _a2, _b;
-    const s = v;
-    return !!s && (((_a2 = s.scene) == null ? void 0 : _a2.kind) === "wild" || ((_b = s.scene) == null ? void 0 : _b.kind) === "city" && /^c-?\d+_-?\d+$/.test(s.scene.id)) && [s.x, s.y, s.z].every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6);
-  }
 
   // src/content/tuning.ts
   var TUNING = {
@@ -653,6 +293,7 @@ var Rules = (() => {
       swimSpeed: 3,
       walkSpeed: 6,
       sprintSpeed: 10,
+      inkSprintMultiplier: 3,
       accelGround: 60,
       accelAir: 14,
       jumpSpeed: 7.6,
@@ -883,6 +524,126 @@ var Rules = (() => {
     }
   };
 
+  // src/world/city/settlement.ts
+  function settlementSize(chunks) {
+    return chunks <= 2 ? "small" : chunks <= 3 ? "medium" : "town";
+  }
+  function settlementChunks(seed, cx, cz) {
+    const roll2 = unit(hashAt(seed, "settlement-size", cx, cz));
+    const sizes = TUNING.city.settlements;
+    const range = roll2 < sizes.smallShare ? sizes.small : roll2 < sizes.smallShare + sizes.mediumShare ? sizes.medium : sizes.town;
+    return range[hashAt(seed, "settlement-size-variant", cx, cz) % range.length];
+  }
+  function settlementBoundary(seed, chunks) {
+    const typical = { small: "fence", medium: "wall", town: "stone" };
+    const main = typical[settlementSize(chunks)];
+    if (unit(hashAt(seed, "settlement-boundary")) < TUNING.city.settlements.typicalBoundary) return main;
+    const others = ["fence", "wall", "stone", "none"].filter((kind) => kind !== main);
+    return others[hashAt(seed, "settlement-boundary-other") % others.length];
+  }
+
+  // src/content/palette.ts
+  var PALETTE = [
+    { key: "blue", name: "\u5B9D\u84DD", rgb: [0.27, 0.43, 0.74], paintable: true },
+    { key: "red", name: "\u6731\u7EA2", rgb: [0.84, 0.34, 0.33], paintable: true },
+    { key: "orange", name: "\u6A59", rgb: [0.94, 0.6, 0.27], paintable: true },
+    { key: "yellow", name: "\u9E45\u9EC4", rgb: [0.96, 0.84, 0.43], paintable: true },
+    { key: "green", name: "\u7FE0\u7EFF", rgb: [0.36, 0.64, 0.37], paintable: true, texture: 0.4 },
+    { key: "teal", name: "\u9752", rgb: [0.2, 0.55, 0.54], paintable: true },
+    { key: "sky", name: "\u5929\u84DD", rgb: [0.48, 0.73, 0.88], paintable: true },
+    { key: "purple", name: "\u7D2B\u7F57\u5170", rgb: [0.56, 0.44, 0.71], paintable: true },
+    { key: "pink", name: "\u73AB\u7C89", rgb: [0.92, 0.6, 0.66], paintable: true },
+    { key: "brown", name: "\u6817\u68D5", rgb: [0.58, 0.39, 0.25], paintable: true },
+    { key: "cream", name: "\u7C73\u767D", rgb: [0.97, 0.93, 0.81], paintable: true },
+    { key: "charcoal", name: "\u70AD\u7070", rgb: [0.34, 0.35, 0.39], paintable: true },
+    // natural colours, not offered by the brush
+    { key: "grass", name: "\u8349\u5730", rgb: [0.47, 0.74, 0.3], paintable: false, texture: 1, season: "meadow" },
+    { key: "forest", name: "\u6797\u5730", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "meadow" },
+    { key: "rock", name: "\u5CA9\u77F3", rgb: [0.62, 0.58, 0.52], paintable: false, texture: 0.7 },
+    { key: "water", name: "\u6C34\u9762", rgb: [0.36, 0.7, 0.78], paintable: false, texture: 0.35 },
+    { key: "sand", name: "\u6C99\u571F", rgb: [0.86, 0.78, 0.6], paintable: false, texture: 0.5 },
+    { key: "stone", name: "\u77F3\u677F\u8DEF", rgb: [0.77, 0.75, 0.71], paintable: false, texture: 0.45 },
+    { key: "bark", name: "\u6811\u76AE", rgb: [0.4, 0.3, 0.22], paintable: false, texture: 0.6 },
+    { key: "snow", name: "\u96EA", rgb: [0.96, 0.97, 1], paintable: false, texture: 0.3 },
+    // the ink tide's own black, darker than any paint
+    { key: "ink", name: "\u58A8", rgb: [0.06, 0.06, 0.09], paintable: false, solid: true },
+    // window glass: blue-grey with the sky in it
+    { key: "glass", name: "\u73BB\u7483", rgb: [0.33, 0.46, 0.56], paintable: false, texture: 0.05 },
+    // plants that change with the seasons; the paintable 翠绿 stays put on walls and graffiti
+    { key: "leaf", name: "\u9614\u53F6", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "leaf" },
+    { key: "canopy", name: "\u6797\u51A0", rgb: [0.2, 0.45, 0.26], paintable: false, texture: 1, season: "leaf" },
+    { key: "cedar", name: "\u6749", rgb: [0.18, 0.42, 0.29], paintable: false, texture: 1 },
+    { key: "sprout", name: "\u5AE9\u8349", rgb: [0.36, 0.64, 0.37], paintable: false, texture: 0.4, season: "meadow" },
+    // player characters' skin, smooth: content/characters.ts
+    { key: "skinLight", name: "\u6D45\u80A4", rgb: [0.96, 0.82, 0.71], paintable: false, texture: 0.1 },
+    { key: "skinWarm", name: "\u6696\u80A4", rgb: [0.87, 0.67, 0.51], paintable: false, texture: 0.1 },
+    { key: "skinDeep", name: "\u6DF1\u80A4", rgb: [0.55, 0.36, 0.27], paintable: false, texture: 0.1 },
+    { key: "clayTile", name: "\u9676\u74E6", rgb: [0.68, 0.36, 0.26], paintable: false, texture: 0.38 },
+    { key: "slateTile", name: "\u9752\u74E6", rgb: [0.32, 0.43, 0.45], paintable: false, texture: 0.35 },
+    { key: "limewash", name: "\u7070\u6CE5", rgb: [0.9, 0.82, 0.66], paintable: false, texture: 0.26 }
+  ];
+  var INDEX = new Map(PALETTE.map((c, i) => [c.key, i]));
+  function color(key) {
+    const i = INDEX.get(key);
+    if (i === void 0) throw new Error(`Unknown colour: ${key}`);
+    return i;
+  }
+  var PAINTABLE = PALETTE.flatMap((c, i) => c.paintable ? [i] : []);
+  var MAX_COLORS = 32;
+  if (PALETTE.length > MAX_COLORS) throw new Error("Palette exceeds shader capacity");
+
+  // src/content/biomes.ts
+  var BIOMES = [
+    {
+      key: "water",
+      name: "\u6E56\u6CB3",
+      ground: color("sand"),
+      cliff: color("sand"),
+      treeDensity: 0,
+      treeColor: color("canopy"),
+      treeMaxSlope: 0
+    },
+    {
+      key: "mountain",
+      name: "\u5C71\u5730",
+      // green hills; bare rock only where it is steep (painted in by the renderer)
+      ground: color("grass"),
+      cliff: color("rock"),
+      treeDensity: 0.012,
+      treeColor: color("canopy"),
+      treeMaxSlope: 1
+    },
+    {
+      key: "forest",
+      name: "\u68EE\u6797",
+      // a sunny floor under dark crowns
+      ground: color("grass"),
+      cliff: color("rock"),
+      treeDensity: 0.12,
+      treeColor: color("canopy"),
+      treeMaxSlope: 1.5
+    },
+    {
+      key: "grassland",
+      name: "\u8349\u539F",
+      ground: color("grass"),
+      cliff: color("rock"),
+      treeDensity: 8e-3,
+      treeColor: color("leaf"),
+      treeMaxSlope: 1.5
+    }
+  ];
+  var BIOME_INDEX = new Map(BIOMES.map((b, i) => [b.key, i]));
+  var RULES = [
+    { biome: "water", when: (s) => s.water < 0.045 && s.wildness > 0.3 },
+    { biome: "mountain", when: (s) => s.relief > 0.35 && s.wildness > 0.5 },
+    { biome: "forest", when: (s) => s.moisture > 0.15 },
+    { biome: "grassland", when: () => true }
+  ];
+  function climateBiome(s) {
+    return RULES.find((rule) => rule.when(s)).biome;
+  }
+
   // src/world/math/rng.ts
   var Rng = class {
     constructor(seed) {
@@ -912,8 +673,78 @@ var Rules = (() => {
     }
   };
 
-  // src/world/wilderness/water-level.ts
-  var WATER_LEVEL = -0.75;
+  // src/world/math/noise.ts
+  var F2 = 0.5 * (Math.sqrt(3) - 1);
+  var G2 = (3 - Math.sqrt(3)) / 6;
+  var GRAD = [
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  function createNoise2D(seed) {
+    const rng = new Rng(seed);
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(rng.next() * (i + 1));
+      const t = p[i];
+      p[i] = p[j];
+      p[j] = t;
+    }
+    const perm = new Uint8Array(512);
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+    const corner = (gi, x, y) => {
+      const t = 0.5 - x * x - y * y;
+      if (t < 0) return 0;
+      const g = GRAD[gi & 7];
+      const t2 = t * t;
+      return t2 * t2 * (g[0] * x + g[1] * y);
+    };
+    return (xin, yin) => {
+      const s = (xin + yin) * F2;
+      const i = Math.floor(xin + s);
+      const j = Math.floor(yin + s);
+      const t = (i + j) * G2;
+      const x0 = xin - (i - t);
+      const y0 = yin - (j - t);
+      const i1 = x0 > y0 ? 1 : 0;
+      const j1 = x0 > y0 ? 0 : 1;
+      const x1 = x0 - i1 + G2;
+      const y1 = y0 - j1 + G2;
+      const x2 = x0 - 1 + 2 * G2;
+      const y2 = y0 - 1 + 2 * G2;
+      const ii = i & 255;
+      const jj = j & 255;
+      const n0 = corner(perm[ii + perm[jj]], x0, y0);
+      const n1 = corner(perm[ii + i1 + perm[jj + j1]], x1, y1);
+      const n2 = corner(perm[ii + 1 + perm[jj + 1]], x2, y2);
+      return 70 * (n0 + n1 + n2);
+    };
+  }
+  function fbm(noise, x, y, octaves = 4, lacunarity = 2, gain = 0.5) {
+    let sum = 0;
+    let amp = 1;
+    let freq = 1;
+    let norm = 0;
+    for (let o = 0; o < octaves; o++) {
+      sum += amp * noise(x * freq, y * freq);
+      norm += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / norm;
+  }
+  var clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+  function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  var lerp = (a, b, t) => a + (b - a) * t;
 
   // src/world/city/site.ts
   var ROAD_NONE = 0;
@@ -1095,27 +926,6 @@ var Rules = (() => {
     }));
   }
 
-  // src/world/math/hash.ts
-  function hashString(text) {
-    let h = 2166136261;
-    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-    return h >>> 0;
-  }
-  function mix(h) {
-    h = Math.imul(h ^ h >>> 16, 2246822507);
-    h = Math.imul(h ^ h >>> 13, 3266489909);
-    return (h ^ h >>> 16) >>> 0;
-  }
-  function hashInts(seed, ...values) {
-    let h = mix(seed >>> 0);
-    for (const v of values) h = mix(h ^ Math.imul((v | 0) + 2654435769, 668265261));
-    return h;
-  }
-  function hashAt(seed, salt, ...values) {
-    return hashInts(seed ^ hashString(salt), ...values);
-  }
-  var unit = (h) => (h >>> 0) / 4294967296;
-
   // src/world/nav/path.ts
   var OFFSET = 1 << 15;
   var Heap = class {
@@ -1164,147 +974,607 @@ var Rules = (() => {
     }
   };
 
-  // src/world/math/noise.ts
-  var F2 = 0.5 * (Math.sqrt(3) - 1);
-  var G2 = (3 - Math.sqrt(3)) / 6;
-  var GRAD = [
-    [1, 1],
-    [-1, 1],
-    [1, -1],
-    [-1, -1],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1]
+  // src/content/templates.ts
+  var BUILDINGS = [
+    {
+      key: "cottage",
+      name: "\u519C\u820D",
+      paintFloors: { min: 1, max: 3 },
+      eaves: 3.3,
+      walls: [color("cream"), color("yellow"), color("pink"), color("sky")],
+      roofs: [color("clayTile"), color("slateTile")],
+      doors: [color("brown"), color("teal")],
+      weight: 5
+    },
+    {
+      key: "shop",
+      name: "\u6751\u4E2D\u5C0F\u94FA",
+      paintFloors: { min: 2, max: 4 },
+      eaves: 3.6,
+      walls: [color("orange"), color("cream"), color("green")],
+      roofs: [color("slateTile"), color("clayTile")],
+      doors: [color("blue"), color("red")],
+      weight: 3
+    },
+    {
+      key: "barn",
+      name: "\u8C37\u4ED3",
+      paintFloors: { min: 4, max: 6 },
+      eaves: 4.1,
+      walls: [color("cream"), color("sky"), color("purple")],
+      roofs: [color("clayTile"), color("slateTile")],
+      doors: [color("brown"), color("charcoal")],
+      weight: 2
+    }
   ];
-  function createNoise2D(seed) {
-    const rng = new Rng(seed);
-    const p = new Uint8Array(256);
-    for (let i = 0; i < 256; i++) p[i] = i;
-    for (let i = 255; i > 0; i--) {
-      const j = Math.floor(rng.next() * (i + 1));
-      const t = p[i];
-      p[i] = p[j];
-      p[j] = t;
-    }
-    const perm = new Uint8Array(512);
-    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
-    const corner = (gi, x, y) => {
-      const t = 0.5 - x * x - y * y;
-      if (t < 0) return 0;
-      const g = GRAD[gi & 7];
-      const t2 = t * t;
-      return t2 * t2 * (g[0] * x + g[1] * y);
-    };
-    return (xin, yin) => {
-      const s = (xin + yin) * F2;
-      const i = Math.floor(xin + s);
-      const j = Math.floor(yin + s);
-      const t = (i + j) * G2;
-      const x0 = xin - (i - t);
-      const y0 = yin - (j - t);
-      const i1 = x0 > y0 ? 1 : 0;
-      const j1 = x0 > y0 ? 0 : 1;
-      const x1 = x0 - i1 + G2;
-      const y1 = y0 - j1 + G2;
-      const x2 = x0 - 1 + 2 * G2;
-      const y2 = y0 - 1 + 2 * G2;
-      const ii = i & 255;
-      const jj = j & 255;
-      const n0 = corner(perm[ii + perm[jj]], x0, y0);
-      const n1 = corner(perm[ii + i1 + perm[jj + j1]], x1, y1);
-      const n2 = corner(perm[ii + 1 + perm[jj + 1]], x2, y2);
-      return 70 * (n0 + n1 + n2);
-    };
-  }
-  function fbm(noise, x, y, octaves = 4, lacunarity = 2, gain = 0.5) {
-    let sum = 0;
-    let amp = 1;
-    let freq = 1;
-    let norm = 0;
-    for (let o = 0; o < octaves; o++) {
-      sum += amp * noise(x * freq, y * freq);
-      norm += amp;
-      amp *= gain;
-      freq *= lacunarity;
-    }
-    return sum / norm;
-  }
-  var clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
-  function smoothstep(edge0, edge1, x) {
-    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-    return t * t * (3 - 2 * t);
-  }
-  var lerp = (a, b, t) => a + (b - a) * t;
+  var RUINS = [
+    { key: "stone-circle", name: "\u77F3\u5708", shape: "circle", stone: color("rock") },
+    { key: "broken-bridge", name: "\u65E7\u6865\u4EBA\u5BB6", shape: "bridge", stone: color("stone") },
+    { key: "stele-grove", name: "\u7891\u6797", shape: "steles", stone: color("charcoal") },
+    // which ruin a cell holds is picked by hash modulo this list's length: appending moves
+    // existing ruins to other templates (looks only; ids, places and crayons stay)
+    { key: "hill-shrine", name: "\u5C71\u795E\u5C0F\u7960", shape: "shrine", stone: color("stone") },
+    { key: "old-waystation", name: "\u53E4\u4E95\u9A7F\u7AD9", shape: "waystation", stone: color("rock") }
+  ];
 
-  // src/content/biomes.ts
-  var BIOMES = [
-    {
-      key: "water",
-      name: "\u6E56\u6CB3",
-      ground: color("sand"),
-      cliff: color("sand"),
-      treeDensity: 0,
-      treeColor: color("canopy"),
-      treeMaxSlope: 0
-    },
-    {
-      key: "mountain",
-      name: "\u5C71\u5730",
-      // green hills; bare rock only where it is steep (painted in by the renderer)
-      ground: color("grass"),
-      cliff: color("rock"),
-      treeDensity: 0.012,
-      treeColor: color("canopy"),
-      treeMaxSlope: 1
-    },
-    {
-      key: "forest",
-      name: "\u68EE\u6797",
-      // a sunny floor under dark crowns
-      ground: color("grass"),
-      cliff: color("rock"),
-      treeDensity: 0.12,
-      treeColor: color("canopy"),
-      treeMaxSlope: 1.5
-    },
-    {
-      key: "grassland",
-      name: "\u8349\u539F",
-      ground: color("grass"),
-      cliff: color("rock"),
-      treeDensity: 8e-3,
-      treeColor: color("leaf"),
-      treeMaxSlope: 1.5
+  // src/world/wilderness/ruins.ts
+  var S = TUNING.structures;
+  var ATTEMPTS = 12;
+  function ruinCellOf(chunk) {
+    return Math.floor(chunk / S.ruinGrid);
+  }
+  function ruinInCell(w, gx, gz) {
+    const h0 = hashAt(w.seed, "ruin", gx, gz);
+    if (unit(h0) >= S.ruinChance) return null;
+    const size = TUNING.world.chunkSize;
+    const span = S.ruinGrid * size;
+    for (let a = 0; a < ATTEMPTS; a++) {
+      const h = hashAt(w.seed, "ruin-spot", gx, gz, a);
+      const x = gx * span + 24 + unit(h) * (span - 48);
+      const z = gz * span + 24 + unit(h >>> 9) * (span - 48);
+      const y = w.terrainHeightAt(x, z);
+      if (y <= WATER_LEVEL + 0.75) continue;
+      if (Math.hypot(x, z) < 80) continue;
+      if (w.townAt(x, z, S.townClearance + 20)) continue;
+      return {
+        id: `r${gx}_${gz}`,
+        template: h0 % RUINS.length,
+        x,
+        y,
+        z,
+        color: PAINTABLE[(h0 >>> 8) % PAINTABLE.length],
+        seed: h
+      };
     }
-  ];
-  var BIOME_INDEX = new Map(BIOMES.map((b, i) => [b.key, i]));
-  var RULES = [
-    { biome: "water", when: (s) => s.water < 0.045 && s.wildness > 0.3 },
-    { biome: "mountain", when: (s) => s.relief > 0.35 && s.wildness > 0.5 },
-    { biome: "forest", when: (s) => s.moisture > 0.15 },
-    { biome: "grassland", when: () => true }
-  ];
-  function climateBiome(s) {
-    return RULES.find((rule) => rule.when(s)).biome;
+    return null;
+  }
+  function ruinsInChunk(w, cx, cz) {
+    const r = ruinInCell(w, ruinCellOf(cx), ruinCellOf(cz));
+    const size = TUNING.world.chunkSize;
+    return r && Math.floor(r.x / size) === cx && Math.floor(r.z / size) === cz ? [r] : [];
+  }
+  function ruinById(w, id) {
+    const m = /^r(-?\d+)_(-?\d+)$/.exec(id);
+    if (!m) return null;
+    const r = ruinInCell(w, Number(m[1]), Number(m[2]));
+    return (r == null ? void 0 : r.id) === id ? r : null;
   }
 
-  // src/world/city/settlement.ts
-  function settlementSize(chunks) {
-    return chunks <= 2 ? "small" : chunks <= 3 ? "medium" : "town";
+  // src/world/wilderness/spawn-circle.ts
+  var SPAWN_CENTER = TUNING.world.chunkSize / 2;
+  var SPAWN_STONE_RADIUS = 4.4;
+  function spawnStoneDistance(x, z) {
+    return Math.hypot(x - SPAWN_CENTER, z - SPAWN_CENTER) - SPAWN_STONE_RADIUS;
   }
-  function settlementChunks(seed, cx, cz) {
-    const roll2 = unit(hashAt(seed, "settlement-size", cx, cz));
-    const sizes = TUNING.city.settlements;
-    const range = roll2 < sizes.smallShare ? sizes.small : roll2 < sizes.smallShare + sizes.mediumShare ? sizes.medium : sizes.town;
-    return range[hashAt(seed, "settlement-size-variant", cx, cz) % range.length];
+
+  // src/world/wilderness/settlement-links.ts
+  function createSettlementLinks(w) {
+    const cache3 = /* @__PURE__ */ new Map();
+    const reach = TUNING.structures.cityGrid * TUNING.world.chunkSize * 1.8;
+    const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+    return (a) => {
+      const known = cache3.get(a.cityId);
+      if (known) return known;
+      const nearby = w.entrancesNear(a.x, a.z, 2).filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
+      const links = nearby.filter((b) => {
+        const ab = distance(a, b);
+        return !nearby.some((c) => c !== b && distance(a, c) < ab && distance(b, c) < ab);
+      }).map((b) => {
+        const [from, to] = a.cityId < b.cityId ? [a, b] : [b, a];
+        return { id: `t:${from.cityId}:${to.cityId}`, a: from, b: to };
+      }).sort((a2, b) => a2.id.localeCompare(b.id));
+      cache3.set(a.cityId, links);
+      return links;
+    };
   }
-  function settlementBoundary(seed, chunks) {
-    const typical = { small: "fence", medium: "wall", town: "stone" };
-    const main = typical[settlementSize(chunks)];
-    if (unit(hashAt(seed, "settlement-boundary")) < TUNING.city.settlements.typicalBoundary) return main;
-    const others = ["fence", "wall", "stone", "none"].filter((kind) => kind !== main);
-    return others[hashAt(seed, "settlement-boundary-other") % others.length];
+
+  // src/world/math/steps.ts
+  function finishSteps(steps) {
+    let next = steps.next();
+    while (!next.done) next = steps.next();
+    return next.value;
+  }
+  var StepCache = class {
+    constructor() {
+      __publicField(this, "values", /* @__PURE__ */ new Map());
+      __publicField(this, "pending", /* @__PURE__ */ new Map());
+    }
+    *prepare(key, make) {
+      if (this.values.has(key)) return this.values.get(key);
+      let work = this.pending.get(key);
+      if (!work) this.pending.set(key, work = { steps: make(), users: 0 });
+      work.users++;
+      try {
+        while (!this.values.has(key)) {
+          const next = work.steps.next();
+          if (next.done) {
+            this.values.set(key, next.value);
+            this.pending.delete(key);
+            return next.value;
+          }
+          yield;
+        }
+        return this.values.get(key);
+      } finally {
+        if (--work.users === 0 && this.pending.get(key) === work) {
+          this.pending.delete(key);
+          work.steps.return(void 0);
+        }
+      }
+    }
+  };
+
+  // src/world/wilderness/paths.ts
+  var ROAD = 2.6;
+  var TRACK = 1.8;
+  var TOWN_ROOM = 22;
+  var GATE_RUN = 16;
+  var GRID = 16;
+  var CORRIDOR = 260;
+  var CROSSING_ROWS = 2;
+  var DEEP = 0.45;
+  var MAX_BRIDGE = 70;
+  var APPROACH_POINTS = 28;
+  var BUCKET = 64;
+  var BENCH = TUNING.world.cellSize;
+  var SHOULDER = 9;
+  var MAX_EARTHWORK = 3.5;
+  var S2 = TUNING.structures;
+  var SIZE = TUNING.world.chunkSize;
+  var CITY_SPAN = S2.cityGrid * SIZE;
+  var RUIN_SPAN = S2.ruinGrid * SIZE;
+  var networks = /* @__PURE__ */ new WeakMap();
+  function pathsOf(w) {
+    let net = networks.get(w);
+    if (!net) networks.set(w, net = createNetwork(__spreadProps(__spreadValues({}, w), { heightAt: w.terrainHeightAt })));
+    return net;
+  }
+  var cityCell = (v) => Math.floor((v / SIZE + Math.floor(S2.cityGrid / 2)) / S2.cityGrid);
+  function createNetwork(w) {
+    const linksOf = createSettlementLinks(w);
+    const trails = new StepCache();
+    const gates = /* @__PURE__ */ new Map();
+    const buckets = /* @__PURE__ */ new Map();
+    const bridgesBy = /* @__PURE__ */ new Map();
+    const bedsBy = /* @__PURE__ */ new Map();
+    const wobble = createNoise2D(hashAt(w.seed, "trail-wobble"));
+    const gatesOf = (e) => {
+      let g = gates.get(e.cityId);
+      if (!g) gates.set(e.cityId, g = townGates(e, w));
+      return g;
+    };
+    const gateToward = (e, x, z) => {
+      let best = gatesOf(e)[0];
+      let score = -Infinity;
+      for (const g of gatesOf(e)) {
+        const dx = x - g.x;
+        const dz = z - g.z;
+        const s = (g.outX * dx + g.outZ * dz) / (Math.hypot(dx, dz) || 1);
+        if (s > score) {
+          score = s;
+          best = g;
+        }
+      }
+      return best;
+    };
+    const deep = (x, z) => w.heightAt(x, z) < WATER_LEVEL - DEEP;
+    const wet = (x, z) => w.heightAt(x, z) < WATER_LEVEL + 0.15;
+    const route = function* (a, b, gateA, gateB) {
+      const x0 = Math.floor((Math.min(a.x, b.x) - CORRIDOR) / GRID) * GRID;
+      const z0 = Math.floor((Math.min(a.z, b.z) - CORRIDOR) / GRID) * GRID;
+      const nx = Math.ceil((Math.max(a.x, b.x) + CORRIDOR - x0) / GRID) + 1;
+      const nz = Math.ceil((Math.max(a.z, b.z) + CORRIDOR - z0) / GRID) + 1;
+      const n = nx * nz;
+      const px = (i) => x0 + i % nx * GRID;
+      const pz = (i) => z0 + Math.floor(i / nx) * GRID;
+      const heights = new Float32Array(n).fill(Number.NaN);
+      const relief = new Float32Array(n).fill(Number.NaN);
+      const state = new Uint8Array(n);
+      const height = (i) => {
+        if (Number.isNaN(heights[i])) heights[i] = w.heightAt(px(i), pz(i));
+        return heights[i];
+      };
+      const steepness = (i) => {
+        if (Number.isNaN(relief[i])) {
+          const ix = i % nx, iz = Math.floor(i / nx);
+          const left = ix ? i - 1 : i, right = ix + 1 < nx ? i + 1 : i;
+          const north = iz ? i - nx : i, south = iz + 1 < nz ? i + nx : i;
+          relief[i] = Math.hypot(
+            (height(right) - height(left)) / ((right - left) * GRID),
+            (height(south) - height(north)) / ((south - north) / nx * GRID)
+          );
+        }
+        return relief[i];
+      };
+      const open2 = (i) => {
+        if (!state[i]) {
+          const x = px(i);
+          const z = pz(i);
+          const nearEnd = gateA && Math.hypot(x - a.x, z - a.z) < 30 || gateB && Math.hypot(x - b.x, z - b.z) < 30;
+          const town = !nearEnd && w.entrancesNear(x, z, 1).some((e) => townDistance(e, x, z) < TOWN_ROOM);
+          state[i] = town ? 2 : 1;
+        }
+        return state[i] === 1;
+      };
+      const at = (x, z) => Math.min(nz - 1, Math.max(0, Math.round((z - z0) / GRID))) * nx + Math.min(nx - 1, Math.max(0, Math.round((x - x0) / GRID)));
+      const start = at(a.x, a.z);
+      const goal = at(b.x, b.z);
+      const cost = new Float32Array(n).fill(Infinity);
+      const from = new Int32Array(n).fill(-1);
+      const heap = new Heap();
+      cost[start] = 0;
+      heap.push(start, 0);
+      const ford = WATER_LEVEL;
+      const channel = WATER_LEVEL - DEEP;
+      let pops = 0;
+      while (heap.size && pops++ < n * 2) {
+        if (pops % 32 === 0) yield;
+        const i = heap.pop();
+        if (i === goal) break;
+        const ix = i % nx;
+        const iz = Math.floor(i / nx);
+        const hi = height(i);
+        for (let dz = -1; dz <= 1; dz++)
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const jx = ix + dx;
+            const jz = iz + dz;
+            if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) continue;
+            const j = jz * nx + jx;
+            if (!open2(j)) continue;
+            const hj = height(j);
+            const between = hi < channel || hj < channel ? 0 : w.heightAt((px(i) + px(j)) / 2, (pz(i) + pz(j)) / 2);
+            const inDeep = hi < channel || hj < channel || between < channel;
+            const inWater = hi < ford || hj < ford;
+            if (inDeep && (dz || Math.round(pz(i) / GRID) % CROSSING_ROWS !== 0)) continue;
+            const run = GRID * (dx && dz ? Math.SQRT2 : 1);
+            const slope = Math.abs(hj - hi) / run;
+            const ease = 1 + 0.4 * (fbm(wobble, px(j) / 220, pz(j) / 220, 2) + 1);
+            const bank = inWater || inDeep ? 0 : Math.max(0, Math.max(steepness(i), steepness(j)) - 0.18);
+            const c = cost[i] + run * ease * (1 + 45 * slope * slope + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
+            if (c >= cost[j]) continue;
+            cost[j] = c;
+            from[j] = i;
+            heap.push(j, c + Math.hypot(px(j) - b.x, pz(j) - b.z));
+          }
+      }
+      if (from[goal] === -1 && goal !== start) return null;
+      const out = [];
+      for (let i = goal; i !== -1 && i !== start; i = from[i]) out.push({ x: px(i), z: pz(i) });
+      out.reverse();
+      out.pop();
+      const clear2 = (p, e) => Math.hypot(p.x - e.x, p.z - e.z) > GRID * 1.25;
+      return [a, ...out.filter((p) => clear2(p, a) && clear2(p, b)), b];
+    };
+    const smooth2 = (pts) => {
+      const out = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
+        out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+      }
+      out.push(pts[pts.length - 1]);
+      return out;
+    };
+    const build = function* (id, width, from, to) {
+      const lead = (p) => p.outX === void 0 ? [{ x: p.x, z: p.z }] : [
+        { x: p.x + p.outX * 3, z: p.z + p.outZ * 3 },
+        { x: p.x + p.outX * GATE_RUN, z: p.z + p.outZ * GATE_RUN }
+      ];
+      const head = lead(from);
+      const tail = lead(to).reverse();
+      const a = head[head.length - 1];
+      const b = tail[0];
+      const way = yield* __yieldStar(route(a, b, from.outX !== void 0, to.outX !== void 0));
+      if (!way) return null;
+      const curve = smooth2(smooth2([...head.slice(0, -1), ...way, ...tail.slice(1)]));
+      const pts = [];
+      const segment = (out, p, q) => {
+        const length = Math.hypot(q.x - p.x, q.z - p.z);
+        if (length < 1e-6) return;
+        const n = Math.ceil(length / 2.5);
+        for (let j = 0; j < n; j++)
+          out.push({ x: p.x + (q.x - p.x) * j / n, z: p.z + (q.z - p.z) * j / n });
+      };
+      for (let i = 0; i < curve.length - 1; i++) segment(pts, curve[i], curve[i + 1]);
+      pts.push(curve[curve.length - 1]);
+      const bridges = [];
+      const joined = [];
+      let next = 0;
+      const dryLink = (a2, b2) => {
+        const n = Math.max(1, Math.ceil(Math.hypot(b2.x - a2.x, b2.z - a2.z) / 0.5));
+        for (let k = 0; k <= n; k++)
+          if (w.heightAt(a2.x + (b2.x - a2.x) * k / n, a2.z + (b2.z - a2.z) * k / n) < WATER_LEVEL + 0.05)
+            return false;
+        return true;
+      };
+      for (let i = 0; i < pts.length; i++) {
+        if (i % 16 === 0) yield;
+        if (!deep(pts[i].x, pts[i].z)) continue;
+        let j = i;
+        while (j + 1 < pts.length && wet(pts[j + 1].x, pts[j + 1].z)) j++;
+        while (i > next && wet(pts[i - 1].x, pts[i - 1].z)) i--;
+        const run = pts.slice(i, j + 1);
+        const deepest = run.reduce((m, p) => w.heightAt(p.x, p.z) < w.heightAt(m.x, m.z) ? p : m);
+        const row = Math.round(deepest.z / (GRID * CROSSING_ROWS)) * GRID * CROSSING_ROWS;
+        const z = Math.abs(row - deepest.z) < GRID / 2 ? row : deepest.z;
+        const center = Math.round(deepest.x * 2) / 2;
+        let lo = center;
+        let hi = center;
+        while (wet(lo, z) && deepest.x - lo < MAX_BRIDGE) lo -= 0.5;
+        while (wet(hi, z) && hi - deepest.x < MAX_BRIDGE) hi += 0.5;
+        lo -= 2;
+        hi += 2;
+        if (hi - lo > MAX_BRIDGE) return null;
+        const y = Math.max(w.heightAt(lo, z), w.heightAt(hi, z), WATER_LEVEL + 0.6) + 0.15;
+        for (let k = 0; k < 30 && w.heightAt(lo, z) < y - 0.12; k++) lo -= 0.5;
+        for (let k = 0; k < 30 && w.heightAt(hi, z) < y - 0.12; k++) hi += 0.5;
+        if (hi - lo > MAX_BRIDGE + 6) return null;
+        const east = pts[j].x > pts[i].x;
+        const entry = { x: east ? lo : hi, z };
+        const exit = { x: east ? hi : lo, z };
+        const sign = east ? 1 : -1;
+        const approach = (end, from2, dir, side) => {
+          const bank = { x: end.x + side * 1.5, z };
+          if (!dryLink(end, bank)) return null;
+          for (let k = from2; k >= next && k < pts.length && Math.abs(k - from2) < APPROACH_POINTS; k += dir) {
+            const p = pts[k];
+            if ((p.x - bank.x) * side >= 0 && dryLink(p, bank)) return { k, points: [bank] };
+            if (Math.abs(p.z - z) > width + 1.5) {
+              const corner = { x: bank.x, z: z + Math.sign(p.z - z) * (width + 1.5) };
+              if (dryLink(bank, corner) && dryLink(corner, p)) return { k, points: [bank, corner] };
+            }
+            if (dir === 1 && deep(p.x, p.z)) break;
+          }
+          return null;
+        };
+        const before = approach(entry, i - 1, -1, -sign);
+        const after = approach(exit, j + 1, 1, sign);
+        if (!before || !after) return null;
+        if ([lo, hi].some((x) => Math.abs(w.heightAt(x, z) - y) > TUNING.player.stepHeight - 0.1)) return null;
+        joined.push(...pts.slice(next, before.k));
+        const crossing = [
+          pts[before.k],
+          ...before.points.reverse(),
+          entry,
+          exit,
+          ...after.points,
+          pts[after.k]
+        ];
+        for (let k = 0; k + 1 < crossing.length; k++) segment(joined, crossing[k], crossing[k + 1]);
+        bridges.push({ x0: lo, x1: hi, z, y, half: width / 2 + 0.4 });
+        next = after.k;
+        i = next - 1;
+      }
+      joined.push(...pts.slice(next));
+      const dense = joined.flatMap((p) => [p.x, p.z]);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (let i = 0; i < dense.length; i += 2) {
+        minX = Math.min(minX, dense[i]);
+        maxX = Math.max(maxX, dense[i]);
+        minZ = Math.min(minZ, dense[i + 1]);
+        maxZ = Math.max(maxZ, dense[i + 1]);
+      }
+      return { id, width, pts: dense, bridges, minX, maxX, minZ, maxZ };
+    };
+    const trail = (id, make) => trails.prepare(id, make);
+    const road = (gx, gz, dx, dz) => trail(`t${gx}_${gz}${dx ? "e" : "s"}`, function* () {
+      const a = w.entranceInCell(gx, gz);
+      const b = w.entranceInCell(gx + dx, gz + dz);
+      if (!a || !b) return null;
+      return yield* __yieldStar(build(
+        `t${gx}_${gz}${dx ? "e" : "s"}`,
+        ROAD,
+        gateToward(a, b.x, b.z),
+        gateToward(b, a.x, a.z)
+      ));
+    });
+    const ruinTrack = (rx, rz) => trail(`r${rx}_${rz}`, function* () {
+      const r = ruinInCell(w, rx, rz);
+      if (!r) return null;
+      const towns = w.entrancesNear(r.x, r.z, 1);
+      if (!towns.length) return null;
+      const town = towns.reduce(
+        (m, e) => Math.hypot(e.x - r.x, e.z - r.z) < Math.hypot(m.x - r.x, m.z - r.z) ? e : m
+      );
+      const g = gateToward(town, r.x, r.z);
+      const d = Math.hypot(g.x - r.x, g.z - r.z) || 1;
+      return yield* __yieldStar(build(`r${rx}_${rz}`, TRACK, g, {
+        x: r.x + (g.x - r.x) / d * 9,
+        z: r.z + (g.z - r.z) / d * 9
+      }));
+    });
+    const firstPath = () => trail("spawn", function* () {
+      const [cx, cz] = S2.firstCityChunk;
+      const town = w.entrancesNear((cx + 0.5) * SIZE, (cz + 0.5) * SIZE, 0)[0];
+      if (!town) return null;
+      const road2 = yield* __yieldStar(build("spawn", ROAD, { x: SPAWN_CENTER + 6, z: SPAWN_CENTER }, gateToward(town, SPAWN_CENTER, SPAWN_CENTER)));
+      if (!road2) return null;
+      const join2 = SPAWN_CENTER + SPAWN_STONE_RADIUS - 0.8;
+      return __spreadProps(__spreadValues({}, road2), { pts: [join2, SPAWN_CENTER, ...road2.pts], minX: Math.min(join2, road2.minX) });
+    });
+    function* prepare(x0, z0, x1, z1) {
+      const out = [];
+      const add = (t) => {
+        if (t && t.maxX >= x0 && t.minX <= x1 && t.maxZ >= z0 && t.minZ <= z1) out.push(t);
+      };
+      if (w.terrainVersion >= 5) {
+        const seen = /* @__PURE__ */ new Set();
+        for (let gx = cityCell(x0) - 3; gx <= cityCell(x1) + 3; gx++)
+          for (let gz = cityCell(z0) - 3; gz <= cityCell(z1) + 3; gz++) {
+            const town = w.entranceInCell(gx, gz);
+            if (town)
+              for (const { id, a, b } of linksOf(town)) {
+                if (seen.has(id)) continue;
+                seen.add(id);
+                const pad = Math.max(a.size, b.size) / 2 + CORRIDOR + GRID + GATE_RUN + TOWN_ROOM;
+                if (Math.max(a.x, b.x) + pad < x0 || Math.min(a.x, b.x) - pad > x1 || Math.max(a.z, b.z) + pad < z0 || Math.min(a.z, b.z) - pad > z1)
+                  continue;
+                add(yield* __yieldStar(trail(id, () => build(id, ROAD, gateToward(a, b.x, b.z), gateToward(b, a.x, a.z)))));
+                yield;
+              }
+            yield;
+          }
+      } else
+        for (let gx = cityCell(x0) - 1; gx <= cityCell(x1) + 1; gx++)
+          for (let gz = cityCell(z0) - 1; gz <= cityCell(z1) + 1; gz++) {
+            add(yield* __yieldStar(road(gx, gz, 1, 0)));
+            yield;
+            add(yield* __yieldStar(road(gx, gz, 0, 1)));
+            yield;
+          }
+      for (let rx = Math.floor((x0 - CITY_SPAN) / RUIN_SPAN); rx <= Math.floor((x1 + CITY_SPAN) / RUIN_SPAN); rx++)
+        for (let rz = Math.floor((z0 - CITY_SPAN) / RUIN_SPAN); rz <= Math.floor((z1 + CITY_SPAN) / RUIN_SPAN); rz++) {
+          add(yield* __yieldStar(ruinTrack(rx, rz)));
+          yield;
+        }
+      if (x0 < CITY_SPAN && z0 < CITY_SPAN && x1 > -CITY_SPAN && z1 > -CITY_SPAN) add(yield* __yieldStar(firstPath()));
+      return out;
+    }
+    const trailsNear = (x0, z0, x1, z1) => {
+      const steps = prepare(x0, z0, x1, z1);
+      let next = steps.next();
+      while (!next.done) next = steps.next();
+      return next.value;
+    };
+    const bucket = (bx, bz) => {
+      const key = (bx + 32768) * 65536 + (bz + 32768);
+      let segs = buckets.get(key);
+      if (segs) return segs;
+      if (buckets.size > 4096) {
+        buckets.clear();
+        bridgesBy.clear();
+        bedsBy.clear();
+      }
+      segs = [];
+      const bridges = [];
+      const beds = [];
+      const x0 = bx * BUCKET;
+      const z0 = bz * BUCKET;
+      const pad = Math.max(ROAD + BENCH + SHOULDER, 24);
+      for (const t of trailsNear(x0 - pad, z0 - pad, x0 + BUCKET + pad, z0 + BUCKET + pad)) {
+        const p = t.pts;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const ax = p[i];
+          const az = p[i + 1];
+          const qx = p[i + 2];
+          const qz = p[i + 3];
+          if (Math.max(ax, qx) < x0 - pad || Math.min(ax, qx) > x0 + BUCKET + pad) continue;
+          if (Math.max(az, qz) < z0 - pad || Math.min(az, qz) > z0 + BUCKET + pad) continue;
+          segs.push(ax, az, qx, qz, t.width / 2);
+          const ha = w.heightAt(ax, az), hb = w.heightAt(qx, qz);
+          if (Math.min(ha, hb) > WATER_LEVEL + 0.5 && !t.bridges.some(
+            (b) => Math.max(ax, qx) >= b.x0 - 8 && Math.min(ax, qx) <= b.x1 + 8 && Math.min(Math.abs(az - b.z), Math.abs(qz - b.z)) < b.half + 8
+          )) {
+            const fade = (x, z) => smoothstep(
+              0,
+              18,
+              Math.min(
+                Math.hypot(x - p[0], z - p[1]),
+                Math.hypot(x - p[p.length - 2], z - p[p.length - 1])
+              )
+            );
+            beds.push(ax, az, qx, qz, t.width / 2 + BENCH, ha, hb, fade(ax, az), fade(qx, qz));
+          }
+        }
+        bridges.push(...t.bridges);
+      }
+      buckets.set(key, segs);
+      bridgesBy.set(key, bridges);
+      bedsBy.set(key, beds);
+      return segs;
+    };
+    return {
+      prepare,
+      *prepareGround(x0, z0, x1, z1) {
+        for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)
+          for (let bz = Math.floor(z0 / BUCKET); bz <= Math.floor(z1 / BUCKET); bz++) {
+            if (buckets.has((bx + 32768) * 65536 + bz + 32768)) continue;
+            const x = bx * BUCKET, z = bz * BUCKET;
+            yield* __yieldStar(prepare(x - 24, z - 24, x + BUCKET + 24, z + BUCKET + 24));
+            bucket(bx, bz);
+            yield;
+          }
+      },
+      trailsNear,
+      groundAt(x, z, natural) {
+        var _a2;
+        const bx = Math.floor(x / BUCKET), bz = Math.floor(z / BUCKET);
+        bucket(bx, bz);
+        const beds = bedsBy.get((bx + 32768) * 65536 + bz + 32768);
+        let landing = 1;
+        for (const b of (_a2 = bridgesBy.get((bx + 32768) * 65536 + bz + 32768)) != null ? _a2 : []) {
+          const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(Math.abs(z - b.z) - b.half, 0));
+          landing = Math.min(landing, smoothstep(6, 18, d));
+        }
+        if (!landing) return natural;
+        let total = 0, sum = 0, strength = 0;
+        for (let i = 0; i < beds.length; i += 9) {
+          const ax = beds[i], az = beds[i + 1], dx = beds[i + 2] - ax, dz = beds[i + 3] - az;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+          const half = beds[i + 4];
+          const fade = beds[i + 7] * (1 - t) + beds[i + 8] * t;
+          const influence = (1 - smoothstep(half, half + SHOULDER, d)) * fade;
+          if (influence <= 0) continue;
+          const h = beds[i + 5] * (1 - t) + beds[i + 6] * t;
+          const weight = influence / (0.05 + d * d);
+          sum += Math.max(-MAX_EARTHWORK, Math.min(MAX_EARTHWORK, h - natural)) * weight;
+          total += weight;
+          strength = Math.max(strength, influence);
+        }
+        return total ? natural + sum / total * strength * landing : natural;
+      },
+      edgeDistance(x, z) {
+        const s = bucket(Math.floor(x / BUCKET), Math.floor(z / BUCKET));
+        let best = spawnStoneDistance(x, z);
+        for (let i = 0; i < s.length; i += 5) {
+          const ax = s[i];
+          const az = s[i + 1];
+          const dx = s[i + 2] - ax;
+          const dz = s[i + 3] - az;
+          const l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+          const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - s[i + 4];
+          if (d < best) best = d;
+        }
+        return best;
+      },
+      bridgeAt(x, z) {
+        var _a2;
+        const bx = Math.floor(x / BUCKET);
+        const bz = Math.floor(z / BUCKET);
+        bucket(bx, bz);
+        const key = (bx + 32768) * 65536 + (bz + 32768);
+        for (const b of (_a2 = bridgesBy.get(key)) != null ? _a2 : [])
+          if (x >= b.x0 && x <= b.x1 && Math.abs(z - b.z) <= b.half) return b;
+        return null;
+      }
+    };
   }
 
   // src/world/wilderness/landforms.ts
@@ -1726,11 +1996,11 @@ var Rules = (() => {
     return Math.hypot(dx, dz);
   }
   var W = TUNING.world;
-  var S = TUNING.structures;
+  var S3 = TUNING.structures;
   var unit2 = (h) => (h & 1023) / 1024;
   function cityCellOf(chunk) {
-    const half = Math.floor(S.cityGrid / 2);
-    return Math.floor((chunk + half) / S.cityGrid);
+    const half = Math.floor(S3.cityGrid / 2);
+    return Math.floor((chunk + half) / S3.cityGrid);
   }
   function createWilderness(seed, legacyTowns = [], terrainVersion = TERRAIN_VERSION) {
     const legacy = new Set(legacyTowns);
@@ -1797,22 +2067,22 @@ var Rules = (() => {
       const key = cellKey(gx, gz);
       const known = cache3.get(key);
       if (known !== void 0) return known;
-      const half = Math.floor(S.cityGrid / 2);
+      const half = Math.floor(S3.cityGrid / 2);
       const first = gx === 0 && gz === 0;
       let cx;
       let cz;
-      if (first) [cx, cz] = S.firstCityChunk;
+      if (first) [cx, cz] = S3.firstCityChunk;
       else {
         const h2 = hashAt(seed, "city-cell", gx, gz);
-        cx = gx * S.cityGrid - half + h2 % S.cityGrid;
-        cz = gz * S.cityGrid - half + (h2 >>> 8) % S.cityGrid;
+        cx = gx * S3.cityGrid - half + h2 % S3.cityGrid;
+        cz = gz * S3.cityGrid - half + (h2 >>> 8) % S3.cityGrid;
       }
       const h = hashAt(seed, "city", cx, cz);
       const chunks = first ? TUNING.city.firstCityChunks : legacy.has(`c${cx}_${cz}`) ? TUNING.city.chunks : settlementChunks(seed, cx, cz);
       const size = chunks * W.chunkSize;
       let ox;
       let oz;
-      if (first) [ox, oz] = S.firstTownOrigin;
+      if (first) [ox, oz] = S3.firstTownOrigin;
       else if (terrainVersion >= 5) {
         const site = siteInCell(gx, gz, size);
         if (!site) {
@@ -1821,15 +2091,15 @@ var Rules = (() => {
         }
         ({ ox, oz } = site);
       } else {
-        const mid = (S.cityGrid * 0.5 - half) * W.chunkSize;
-        ox = gx * S.cityGrid * W.chunkSize + mid - size / 2 + S.townJitter * (2 * unit2(h >>> 4) - 1);
-        oz = gz * S.cityGrid * W.chunkSize + mid - size / 2 + S.townJitter * (2 * unit2(h >>> 14) - 1);
+        const mid = (S3.cityGrid * 0.5 - half) * W.chunkSize;
+        ox = gx * S3.cityGrid * W.chunkSize + mid - size / 2 + S3.townJitter * (2 * unit2(h >>> 4) - 1);
+        oz = gz * S3.cityGrid * W.chunkSize + mid - size / 2 + S3.townJitter * (2 * unit2(h >>> 14) - 1);
         ox = Math.round(ox / W.cellSize) * W.cellSize;
         oz = Math.round(oz / W.cellSize) * W.cellSize;
         if (regional(ox + size / 2, oz + size / 2) === 1) {
-          const centreX = gx * S.cityGrid * W.chunkSize + mid;
-          const centreZ = gz * S.cityGrid * W.chunkSize + mid;
-          const limit = (S.cityGrid * W.chunkSize - size) / 2 - S.townSkirt;
+          const centreX = gx * S3.cityGrid * W.chunkSize + mid;
+          const centreZ = gz * S3.cityGrid * W.chunkSize + mid;
+          const limit = (S3.cityGrid * W.chunkSize - size) / 2 - S3.townSkirt;
           let best = Infinity, bestX = ox, bestZ = oz;
           for (const dx of [-limit, 0, limit])
             for (const dz of [-limit, 0, limit]) {
@@ -1910,7 +2180,7 @@ var Rules = (() => {
           return e;
       return null;
     };
-    const skirt = S.townSkirt;
+    const skirt = S3.townSkirt;
     const river = (h, x, z) => {
       if (terrainVersion >= 2) return drainage.riverGround(h, x, z, riverAt, regional(x, z));
       const bank = riverDistance(x, z);
@@ -1958,7 +2228,7 @@ var Rules = (() => {
         if (dx >= skirt || dz >= skirt) continue;
         const surveyed = regional(e.x, e.z) === 1;
         const base = surveyed ? drainage.basinGround(river(rawHeightAt(x, z), x, z), x, z) : rawHeightAt(x, z);
-        const grade = Math.max(WATER_LEVEL + 0.6, e.y + S.townRelief * (base - e.y));
+        const grade = Math.max(WATER_LEVEL + 0.6, e.y + S3.townRelief * (base - e.y));
         const town = surveyed ? drainage.crossChannelGround(drainage.riverGround(grade, x, z, riverAt, 0), x, z) : river(grade, x, z);
         if (dx === 0 && dz === 0) return town;
         h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
@@ -1990,13 +2260,21 @@ var Rules = (() => {
     };
     const terrainHeightAt = (x, z) => interpolate(x, z, corner);
     const roadTiles = /* @__PURE__ */ new Map();
+    let roadTileX = NaN, roadTileZ = NaN;
+    let roadTile;
     const roadCorner = (ix, iz) => {
       const cx = Math.floor(ix / nSide), cz = Math.floor(iz / nSide);
-      const key = `${cx},${cz}`;
-      let tile = roadTiles.get(key);
+      let tile = cx === roadTileX && cz === roadTileZ ? roadTile : void 0;
       if (!tile) {
-        if (roadTiles.size >= 128) roadTiles.delete(roadTiles.keys().next().value);
-        roadTiles.set(key, tile = new Float32Array(nSide * nSide).fill(NaN));
+        const key = `${cx},${cz}`;
+        tile = roadTiles.get(key);
+        if (!tile) {
+          if (roadTiles.size >= 128) roadTiles.delete(roadTiles.keys().next().value);
+          roadTiles.set(key, tile = new Float32Array(nSide * nSide).fill(NaN));
+        }
+        roadTileX = cx;
+        roadTileZ = cz;
+        roadTile = tile;
       }
       const i = (iz - cz * nSide) * nSide + ix - cx * nSide;
       if (Number.isNaN(tile[i])) {
@@ -2049,823 +2327,326 @@ var Rules = (() => {
     return world;
   }
 
-  // src/content/templates.ts
-  var BUILDINGS = [
-    {
-      key: "cottage",
-      name: "\u519C\u820D",
-      paintFloors: { min: 1, max: 3 },
-      eaves: 3.3,
-      walls: [color("cream"), color("yellow"), color("pink"), color("sky")],
-      roofs: [color("clayTile"), color("slateTile")],
-      doors: [color("brown"), color("teal")],
-      weight: 5
-    },
-    {
-      key: "shop",
-      name: "\u6751\u4E2D\u5C0F\u94FA",
-      paintFloors: { min: 2, max: 4 },
-      eaves: 3.6,
-      walls: [color("orange"), color("cream"), color("green")],
-      roofs: [color("slateTile"), color("clayTile")],
-      doors: [color("blue"), color("red")],
-      weight: 3
-    },
-    {
-      key: "barn",
-      name: "\u8C37\u4ED3",
-      paintFloors: { min: 4, max: 6 },
-      eaves: 4.1,
-      walls: [color("cream"), color("sky"), color("purple")],
-      roofs: [color("clayTile"), color("slateTile")],
-      doors: [color("brown"), color("charcoal")],
-      weight: 2
-    }
-  ];
-  var RUINS = [
-    { key: "stone-circle", name: "\u77F3\u5708", shape: "circle", stone: color("rock") },
-    { key: "broken-bridge", name: "\u65E7\u6865\u4EBA\u5BB6", shape: "bridge", stone: color("stone") },
-    { key: "stele-grove", name: "\u7891\u6797", shape: "steles", stone: color("charcoal") },
-    // which ruin a cell holds is picked by hash modulo this list's length: appending moves
-    // existing ruins to other templates (looks only; ids, places and crayons stay)
-    { key: "hill-shrine", name: "\u5C71\u795E\u5C0F\u7960", shape: "shrine", stone: color("stone") },
-    { key: "old-waystation", name: "\u53E4\u4E95\u9A7F\u7AD9", shape: "waystation", stone: color("rock") }
-  ];
-
-  // src/world/wilderness/ruins.ts
-  var S2 = TUNING.structures;
-  var ATTEMPTS = 12;
-  function ruinCellOf(chunk) {
-    return Math.floor(chunk / S2.ruinGrid);
-  }
-  function ruinInCell(w, gx, gz) {
-    const h0 = hashAt(w.seed, "ruin", gx, gz);
-    if (unit(h0) >= S2.ruinChance) return null;
-    const size = TUNING.world.chunkSize;
-    const span = S2.ruinGrid * size;
-    for (let a = 0; a < ATTEMPTS; a++) {
-      const h = hashAt(w.seed, "ruin-spot", gx, gz, a);
-      const x = gx * span + 24 + unit(h) * (span - 48);
-      const z = gz * span + 24 + unit(h >>> 9) * (span - 48);
-      const y = w.terrainHeightAt(x, z);
-      if (y <= WATER_LEVEL + 0.75) continue;
-      if (Math.hypot(x, z) < 80) continue;
-      if (w.townAt(x, z, S2.townClearance + 20)) continue;
-      return {
-        id: `r${gx}_${gz}`,
-        template: h0 % RUINS.length,
-        x,
-        y,
-        z,
-        color: PAINTABLE[(h0 >>> 8) % PAINTABLE.length],
-        seed: h
-      };
-    }
-    return null;
-  }
-  function ruinsInChunk(w, cx, cz) {
-    const r = ruinInCell(w, ruinCellOf(cx), ruinCellOf(cz));
-    const size = TUNING.world.chunkSize;
-    return r && Math.floor(r.x / size) === cx && Math.floor(r.z / size) === cz ? [r] : [];
-  }
-  function ruinById(w, id) {
-    const m = /^r(-?\d+)_(-?\d+)$/.exec(id);
-    if (!m) return null;
-    const r = ruinInCell(w, Number(m[1]), Number(m[2]));
-    return (r == null ? void 0 : r.id) === id ? r : null;
-  }
-
-  // src/world/wilderness/spawn-circle.ts
-  var SPAWN_CENTER = TUNING.world.chunkSize / 2;
-  var SPAWN_STONE_RADIUS = 4.4;
-  function spawnStoneDistance(x, z) {
-    return Math.hypot(x - SPAWN_CENTER, z - SPAWN_CENTER) - SPAWN_STONE_RADIUS;
-  }
-
-  // src/world/wilderness/settlement-links.ts
-  function createSettlementLinks(w) {
-    const cache3 = /* @__PURE__ */ new Map();
-    const reach = TUNING.structures.cityGrid * TUNING.world.chunkSize * 1.8;
-    const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-    return (a) => {
-      const known = cache3.get(a.cityId);
-      if (known) return known;
-      const nearby = w.entrancesNear(a.x, a.z, 2).filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
-      const links = nearby.filter((b) => {
-        const ab = distance(a, b);
-        return !nearby.some((c) => c !== b && distance(a, c) < ab && distance(b, c) < ab);
-      }).map((b) => {
-        const [from, to] = a.cityId < b.cityId ? [a, b] : [b, a];
-        return { id: `t:${from.cityId}:${to.cityId}`, a: from, b: to };
-      }).sort((a2, b) => a2.id.localeCompare(b.id));
-      cache3.set(a.cityId, links);
-      return links;
-    };
-  }
-
-  // src/world/math/steps.ts
-  function finishSteps(steps) {
-    let next = steps.next();
-    while (!next.done) next = steps.next();
-    return next.value;
-  }
-  var StepCache = class {
-    constructor() {
-      __publicField(this, "values", /* @__PURE__ */ new Map());
-      __publicField(this, "pending", /* @__PURE__ */ new Map());
-    }
-    *prepare(key, make) {
-      if (this.values.has(key)) return this.values.get(key);
-      let work = this.pending.get(key);
-      if (!work) this.pending.set(key, work = { steps: make(), users: 0 });
-      work.users++;
-      try {
-        while (!this.values.has(key)) {
-          const next = work.steps.next();
-          if (next.done) {
-            this.values.set(key, next.value);
-            this.pending.delete(key);
-            return next.value;
-          }
-          yield;
-        }
-        return this.values.get(key);
-      } finally {
-        if (--work.users === 0 && this.pending.get(key) === work) {
-          this.pending.delete(key);
-          work.steps.return(void 0);
-        }
-      }
-    }
-  };
-
-  // src/world/wilderness/paths.ts
-  var ROAD = 2.6;
-  var TRACK = 1.8;
-  var TOWN_ROOM = 22;
-  var GATE_RUN = 16;
-  var GRID = 16;
-  var CORRIDOR = 260;
-  var CROSSING_ROWS = 2;
-  var DEEP = 0.45;
-  var MAX_BRIDGE = 70;
-  var APPROACH_POINTS = 28;
-  var BUCKET = 64;
-  var BENCH = TUNING.world.cellSize;
-  var SHOULDER = 9;
-  var MAX_EARTHWORK = 3.5;
-  var S3 = TUNING.structures;
-  var SIZE = TUNING.world.chunkSize;
-  var CITY_SPAN = S3.cityGrid * SIZE;
-  var RUIN_SPAN = S3.ruinGrid * SIZE;
-  var networks = /* @__PURE__ */ new WeakMap();
-  function pathsOf(w) {
-    let net = networks.get(w);
-    if (!net) networks.set(w, net = createNetwork(__spreadProps(__spreadValues({}, w), { heightAt: w.terrainHeightAt })));
-    return net;
-  }
-  var cityCell = (v) => Math.floor((v / SIZE + Math.floor(S3.cityGrid / 2)) / S3.cityGrid);
-  function createNetwork(w) {
-    const linksOf = createSettlementLinks(w);
-    const trails = new StepCache();
-    const gates = /* @__PURE__ */ new Map();
-    const buckets = /* @__PURE__ */ new Map();
-    const bridgesBy = /* @__PURE__ */ new Map();
-    const bedsBy = /* @__PURE__ */ new Map();
-    const wobble = createNoise2D(hashAt(w.seed, "trail-wobble"));
-    const gatesOf = (e) => {
-      let g = gates.get(e.cityId);
-      if (!g) gates.set(e.cityId, g = townGates(e, w));
-      return g;
-    };
-    const gateToward = (e, x, z) => {
-      let best = gatesOf(e)[0];
-      let score = -Infinity;
-      for (const g of gatesOf(e)) {
-        const dx = x - g.x;
-        const dz = z - g.z;
-        const s = (g.outX * dx + g.outZ * dz) / (Math.hypot(dx, dz) || 1);
-        if (s > score) {
-          score = s;
-          best = g;
-        }
-      }
-      return best;
-    };
-    const deep = (x, z) => w.heightAt(x, z) < WATER_LEVEL - DEEP;
-    const wet = (x, z) => w.heightAt(x, z) < WATER_LEVEL + 0.15;
-    const route = function* (a, b, gateA, gateB) {
-      const x0 = Math.floor((Math.min(a.x, b.x) - CORRIDOR) / GRID) * GRID;
-      const z0 = Math.floor((Math.min(a.z, b.z) - CORRIDOR) / GRID) * GRID;
-      const nx = Math.ceil((Math.max(a.x, b.x) + CORRIDOR - x0) / GRID) + 1;
-      const nz = Math.ceil((Math.max(a.z, b.z) + CORRIDOR - z0) / GRID) + 1;
-      const n = nx * nz;
-      const px = (i) => x0 + i % nx * GRID;
-      const pz = (i) => z0 + Math.floor(i / nx) * GRID;
-      const heights = new Float32Array(n).fill(Number.NaN);
-      const relief = new Float32Array(n).fill(Number.NaN);
-      const state = new Uint8Array(n);
-      const height = (i) => {
-        if (Number.isNaN(heights[i])) heights[i] = w.heightAt(px(i), pz(i));
-        return heights[i];
-      };
-      const steepness = (i) => {
-        if (Number.isNaN(relief[i])) {
-          const ix = i % nx, iz = Math.floor(i / nx);
-          const left = ix ? i - 1 : i, right = ix + 1 < nx ? i + 1 : i;
-          const north = iz ? i - nx : i, south = iz + 1 < nz ? i + nx : i;
-          relief[i] = Math.hypot(
-            (height(right) - height(left)) / ((right - left) * GRID),
-            (height(south) - height(north)) / ((south - north) / nx * GRID)
-          );
-        }
-        return relief[i];
-      };
-      const open2 = (i) => {
-        if (!state[i]) {
-          const x = px(i);
-          const z = pz(i);
-          const nearEnd = gateA && Math.hypot(x - a.x, z - a.z) < 30 || gateB && Math.hypot(x - b.x, z - b.z) < 30;
-          const town = !nearEnd && w.entrancesNear(x, z, 1).some((e) => townDistance(e, x, z) < TOWN_ROOM);
-          state[i] = town ? 2 : 1;
-        }
-        return state[i] === 1;
-      };
-      const at = (x, z) => Math.min(nz - 1, Math.max(0, Math.round((z - z0) / GRID))) * nx + Math.min(nx - 1, Math.max(0, Math.round((x - x0) / GRID)));
-      const start = at(a.x, a.z);
-      const goal = at(b.x, b.z);
-      const cost = new Float32Array(n).fill(Infinity);
-      const from = new Int32Array(n).fill(-1);
-      const heap = new Heap();
-      cost[start] = 0;
-      heap.push(start, 0);
-      const ford = WATER_LEVEL;
-      const channel = WATER_LEVEL - DEEP;
-      let pops = 0;
-      while (heap.size && pops++ < n * 2) {
-        if (pops % 32 === 0) yield;
-        const i = heap.pop();
-        if (i === goal) break;
-        const ix = i % nx;
-        const iz = Math.floor(i / nx);
-        const hi = height(i);
-        for (let dz = -1; dz <= 1; dz++)
-          for (let dx = -1; dx <= 1; dx++) {
-            if (!dx && !dz) continue;
-            const jx = ix + dx;
-            const jz = iz + dz;
-            if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) continue;
-            const j = jz * nx + jx;
-            if (!open2(j)) continue;
-            const hj = height(j);
-            const between = hi < channel || hj < channel ? 0 : w.heightAt((px(i) + px(j)) / 2, (pz(i) + pz(j)) / 2);
-            const inDeep = hi < channel || hj < channel || between < channel;
-            const inWater = hi < ford || hj < ford;
-            if (inDeep && (dz || Math.round(pz(i) / GRID) % CROSSING_ROWS !== 0)) continue;
-            const run = GRID * (dx && dz ? Math.SQRT2 : 1);
-            const slope = Math.abs(hj - hi) / run;
-            const ease = 1 + 0.4 * (fbm(wobble, px(j) / 220, pz(j) / 220, 2) + 1);
-            const bank = inWater || inDeep ? 0 : Math.max(0, Math.max(steepness(i), steepness(j)) - 0.18);
-            const c = cost[i] + run * ease * (1 + 45 * slope * slope + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
-            if (c >= cost[j]) continue;
-            cost[j] = c;
-            from[j] = i;
-            heap.push(j, c + Math.hypot(px(j) - b.x, pz(j) - b.z));
-          }
-      }
-      if (from[goal] === -1 && goal !== start) return null;
-      const out = [];
-      for (let i = goal; i !== -1 && i !== start; i = from[i]) out.push({ x: px(i), z: pz(i) });
-      out.reverse();
-      out.pop();
-      const clear2 = (p, e) => Math.hypot(p.x - e.x, p.z - e.z) > GRID * 1.25;
-      return [a, ...out.filter((p) => clear2(p, a) && clear2(p, b)), b];
-    };
-    const smooth2 = (pts) => {
-      const out = [pts[0]];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i];
-        const b = pts[i + 1];
-        out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
-        out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
-      }
-      out.push(pts[pts.length - 1]);
-      return out;
-    };
-    const build = function* (id, width, from, to) {
-      const lead = (p) => p.outX === void 0 ? [{ x: p.x, z: p.z }] : [
-        { x: p.x + p.outX * 3, z: p.z + p.outZ * 3 },
-        { x: p.x + p.outX * GATE_RUN, z: p.z + p.outZ * GATE_RUN }
-      ];
-      const head = lead(from);
-      const tail = lead(to).reverse();
-      const a = head[head.length - 1];
-      const b = tail[0];
-      const way = yield* __yieldStar(route(a, b, from.outX !== void 0, to.outX !== void 0));
-      if (!way) return null;
-      const curve = smooth2(smooth2([...head.slice(0, -1), ...way, ...tail.slice(1)]));
-      const pts = [];
-      const segment = (out, p, q) => {
-        const length = Math.hypot(q.x - p.x, q.z - p.z);
-        if (length < 1e-6) return;
-        const n = Math.ceil(length / 2.5);
-        for (let j = 0; j < n; j++)
-          out.push({ x: p.x + (q.x - p.x) * j / n, z: p.z + (q.z - p.z) * j / n });
-      };
-      for (let i = 0; i < curve.length - 1; i++) segment(pts, curve[i], curve[i + 1]);
-      pts.push(curve[curve.length - 1]);
-      const bridges = [];
-      const joined = [];
-      let next = 0;
-      const dryLink = (a2, b2) => {
-        const n = Math.max(1, Math.ceil(Math.hypot(b2.x - a2.x, b2.z - a2.z) / 0.5));
-        for (let k = 0; k <= n; k++)
-          if (w.heightAt(a2.x + (b2.x - a2.x) * k / n, a2.z + (b2.z - a2.z) * k / n) < WATER_LEVEL + 0.05)
-            return false;
-        return true;
-      };
-      for (let i = 0; i < pts.length; i++) {
-        if (i % 16 === 0) yield;
-        if (!deep(pts[i].x, pts[i].z)) continue;
-        let j = i;
-        while (j + 1 < pts.length && wet(pts[j + 1].x, pts[j + 1].z)) j++;
-        while (i > next && wet(pts[i - 1].x, pts[i - 1].z)) i--;
-        const run = pts.slice(i, j + 1);
-        const deepest = run.reduce((m, p) => w.heightAt(p.x, p.z) < w.heightAt(m.x, m.z) ? p : m);
-        const row = Math.round(deepest.z / (GRID * CROSSING_ROWS)) * GRID * CROSSING_ROWS;
-        const z = Math.abs(row - deepest.z) < GRID / 2 ? row : deepest.z;
-        const center = Math.round(deepest.x * 2) / 2;
-        let lo = center;
-        let hi = center;
-        while (wet(lo, z) && deepest.x - lo < MAX_BRIDGE) lo -= 0.5;
-        while (wet(hi, z) && hi - deepest.x < MAX_BRIDGE) hi += 0.5;
-        lo -= 2;
-        hi += 2;
-        if (hi - lo > MAX_BRIDGE) return null;
-        const y = Math.max(w.heightAt(lo, z), w.heightAt(hi, z), WATER_LEVEL + 0.6) + 0.15;
-        for (let k = 0; k < 30 && w.heightAt(lo, z) < y - 0.12; k++) lo -= 0.5;
-        for (let k = 0; k < 30 && w.heightAt(hi, z) < y - 0.12; k++) hi += 0.5;
-        if (hi - lo > MAX_BRIDGE + 6) return null;
-        const east = pts[j].x > pts[i].x;
-        const entry = { x: east ? lo : hi, z };
-        const exit = { x: east ? hi : lo, z };
-        const sign = east ? 1 : -1;
-        const approach = (end, from2, dir, side) => {
-          const bank = { x: end.x + side * 1.5, z };
-          if (!dryLink(end, bank)) return null;
-          for (let k = from2; k >= next && k < pts.length && Math.abs(k - from2) < APPROACH_POINTS; k += dir) {
-            const p = pts[k];
-            if ((p.x - bank.x) * side >= 0 && dryLink(p, bank)) return { k, points: [bank] };
-            if (Math.abs(p.z - z) > width + 1.5) {
-              const corner = { x: bank.x, z: z + Math.sign(p.z - z) * (width + 1.5) };
-              if (dryLink(bank, corner) && dryLink(corner, p)) return { k, points: [bank, corner] };
-            }
-            if (dir === 1 && deep(p.x, p.z)) break;
-          }
-          return null;
-        };
-        const before = approach(entry, i - 1, -1, -sign);
-        const after = approach(exit, j + 1, 1, sign);
-        if (!before || !after) return null;
-        if ([lo, hi].some((x) => Math.abs(w.heightAt(x, z) - y) > TUNING.player.stepHeight - 0.1)) return null;
-        joined.push(...pts.slice(next, before.k));
-        const crossing = [
-          pts[before.k],
-          ...before.points.reverse(),
-          entry,
-          exit,
-          ...after.points,
-          pts[after.k]
-        ];
-        for (let k = 0; k + 1 < crossing.length; k++) segment(joined, crossing[k], crossing[k + 1]);
-        bridges.push({ x0: lo, x1: hi, z, y, half: width / 2 + 0.4 });
-        next = after.k;
-        i = next - 1;
-      }
-      joined.push(...pts.slice(next));
-      const dense = joined.flatMap((p) => [p.x, p.z]);
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (let i = 0; i < dense.length; i += 2) {
-        minX = Math.min(minX, dense[i]);
-        maxX = Math.max(maxX, dense[i]);
-        minZ = Math.min(minZ, dense[i + 1]);
-        maxZ = Math.max(maxZ, dense[i + 1]);
-      }
-      return { id, width, pts: dense, bridges, minX, maxX, minZ, maxZ };
-    };
-    const trail = (id, make) => trails.prepare(id, make);
-    const road = (gx, gz, dx, dz) => trail(`t${gx}_${gz}${dx ? "e" : "s"}`, function* () {
-      const a = w.entranceInCell(gx, gz);
-      const b = w.entranceInCell(gx + dx, gz + dz);
-      if (!a || !b) return null;
-      return yield* __yieldStar(build(
-        `t${gx}_${gz}${dx ? "e" : "s"}`,
-        ROAD,
-        gateToward(a, b.x, b.z),
-        gateToward(b, a.x, a.z)
-      ));
-    });
-    const ruinTrack = (rx, rz) => trail(`r${rx}_${rz}`, function* () {
-      const r = ruinInCell(w, rx, rz);
-      if (!r) return null;
-      const towns = w.entrancesNear(r.x, r.z, 1);
-      if (!towns.length) return null;
-      const town = towns.reduce(
-        (m, e) => Math.hypot(e.x - r.x, e.z - r.z) < Math.hypot(m.x - r.x, m.z - r.z) ? e : m
-      );
-      const g = gateToward(town, r.x, r.z);
-      const d = Math.hypot(g.x - r.x, g.z - r.z) || 1;
-      return yield* __yieldStar(build(`r${rx}_${rz}`, TRACK, g, {
-        x: r.x + (g.x - r.x) / d * 9,
-        z: r.z + (g.z - r.z) / d * 9
-      }));
-    });
-    const firstPath = () => trail("spawn", function* () {
-      const [cx, cz] = S3.firstCityChunk;
-      const town = w.entrancesNear((cx + 0.5) * SIZE, (cz + 0.5) * SIZE, 0)[0];
-      if (!town) return null;
-      const road2 = yield* __yieldStar(build("spawn", ROAD, { x: SPAWN_CENTER + 6, z: SPAWN_CENTER }, gateToward(town, SPAWN_CENTER, SPAWN_CENTER)));
-      if (!road2) return null;
-      const join2 = SPAWN_CENTER + SPAWN_STONE_RADIUS - 0.8;
-      return __spreadProps(__spreadValues({}, road2), { pts: [join2, SPAWN_CENTER, ...road2.pts], minX: Math.min(join2, road2.minX) });
-    });
-    function* prepare(x0, z0, x1, z1) {
-      const out = [];
-      const add = (t) => {
-        if (t && t.maxX >= x0 && t.minX <= x1 && t.maxZ >= z0 && t.minZ <= z1) out.push(t);
-      };
-      if (w.terrainVersion >= 5) {
-        const seen = /* @__PURE__ */ new Set();
-        for (let gx = cityCell(x0) - 3; gx <= cityCell(x1) + 3; gx++)
-          for (let gz = cityCell(z0) - 3; gz <= cityCell(z1) + 3; gz++) {
-            const town = w.entranceInCell(gx, gz);
-            if (town)
-              for (const { id, a, b } of linksOf(town)) {
-                if (seen.has(id)) continue;
-                seen.add(id);
-                const pad = Math.max(a.size, b.size) / 2 + CORRIDOR + GRID + GATE_RUN + TOWN_ROOM;
-                if (Math.max(a.x, b.x) + pad < x0 || Math.min(a.x, b.x) - pad > x1 || Math.max(a.z, b.z) + pad < z0 || Math.min(a.z, b.z) - pad > z1)
-                  continue;
-                add(yield* __yieldStar(trail(id, () => build(id, ROAD, gateToward(a, b.x, b.z), gateToward(b, a.x, a.z)))));
-                yield;
-              }
-            yield;
-          }
-      } else
-        for (let gx = cityCell(x0) - 1; gx <= cityCell(x1) + 1; gx++)
-          for (let gz = cityCell(z0) - 1; gz <= cityCell(z1) + 1; gz++) {
-            add(yield* __yieldStar(road(gx, gz, 1, 0)));
-            yield;
-            add(yield* __yieldStar(road(gx, gz, 0, 1)));
-            yield;
-          }
-      for (let rx = Math.floor((x0 - CITY_SPAN) / RUIN_SPAN); rx <= Math.floor((x1 + CITY_SPAN) / RUIN_SPAN); rx++)
-        for (let rz = Math.floor((z0 - CITY_SPAN) / RUIN_SPAN); rz <= Math.floor((z1 + CITY_SPAN) / RUIN_SPAN); rz++) {
-          add(yield* __yieldStar(ruinTrack(rx, rz)));
-          yield;
-        }
-      if (x0 < CITY_SPAN && z0 < CITY_SPAN && x1 > -CITY_SPAN && z1 > -CITY_SPAN) add(yield* __yieldStar(firstPath()));
-      return out;
-    }
-    const trailsNear = (x0, z0, x1, z1) => {
-      const steps = prepare(x0, z0, x1, z1);
-      let next = steps.next();
-      while (!next.done) next = steps.next();
-      return next.value;
-    };
-    const bucket = (bx, bz) => {
-      const key = (bx + 32768) * 65536 + (bz + 32768);
-      let segs = buckets.get(key);
-      if (segs) return segs;
-      if (buckets.size > 4096) {
-        buckets.clear();
-        bridgesBy.clear();
-        bedsBy.clear();
-      }
-      segs = [];
-      const bridges = [];
-      const beds = [];
-      const x0 = bx * BUCKET;
-      const z0 = bz * BUCKET;
-      const pad = Math.max(ROAD + BENCH + SHOULDER, 24);
-      for (const t of trailsNear(x0 - pad, z0 - pad, x0 + BUCKET + pad, z0 + BUCKET + pad)) {
-        const p = t.pts;
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          const ax = p[i];
-          const az = p[i + 1];
-          const qx = p[i + 2];
-          const qz = p[i + 3];
-          if (Math.max(ax, qx) < x0 - pad || Math.min(ax, qx) > x0 + BUCKET + pad) continue;
-          if (Math.max(az, qz) < z0 - pad || Math.min(az, qz) > z0 + BUCKET + pad) continue;
-          segs.push(ax, az, qx, qz, t.width / 2);
-          const ha = w.heightAt(ax, az), hb = w.heightAt(qx, qz);
-          if (Math.min(ha, hb) > WATER_LEVEL + 0.5 && !t.bridges.some(
-            (b) => Math.max(ax, qx) >= b.x0 - 8 && Math.min(ax, qx) <= b.x1 + 8 && Math.min(Math.abs(az - b.z), Math.abs(qz - b.z)) < b.half + 8
-          )) {
-            const fade = (x, z) => smoothstep(
-              0,
-              18,
-              Math.min(
-                Math.hypot(x - p[0], z - p[1]),
-                Math.hypot(x - p[p.length - 2], z - p[p.length - 1])
-              )
-            );
-            beds.push(ax, az, qx, qz, t.width / 2 + BENCH, ha, hb, fade(ax, az), fade(qx, qz));
-          }
-        }
-        bridges.push(...t.bridges);
-      }
-      buckets.set(key, segs);
-      bridgesBy.set(key, bridges);
-      bedsBy.set(key, beds);
-      return segs;
-    };
-    return {
-      prepare,
-      *prepareGround(x0, z0, x1, z1) {
-        for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)
-          for (let bz = Math.floor(z0 / BUCKET); bz <= Math.floor(z1 / BUCKET); bz++) {
-            if (buckets.has((bx + 32768) * 65536 + bz + 32768)) continue;
-            const x = bx * BUCKET, z = bz * BUCKET;
-            yield* __yieldStar(prepare(x - 24, z - 24, x + BUCKET + 24, z + BUCKET + 24));
-            bucket(bx, bz);
-            yield;
-          }
-      },
-      trailsNear,
-      groundAt(x, z, natural) {
-        var _a2;
-        const bx = Math.floor(x / BUCKET), bz = Math.floor(z / BUCKET);
-        bucket(bx, bz);
-        const beds = bedsBy.get((bx + 32768) * 65536 + bz + 32768);
-        let landing = 1;
-        for (const b of (_a2 = bridgesBy.get((bx + 32768) * 65536 + bz + 32768)) != null ? _a2 : []) {
-          const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(Math.abs(z - b.z) - b.half, 0));
-          landing = Math.min(landing, smoothstep(6, 18, d));
-        }
-        if (!landing) return natural;
-        let total = 0, sum = 0, strength = 0;
-        for (let i = 0; i < beds.length; i += 9) {
-          const ax = beds[i], az = beds[i + 1], dx = beds[i + 2] - ax, dz = beds[i + 3] - az;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-          const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-          const half = beds[i + 4];
-          const fade = beds[i + 7] * (1 - t) + beds[i + 8] * t;
-          const influence = (1 - smoothstep(half, half + SHOULDER, d)) * fade;
-          if (influence <= 0) continue;
-          const h = beds[i + 5] * (1 - t) + beds[i + 6] * t;
-          const weight = influence / (0.05 + d * d);
-          sum += Math.max(-MAX_EARTHWORK, Math.min(MAX_EARTHWORK, h - natural)) * weight;
-          total += weight;
-          strength = Math.max(strength, influence);
-        }
-        return total ? natural + sum / total * strength * landing : natural;
-      },
-      edgeDistance(x, z) {
-        const s = bucket(Math.floor(x / BUCKET), Math.floor(z / BUCKET));
-        let best = spawnStoneDistance(x, z);
-        for (let i = 0; i < s.length; i += 5) {
-          const ax = s[i];
-          const az = s[i + 1];
-          const dx = s[i + 2] - ax;
-          const dz = s[i + 3] - az;
-          const l2 = dx * dx + dz * dz || 1;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-          const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - s[i + 4];
-          if (d < best) best = d;
-        }
-        return best;
-      },
-      bridgeAt(x, z) {
-        var _a2;
-        const bx = Math.floor(x / BUCKET);
-        const bz = Math.floor(z / BUCKET);
-        bucket(bx, bz);
-        const key = (bx + 32768) * 65536 + (bz + 32768);
-        for (const b of (_a2 = bridgesBy.get(key)) != null ? _a2 : [])
-          if (x >= b.x0 && x <= b.x1 && Math.abs(z - b.z) <= b.half) return b;
-        return null;
-      }
-    };
-  }
-
-  // src/world/wilderness/traveller-options.ts
-  var MEMORY_LIMIT = 12;
-  function validPlace(p) {
-    return typeof p === "string" && /^(?:c-?\d{1,9}_-?\d{1,9}|bridge:\d{1,5}|spawn|ruin|roadside)$/.test(p);
-  }
-  function validSightings(value) {
-    return Array.isArray(value) && value.length <= MEMORY_LIMIT && value.every(
-      (s) => s && validPlace(s.place) && Number.isFinite(s.at) && s.at >= 0 && (s.place.startsWith("c") ? ["peaceful", "infected", "restored"].includes(s.kind) : s.place.startsWith("bridge:") ? s.kind === "bridge" : s.place === s.kind && s.kind !== "roadside")
-    );
-  }
-
-  // src/world/wilderness/travellers.ts
-  function journeysOn(seed, trail) {
-    const first = journeyOn(seed, trail);
-    if (!first) return [];
-    const key = hashInts(seed, hashString(trail.id), 2);
-    const period = 2 * (first.lengths.at(-1) / first.speed + first.rest);
-    const second = __spreadProps(__spreadValues({}, first), {
-      trail: __spreadProps(__spreadValues({}, trail), { id: trail.id + ":second" }),
-      offset: first.offset + period * (0.25 + unit(key) * 0.5)
-    });
-    return [first, second];
-  }
-  function journeyOn(seed, trail) {
-    var _a2;
-    const key = hashInts(seed, hashString(trail.id));
-    if (trail.id.startsWith("r") && unit(key) >= 0.42) return null;
-    const p = trail.pts;
-    const lengths = new Float64Array(p.length / 2);
-    for (let i = 1; i < lengths.length; i++) {
-      const k = 2 * i;
-      lengths[i] = lengths[i - 1] + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
-    }
-    const distance = (_a2 = lengths.at(-1)) != null ? _a2 : 0;
-    if (distance < 1) return null;
-    const speed = 1.45 + unit(hashInts(key, 1)) * 0.4;
-    const rest = 12 + unit(hashInts(key, 2)) * 12;
-    const phase = unit(hashInts(key, 3));
-    const offset = trail.id === "spawn" ? Math.min(distance / 2, 24 + phase * 22) / speed : phase * 2 * (distance / speed + rest);
-    return { trail, lengths, speed, rest, offset };
-  }
-  var homeLegs = /* @__PURE__ */ new WeakMap();
-  function activeTravelLeg(state, j) {
-    var _a2;
-    const planned = state.travellerLegs.get(j.trail.id);
-    const returned = (_a2 = state.infectedPeople.get("traveller:" + hashString(j.trail.id))) == null ? void 0 : _a2.returnedAt;
-    if (returned === void 0 || planned && planned.at > returned) return planned;
-    let home = homeLegs.get(j);
-    if ((home == null ? void 0 : home.at) !== returned) {
-      home = { at: returned, from: 0, origin: 0, to: j.lengths.at(-1), memory: planned == null ? void 0 : planned.memory };
-      homeLegs.set(j, home);
-    }
-    return home;
-  }
-  function validTravelLeg(value) {
-    if (!value || typeof value !== "object") return false;
-    const p = value;
-    return [p.at, p.from, p.to, p.origin].every((n) => Number.isFinite(n) && n >= 0) && p.from !== p.to && (p.memory === void 0 || validSightings(p.memory));
-  }
-  function journeyTiming(j, clock, plan) {
-    var _a2, _b, _c, _d;
-    const length = j.lengths.at(-1);
-    const active = plan && clock >= plan.at && Math.max(plan.from, plan.to) <= length ? plan : void 0;
-    const first = (_a2 = active == null ? void 0 : active.from) != null ? _a2 : 0, last = (_b = active == null ? void 0 : active.to) != null ? _b : length;
-    const span = Math.abs(last - first);
-    return {
-      first,
-      last,
-      span,
-      begin: (_c = active == null ? void 0 : active.at) != null ? _c : -j.offset,
-      leg: span / j.speed + j.rest,
-      origin: (_d = active == null ? void 0 : active.origin) != null ? _d : first
-    };
-  }
-  function travellerPose(j, clock, plan) {
-    const length = j.lengths.at(-1);
-    const { first, last, span, begin, leg, origin } = journeyTiming(j, clock, plan);
-    const time = (clock - begin) % (2 * leg);
-    const back = time >= leg;
-    const elapsed = back ? time - leg : time;
-    const from = back ? last : first, to = back ? first : last;
-    const direction = Math.sign(to - from);
-    const travelled = Math.min(span, elapsed * j.speed);
-    const distance = travelled === span ? to : from + direction * travelled;
-    let lo = 0, hi = j.lengths.length - 1;
-    while (hi - lo > 1) {
-      const mid = lo + hi >>> 1;
-      if (j.lengths[mid] < distance || j.lengths[mid] === 0) lo = mid;
-      else hi = mid;
-    }
-    const k = lo * 2, p = j.trail.pts;
-    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1];
-    const f = (distance - j.lengths[lo]) / (j.lengths[hi] - j.lengths[lo]);
-    return {
-      x: p[k] + dx * f,
-      z: p[k + 1] + dz * f,
-      from,
-      to,
-      distance,
-      origin: from === 0 || from === length ? from : origin,
-      angle: Math.atan2(direction * dx, direction * dz),
-      motion: travelled < span ? "walk" : "idle"
-    };
-  }
-
-  // src/content/brush-tiers.ts
-  var BRUSH_TIERS = [
-    { name: "\u57FA\u7840\u7B14\u5237", range: 6, secondsPerSurface: 1, cost: null },
-    { name: "\u957F\u67C4\u7B14\u5237", range: 10, secondsPerSurface: 0.7, cost: { generic: 40, ink: 30 } },
-    { name: "\u5BBD\u5934\u7B14\u5237", range: 12, secondsPerSurface: 0.45, cost: { generic: 120, ink: 80 } }
+  // src/content/wild-models.ts
+  var WILD_MODELS = [
+    { key: "skeleton/Skeleton_Mage", name: "\u9AB7\u9AC5\u6CD5\u5E08", halfWidth: 0.55, height: 1.6 },
+    { key: "skeleton/Skeleton_Minion", name: "\u9AB7\u9AC5\u55BD\u5570", halfWidth: 0.49, height: 1.6 },
+    { key: "skeleton/Skeleton_Rogue", name: "\u9AB7\u9AC5\u6E38\u8361\u8005", halfWidth: 0.46, height: 1.6 },
+    { key: "skeleton/Skeleton_Warrior", name: "\u9AB7\u9AC5\u6218\u58EB", halfWidth: 0.47, height: 1.6 },
+    { key: "cute/Alien", name: "\u6797\u5730\u661F\u5BA2", halfWidth: 0.57, height: 1.08 },
+    { key: "cute/Alien_Tall", name: "\u6797\u5730\u957F\u8EAB\u661F\u5BA2", halfWidth: 0.52, height: 1.08 },
+    { key: "cute/Bat", name: "\u6797\u5730\u8759\u8760", halfWidth: 0.72, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Bee", name: "\u6797\u5730\u8702", halfWidth: 0.58, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Cactus", name: "\u6797\u5730\u638C\u7403", halfWidth: 0.57, height: 1.08 },
+    { key: "cute/Chicken", name: "\u6797\u5730\u96CF\u9E21", halfWidth: 0.75, height: 1.08 },
+    { key: "cute/Crab", name: "\u6797\u5730\u8783\u87F9", halfWidth: 0.88, height: 1.08 },
+    { key: "cute/Cthulhu", name: "\u6797\u5730\u89E6\u987B\u517D", halfWidth: 0.81, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Cyclops", name: "\u6797\u5730\u72EC\u773C\u602A", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/Deer", name: "\u6797\u5730\u6797\u9E7F", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/Demon", name: "\u6797\u5730\u89D2\u9B54", halfWidth: 0.65, height: 1.08 },
+    { key: "cute/Ghost", name: "\u6797\u5730\u5E7D\u7075", halfWidth: 0.56, height: 1.08 },
+    { key: "cute/GreenDemon", name: "\u6797\u5730\u7EFF\u89D2\u9B54", halfWidth: 0.55, height: 1.08 },
+    { key: "cute/Mushroom", name: "\u6797\u5730\u8611\u83C7", halfWidth: 0.5, height: 1.08 },
+    { key: "cute/Panda", name: "\u6797\u5730\u718A\u732B", halfWidth: 0.6, height: 1.08 },
+    { key: "cute/Penguin", name: "\u6797\u5730\u4F01\u9E45", halfWidth: 0.75, height: 1.08 },
+    { key: "cute/Pig", name: "\u6797\u5730\u91CE\u732A", halfWidth: 0.62, height: 1.08 },
+    { key: "cute/Skull", name: "\u6797\u5730\u9AB7\u9AC5\u5934", halfWidth: 0.51, height: 1.08 },
+    { key: "cute/Tree", name: "\u6797\u5730\u6811\u7CBE", halfWidth: 0.53, height: 1.08 },
+    { key: "cute/YellowDragon", name: "\u6797\u5730\u9EC4\u9F99", halfWidth: 0.77, height: 1.08, hitBottom: 0.292 },
+    { key: "cute/Yeti", name: "\u6797\u5730\u96EA\u602A", halfWidth: 0.54, height: 1.08 },
+    { key: "big/Alien", name: "\u5DE8\u578B\u661F\u5BA2", halfWidth: 0.89, height: 1.85 },
+    { key: "big/Birb", name: "\u5DE8\u578B\u5706\u96C0", halfWidth: 0.96, height: 1.85 },
+    { key: "big/BlueDemon", name: "\u5DE8\u578B\u84DD\u89D2\u9B54", halfWidth: 1.1, height: 1.85 },
+    { key: "big/Bunny", name: "\u5DE8\u578B\u91CE\u5154", halfWidth: 0.86, height: 1.85 },
+    { key: "big/Cactoro", name: "\u5DE8\u578B\u4ED9\u4EBA\u638C", halfWidth: 0.79, height: 1.85 },
+    { key: "big/Demon", name: "\u5DE8\u578B\u89D2\u9B54", halfWidth: 1.15, height: 1.85 },
+    { key: "big/Dino", name: "\u5DE8\u578B\u6050\u9F99", halfWidth: 0.99, height: 1.85 },
+    { key: "big/Fish", name: "\u5DE8\u578B\u9C7C\u517D", halfWidth: 0.84, height: 1.85 },
+    { key: "big/Frog", name: "\u5DE8\u578B\u86D9\u517D", halfWidth: 1.19, height: 1.85 },
+    { key: "big/Monkroose", name: "\u5DE8\u578B\u957F\u8033\u602A", halfWidth: 1.07, height: 1.85 },
+    { key: "big/MushroomKing", name: "\u5DE8\u578B\u8611\u83C7\u738B", halfWidth: 0.91, height: 1.85 },
+    { key: "big/Ninja", name: "\u5DE8\u578B\u5FCD\u8005", halfWidth: 1, height: 1.85 },
+    { key: "big/Orc", name: "\u5DE8\u578B\u517D\u4EBA", halfWidth: 0.99, height: 1.85 },
+    { key: "big/Orc_Skull", name: "\u5DE8\u578B\u9AA8\u9762\u517D\u4EBA", halfWidth: 0.95, height: 1.85 },
+    { key: "big/Tribal", name: "\u5DE8\u578B\u9762\u5177\u602A", halfWidth: 0.81, height: 1.85 },
+    { key: "big/Yeti", name: "\u5DE8\u578B\u96EA\u602A", halfWidth: 1.13, height: 1.85 },
+    { key: "blob/Alien", name: "\u56E2\u5B50\u661F\u5BA2", halfWidth: 0.51, height: 0.85 },
+    { key: "blob/Birb", name: "\u56E2\u5B50\u5706\u96C0", halfWidth: 0.45, height: 0.85 },
+    { key: "blob/Cactoro", name: "\u56E2\u5B50\u4ED9\u4EBA\u638C", halfWidth: 0.48, height: 0.85 },
+    { key: "blob/Cat", name: "\u56E2\u5B50\u5C71\u732B", halfWidth: 0.46, height: 0.85 },
+    { key: "blob/Chicken", name: "\u56E2\u5B50\u96CF\u9E21", halfWidth: 0.42, height: 0.85 },
+    { key: "blob/Dog", name: "\u56E2\u5B50\u730E\u72AC", halfWidth: 0.5, height: 0.85 },
+    { key: "blob/Fish", name: "\u56E2\u5B50\u9C7C\u517D", halfWidth: 0.44, height: 0.85 },
+    { key: "blob/GreenBlob", name: "\u56E2\u5B50\u7EFF\u56E2", halfWidth: 0.51, height: 0.85 },
+    { key: "blob/GreenSpikyBlob", name: "\u56E2\u5B50\u523A\u56E2", halfWidth: 0.42, height: 0.85 },
+    { key: "blob/Mushnub", name: "\u56E2\u5B50\u83CC\u83C7", halfWidth: 0.35, height: 0.85 },
+    { key: "blob/Mushnub_Evolved", name: "\u56E2\u5B50\u83CC\u83C7\xB7\u8FDB\u5316", halfWidth: 0.34, height: 0.85 },
+    { key: "blob/Ninja", name: "\u56E2\u5B50\u5FCD\u8005", halfWidth: 0.38, height: 0.85 },
+    { key: "blob/Orc", name: "\u56E2\u5B50\u517D\u4EBA", halfWidth: 0.48, height: 0.85 },
+    { key: "blob/Pigeon", name: "\u56E2\u5B50\u5CA9\u9E3D", halfWidth: 0.55, height: 0.85 },
+    { key: "blob/PinkBlob", name: "\u56E2\u5B50\u7C89\u56E2", halfWidth: 0.39, height: 0.85 },
+    { key: "blob/Wizard", name: "\u56E2\u5B50\u5DEB\u5E08", halfWidth: 0.38, height: 0.85 },
+    { key: "blob/Yeti", name: "\u56E2\u5B50\u96EA\u602A", halfWidth: 0.45, height: 0.85 },
+    { key: "flying/Alpaking", name: "\u98DE\u7A7A\u9A7C\u738B", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Alpaking_Evolved", name: "\u98DE\u7A7A\u9A7C\u738B\xB7\u8FDB\u5316", halfWidth: 0.67, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Armabee", name: "\u98DE\u7A7A\u7532\u8702", halfWidth: 1.12, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Armabee_Evolved", name: "\u98DE\u7A7A\u7532\u8702\xB7\u8FDB\u5316", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Demon", name: "\u98DE\u7A7A\u89D2\u9B54", halfWidth: 0.99, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Dragon", name: "\u98DE\u7A7A\u7FFC\u9F99", halfWidth: 1.43, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Dragon_Evolved", name: "\u98DE\u7A7A\u7FFC\u9F99\xB7\u8FDB\u5316", halfWidth: 0.76, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Ghost", name: "\u98DE\u7A7A\u5E7D\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Ghost_Skull", name: "\u98DE\u7A7A\u9AA8\u7075", halfWidth: 0.48, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Glub", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D", halfWidth: 0.9, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Glub_Evolved", name: "\u98DE\u7A7A\u6D6E\u6CE1\u517D\xB7\u8FDB\u5316", halfWidth: 0.57, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Goleling", name: "\u98DE\u7A7A\u77F3\u7075", halfWidth: 1.4, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Goleling_Evolved", name: "\u98DE\u7A7A\u77F3\u7075\xB7\u8FDB\u5316", halfWidth: 0.84, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Hywirl", name: "\u98DE\u7A7A\u65CB\u98CE\u517D", halfWidth: 0.53, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Pigeon", name: "\u98DE\u7A7A\u5CA9\u9E3D", halfWidth: 1.49, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Squidle", name: "\u98DE\u7A7A\u5C0F\u9C7F", halfWidth: 0.91, height: 1.35, hitBottom: 0.365 },
+    { key: "flying/Tribal", name: "\u98DE\u7A7A\u9762\u5177\u602A", halfWidth: 0.38, height: 1.35, hitBottom: 0.365 },
+    { key: "outbreak/Zombie_Basic", name: "\u6E38\u8361\u50F5\u5C38", halfWidth: 0.79, height: 1.45 },
+    { key: "outbreak/Zombie_Arm", name: "\u5DE8\u81C2\u50F5\u5C38", halfWidth: 1.12, height: 1.55 },
+    { key: "outbreak/Zombie_Chubby", name: "\u80D6\u50F5\u5C38", halfWidth: 0.96, height: 1.72 },
+    { key: "outbreak/Zombie_Ribcage", name: "\u67AF\u9AA8\u50F5\u5C38", halfWidth: 0.32, height: 1.18 },
+    { key: "dinosaurs/Apatosaurus", name: "\u8FF7\u60D1\u9F99", halfWidth: 0.43, halfLength: 3.48, height: 1.65 },
+    { key: "dinosaurs/Parasaurolophus", name: "\u526F\u6809\u9F99", halfWidth: 0.27, halfLength: 1.35, height: 1.45 },
+    { key: "dinosaurs/Stegosaurus", name: "\u5251\u9F99", halfWidth: 0.4, halfLength: 1.65, height: 1.6 },
+    { key: "dinosaurs/Trex", name: "\u9738\u738B\u9F99", halfWidth: 0.52, halfLength: 1.8, height: 1.95 },
+    { key: "dinosaurs/Triceratops", name: "\u4E09\u89D2\u9F99", halfWidth: 0.49, halfLength: 1.7, height: 1.5 },
+    { key: "dinosaurs/Velociraptor", name: "\u8FC5\u731B\u9F99", halfWidth: 0.25, halfLength: 0.93, height: 1 },
+    { key: "cube/Demon", name: "\u65B9\u5757\u89D2\u9B54", halfWidth: 0.82, height: 1.6 },
+    { key: "cube/Giant", name: "\u65B9\u5757\u5DE8\u4EBA", halfWidth: 0.8, height: 2.1 },
+    { key: "cube/Goblin", name: "\u65B9\u5757\u5730\u7CBE", halfWidth: 0.44, height: 1.2 },
+    { key: "cube/Skeleton", name: "\u65B9\u5757\u9AB7\u9AC5", halfWidth: 0.47, height: 1.5 },
+    { key: "cube/Skeleton_Armor", name: "\u65B9\u5757\u91CD\u7532\u9AB7\u9AC5", halfWidth: 0.53, height: 1.72 },
+    { key: "cube/Wizard", name: "\u65B9\u5757\u5DEB\u5E08", halfWidth: 0.44, height: 1.8 },
+    { key: "cube/Yeti", name: "\u65B9\u5757\u96EA\u602A", halfWidth: 0.91, height: 1.85 },
+    { key: "cube/Zombie", name: "\u65B9\u5757\u50F5\u5C38", halfWidth: 0.45, height: 1.5 },
+    { key: "cyber/Enemy_2Legs", name: "\u53CC\u8DB3\u5DE1\u903B\u673A", halfWidth: 0.82, height: 0.9 },
+    { key: "cyber/Enemy_Flying", name: "\u60AC\u6D6E\u5DE1\u903B\u673A", halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
+    { key: "cyber/Enemy_Large", name: "\u91CD\u88C5\u5DE1\u903B\u673A", halfWidth: 1.32, height: 1.7 }
   ];
 
-  // src/content/weapons.ts
-  var WEAPONS = [
+  // src/content/enemies.ts
+  var ENEMIES = [
     {
-      key: "rifle",
-      name: "\u6B65\u67AA",
-      kind: "gun",
-      damage: 20,
-      interval: 0.11,
-      magazine: 24,
-      reload: 1.3,
-      range: 120,
-      spread: 0.012,
-      area: 0,
-      skill: { name: "\u6218\u672F\u95EA\u907F", cooldown: 7, help: "\u5411\u79FB\u52A8\u65B9\u5411\u95EA\u907F\uFF0C\u5F97\u5230 4 \u79D2\u62A4\u76FE" },
-      unlock: { kind: "start" },
-      pvp: { damage: 9, head: 1.5 },
-      look: [color("charcoal"), color("brown")],
-      shot: {
-        muzzle: [0, 3e-3, -0.63],
-        flash: 1,
-        recoil: 1,
-        tracer: { speed: 320, length: 3.5, width: 0.02, color: color("yellow") }
-      }
+      key: "blot",
+      name: "\u58A8\u56E2",
+      hp: 60,
+      speed: 4.4,
+      halfWidth: 0.45,
+      height: 1.2,
+      aggro: 22,
+      ink: 5,
+      attack: { kind: "melee", range: 1.8, damage: 12, cooldown: 0.9 },
+      body: color("ink"),
+      eyes: color("red")
     },
     {
-      key: "katana",
-      name: "\u6B66\u58EB\u5200",
-      kind: "melee",
-      damage: 38,
-      interval: 0.42,
-      magazine: 0,
-      reload: 0,
-      range: 2.8,
-      spread: 0,
-      area: 0.9,
-      skill: { name: "\u7A81\u8FDB\u65A9", cooldown: 6, help: "\u5411\u524D\u51B2 9 \u7C73\uFF0C\u65A9\u8FC7\u8DEF\u4E0A\u7684\u58A8\u602A" },
-      unlock: { kind: "milestone", id: "first-block", text: "\u7B2C\u4E00\u6B21\u8BA9\u8857\u533A\u6709\u8272" },
-      pvp: { damage: 28, head: 1 },
-      look: [color("cream"), color("red")]
+      key: "spitter",
+      name: "\u58A8\u5410",
+      hp: 45,
+      speed: 3.2,
+      halfWidth: 0.4,
+      height: 1.7,
+      aggro: 28,
+      ink: 6,
+      attack: { kind: "spit", keepAway: [9, 16], range: 26, damage: 10, cooldown: 2.2, speed: 18 },
+      body: color("ink"),
+      eyes: color("yellow")
     },
     {
-      key: "sniper",
-      name: "\u72D9\u51FB\u67AA",
-      kind: "gun",
-      damage: 90,
-      interval: 1.1,
-      magazine: 5,
-      reload: 2,
-      range: 220,
-      spread: 1e-3,
-      area: 0,
-      skill: { name: "\u4E13\u6CE8\u5C04\u51FB", cooldown: 10, help: "4 \u79D2\u5185\u4F24\u5BB3 \xD71.5\uFF0C\u89C6\u91CE\u62C9\u8FD1" },
-      unlock: { kind: "level", level: 3, text: "\u5347\u5230 3 \u7EA7" },
-      pvp: { damage: 55, head: 2 },
-      look: [color("teal"), color("charcoal")],
-      shot: {
-        muzzle: [0, 4e-3, -0.96],
-        flash: 1.7,
-        recoil: 2.6,
-        tracer: { speed: 520, length: 9, width: 0.03, color: color("cream") }
-      }
+      // a blot that has swallowed a street's worth of colour: slow, heavy, only the sniper and
+      // the launcher break its slam. Never in strongholds (saves fingerprint their types): it
+      // roams the greyest wilderness and leads some ink tides
+      key: "giant",
+      name: "\u58A8\u5DE8",
+      hp: 240,
+      speed: 3.1,
+      halfWidth: 0.85,
+      height: 2.5,
+      aggro: 24,
+      ink: 20,
+      attack: { kind: "melee", range: 3, damage: 26, cooldown: 1.7 },
+      poise: 50,
+      elite: true,
+      body: color("ink"),
+      eyes: color("orange")
     },
     {
-      key: "launcher",
-      name: "\u69B4\u5F39\u70AE",
-      kind: "launcher",
-      damage: 55,
-      interval: 1,
-      magazine: 4,
-      reload: 2.2,
-      range: 60,
-      spread: 0,
-      area: 4.5,
-      skill: { name: "\u84C4\u529B\u70AE\u51FB", cooldown: 10, help: "\u4E00\u53D1\u5927\u70AE\u5F39\uFF0C\u8303\u56F4\u548C\u4F24\u5BB3\u7FFB\u500D" },
-      unlock: { kind: "milestone", id: "first-tide", text: "\u7B2C\u4E00\u6B21\u5B88\u4F4F\u58A8\u6F6E" },
-      pvp: { damage: 40, head: 1 },
-      look: [color("orange"), color("charcoal")],
-      shot: { muzzle: [0, -0.01, -0.62], flash: 2.2, recoil: 2.2 }
+      // a low, quick slick of ink that circles in, crouches, and springs straight through where
+      // the player stood: step aside as it crouches. Wild and tide only, like the 墨巨
+      key: "weasel",
+      name: "\u58A8\u9F2C",
+      hp: 35,
+      speed: 5.6,
+      halfWidth: 0.35,
+      height: 0.8,
+      aggro: 26,
+      ink: 4,
+      attack: { kind: "lunge", range: 7, damage: 14, cooldown: 2.6, dash: 15 },
+      body: color("ink"),
+      eyes: color("green")
     },
     {
-      key: "staff",
-      name: "\u58A8\u80FD\u6CD5\u6756",
-      kind: "gun",
-      damage: 36,
-      interval: 0.45,
-      magazine: 0,
-      reload: 0,
-      range: 80,
-      spread: 4e-3,
-      area: 0,
-      skill: { name: "\u58A8\u80FD\u6CD5\u9635", cooldown: 8, help: "\u5728\u51C6\u661F\u5904\u653E\u4E00\u4E2A 4 \u79D2\u7684\u6CD5\u9635\uFF0C\u6301\u7EED\u4F24\u5BB3" },
-      unlock: { kind: "restored", count: 1, text: "\u6062\u590D\u7B2C\u4E00\u5EA7\u57CE" },
-      pvp: { damage: 18, head: 1.5 },
-      look: [color("purple"), color("yellow")],
-      shot: {
-        muzzle: [0, -0.27, -0.33],
-        flash: 0.9,
-        recoil: 0.5,
-        tracer: { speed: 140, length: 1.6, width: 0.07, color: color("purple") }
-      }
-    }
+      key: "frog",
+      name: "\u58A8\u86D9",
+      hp: 40,
+      speed: 3.6,
+      halfWidth: 0.78,
+      height: 0.66,
+      aggro: 20,
+      ink: 5,
+      attack: { kind: "lunge", range: 6, damage: 12, cooldown: 2.8, dash: 12 },
+      body: color("ink"),
+      eyes: color("green")
+    },
+    {
+      key: "rat",
+      name: "\u58A8\u9F20",
+      hp: 30,
+      speed: 5.1,
+      halfWidth: 0.34,
+      height: 0.7,
+      aggro: 20,
+      ink: 4,
+      attack: { kind: "melee", range: 1.5, damage: 8, cooldown: 0.8 },
+      body: color("ink"),
+      eyes: color("pink")
+    },
+    {
+      key: "snake",
+      name: "\u58A8\u86C7",
+      hp: 40,
+      speed: 3.3,
+      halfWidth: 0.32,
+      height: 1.12,
+      aggro: 20,
+      ink: 5,
+      attack: { kind: "melee", range: 1.7, damage: 12, cooldown: 1.3 },
+      body: color("ink"),
+      eyes: color("green")
+    },
+    {
+      key: "snake-angry",
+      name: "\u6012\u58A8\u86C7",
+      hp: 55,
+      speed: 4,
+      halfWidth: 0.34,
+      height: 1.22,
+      aggro: 24,
+      ink: 6,
+      attack: { kind: "lunge", range: 5, damage: 14, cooldown: 2.6, dash: 12 },
+      body: color("ink"),
+      eyes: color("red")
+    },
+    {
+      key: "spider",
+      name: "\u58A8\u86DB",
+      hp: 38,
+      speed: 4.5,
+      halfWidth: 0.74,
+      height: 0.6,
+      aggro: 22,
+      ink: 5,
+      attack: { kind: "melee", range: 1.7, damage: 10, cooldown: 1 },
+      body: color("ink"),
+      eyes: color("purple")
+    },
+    {
+      key: "wasp",
+      name: "\u58A8\u8702",
+      hp: 32,
+      speed: 4.8,
+      halfWidth: 0.44,
+      height: 1.2,
+      aggro: 23,
+      ink: 5,
+      attack: { kind: "lunge", range: 5.5, damage: 11, cooldown: 2.3, dash: 13 },
+      body: color("ink"),
+      eyes: color("yellow")
+    },
+    {
+      key: "star-mote",
+      name: "\u58A8\u661F\u5E7C\u4F53",
+      hp: 28,
+      speed: 5.2,
+      halfWidth: 0.31,
+      height: 0.72,
+      hitBottom: 0.16,
+      aggro: 22,
+      ink: 4,
+      attack: { kind: "lunge", range: 4, damage: 8, cooldown: 2.1, dash: 12 },
+      body: color("ink"),
+      eyes: color("sky")
+    },
+    {
+      key: "star-orb",
+      name: "\u58A8\u661F\u6D6E\u7403",
+      hp: 44,
+      speed: 3.7,
+      halfWidth: 0.4,
+      height: 1.05,
+      hitBottom: 0.24,
+      aggro: 23,
+      ink: 5,
+      attack: { kind: "melee", range: 1.65, damage: 11, cooldown: 1.1 },
+      body: color("ink"),
+      eyes: color("teal")
+    },
+    {
+      key: "star-wing",
+      name: "\u58A8\u661F\u98DE\u7FFC",
+      hp: 36,
+      speed: 5.1,
+      halfWidth: 0.53,
+      height: 1.24,
+      hitBottom: 0.3,
+      aggro: 24,
+      ink: 5,
+      attack: { kind: "lunge", range: 5.5, damage: 12, cooldown: 2.5, dash: 13 },
+      body: color("ink"),
+      eyes: color("purple")
+    },
+    {
+      key: "star-brute",
+      name: "\u58A8\u661F\u91CD\u517D",
+      hp: 95,
+      speed: 3.2,
+      halfWidth: 0.59,
+      height: 1.8,
+      aggro: 22,
+      ink: 9,
+      attack: { kind: "melee", range: 2.1, damage: 16, cooldown: 1.5 },
+      body: color("ink"),
+      eyes: color("orange")
+    },
+    ...WILD_MODELS.map((model) => {
+      const bulky = model.key.startsWith("big/") || "halfLength" in model && model.height >= 1.5 || model.key === "outbreak/Zombie_Chubby" || model.key === "cube/Giant" || model.key === "cube/Yeti" || model.key === "cyber/Enemy_Large";
+      const ranged = model.key === "skeleton/Skeleton_Mage" || model.key === "blob/Wizard" || model.key === "cube/Wizard";
+      const lunges = "hitBottom" in model || model.key === "skeleton/Skeleton_Rogue" || model.key === "dinosaurs/Velociraptor";
+      const attack = ranged ? { kind: "spit", keepAway: [6, 12], range: 20, damage: 10, cooldown: 2.1, speed: 15 } : lunges ? { kind: "lunge", range: 5, damage: 11, cooldown: 2.5, dash: 11 } : {
+        kind: "melee",
+        range: 1.3 + ("halfLength" in model ? model.halfLength : model.halfWidth),
+        damage: bulky ? 17 : 10,
+        cooldown: bulky ? 1.5 : 1
+      };
+      return __spreadProps(__spreadValues({}, model), {
+        hp: bulky ? 85 : 40,
+        speed: bulky ? 3.1 : 4,
+        aggro: 22,
+        ink: bulky ? 8 : 5,
+        attack,
+        body: color("ink"),
+        eyes: color("teal")
+      });
+    })
   ];
+  function enemyIndex(key) {
+    const i = ENEMIES.findIndex((e) => e.key === key);
+    if (i < 0) throw new Error(`Unknown enemy: ${key}`);
+    return i;
+  }
 
   // src/world/paint/surfaces.ts
   var DRAINED = 0;
@@ -2896,113 +2677,6 @@ var Rules = (() => {
     }
     return total === 0 ? 0 : colored / total;
   }
-
-  // src/world/city/origin.ts
-  function startsPeaceful(seed, cityId) {
-    const match = /^c(-?\d+)_(-?\d+)$/.exec(cityId);
-    if (!match) return false;
-    const cx = Number(match[1]);
-    const cz = Number(match[2]);
-    const [firstX, firstZ] = TUNING.structures.firstCityChunk;
-    return cx === firstX && cz === firstZ || unit(hashAt(seed, "peaceful-village", cx, cz)) < TUNING.city.peacefulChance;
-  }
-
-  // src/content/progression.ts
-  var XP = {
-    surface: 1,
-    blockColored: 60,
-    tideHeld: 40,
-    cityRestored: 150,
-    ruinFound: 25,
-    monster: 4,
-    wellCleansed: 35
-  };
-  var LEVEL_XP = [0, 100, 300, 600, 1e3, 1500, 2100, 2800, 3600, 4500];
-  var MAX_LEVEL = LEVEL_XP.length;
-  var ATTRIBUTES = [
-    { key: "health", name: "\u751F\u547D", per: 8, help: "\u751F\u547D\u4E0A\u9650" },
-    { key: "weapon", name: "\u6B66\u5668\u5F3A\u5EA6", per: 5, help: "\u6B66\u5668\u4F24\u5BB3\uFF08%\uFF09" },
-    { key: "skill", name: "\u6280\u80FD\u5F3A\u5EA6", per: 5, help: "\u7B14\u5237\u901F\u5EA6\u3001\u63A8\u58A8\u6F6E\u3001\u6B66\u5668\u6280\u80FD\uFF08%\uFF09" },
-    { key: "armor", name: "\u9632\u62A4", per: 6, help: "\u51CF\u4F24\uFF1A\u9632\u62A4 /\uFF08\u751F\u547D + \u9632\u62A4\uFF09" }
-  ];
-  var MILESTONES = {
-    firstBlockColored: 1,
-    /** Per city, at this many blocks coloured (the 5th, 10th, ...). */
-    cityBlocks: [5, 10, 15, 20],
-    cityBlocksPoint: 1,
-    firstTideHeld: 1,
-    allColors: 2,
-    cityRestored: 3
-  };
-
-  // src/world/progression.ts
-  function createGrowth() {
-    return { xp: 0, points: 0, attrs: { health: 0, weapon: 0, skill: 0, armor: 0 }, milestones: [] };
-  }
-  function levelOf(xp) {
-    let level = 1;
-    while (level < MAX_LEVEL && xp >= LEVEL_XP[level]) level++;
-    return level;
-  }
-  function loseHumanGrowth(g) {
-    const { level, into, need } = levelProgress(g.xp);
-    const previous = LEVEL_XP[Math.max(0, level - 2)];
-    const width = LEVEL_XP[level - 1] - previous;
-    g.xp = previous + (need ? Math.floor(into / need * width) : 0);
-    const highest = ATTRIBUTES.reduce((best, a) => g.attrs[a.key] > g.attrs[best.key] ? a : best);
-    if (g.attrs[highest.key] > 0) g.attrs[highest.key]--;
-    else if (g.points > 0) g.points--;
-  }
-  function levelProgress(xp) {
-    const level = levelOf(xp);
-    if (level >= MAX_LEVEL) return { level, into: 0, need: 0 };
-    const base = LEVEL_XP[level - 1];
-    return { level, into: xp - base, need: LEVEL_XP[level] - base };
-  }
-  function milestone(g, id, points) {
-    if (g.milestones.includes(id)) return false;
-    g.milestones.push(id);
-    g.points += points;
-    return true;
-  }
-  function validGrowth(raw) {
-    var _a2;
-    const g = createGrowth();
-    if (!raw || typeof raw !== "object") return g;
-    const r = raw;
-    const n = (v) => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-    g.xp = n(r.xp);
-    g.points = n(r.points);
-    for (const a of ATTRIBUTES) g.attrs[a.key] = n((_a2 = r.attrs) == null ? void 0 : _a2[a.key]);
-    g.milestones = Array.isArray(r.milestones) ? r.milestones.filter((m) => typeof m === "string") : [];
-    return g;
-  }
-
-  // src/content/names.ts
-  var CITY_PREFIX = ["\u9752", "\u767D", "\u58A8", "\u7EB8", "\u6674", "\u96FE", "\u6A58", "\u677E", "\u9E6D", "\u4E91", "\u781A", "\u67F3"];
-  var CITY_SUFFIX = ["\u5DDD\u57CE", "\u6865\u9547", "\u6E2F", "\u77F3\u57CE", "\u5761\u9547", "\u6E7E", "\u539F\u57CE", "\u6EAA\u9547"];
-  var RESIDENT_NAMES = [
-    "\u8001\u9648",
-    "\u963F\u6885",
-    "\u5C0F\u6797",
-    "\u5468\u5976\u5976",
-    "\u5927\u5218",
-    "\u963F\u9752",
-    "\u5434\u8001\u5E08",
-    "\u5C0F\u6EE1",
-    "\u8001\u8BB8",
-    "\u79E6\u59D0",
-    "\u963F\u798F",
-    "\u5C0F\u96E8",
-    "\u4F55\u5E08\u5085",
-    "\u8C46\u8C46",
-    "\u65B9\u5A76",
-    "\u8001\u6768",
-    "\u963F\u67DA",
-    "\u77F3\u5934",
-    "\u5B8B\u5148\u751F",
-    "\u5C0F\u67A3"
-  ];
 
   // src/world/city/features.ts
   var BLOT = enemyIndex("blot");
@@ -3159,549 +2833,682 @@ var Rules = (() => {
     return skel.monsters.flatMap((m, i) => m.chunk === chunk && !defeated[i] ? [i] : []);
   }
 
-  // src/world/wilderness/occupation.ts
-  var wildId = (v) => typeof v === "string" && /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/.test(v);
-  function validOccupation(v) {
-    const a = v;
-    return !!a && [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6) && Number.isFinite(a.radius) && a.radius > 0 && a.radius <= 200 && Number.isFinite(a.startedAt) && a.startedAt >= 0 && Array.isArray(a.members) && a.members.length <= 64 && a.members.every(wildId) && new Set(a.members).size === a.members.length && (a.clearedAt === void 0 ? a.members.length > 0 : a.members.length === 0 && Number.isFinite(a.clearedAt) && a.clearedAt >= a.startedAt);
+  // src/world/city/streets.ts
+  var BUCKET2 = 16;
+  var bucketKey = (bx, bz) => bz * 4096 + bx;
+  var NEIGHBOURS = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2]
+  ];
+  function smooth(points, rounds) {
+    let p = points.slice();
+    for (let r = 0; r < rounds && p.length > 2; r++) {
+      const out = [p[0]];
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i];
+        const b = p[i + 1];
+        if (i > 0) out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
+        if (i < p.length - 2) out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+      }
+      out.push(p[p.length - 1]);
+      p = out;
+    }
+    return p;
   }
-  function occupationAmount(a, now, rules = TUNING.occupation) {
-    var _a2, _b;
-    const drained = Math.min(
-      1,
-      Math.max(0, (Math.min(now, (_a2 = a.clearedAt) != null ? _a2 : now) - a.startedAt) / Math.max(0.01, rules.drainSeconds))
-    );
-    return Math.max(
-      0,
-      drained - Math.max(0, now - ((_b = a.clearedAt) != null ? _b : now)) / Math.max(0.01, rules.recoverSeconds)
-    );
+  function layStreets(site, gates, gateCell, square, sq) {
+    const cfg = TUNING.city;
+    const { n, cell, rng, idx, inside, water, slope, centreOf } = site;
+    const sqx = sq % n;
+    const sqz = (sq - sqx) / n;
+    const roads = new Uint8Array(n * n);
+    const wander = createNoise2D(hashInts(site.seed, 39550));
+    const cost = new Float32Array(n * n);
+    for (let iz = 0; iz < n; iz++)
+      for (let ix = 0; ix < n; ix++) {
+        const i = idx(ix, iz);
+        const s = slope[i];
+        cost[i] = inside(ix, iz) || gateCell[i] ? 1 + cfg.climbCost * s * s + cfg.wander * (0.5 + 0.5 * wander(ix / 9, iz / 9)) + (water[i] ? cfg.bridgeCost : 0) : Infinity;
+      }
+    const g = new Float32Array(n * n);
+    const came = new Int32Array(n * n);
+    const cheapest = (from, done, to) => {
+      const tx = to % n;
+      const tz = (to - tx) / n;
+      g.fill(Infinity);
+      came.fill(-1);
+      const open2 = new Heap();
+      g[from] = 0;
+      open2.push(from, 0);
+      while (open2.size) {
+        const i = open2.pop();
+        if (done(i)) {
+          const path = [i];
+          for (let k = i; k !== from; ) path.push(k = came[k]);
+          return path.reverse();
+        }
+        const x = i % n;
+        const z = (i - x) / n;
+        for (const [dx, dz, len] of NEIGHBOURS) {
+          const x2 = x + dx;
+          const z2 = z + dz;
+          if (x2 < 0 || z2 < 0 || x2 >= n || z2 >= n) continue;
+          const j = idx(x2, z2);
+          const step = (cost[i] + cost[j]) / 2 * len;
+          if (!Number.isFinite(step) || g[i] + step >= g[j]) continue;
+          g[j] = g[i] + step;
+          came[j] = i;
+          open2.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
+        }
+      }
+      return null;
+    };
+    const streets = [];
+    const roadCells = [];
+    const segments = /* @__PURE__ */ new Map();
+    const lay = (points, cls, width) => {
+      streets.push({ cls, width, points });
+      for (let k = 0; k < points.length; k++) {
+        const a = points[k];
+        const b = points[Math.min(k + 1, points.length - 1)];
+        const seg = { a, b, half: width / 2 };
+        for (let bz = Math.floor(Math.min(a.z, b.z) / BUCKET2); bz <= Math.floor(Math.max(a.z, b.z) / BUCKET2); bz++)
+          for (let bx = Math.floor(Math.min(a.x, b.x) / BUCKET2); bx <= Math.floor(Math.max(a.x, b.x) / BUCKET2); bx++) {
+            const key = bucketKey(bx, bz);
+            let list = segments.get(key);
+            if (!list) segments.set(key, list = []);
+            list.push(seg);
+          }
+      }
+      const r = Math.max(width / 2 + 0.8, 3);
+      for (let k = 0; k < Math.max(1, points.length - 1); k++) {
+        const a = points[k];
+        const b = points[Math.min(k + 1, points.length - 1)];
+        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / cell));
+        const ix1 = Math.min(n - 1, Math.floor((Math.max(a.x, b.x) + r) / cell));
+        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - r) / cell));
+        const iz1 = Math.min(n - 1, Math.floor((Math.max(a.z, b.z) + r) / cell));
+        const ux = b.x - a.x;
+        const uz = b.z - a.z;
+        const len2 = ux * ux + uz * uz || 1;
+        for (let iz = iz0; iz <= iz1; iz++)
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const i = idx(ix, iz);
+            if (!inside(ix, iz) && !gateCell[i]) continue;
+            const cx = (ix + 0.5) * cell;
+            const cz = (iz + 0.5) * cell;
+            const t = Math.max(0, Math.min(1, ((cx - a.x) * ux + (cz - a.z) * uz) / len2));
+            if (Math.hypot(cx - a.x - ux * t, cz - a.z - uz * t) > r) continue;
+            if (roads[i] === ROAD_NONE) roadCells.push(i);
+            if (roads[i] < cls) roads[i] = cls;
+            cost[i] = Math.min(cost[i], cfg.reuse);
+          }
+      }
+    };
+    lay([square], ROAD_MAIN, cfg.square * 2);
+    for (const gate of gates) {
+      const start = idx(gate.ix + DX[gate.dir] * 3, gate.iz + DZ[gate.dir] * 3);
+      const path = cheapest(start, (i) => i === sq, sq);
+      if (!path) continue;
+      const outside = {
+        x: (gate.ix + 0.5 - DX[gate.dir] * 0.5) * cell,
+        z: (gate.iz + 0.5 - DZ[gate.dir] * 0.5) * cell
+      };
+      const cells = [
+        outside,
+        centreOf(idx(gate.ix + DX[gate.dir], gate.iz + DZ[gate.dir])),
+        ...path.map(centreOf)
+      ];
+      lay(smooth(cells, 2), ROAD_MAIN, cfg.streets.main);
+    }
+    const spacing = cfg.reachSpacing / cell;
+    const reaches = [];
+    for (let tries = 0; tries < n * n * 3 / (spacing * spacing); tries++) {
+      const ix = rng.int(3, n - 4);
+      const iz = rng.int(3, n - 4);
+      const i = idx(ix, iz);
+      if (slope[i] > 0.4 || site.nearWater(ix, iz, 2)) continue;
+      if (reaches.some((j) => Math.hypot(j % n - ix, Math.floor(j / n) - iz) < spacing)) continue;
+      reaches.push(i);
+    }
+    const fromSquare = (i) => Math.hypot(i % n - sqx, Math.floor(i / n) - sqz);
+    reaches.sort((a, b) => fromSquare(a) - fromSquare(b));
+    for (const target of reaches) {
+      const tx = target % n;
+      const tz = (target - tx) / n;
+      let near2 = -1;
+      let nearD = Infinity;
+      for (const r of roadCells) {
+        const d = Math.hypot(r % n - tx, Math.floor(r / n) - tz);
+        if (d < nearD) {
+          nearD = d;
+          near2 = r;
+        }
+      }
+      if (near2 < 0 || nearD < 4.5) continue;
+      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near2);
+      if (!path || path.length < 3) continue;
+      const long = path.length >= 16;
+      lay(
+        smooth(path.reverse().map(centreOf), 2),
+        long ? ROAD_SIDE : ROAD_ALLEY,
+        long ? cfg.streets.side : cfg.streets.lane
+      );
+    }
+    return { roads, streets, segments };
   }
 
-  // src/world/state.ts
-  var SAVE_VERSION = 15;
-  var newTide = () => ({ nextIn: TUNING.tide.firstDelay, wave: null });
-  function validTide(t) {
-    const j = t;
-    const nextIn = typeof (j == null ? void 0 : j.n) === "number" && Number.isFinite(j.n) ? Math.max(0, j.n) : TUNING.tide.firstDelay;
-    const w = Array.isArray(j == null ? void 0 : j.w) && j.w.length === 5 && j.w.every((x) => typeof x === "number" && Number.isFinite(x)) ? j.w : null;
-    return {
-      nextIn,
-      wave: w ? {
-        chunk: w[0] | 0,
-        from: w[1] | 0,
-        startsIn: Math.max(0, w[2]),
-        endsIn: Math.max(0, w[3]),
-        front: Math.max(0, w[4])
-      } : null
+  // src/world/city/houses.ts
+  var GARDEN_MIN = 1.1;
+  function rectsOverlap(a, b) {
+    const corners = (r) => {
+      const c = Math.cos(r.angle);
+      const s = Math.sin(r.angle);
+      return [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1]
+      ].map(([u, v]) => ({ x: r.x + c * u * r.hw + s * v * r.hd, z: r.z - s * u * r.hw + c * v * r.hd }));
     };
+    const ca = corners(a);
+    const cb = corners(b);
+    for (const r of [a, b]) {
+      const c = Math.cos(r.angle);
+      const s = Math.sin(r.angle);
+      for (const [ax, az] of [
+        [c, -s],
+        [s, c]
+      ]) {
+        const span = (pts) => {
+          const d = pts.map((p) => p.x * ax + p.z * az);
+          return [Math.min(...d), Math.max(...d)];
+        };
+        const [a0, a1] = span(ca);
+        const [b0, b1] = span(cb);
+        if (a1 <= b0 || b1 <= a0) return false;
+      }
+    }
+    return true;
   }
-  var STARTING_COLORS = [color("red"), color("blue"), color("yellow"), color("green")];
-  function createWorldState(id, seed, name = "\u65B0\u4E16\u754C") {
-    return {
-      version: SAVE_VERSION,
-      terrainVersion: TERRAIN_VERSION,
+  function placeHouses(site, plan, square) {
+    const cfg = TUNING.city;
+    const H = cfg.houses;
+    const { n, cell, size, rng, idx, inside, water, ground } = site;
+    const { roads, streets, segments } = plan;
+    const buildingOf = new Uint16Array(n * n);
+    const buildings = [];
+    const pickTemplate = (centrality) => {
+      const weight = (t) => {
+        const key = BUILDINGS[t].key;
+        return BUILDINGS[t].weight * (key === "barn" ? 1.6 - centrality : key === "shop" ? 0.4 + centrality : 1);
+      };
+      const weights = BUILDINGS.map((_, t) => weight(t));
+      let r = rng.next() * weights.reduce((a, b) => a + b, 0);
+      for (let t = 0; t < BUILDINGS.length; t++) if ((r -= weights[t]) <= 0) return t;
+      return 0;
+    };
+    const range = (r) => r[0] + (r[1] - r[0]) * rng.next();
+    const cellsUnder = (x, z, angle, hw, hd, margin) => {
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const ex = Math.abs(c) * (hw + margin) + Math.abs(s) * (hd + margin);
+      const ez = Math.abs(s) * (hw + margin) + Math.abs(c) * (hd + margin);
+      const out = [];
+      for (let iz = Math.floor((z - ez) / cell); iz <= Math.floor((z + ez) / cell); iz++)
+        for (let ix = Math.floor((x - ex) / cell); ix <= Math.floor((x + ex) / cell); ix++) {
+          const dx = (ix + 0.5) * cell - x;
+          const dz = (iz + 0.5) * cell - z;
+          const lx = dx * c - dz * s;
+          const lz = dx * s + dz * c;
+          if (Math.abs(lx) > hw + margin || Math.abs(lz) > hd + margin) continue;
+          out.push(ix < 0 || iz < 0 || ix >= n || iz >= n ? -1 : idx(ix, iz));
+        }
+      return out;
+    };
+    const placed = /* @__PURE__ */ new Map();
+    const clearOfHouses = (x, z, angle, hw, hd, gap) => {
+      var _a2;
+      const reach = 2 * (Math.hypot(hw, hd) + 12);
+      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
+        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
+          for (const o of (_a2 = placed.get(bucketKey(bx, bz))) != null ? _a2 : [])
+            if (rectsOverlap({ x, z, angle, hw: hw + gap, hd: hd + gap }, o)) return false;
+      return true;
+    };
+    const clearOfStreets = (x, z, c, s, hw, hd) => {
+      var _a2;
+      const reach = Math.hypot(hw, hd) + cfg.square;
+      const local = (p) => ({
+        x: (p.x - x) * c - (p.z - z) * s,
+        z: (p.x - x) * s + (p.z - z) * c
+      });
+      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
+        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
+          for (const seg of (_a2 = segments.get(bucketKey(bx, bz))) != null ? _a2 : []) {
+            const a = local(seg.a);
+            const b = local(seg.b);
+            const ex = hw + seg.half + 0.5;
+            const ez = hd + seg.half + 0.5;
+            const len = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+            for (let k = 0; k <= len; k++) {
+              const px = a.x + (b.x - a.x) * k / len;
+              const pz = a.z + (b.z - a.z) * k / len;
+              if (Math.abs(px) < ex && Math.abs(pz) < ez) return false;
+            }
+          }
+      return true;
+    };
+    const tryHouse = (p, out, roadHalf) => {
+      const fromSq = Math.min(1, Math.hypot(p.x - square.x, p.z - square.z) / (size * 0.6));
+      if (!rng.chance(H.density[0] + (H.density[1] - H.density[0]) * fromSq)) return 0;
+      const t = pickTemplate(1 - fromSq);
+      const tpl = BUILDINGS[t];
+      const scale = tpl.key === "barn" ? 1.3 : tpl.key === "shop" ? 1.1 : 1;
+      const hw = range(H.width) * scale / 2;
+      const hd = range(H.depth) * scale / 2;
+      const setback = range(H.setback);
+      const back = roadHalf + setback + hd;
+      const x = p.x + out.x * back;
+      const z = p.z + out.z * back;
+      const angle = Math.atan2(-out.x, -out.z);
+      const under = cellsUnder(x, z, angle, hw, hd, 0.4);
+      const blocked = (i) => i < 0 || !inside(i % n, Math.floor(i / n)) || roads[i] !== ROAD_NONE || buildingOf[i] !== 0;
+      if (!under.length || under.some(blocked)) return 0;
+      if (cellsUnder(x, z, angle, hw, hd, 1.6).some((i) => i >= 0 && (buildingOf[i] !== 0 || water[i] !== 0)))
+        return 0;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      if (!clearOfStreets(x, z, c, s, hw, hd) || !clearOfHouses(x, z, angle, hw, hd, 1.2)) return 0;
+      const at = (u, v) => ({ x: x + c * u + s * v, z: z - s * u + c * v });
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const [u, v] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+        [0, 0]
+      ]) {
+        const q = at(u * hw, v * hd);
+        const h = ground(q.x, q.z);
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      if (hi - lo > H.maxRise) return 0;
+      for (const [u, v] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1]
+      ]) {
+        const q = at(u * (hw + 1), v * (hd + 1));
+        const ix = Math.floor(q.x / cell);
+        const iz = Math.floor(q.z / cell);
+        if (ix < 0 || iz < 0 || ix >= n || iz >= n || water[idx(ix, iz)]) return 0;
+      }
+      const id = buildings.length;
+      for (const i of under) buildingOf[i] = id + 1;
+      const floors = rng.int(tpl.paintFloors.min, tpl.paintFloors.max);
+      const paintHeight = floors * H.floorHeight;
+      const chunk = site.chunkOf(x, z);
+      const wall = rng.pick(tpl.walls);
+      const side = (u, v, len) => {
+        const f = at(u, v);
+        return site.addSurface("wall", chunk, wall, len * paintHeight, f.x, f.z);
+      };
+      const walls = {
+        px: side(hw, 0, 2 * hd),
+        nx: side(-hw, 0, 2 * hd),
+        pz: side(0, hd, 2 * hw),
+        nz: side(0, -hd, 2 * hw)
+      };
+      const roof = site.addSurface("roof", chunk, rng.pick(tpl.roofs), 4 * hw * hd, x, z);
+      const front = at(0, hd);
+      const door = site.addSurface("door", chunk, rng.pick(tpl.doors), 1.6 * 2.4, front.x, front.z);
+      const stepAt = at(0, hd + 1.2);
+      const depth = setback - 0.6;
+      const plot = at(0, hd + depth / 2);
+      const garden = depth >= GARDEN_MIN && rng.chance(tpl.key === "cottage" ? 0.6 : 0.3) && clearOfStreets(plot.x, plot.z, c, s, hw + 0.5, depth / 2) ? depth : 0;
+      const key = bucketKey(Math.floor(x / BUCKET2), Math.floor(z / BUCKET2));
+      let near2 = placed.get(key);
+      if (!near2) placed.set(key, near2 = []);
+      buildings.push({
+        id,
+        x,
+        z,
+        hw,
+        hd,
+        angle,
+        base: hi + 0.12,
+        foot: lo,
+        step: ground(stepAt.x, stepAt.z),
+        height: tpl.eaves + (floors - tpl.paintFloors.min) * 0.35,
+        template: t,
+        garden,
+        walls,
+        roof,
+        door
+      });
+      near2.push(buildings[id]);
+      return 2 * hw;
+    };
+    for (const st of streets) {
+      if (st.points.length < 2) continue;
+      for (const sideSign of [1, -1]) {
+        let carry = 4 + rng.next() * 4;
+        for (let k = 0; k < st.points.length - 1; k++) {
+          const a = st.points[k];
+          const b = st.points[k + 1];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len < 1e-6) continue;
+          const tx = (b.x - a.x) / len;
+          const tz = (b.z - a.z) / len;
+          const out = { x: -tz * sideSign, z: tx * sideSign };
+          let s = carry;
+          while (s < len) {
+            const width = tryHouse({ x: a.x + tx * s, z: a.z + tz * s }, out, st.width / 2);
+            s += width ? width + range(H.gap) : 3;
+          }
+          carry = s - len;
+        }
+      }
+    }
+    return { buildings, buildingOf };
+  }
+
+  // src/world/city/yards.ts
+  var TREE_SPACING = 9;
+  var TOWN_GREAT = { height: 14, crown: 7 };
+  function fillYards(site, roads, buildingOf) {
+    const { n, cell, rng, idx, inside, water } = site;
+    const blockOf = new Uint16Array(n * n);
+    const groundOf = new Int32Array(n * n).fill(-1);
+    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
+    const yardColors = [color("grass"), color("sand"), color("green")];
+    let regions = 0;
+    for (let i0 = 0; i0 < n * n; i0++) {
+      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
+        continue;
+      const region = ++regions;
+      const cells = [];
+      const stack = [i0];
+      blockOf[i0] = region;
+      while (stack.length) {
+        const j = stack.pop();
+        cells.push(j);
+        const x = j % n;
+        const z = (j - x) / n;
+        for (let d = 0; d < 4; d++) {
+          const x2 = x + DX[d];
+          const z2 = z + DZ[d];
+          if (!inside(x2, z2)) continue;
+          const k = idx(x2, z2);
+          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
+            blockOf[k] = region;
+            stack.push(k);
+          }
+        }
+      }
+      const patches = /* @__PURE__ */ new Map();
+      for (const j of cells) {
+        if (buildingOf[j] !== 0) continue;
+        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
+        let list = patches.get(key);
+        if (!list) patches.set(key, list = []);
+        list.push(j);
+      }
+      const yardColor = rng.pick(yardColors);
+      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
+        const list = patches.get(key);
+        if (list.length < 3) continue;
+        let sx = 0;
+        let sz = 0;
+        for (const j of list) {
+          sx += (j % n + 0.5) * cell;
+          sz += (Math.floor(j / n) + 0.5) * cell;
+        }
+        const surface = site.addSurface(
+          "ground",
+          district(list[0]),
+          yardColor,
+          list.length * cell * cell,
+          sx / list.length,
+          sz / list.length
+        );
+        for (const j of list) groundOf[j] = surface;
+      }
+    }
+    return { blockOf, groundOf };
+  }
+  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
+    const { n, cell, size, idx } = site;
+    const trees = [];
+    const treeRng = new Rng(hashInts(site.seed, 32485));
+    const spacing2 = TREE_SPACING * TREE_SPACING;
+    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
+      const x = treeRng.range(cell, size - cell);
+      const z = treeRng.range(cell, size - cell);
+      const ix = Math.floor(x / cell);
+      const iz = Math.floor(z / cell);
+      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
+      let clear2 = true;
+      for (let dz = -1; dz <= 1 && clear2; dz++)
+        for (let dx = -1; dx <= 1 && clear2; dx++) {
+          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
+          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
+        }
+      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
+      if (!treeRng.chance(0.55)) continue;
+      trees.push({
+        x,
+        z,
+        y: site.ground(x, z) - 0.2,
+        height: treeRng.range(4.5, 7.5),
+        crown: treeRng.range(1.5, 2.4),
+        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
+      });
+    }
+    let greatAt = -1;
+    let greatD = Infinity;
+    trees.forEach((t, i) => {
+      const d = Math.hypot(t.x - square.x, t.z - square.z);
+      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
+      const room = buildings.every(
+        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
+      );
+      if (!room) return;
+      greatAt = i;
+      greatD = d;
+    });
+    if (greatAt >= 0) {
+      const t = trees[greatAt];
+      for (let i = trees.length - 1; i >= 0; i--)
+        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
+          trees.splice(i, 1);
+      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
+    }
+    return trees;
+  }
+
+  // src/world/city/outline.ts
+  var TAU = Math.PI * 2;
+
+  // src/world/city/layout.ts
+  var WHEEL_RADIUS = 2.4;
+  var WHEEL_DEPTH = 0.8;
+  var WHEEL_REACH = 12;
+  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
+    const site = surveySite(seed, chunks, height);
+    const { n, cell, size, heights, water, surfaces, rng } = site;
+    const { gates, gateCell } = placeGates(site, main);
+    const { square, at: sq } = placeSquare(site);
+    const plan = layStreets(site, gates, gateCell, square, sq);
+    const { roads, streets } = plan;
+    const { buildings, buildingOf } = placeHouses(site, plan, square);
+    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
+    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
+    const wheel = placeWheel(site, roads, buildings, square);
+    const spawn = spawnPoint(streets, square);
+    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
+    return __spreadValues({
       id,
+      boundary: settlementBoundary(seed, chunks),
+      ox: 0,
+      oz: 0,
+      chunks,
       seed,
       name,
-      inventory: {
-        generic: TUNING.brush.startingGeneric,
-        ink: 0,
-        brushTier: 0,
-        glider: false,
-        weapons: WEAPONS.filter((w) => w.unlock.kind === "start").map((w) => w.key)
-      },
-      unlocked: [...STARTING_COLORS],
-      cities: /* @__PURE__ */ new Map(),
-      travellerMemorySince: 0,
-      travellerLegs: /* @__PURE__ */ new Map(),
-      legacyTowns: [],
-      player: null,
-      clock: 0,
-      calendarOffset: 0,
-      infectedAt: null,
-      infectedPeople: /* @__PURE__ */ new Map(),
-      inkAreas: /* @__PURE__ */ new Map(),
-      rescueHomes: /* @__PURE__ */ new Map(),
-      wildOccupations: /* @__PURE__ */ new Map(),
-      harvested: /* @__PURE__ */ new Map(),
-      drop: null,
-      hunted: /* @__PURE__ */ new Map(),
-      cleansed: /* @__PURE__ */ new Map(),
-      growth: createGrowth(),
-      discovered: [],
-      marks: [],
-      nextMark: 1
-    };
+      n,
+      cell,
+      size,
+      heights,
+      roads,
+      water,
+      blockOf,
+      buildingOf,
+      groundOf,
+      gates,
+      streets,
+      square,
+      trees,
+      wheel,
+      buildings,
+      surfaces,
+      spawn
+    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
   }
-  function cityStates(state, cityId, skel) {
-    const fingerprint = surfaceFingerprint(skel.surfaces);
-    const stainFp = stainFingerprint(skel.stains, skel.ox, skel.oz);
-    const monsterFp = monsterFingerprint(skel.monsters, skel.ox, skel.oz);
-    let saved = state.cities.get(cityId);
-    let reset = false;
-    if (saved) {
-      if (saved.fingerprint === null && saved.states.length === skel.surfaces.length)
-        saved.fingerprint = fingerprint;
-      if (saved.fingerprint !== fingerprint) {
-        saved.fingerprint = fingerprint;
-        saved.states = new Uint8Array(skel.surfaces.length).fill(saved.peaceful ? ORIGINAL : 0);
-        saved.completed = false;
-        saved.altarGuards = 0;
-        saved.restoredAt = null;
-        saved.coloredOnce = new Uint8Array(skel.chunks * skel.chunks).fill(saved.peaceful ? 1 : 0);
-        saved.stockFrom = new Array(skel.chunks * skel.chunks).fill(-1);
-        saved.tide = newTide();
-        reset = true;
-      }
-    } else {
-      const peaceful = startsPeaceful(state.seed, cityId);
-      saved = {
-        fingerprint,
-        states: new Uint8Array(skel.surfaces.length).fill(peaceful ? ORIGINAL : 0),
-        stainFingerprint: stainFp,
-        stains: new Uint8Array(skel.stains.length).fill(peaceful ? 1 : 0),
-        completed: false,
-        restoredAt: null,
-        peaceful,
-        monsterFingerprint: monsterFp,
-        defeated: new Uint8Array(skel.monsters.length).fill(peaceful ? 1 : 0),
-        altarGuards: 0,
-        coloredOnce: new Uint8Array(skel.chunks * skel.chunks).fill(peaceful ? 1 : 0),
-        stockFrom: new Array(skel.chunks * skel.chunks).fill(-1),
-        tide: newTide()
-      };
-      state.cities.set(cityId, saved);
-    }
-    if (saved.stainFingerprint !== stainFp) {
-      saved.stainFingerprint = stainFp;
-      saved.stains = new Uint8Array(skel.stains.length).fill(saved.peaceful ? 1 : 0);
-    }
-    if (saved.monsterFingerprint !== monsterFp) {
-      const previous = saved.defeated;
-      const defeated = new Uint8Array(skel.monsters.length).fill(saved.peaceful ? 1 : 0);
-      if (previous.length < defeated.length && saved.monsterFingerprint === monsterFingerprint(skel.monsters.slice(0, previous.length), skel.ox, skel.oz)) {
-        defeated.set(previous);
-        const cleared = new Set(skel.monsters.slice(0, previous.length).map((m) => m.chunk));
-        for (let i = 0; i < previous.length; i++) if (!previous[i]) cleared.delete(skel.monsters[i].chunk);
-        for (let i = previous.length; i < defeated.length; i++)
-          defeated[i] = saved.peaceful || saved.completed || cleared.has(skel.monsters[i].chunk) || saved.coloredOnce[skel.monsters[i].chunk] === 1 ? 1 : 0;
-      }
-      saved.monsterFingerprint = monsterFp;
-      saved.defeated = defeated;
-    }
-    if (saved.stockFrom.length !== skel.chunks * skel.chunks)
-      saved.stockFrom = new Array(skel.chunks * skel.chunks).fill(-1);
-    if (saved.coloredOnce.length !== skel.chunks * skel.chunks)
-      saved.coloredOnce = new Uint8Array(skel.chunks * skel.chunks).fill(saved.peaceful ? 1 : 0);
-    const w = saved.tide.wave;
-    if (w && (w.chunk < 0 || w.chunk >= skel.chunks * skel.chunks || w.from < 0 || w.from > 3))
-      saved.tide.wave = null;
-    return {
-      states: saved.states,
-      stains: saved.stains,
-      defeated: saved.defeated,
-      coloredOnce: saved.coloredOnce,
-      tide: saved.tide,
-      reset
-    };
-  }
-  function wildMonsterBack(state, id) {
-    const t = state.hunted.get(id);
-    return t === void 0 || state.clock - t >= TUNING.combat.wildRespawnSeconds;
-  }
-  function sourceReady(state, id) {
-    const t = state.harvested.get(id);
-    return t === void 0 || state.clock - t >= TUNING.economy.regrowSeconds;
-  }
-  function peacefulVillage(state, cityId) {
-    var _a2, _b;
-    return (_b = (_a2 = state.cities.get(cityId)) == null ? void 0 : _a2.peaceful) != null ? _b : startsPeaceful(state.seed, cityId);
-  }
-  function savedProgress(state, cityId) {
-    const saved = state.cities.get(cityId);
-    if ((saved == null ? void 0 : saved.completed) || peacefulVillage(state, cityId)) return 1;
-    if (!saved || saved.states.length === 0) return 0;
-    let colored = 0;
-    for (const s of saved.states) if (s !== 0) colored++;
-    return colored / saved.states.length;
-  }
-  var toBase64 = (bytes) => {
-    let s = "";
-    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-    return btoa(s);
-  };
-  var fromBase64 = (text) => {
-    const s = atob(text);
-    const out = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-    return out;
-  };
-  function serializeWorld(state) {
-    const json = {
-      version: state.version,
-      terrainVersion: state.terrainVersion,
-      id: state.id,
-      seed: state.seed,
-      name: state.name,
-      inventory: state.inventory,
-      unlocked: state.unlocked,
-      cities: Object.fromEntries(
-        [...state.cities].map(
-          ([k, v]) => {
-            var _a2;
-            return v.fingerprint === null ? [k, toBase64(v.states)] : [
-              k,
-              __spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
-                f: v.fingerprint,
-                s: toBase64(v.states)
-              }, v.stainFingerprint === null ? {} : { sf: v.stainFingerprint, st: toBase64(v.stains) }), v.completed ? { c: 1, restoredAt: (_a2 = v.restoredAt) != null ? _a2 : state.clock } : {}), v.peaceful ? { p: 1 } : {}), v.monsterFingerprint === null ? {} : { mf: v.monsterFingerprint, d: toBase64(v.defeated) }), {
-                co: toBase64(v.coloredOnce)
-              }), v.altarGuards ? { ag: v.altarGuards } : {}), {
-                sk: v.stockFrom,
-                td: __spreadValues({
-                  n: Math.round(v.tide.nextIn * 10) / 10
-                }, v.tide.wave ? {
-                  w: [
-                    v.tide.wave.chunk,
-                    v.tide.wave.from,
-                    v.tide.wave.startsIn,
-                    v.tide.wave.endsIn,
-                    v.tide.wave.front
-                  ].map((x) => Math.round(x * 10) / 10)
-                } : {})
-              })
-            ];
+  function placeWheel(site, roads, buildings, square) {
+    const { cell, idx, inside, water, ground } = site;
+    let wheel = null;
+    let wheelD = Infinity;
+    for (const b of buildings) {
+      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
+      const bx = Math.floor(b.x / cell);
+      const bz = Math.floor(b.z / cell);
+      let near2 = -1;
+      let nearD = Infinity;
+      for (let dz = -reach; dz <= reach; dz++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          const x = bx + dx;
+          const z = bz + dz;
+          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
+          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
+          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
+          if (d2 < nearD) {
+            nearD = d2;
+            near2 = idx(x, z);
           }
-        )
-      ),
-      travellerMemorySince: state.travellerMemorySince,
-      travellerLegs: state.travellerLegs.size ? Object.fromEntries(state.travellerLegs) : void 0,
-      legacyTowns: state.legacyTowns,
-      player: state.player,
-      clock: state.clock,
-      calendarOffset: state.calendarOffset,
-      drop: state.drop,
-      infectedAt: state.infectedAt,
-      infectedPeople: Object.fromEntries(state.infectedPeople),
-      inkAreas: Object.fromEntries(state.inkAreas),
-      rescueHomes: Object.fromEntries(state.rescueHomes),
-      wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) => a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0)),
-      hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id))),
-      cleansed: Object.fromEntries(state.cleansed),
-      growth: state.growth,
-      discovered: state.discovered,
-      marks: state.marks,
-      nextMark: state.nextMark,
-      // grown-back sources are the same as never harvested; drop them to keep saves small
-      harvested: Object.fromEntries([...state.harvested].filter(([id]) => !sourceReady(state, id)))
-    };
-    return JSON.stringify(json);
-  }
-  var SaveError = class extends Error {
-  };
-  function deserializeWorld(text) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A;
-    let json;
-    try {
-      json = JSON.parse(text);
-    } catch (e) {
-      throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
-    }
-    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== SAVE_VERSION)
-      throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
-    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6].some((version) => version === json.terrainVersion))
-      throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
-    if (typeof json.id !== "string" || !Number.isInteger(json.seed))
-      throw new SaveError("\u5B58\u6863\u7F3A\u5C11\u4E16\u754C\u7F16\u53F7\u6216\u79CD\u5B50");
-    const colored = ((_b = (_a2 = json.inventory) == null ? void 0 : _a2.colored) != null ? _b : []).reduce(
-      (a, x) => a + (Number.isFinite(x) ? Math.max(0, Math.floor(x)) : 0),
-      0
-    );
-    const clock = Number.isFinite(json.clock) ? Math.max(0, json.clock) : 0;
-    return {
-      version: SAVE_VERSION,
-      terrainVersion: json.version < 6 ? 1 : json.terrainVersion,
-      id: json.id,
-      legacyTowns: json.version < 4 ? Object.keys((_c = json.cities) != null ? _c : {}) : ((_d = json.legacyTowns) != null ? _d : []).filter((id) => typeof id === "string"),
-      seed: json.seed,
-      name: String((_e = json.name) != null ? _e : "\u4E16\u754C"),
-      inventory: {
-        generic: Math.max(0, Math.floor((_g = (_f = json.inventory) == null ? void 0 : _f.generic) != null ? _g : 0)) + colored,
-        ink: Math.max(0, Math.floor((_i = (_h = json.inventory) == null ? void 0 : _h.ink) != null ? _i : 0)),
-        brushTier: Math.min(BRUSH_TIERS.length - 1, Math.max(0, Math.floor((_k = (_j = json.inventory) == null ? void 0 : _j.brushTier) != null ? _k : 0))),
-        glider: ((_l = json.inventory) == null ? void 0 : _l.glider) === true,
-        weapons: ((_n = (_m = json.inventory) == null ? void 0 : _m.weapons) != null ? _n : ["rifle"]).filter((k) => WEAPONS.some((w) => w.key === k))
-      },
-      unlocked: ((_o = json.unlocked) != null ? _o : []).filter((c) => PAINTABLE.includes(c)),
-      travellerMemorySince: json.version >= 10 && Number.isFinite(json.travellerMemorySince) ? Math.max(0, Math.min(clock, json.travellerMemorySince)) : clock,
-      travellerLegs: new Map(Object.entries((_p = json.travellerLegs) != null ? _p : {}).filter(([, v]) => validTravelLeg(v))),
-      cities: new Map(
-        Object.entries((_q = json.cities) != null ? _q : {}).map(
-          ([k, v]) => typeof v === "string" ? [
-            k,
-            {
-              fingerprint: null,
-              states: fromBase64(v),
-              stainFingerprint: null,
-              stains: new Uint8Array(),
-              completed: false,
-              restoredAt: null,
-              peaceful: false,
-              monsterFingerprint: null,
-              defeated: new Uint8Array(),
-              coloredOnce: new Uint8Array(),
-              stockFrom: [],
-              tide: newTide()
-            }
-          ] : [
-            k,
-            {
-              fingerprint: Number.isInteger(v.f) ? v.f : null,
-              states: fromBase64(v.s),
-              stainFingerprint: Number.isInteger(v.sf) ? v.sf : null,
-              stains: v.st ? fromBase64(v.st) : new Uint8Array(),
-              completed: v.c === 1,
-              restoredAt: v.c === 1 ? Number.isFinite(v.restoredAt) ? Math.max(0, v.restoredAt) : clock : null,
-              peaceful: json.version >= 3 && v.p === 1,
-              monsterFingerprint: Number.isInteger(v.mf) ? v.mf : null,
-              defeated: v.d ? fromBase64(v.d) : new Uint8Array(),
-              altarGuards: Number.isInteger(v.ag) && v.ag >= 0 && v.ag <= 7 ? v.ag : 0,
-              coloredOnce: v.co ? fromBase64(v.co) : new Uint8Array(),
-              stockFrom: Array.isArray(v.sk) ? v.sk.map((t) => Number.isFinite(t) ? t : -1) : [],
-              tide: validTide(v.td)
-            }
-          ]
-        )
-      ),
-      player: (_r = json.player) != null ? _r : null,
-      clock,
-      calendarOffset: Number.isFinite(json.calendarOffset) ? Math.max(0, json.calendarOffset) : 0,
-      harvested: new Map(
-        Object.entries((_s = json.harvested) != null ? _s : {}).filter((e) => Number.isFinite(e[1]))
-      ),
-      growth: validGrowth(json.growth),
-      discovered: ((_t = json.discovered) != null ? _t : []).filter((d) => typeof d === "string"),
-      marks: ((_u = json.marks) != null ? _u : []).filter(
-        (m) => typeof (m == null ? void 0 : m.id) === "string" && [m.x, m.y, m.z].every(Number.isFinite)
-      ),
-      nextMark: Number.isInteger(json.nextMark) ? json.nextMark : 1,
-      infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
-      infectedPeople: new Map(Object.entries((_v = json.infectedPeople) != null ? _v : {}).filter(([, v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && v.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v), { returnedAt: clock }) : v])),
-      inkAreas: new Map(Object.entries((_w = json.inkAreas) != null ? _w : {}).filter(([, v]) => validInkSite(v))),
-      rescueHomes: new Map(Object.entries((_x = json.rescueHomes) != null ? _x : {}).filter(([, v]) => v && typeof v.city === "string" && Number.isFinite(v.since))),
-      wildOccupations: new Map(Object.entries((_y = json.wildOccupations) != null ? _y : {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
-      hunted: new Map(
-        Object.entries((_z = json.hunted) != null ? _z : {}).filter((e) => Number.isFinite(e[1]))
-      ),
-      cleansed: new Map(
-        Object.entries((_A = json.cleansed) != null ? _A : {}).filter((e) => Number.isFinite(e[1]))
-      ),
-      drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
-    };
-  }
-
-  // src/world/wilderness/traveller-memory.ts
-  function townKind(state, town) {
-    var _a2;
-    if (peacefulVillage(state, town.cityId)) return "peaceful";
-    if ((_a2 = state.cities.get(town.cityId)) == null ? void 0 : _a2.completed) return "restored";
-    return savedProgress(state, town.cityId) > 0 ? "recovering" : "infected";
-  }
-  function landmarks(w, state, j) {
-    const p = j.trail.pts;
-    const endpoint = (first) => {
-      const at = first ? 0 : j.lengths.at(-1);
-      if (first && (j.trail.id === "spawn" || j.trail.id === "spawn:second")) return { at, place: "spawn", kind: "spawn" };
-      if (!first && j.trail.id.startsWith("r")) return { at, place: "ruin", kind: "ruin" };
-      const k = first ? 0 : p.length - 2;
-      const town = w.townAt(p[k], p[k + 1], 8);
-      return town ? { at, town, place: town.cityId, kind: townKind(state, town) } : { at, place: "roadside", kind: "roadside" };
-    };
-    const stops = [endpoint(true), endpoint(false)];
-    for (const [index2, b] of j.trail.bridges.entries()) {
-      const i = p.findIndex((x, k) => k % 2 === 0 && (x === b.x0 || x === b.x1) && p[k + 1] === b.z);
-      if (i >= 0) stops.push({ at: j.lengths[i / 2], place: "bridge:" + index2, kind: "bridge" });
-    }
-    return stops;
-  }
-  function rememberedSightings(w, state, j, stops = landmarks(w, state, j)) {
-    var _a2, _b;
-    const plan = activeTravelLeg(state, j);
-    const { first, last, leg, begin } = journeyTiming(j, state.clock, plan);
-    const since = Math.max(state.travellerMemorySince, (_a2 = plan == null ? void 0 : plan.at) != null ? _a2 : 0);
-    const sightings = [...(_b = plan == null ? void 0 : plan.memory) != null ? _b : []];
-    if (state.clock < since) return sightings;
-    const startAt = travellerPose(j, since, plan).distance;
-    for (const stop of stops) {
-      if (stop.kind === "roadside" || stop.at < Math.min(first, last) || stop.at > Math.max(first, last))
-        continue;
-      const arrivals = [];
-      if (stop.at !== first) arrivals.push(begin + Math.abs(stop.at - first) / j.speed);
-      if (stop.at !== last) arrivals.push(begin + leg + Math.abs(stop.at - last) / j.speed);
-      const saved = stop.town && state.cities.get(stop.town.cityId);
-      const restored = (saved == null ? void 0 : saved.completed) ? saved.restoredAt : null;
-      const record = (limit, before) => {
-        let latest = startAt === stop.at && (before ? since < limit : since <= limit) ? since : -Infinity;
-        for (const arrival of arrivals) {
-          const period = 2 * leg;
-          let t = arrival + Math.floor((limit - arrival) / period) * period;
-          if (before && t >= limit) t -= period;
-          if (t >= since) latest = Math.max(latest, t);
         }
-        if (!Number.isFinite(latest)) return;
-        const kind = stop.town && stop.kind !== "peaceful" ? restored != null && latest >= restored ? "restored" : "infected" : stop.kind;
-        sightings.push({ place: stop.place, kind, at: latest });
-      };
-      if (restored != null && restored >= since && restored <= state.clock) {
-        record(restored, true);
-        if (travellerPose(j, restored, plan).distance === stop.at)
-          sightings.push({ place: stop.place, kind: "restored", at: restored });
+      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
+      const d = Math.hypot(b.x - square.x, b.z - square.z);
+      if (d < wheelD) {
+        wheelD = d;
+        const c = site.centreOf(near2);
+        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
       }
-      record(state.clock, false);
     }
-    const unique = /* @__PURE__ */ new Map();
-    for (const s of sightings) {
-      const key = s.place + "/" + s.kind;
-      if (!unique.has(key) || unique.get(key).at < s.at) unique.set(key, s);
+    return wheel;
+  }
+  function spawnPoint(streets, square) {
+    let spawn = { x: square.x, z: square.z, yaw: 0 };
+    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
+    if (entry) {
+      let walked = 0;
+      for (let k = 0; k < entry.points.length - 1; k++) {
+        const a = entry.points[k];
+        const b = entry.points[k + 1];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (walked + len < 16 && k < entry.points.length - 2) {
+          walked += len;
+          continue;
+        }
+        const t = Math.min(1, (16 - walked) / (len || 1));
+        spawn = {
+          x: a.x + (b.x - a.x) * t,
+          z: a.z + (b.z - a.z) * t,
+          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
+        };
+        break;
+      }
     }
-    const newest = [...unique.values()].sort((a, b) => b.at - a.at);
-    const towns = newest.filter((s) => s.place.startsWith("c"));
-    return [...towns, ...newest.filter((s) => !s.place.startsWith("c"))].slice(0, MEMORY_LIMIT).sort((a, b) => b.at - a.at);
+    return spawn;
   }
-
-  // src/world/wilderness/traveller-talk.ts
-  function travelOptions(w, state, j) {
-    const p = travellerPose(j, state.clock, activeTravelLeg(state, j));
-    const length = j.lengths.at(-1);
-    const stops = landmarks(w, state, j);
-    const roll2 = hashAt(state.seed, j.trail.id);
-    const step = roll2 % 4 === 0 ? 280 + roll2 % 121 : 145 + roll2 % 51;
-    for (const at of [p.distance - step, p.distance + step]) {
-      if (at > 0 && at < length && stops.every((s) => Math.abs(s.at - at) >= 20))
-        stops.push({ at, place: "roadside", kind: "roadside" });
-    }
-    return stops.filter((s) => Math.abs(s.at - p.distance) >= 10).sort((a, b) => Math.abs(a.at - p.distance) - Math.abs(b.at - p.distance)).slice(0, 10).map((s) => __spreadProps(__spreadValues({}, s), {
-      metres: Math.round(Math.abs(s.at - p.distance)),
-      onward: (s.at - p.distance) * (p.to - p.from) > 0
-    }));
-  }
-  function acceptStop(j, clock, previous, to) {
-    const pose = travellerPose(j, clock, previous);
-    const from = pose.distance;
-    const origin = from === 0 || from === j.lengths.at(-1) ? from : pose.origin;
-    return Number.isFinite(to) && to >= 0 && to <= j.lengths.at(-1) && Math.abs(from - to) >= 5 ? { at: clock, from, to, origin } : null;
-  }
-  function commitTravellerStop(w, state, j, target) {
-    const leg = acceptStop(j, state.clock, activeTravelLeg(state, j), target);
-    if (leg) {
-      leg.memory = rememberedSightings(w, state, j);
-      state.travellerLegs.set(j.trail.id, leg);
-    }
-    return leg;
-  }
-  function decisionDue(j, clock, plan) {
-    return !plan || clock >= plan.at + Math.abs(plan.to - plan.from) / j.speed + j.rest / 2;
-  }
-
-  // src/content/arena.ts
-  var ARENA = {
-    /** Metres from the centre to the wall. */
-    radius: 45,
-    /** How far from the world's spawn the site may be: far enough that nobody stumbles on it. */
-    nearest: 1500,
-    farthest: 3e3,
-    /** No town within this many metres of the centre (towns are only a few hundred metres apart). */
-    townClear: 60,
-    /** The ground inside: dry, rolling (this much rise from lowest to highest), not cliffs. */
-    minRelief: 2,
-    maxRelief: 14,
-    /** Most a sample may rise above its neighbour 6 m away. */
-    maxStep: 3.5,
-    minTrees: 8,
-    wall: { segments: 48, height: 4.5, thickness: 0.6 },
-    /** Spawn points on a ring this far out. */
-    spawnRing: 36,
-    spawns: 10,
-    hp: 100,
-    /** Seconds lying down before getting up again, then seconds nobody can hurt you. */
-    respawn: 3,
-    grace: 2,
-    countdown: 10,
-    results: 10,
-    /** A round ends at this many kills (a player's in a free-for-all, a team's in teams) or time. */
-    killsFfa: 10,
-    killsTeams: 20,
-    roundSeconds: 300,
-    /** Skills are softer against players than against monsters. design: 9.3 */
-    slash: { damage: 25, range: 9, halfAngle: 0.35 },
-    shield: { amount: 25, seconds: 4 },
-    focus: { seconds: 4, multiplier: 1.5 },
-    bigShell: { damage: 60, area: 9 },
-    field: { radius: 4, seconds: 4, every: 0.5, damage: 9 },
-    /** A launcher shell: as systems/tools/weapons.ts fires it (forward, kicked up a little). */
-    shell: { speed: 30, lift: 3, gravity: 9, life: 3, probe: 1 },
-    /** Server checks: a shot leaves from within this many metres of where the shooter was, and
-     * may be rewound at most this far to where its target was on the shooter's screen. */
-    reach: 4,
-    rewind: 0.2,
-    /** Remote players are drawn this far in the past (systems/net/remote-players.ts). */
-    viewDelay: 0.1
-  };
-  var ARENA_COVER = [
-    // the middle: a low cross to fight over
-    { dx: 0, dz: 0, w: 6, d: 1.2, h: 1.2 },
-    { dx: 0, dz: 0, w: 1.2, d: 6, h: 1.2 },
-    // an inner ring of corners
-    ...[
-      [1, 1],
-      [-1, 1],
-      [1, -1],
-      [-1, -1]
-    ].flatMap(([sx, sz]) => [
-      { dx: sx * 14, dz: sz * 14, w: 5, d: 1, h: 2.2 },
-      { dx: sx * 16, dz: sz * 12, w: 1, d: 4, h: 2.2 }
-    ]),
-    // long walls further out, to run behind
-    { dx: 0, dz: 27, w: 9, d: 1.2, h: 2.6 },
-    { dx: 0, dz: -27, w: 9, d: 1.2, h: 2.6 },
-    { dx: 27, dz: 0, w: 1.2, d: 9, h: 2.6 },
-    { dx: -27, dz: 0, w: 1.2, d: 9, h: 2.6 },
-    // a few lone blocks to crouch behind
-    { dx: 22, dz: 20, w: 2, d: 2, h: 1.4 },
-    { dx: -22, dz: -20, w: 2, d: 2, h: 1.4 },
-    { dx: -20, dz: 22, w: 2, d: 2, h: 1.4 },
-    { dx: 20, dz: -22, w: 2, d: 2, h: 1.4 }
-  ];
-
-  // src/world/city/blocks.ts
-  function studioStockSince(ratio, recorded = -1) {
-    if (recorded >= 0) return recorded;
-    return ratio >= TUNING.blocks.thrivingAt ? 0 : -1;
-  }
-  function blockState(ratio, stockFrom = -1) {
-    const b = TUNING.blocks;
-    if (ratio >= b.coloredAt) return studioStockSince(ratio, stockFrom) >= 0 ? "thriving" : "colored";
-    if (ratio >= b.clearedAt) return "cleared";
-    return "drained";
-  }
-  function blockStates(states, surfaces, side, stockFrom = []) {
-    return Array.from(
-      { length: side * side },
-      (_, c) => blockState(coloredRatio(states, surfaces, c), stockFrom[c])
-    );
-  }
-
-  // src/world/paint/release.ts
-  function releaseAround(surfaces, states, x, z, rule) {
-    const r2 = rule.radius * rule.radius;
-    const near2 = [];
-    surfaces.forEach((s, i) => {
-      if (states[i] !== DRAINED) return;
-      const d2 = (s.x - x) ** 2 + (s.z - z) ** 2;
-      if (d2 <= r2) near2.push({ i, d2 });
+  function placeCity(c, at) {
+    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
+    return __spreadProps(__spreadValues({}, c), {
+      ox: c.ox + at.x,
+      oz: c.oz + at.z,
+      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
+      square: move(c.square),
+      wheel: c.wheel && move(c.wheel),
+      trees: c.trees.map(move),
+      buildings: c.buildings.map(move),
+      surfaces: c.surfaces.map(move),
+      stains: c.stains.map(move),
+      studios: c.studios.map((s) => __spreadProps(__spreadValues({}, s), { door: move(s.door) })),
+      monsters: c.monsters.map(move),
+      spawn: move(c.spawn)
     });
-    near2.sort((a, b) => a.d2 - b.d2 || a.i - b.i);
-    return near2.slice(0, rule.max).map((n) => n.i);
+  }
+  function townLayout(e, w) {
+    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
+    return placeCity(local, { x: e.ox, z: e.oz });
+  }
+
+  // src/world/city/travel-altar.ts
+  var ALTAR_RADIUS = 2.3;
+  var cache = /* @__PURE__ */ new WeakMap();
+  function hasTravelAltar(_seed, chunks) {
+    return chunks > 0;
+  }
+  function travelAltar(l) {
+    if (cache.has(l)) return cache.get(l);
+    let best = null;
+    let score = Infinity;
+    if (hasTravelAltar(l.seed, l.chunks)) {
+      const phase = unit(hashAt(l.seed, "travel-altar-side")) * Math.PI * 2;
+      for (let i = 0; i < 64; i++) {
+        if (i % 16 === 0 && best) break;
+        const a = phase + i * Math.PI / 8;
+        const radius = 6.1 + Math.floor(i / 16) * 4;
+        const x = l.square.x + Math.cos(a) * radius;
+        const z = l.square.z + Math.sin(a) * radius;
+        const clear2 = ALTAR_RADIUS + 0.8;
+        if (l.buildings.some((b) => {
+          const dx = x - b.x, dz = z - b.z;
+          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
+          const v = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
+          return Math.abs(u) < b.hw + clear2 && Math.abs(v) < b.hd + b.garden + clear2;
+        }))
+          continue;
+        if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
+        let lo = Infinity, hi = -Infinity, dry = true;
+        for (let k = 0; k <= 8; k++) {
+          const r = k === 8 ? 0 : clear2;
+          const sx = x + Math.cos(k * Math.PI / 4) * r;
+          const sz = z + Math.sin(k * Math.PI / 4) * r;
+          const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
+          if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
+          const y = groundAt(l, sx, sz);
+          lo = Math.min(lo, y);
+          hi = Math.max(hi, y);
+        }
+        if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
+        const cost = hi - lo + i * 1e-3;
+        if (cost < score) {
+          score = cost;
+          best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
+        }
+      }
+    }
+    cache.set(l, best);
+    return best;
   }
 
   // src/world/wilderness/landmarks.ts
@@ -3959,16 +3766,20 @@ var Rules = (() => {
   }
 
   // src/world/wilderness/ink-wells.ts
+  var WELL_POOL_RADIUS = 1.7;
+  function inWellPool(well, x, y, z) {
+    return Math.hypot(x - well.x, z - well.z) <= WELL_POOL_RADIUS && Math.abs(y - well.y) < 1.5;
+  }
   var GUARD_BASE = 50;
-  var cache = /* @__PURE__ */ new WeakMap();
+  var cache2 = /* @__PURE__ */ new WeakMap();
   function near9(cx, cz, of) {
     const out = [];
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) out.push(...of(cx + dx, cz + dz));
     return out;
   }
   function inkWellInChunk(w, cx, cz) {
-    let m = cache.get(w);
-    if (!m) cache.set(w, m = /* @__PURE__ */ new Map());
+    let m = cache2.get(w);
+    if (!m) cache2.set(w, m = /* @__PURE__ */ new Map());
     const key = `${cx},${cz}`;
     if (!m.has(key)) m.set(key, findWell(w, cx, cz));
     return m.get(key);
@@ -4033,6 +3844,904 @@ var Rules = (() => {
     return out;
   }
 
+  // src/world/infection.ts
+  var INK_THROW_RANGE = 12;
+  var INK_MOVES = [
+    { key: "slot1", name: "\u6295\u63B7", kills: 0, cooldown: 3 },
+    { key: "slot2", name: "\u6EDA\u52A8", kills: 2, cooldown: 4 },
+    { key: "slot3", name: "\u649E\u51FB", kills: 5, cooldown: 6 }
+  ];
+  var INK_GROWTH = { health: 10, attack: 2, resistance: 0.05 };
+  function infectionCount(form) {
+    var _a2;
+    const count = (_a2 = form == null ? void 0 : form.infections) != null ? _a2 : 0;
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  }
+  function inkLevel(kills = 0) {
+    if (kills >= 5) return 3;
+    if (kills >= 2) return 2;
+    return 1;
+  }
+  function inkStrength(form) {
+    var _a2;
+    const lost = (_a2 = form == null ? void 0 : form.lostStacks) != null ? _a2 : 0;
+    return Math.max(0, infectionCount(form) - (Number.isSafeInteger(lost) && lost > 0 ? lost : 0));
+  }
+  function loseInkGrowth(form) {
+    const level = inkLevel(form.kills);
+    const strength = inkStrength(form);
+    return __spreadProps(__spreadValues({}, form), {
+      kills: level === 3 ? 2 : 0,
+      lostStacks: infectionCount(form) - Math.max(0, strength - 1)
+    });
+  }
+  function inkForm(kills = 0) {
+    const forms = [0, 3, 2];
+    return forms[inkLevel(kills) - 1];
+  }
+  var INFECTION_RADIUS = 36;
+  function sameScene(a, b) {
+    return a.kind === b.kind && (a.kind === "wild" || b.kind === "city" && a.id === b.id);
+  }
+  function inInfectionArea(center, p) {
+    return (center.x - p.x) ** 2 + (center.z - p.z) ** 2 <= INFECTION_RADIUS ** 2;
+  }
+  function areaKey(p) {
+    return [p.scene.kind === "wild" ? "wild" : p.scene.id, Math.round(p.x), Math.round(p.z)].join(":");
+  }
+  function validInkSite(v) {
+    var _a2, _b;
+    const s = v;
+    return !!s && (((_a2 = s.scene) == null ? void 0 : _a2.kind) === "wild" || ((_b = s.scene) == null ? void 0 : _b.kind) === "city" && /^c-?\d+_-?\d+$/.test(s.scene.id)) && [s.x, s.y, s.z].every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6);
+  }
+
+  // src/world/wilderness/traveller-options.ts
+  var MEMORY_LIMIT = 12;
+  function validPlace(p) {
+    return typeof p === "string" && /^(?:c-?\d{1,9}_-?\d{1,9}|bridge:\d{1,5}|spawn|ruin|roadside)$/.test(p);
+  }
+  function validSightings(value) {
+    return Array.isArray(value) && value.length <= MEMORY_LIMIT && value.every(
+      (s) => s && validPlace(s.place) && Number.isFinite(s.at) && s.at >= 0 && (s.place.startsWith("c") ? ["peaceful", "infected", "restored"].includes(s.kind) : s.place.startsWith("bridge:") ? s.kind === "bridge" : s.place === s.kind && s.kind !== "roadside")
+    );
+  }
+
+  // src/world/wilderness/travellers.ts
+  function journeysOn(seed, trail) {
+    const first = journeyOn(seed, trail);
+    if (!first) return [];
+    const key = hashInts(seed, hashString(trail.id), 2);
+    const period = 2 * (first.lengths.at(-1) / first.speed + first.rest);
+    const second = __spreadProps(__spreadValues({}, first), {
+      trail: __spreadProps(__spreadValues({}, trail), { id: trail.id + ":second" }),
+      offset: first.offset + period * (0.25 + unit(key) * 0.5)
+    });
+    return [first, second];
+  }
+  function journeyOn(seed, trail) {
+    var _a2;
+    const key = hashInts(seed, hashString(trail.id));
+    if (trail.id.startsWith("r") && unit(key) >= 0.42) return null;
+    const p = trail.pts;
+    const lengths = new Float64Array(p.length / 2);
+    for (let i = 1; i < lengths.length; i++) {
+      const k = 2 * i;
+      lengths[i] = lengths[i - 1] + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+    }
+    const distance = (_a2 = lengths.at(-1)) != null ? _a2 : 0;
+    if (distance < 1) return null;
+    const speed = 1.45 + unit(hashInts(key, 1)) * 0.4;
+    const rest = 12 + unit(hashInts(key, 2)) * 12;
+    const phase = unit(hashInts(key, 3));
+    const offset = trail.id === "spawn" ? Math.min(distance / 2, 24 + phase * 22) / speed : phase * 2 * (distance / speed + rest);
+    return { trail, lengths, speed, rest, offset };
+  }
+  var homeLegs = /* @__PURE__ */ new WeakMap();
+  function activeTravelLeg(state, j) {
+    var _a2;
+    const planned = state.travellerLegs.get(j.trail.id);
+    const returned = (_a2 = state.infectedPeople.get("traveller:" + hashString(j.trail.id))) == null ? void 0 : _a2.returnedAt;
+    if (returned === void 0 || planned && planned.at > returned) return planned;
+    let home = homeLegs.get(j);
+    if ((home == null ? void 0 : home.at) !== returned) {
+      home = { at: returned, from: 0, origin: 0, to: j.lengths.at(-1), memory: planned == null ? void 0 : planned.memory };
+      homeLegs.set(j, home);
+    }
+    return home;
+  }
+  function validTravelLeg(value) {
+    if (!value || typeof value !== "object") return false;
+    const p = value;
+    return [p.at, p.from, p.to, p.origin].every((n) => Number.isFinite(n) && n >= 0) && p.from !== p.to && (p.memory === void 0 || validSightings(p.memory));
+  }
+  function journeyTiming(j, clock, plan) {
+    var _a2, _b, _c, _d;
+    const length = j.lengths.at(-1);
+    const active = plan && clock >= plan.at && Math.max(plan.from, plan.to) <= length ? plan : void 0;
+    const first = (_a2 = active == null ? void 0 : active.from) != null ? _a2 : 0, last = (_b = active == null ? void 0 : active.to) != null ? _b : length;
+    const span = Math.abs(last - first);
+    return {
+      first,
+      last,
+      span,
+      begin: (_c = active == null ? void 0 : active.at) != null ? _c : -j.offset,
+      leg: span / j.speed + j.rest,
+      origin: (_d = active == null ? void 0 : active.origin) != null ? _d : first
+    };
+  }
+  function travellerPose(j, clock, plan) {
+    const length = j.lengths.at(-1);
+    const { first, last, span, begin, leg, origin } = journeyTiming(j, clock, plan);
+    const time = (clock - begin) % (2 * leg);
+    const back = time >= leg;
+    const elapsed = back ? time - leg : time;
+    const from = back ? last : first, to = back ? first : last;
+    const direction = Math.sign(to - from);
+    const travelled = Math.min(span, elapsed * j.speed);
+    const distance = travelled === span ? to : from + direction * travelled;
+    let lo = 0, hi = j.lengths.length - 1;
+    while (hi - lo > 1) {
+      const mid = lo + hi >>> 1;
+      if (j.lengths[mid] < distance || j.lengths[mid] === 0) lo = mid;
+      else hi = mid;
+    }
+    const k = lo * 2, p = j.trail.pts;
+    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1];
+    const f = (distance - j.lengths[lo]) / (j.lengths[hi] - j.lengths[lo]);
+    return {
+      x: p[k] + dx * f,
+      z: p[k + 1] + dz * f,
+      from,
+      to,
+      distance,
+      origin: from === 0 || from === length ? from : origin,
+      angle: Math.atan2(direction * dx, direction * dz),
+      motion: travelled < span ? "walk" : "idle"
+    };
+  }
+
+  // src/content/brush-tiers.ts
+  var BRUSH_TIERS = [
+    { name: "\u57FA\u7840\u7B14\u5237", range: 6, secondsPerSurface: 1, cost: null },
+    { name: "\u957F\u67C4\u7B14\u5237", range: 10, secondsPerSurface: 0.7, cost: { generic: 40, ink: 30 } },
+    { name: "\u5BBD\u5934\u7B14\u5237", range: 12, secondsPerSurface: 0.45, cost: { generic: 120, ink: 80 } }
+  ];
+
+  // src/content/weapons.ts
+  var WEAPONS = [
+    {
+      key: "rifle",
+      name: "\u6B65\u67AA",
+      kind: "gun",
+      damage: 20,
+      interval: 0.11,
+      magazine: 24,
+      reload: 1.3,
+      range: 120,
+      spread: 0.012,
+      area: 0,
+      skill: { name: "\u6218\u672F\u95EA\u907F", cooldown: 7, help: "\u5411\u79FB\u52A8\u65B9\u5411\u95EA\u907F\uFF0C\u5F97\u5230 4 \u79D2\u62A4\u76FE" },
+      unlock: { kind: "start" },
+      pvp: { damage: 9, head: 1.5 },
+      look: [color("charcoal"), color("brown")],
+      shot: {
+        muzzle: [0, 3e-3, -0.63],
+        flash: 1,
+        recoil: 1,
+        tracer: { speed: 320, length: 3.5, width: 0.02, color: color("yellow") }
+      }
+    },
+    {
+      key: "katana",
+      name: "\u6B66\u58EB\u5200",
+      kind: "melee",
+      damage: 38,
+      interval: 0.42,
+      magazine: 0,
+      reload: 0,
+      range: 2.8,
+      spread: 0,
+      area: 0.9,
+      skill: { name: "\u7A81\u8FDB\u65A9", cooldown: 6, help: "\u5411\u524D\u51B2 9 \u7C73\uFF0C\u65A9\u8FC7\u8DEF\u4E0A\u7684\u58A8\u602A" },
+      unlock: { kind: "milestone", id: "first-block", text: "\u7B2C\u4E00\u6B21\u8BA9\u8857\u533A\u6709\u8272" },
+      pvp: { damage: 28, head: 1 },
+      look: [color("cream"), color("red")]
+    },
+    {
+      key: "sniper",
+      name: "\u72D9\u51FB\u67AA",
+      kind: "gun",
+      damage: 90,
+      interval: 1.1,
+      magazine: 5,
+      reload: 2,
+      range: 220,
+      spread: 1e-3,
+      area: 0,
+      skill: { name: "\u4E13\u6CE8\u5C04\u51FB", cooldown: 10, help: "4 \u79D2\u5185\u4F24\u5BB3 \xD71.5\uFF0C\u89C6\u91CE\u62C9\u8FD1" },
+      unlock: { kind: "level", level: 3, text: "\u5347\u5230 3 \u7EA7" },
+      pvp: { damage: 55, head: 2 },
+      look: [color("teal"), color("charcoal")],
+      shot: {
+        muzzle: [0, 4e-3, -0.96],
+        flash: 1.7,
+        recoil: 2.6,
+        tracer: { speed: 520, length: 9, width: 0.03, color: color("cream") }
+      }
+    },
+    {
+      key: "launcher",
+      name: "\u69B4\u5F39\u70AE",
+      kind: "launcher",
+      damage: 55,
+      interval: 1,
+      magazine: 4,
+      reload: 2.2,
+      range: 60,
+      spread: 0,
+      area: 4.5,
+      skill: { name: "\u84C4\u529B\u70AE\u51FB", cooldown: 10, help: "\u4E00\u53D1\u5927\u70AE\u5F39\uFF0C\u8303\u56F4\u548C\u4F24\u5BB3\u7FFB\u500D" },
+      unlock: { kind: "milestone", id: "first-tide", text: "\u7B2C\u4E00\u6B21\u5B88\u4F4F\u58A8\u6F6E" },
+      pvp: { damage: 40, head: 1 },
+      look: [color("orange"), color("charcoal")],
+      shot: { muzzle: [0, -0.01, -0.62], flash: 2.2, recoil: 2.2 }
+    },
+    {
+      key: "staff",
+      name: "\u58A8\u80FD\u6CD5\u6756",
+      kind: "gun",
+      damage: 36,
+      interval: 0.45,
+      magazine: 0,
+      reload: 0,
+      range: 80,
+      spread: 4e-3,
+      area: 0,
+      skill: { name: "\u58A8\u80FD\u6CD5\u9635", cooldown: 8, help: "\u5728\u51C6\u661F\u5904\u653E\u4E00\u4E2A 4 \u79D2\u7684\u6CD5\u9635\uFF0C\u6301\u7EED\u4F24\u5BB3" },
+      unlock: { kind: "restored", count: 1, text: "\u6062\u590D\u7B2C\u4E00\u5EA7\u57CE" },
+      pvp: { damage: 18, head: 1.5 },
+      look: [color("purple"), color("yellow")],
+      shot: {
+        muzzle: [0, -0.27, -0.33],
+        flash: 0.9,
+        recoil: 0.5,
+        tracer: { speed: 140, length: 1.6, width: 0.07, color: color("purple") }
+      }
+    }
+  ];
+
+  // src/world/city/origin.ts
+  function startsPeaceful(seed, cityId) {
+    const match = /^c(-?\d+)_(-?\d+)$/.exec(cityId);
+    if (!match) return false;
+    const cx = Number(match[1]);
+    const cz = Number(match[2]);
+    const [firstX, firstZ] = TUNING.structures.firstCityChunk;
+    return cx === firstX && cz === firstZ || unit(hashAt(seed, "peaceful-village", cx, cz)) < TUNING.city.peacefulChance;
+  }
+
+  // src/content/progression.ts
+  var XP = {
+    surface: 1,
+    blockColored: 60,
+    tideHeld: 40,
+    cityRestored: 150,
+    ruinFound: 25,
+    monster: 4,
+    wellCleansed: 35
+  };
+  var LEVEL_XP = [0, 100, 300, 600, 1e3, 1500, 2100, 2800, 3600, 4500];
+  var MAX_LEVEL = LEVEL_XP.length;
+  var ATTRIBUTES = [
+    { key: "health", name: "\u751F\u547D", per: 8, help: "\u751F\u547D\u4E0A\u9650" },
+    { key: "weapon", name: "\u6B66\u5668\u5F3A\u5EA6", per: 5, help: "\u6B66\u5668\u4F24\u5BB3\uFF08%\uFF09" },
+    { key: "skill", name: "\u6280\u80FD\u5F3A\u5EA6", per: 5, help: "\u7B14\u5237\u901F\u5EA6\u3001\u63A8\u58A8\u6F6E\u3001\u6B66\u5668\u6280\u80FD\uFF08%\uFF09" },
+    { key: "armor", name: "\u9632\u62A4", per: 6, help: "\u51CF\u4F24\uFF1A\u9632\u62A4 /\uFF08\u751F\u547D + \u9632\u62A4\uFF09" }
+  ];
+  var MILESTONES = {
+    firstBlockColored: 1,
+    /** Per city, at this many blocks coloured (the 5th, 10th, ...). */
+    cityBlocks: [5, 10, 15, 20],
+    cityBlocksPoint: 1,
+    firstTideHeld: 1,
+    allColors: 2,
+    cityRestored: 3
+  };
+
+  // src/world/progression.ts
+  function createGrowth() {
+    return { xp: 0, points: 0, attrs: { health: 0, weapon: 0, skill: 0, armor: 0 }, milestones: [] };
+  }
+  function levelOf(xp) {
+    let level = 1;
+    while (level < MAX_LEVEL && xp >= LEVEL_XP[level]) level++;
+    return level;
+  }
+  function loseHumanGrowth(g) {
+    const { level, into, need } = levelProgress(g.xp);
+    const previous = LEVEL_XP[Math.max(0, level - 2)];
+    const width = LEVEL_XP[level - 1] - previous;
+    g.xp = previous + (need ? Math.floor(into / need * width) : 0);
+    const highest = ATTRIBUTES.reduce((best, a) => g.attrs[a.key] > g.attrs[best.key] ? a : best);
+    if (g.attrs[highest.key] > 0) g.attrs[highest.key]--;
+    else if (g.points > 0) g.points--;
+  }
+  function levelProgress(xp) {
+    const level = levelOf(xp);
+    if (level >= MAX_LEVEL) return { level, into: 0, need: 0 };
+    const base = LEVEL_XP[level - 1];
+    return { level, into: xp - base, need: LEVEL_XP[level] - base };
+  }
+  function milestone(g, id, points) {
+    if (g.milestones.includes(id)) return false;
+    g.milestones.push(id);
+    g.points += points;
+    return true;
+  }
+  function validGrowth(raw) {
+    var _a2;
+    const g = createGrowth();
+    if (!raw || typeof raw !== "object") return g;
+    const r = raw;
+    const n = (v) => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+    g.xp = n(r.xp);
+    g.points = n(r.points);
+    for (const a of ATTRIBUTES) g.attrs[a.key] = n((_a2 = r.attrs) == null ? void 0 : _a2[a.key]);
+    g.milestones = Array.isArray(r.milestones) ? r.milestones.filter((m) => typeof m === "string") : [];
+    return g;
+  }
+
+  // src/world/wilderness/occupation.ts
+  var wildId = (v) => typeof v === "string" && /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/.test(v);
+  function validOccupation(v) {
+    const a = v;
+    return !!a && [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6) && Number.isFinite(a.radius) && a.radius > 0 && a.radius <= 200 && Number.isFinite(a.startedAt) && a.startedAt >= 0 && Array.isArray(a.members) && a.members.length <= 64 && a.members.every(wildId) && new Set(a.members).size === a.members.length && (a.clearedAt === void 0 ? a.members.length > 0 : a.members.length === 0 && Number.isFinite(a.clearedAt) && a.clearedAt >= a.startedAt);
+  }
+  function occupationAmount(a, now, rules = TUNING.occupation) {
+    var _a2, _b;
+    const drained = Math.min(
+      1,
+      Math.max(0, (Math.min(now, (_a2 = a.clearedAt) != null ? _a2 : now) - a.startedAt) / Math.max(0.01, rules.drainSeconds))
+    );
+    return Math.max(
+      0,
+      drained - Math.max(0, now - ((_b = a.clearedAt) != null ? _b : now)) / Math.max(0.01, rules.recoverSeconds)
+    );
+  }
+
+  // src/world/state.ts
+  var SAVE_VERSION = 15;
+  var newTide = () => ({ nextIn: TUNING.tide.firstDelay, wave: null });
+  function validTide(t) {
+    const j = t;
+    const nextIn = typeof (j == null ? void 0 : j.n) === "number" && Number.isFinite(j.n) ? Math.max(0, j.n) : TUNING.tide.firstDelay;
+    const w = Array.isArray(j == null ? void 0 : j.w) && j.w.length === 5 && j.w.every((x) => typeof x === "number" && Number.isFinite(x)) ? j.w : null;
+    return {
+      nextIn,
+      wave: w ? {
+        chunk: w[0] | 0,
+        from: w[1] | 0,
+        startsIn: Math.max(0, w[2]),
+        endsIn: Math.max(0, w[3]),
+        front: Math.max(0, w[4])
+      } : null
+    };
+  }
+  var STARTING_COLORS = [color("red"), color("blue"), color("yellow"), color("green")];
+  function createWorldState(id, seed, name = "\u65B0\u4E16\u754C") {
+    return {
+      version: SAVE_VERSION,
+      terrainVersion: TERRAIN_VERSION,
+      id,
+      seed,
+      name,
+      inventory: {
+        generic: TUNING.brush.startingGeneric,
+        ink: 0,
+        brushTier: 0,
+        glider: false,
+        weapons: WEAPONS.filter((w) => w.unlock.kind === "start").map((w) => w.key)
+      },
+      unlocked: [...STARTING_COLORS],
+      cities: /* @__PURE__ */ new Map(),
+      travellerMemorySince: 0,
+      travellerLegs: /* @__PURE__ */ new Map(),
+      legacyTowns: [],
+      player: null,
+      clock: 0,
+      calendarOffset: 0,
+      observing: true,
+      infectedAt: null,
+      infectedPeople: /* @__PURE__ */ new Map(),
+      inkAreas: /* @__PURE__ */ new Map(),
+      rescueHomes: /* @__PURE__ */ new Map(),
+      wildOccupations: /* @__PURE__ */ new Map(),
+      harvested: /* @__PURE__ */ new Map(),
+      drop: null,
+      hunted: /* @__PURE__ */ new Map(),
+      cleansed: /* @__PURE__ */ new Map(),
+      heldWells: /* @__PURE__ */ new Set(),
+      growth: createGrowth(),
+      discovered: [],
+      marks: [],
+      nextMark: 1
+    };
+  }
+  function cityStates(state, cityId, skel) {
+    const fingerprint = surfaceFingerprint(skel.surfaces);
+    const stainFp = stainFingerprint(skel.stains, skel.ox, skel.oz);
+    const monsterFp = monsterFingerprint(skel.monsters, skel.ox, skel.oz);
+    let saved = state.cities.get(cityId);
+    let reset = false;
+    if (saved) {
+      if (saved.fingerprint === null && saved.states.length === skel.surfaces.length)
+        saved.fingerprint = fingerprint;
+      if (saved.fingerprint !== fingerprint) {
+        saved.fingerprint = fingerprint;
+        saved.states = new Uint8Array(skel.surfaces.length).fill(saved.peaceful ? ORIGINAL : 0);
+        saved.completed = false;
+        saved.altarGuards = 0;
+        saved.restoredAt = null;
+        saved.coloredOnce = new Uint8Array(skel.chunks * skel.chunks).fill(saved.peaceful ? 1 : 0);
+        saved.stockFrom = new Array(skel.chunks * skel.chunks).fill(-1);
+        saved.tide = newTide();
+        reset = true;
+      }
+    } else {
+      const peaceful = startsPeaceful(state.seed, cityId);
+      saved = {
+        fingerprint,
+        states: new Uint8Array(skel.surfaces.length).fill(peaceful ? ORIGINAL : 0),
+        stainFingerprint: stainFp,
+        stains: new Uint8Array(skel.stains.length).fill(peaceful ? 1 : 0),
+        completed: false,
+        restoredAt: null,
+        peaceful,
+        monsterFingerprint: monsterFp,
+        defeated: new Uint8Array(skel.monsters.length).fill(peaceful ? 1 : 0),
+        altarGuards: 0,
+        coloredOnce: new Uint8Array(skel.chunks * skel.chunks).fill(peaceful ? 1 : 0),
+        stockFrom: new Array(skel.chunks * skel.chunks).fill(-1),
+        tide: newTide()
+      };
+      state.cities.set(cityId, saved);
+    }
+    if (saved.stainFingerprint !== stainFp) {
+      saved.stainFingerprint = stainFp;
+      saved.stains = new Uint8Array(skel.stains.length).fill(saved.peaceful ? 1 : 0);
+    }
+    if (saved.monsterFingerprint !== monsterFp) {
+      const previous = saved.defeated;
+      const defeated = new Uint8Array(skel.monsters.length).fill(saved.peaceful ? 1 : 0);
+      if (previous.length < defeated.length && saved.monsterFingerprint === monsterFingerprint(skel.monsters.slice(0, previous.length), skel.ox, skel.oz)) {
+        defeated.set(previous);
+        const cleared = new Set(skel.monsters.slice(0, previous.length).map((m) => m.chunk));
+        for (let i = 0; i < previous.length; i++) if (!previous[i]) cleared.delete(skel.monsters[i].chunk);
+        for (let i = previous.length; i < defeated.length; i++)
+          defeated[i] = saved.peaceful || saved.completed || cleared.has(skel.monsters[i].chunk) || saved.coloredOnce[skel.monsters[i].chunk] === 1 ? 1 : 0;
+      }
+      saved.monsterFingerprint = monsterFp;
+      saved.defeated = defeated;
+    }
+    if (saved.stockFrom.length !== skel.chunks * skel.chunks)
+      saved.stockFrom = new Array(skel.chunks * skel.chunks).fill(-1);
+    if (saved.coloredOnce.length !== skel.chunks * skel.chunks)
+      saved.coloredOnce = new Uint8Array(skel.chunks * skel.chunks).fill(saved.peaceful ? 1 : 0);
+    const w = saved.tide.wave;
+    if (w && (w.chunk < 0 || w.chunk >= skel.chunks * skel.chunks || w.from < 0 || w.from > 3))
+      saved.tide.wave = null;
+    return {
+      states: saved.states,
+      stains: saved.stains,
+      defeated: saved.defeated,
+      coloredOnce: saved.coloredOnce,
+      tide: saved.tide,
+      reset
+    };
+  }
+  function wildMonsterBack(state, id) {
+    const t = state.hunted.get(id);
+    return t === void 0 || state.clock - t >= TUNING.combat.wildRespawnSeconds;
+  }
+  function sourceReady(state, id) {
+    const t = state.harvested.get(id);
+    return t === void 0 || state.clock - t >= TUNING.economy.regrowSeconds;
+  }
+  function peacefulVillage(state, cityId) {
+    var _a2, _b;
+    return (_b = (_a2 = state.cities.get(cityId)) == null ? void 0 : _a2.peaceful) != null ? _b : startsPeaceful(state.seed, cityId);
+  }
+  function savedProgress(state, cityId) {
+    const saved = state.cities.get(cityId);
+    if ((saved == null ? void 0 : saved.completed) || peacefulVillage(state, cityId)) return 1;
+    if (!saved || saved.states.length === 0) return 0;
+    let colored = 0;
+    for (const s of saved.states) if (s !== 0) colored++;
+    return colored / saved.states.length;
+  }
+  var toBase64 = (bytes) => {
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  };
+  var fromBase64 = (text) => {
+    const s = atob(text);
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  };
+  function serializeWorld(state) {
+    const json = __spreadProps(__spreadValues({
+      version: state.version,
+      terrainVersion: state.terrainVersion,
+      id: state.id,
+      seed: state.seed,
+      name: state.name,
+      inventory: state.inventory,
+      unlocked: state.unlocked,
+      cities: Object.fromEntries(
+        [...state.cities].map(
+          ([k, v]) => {
+            var _a2;
+            return v.fingerprint === null ? [k, toBase64(v.states)] : [
+              k,
+              __spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
+                f: v.fingerprint,
+                s: toBase64(v.states)
+              }, v.stainFingerprint === null ? {} : { sf: v.stainFingerprint, st: toBase64(v.stains) }), v.completed ? { c: 1, restoredAt: (_a2 = v.restoredAt) != null ? _a2 : state.clock } : {}), v.peaceful ? { p: 1 } : {}), v.monsterFingerprint === null ? {} : { mf: v.monsterFingerprint, d: toBase64(v.defeated) }), {
+                co: toBase64(v.coloredOnce)
+              }), v.altarGuards ? { ag: v.altarGuards } : {}), {
+                sk: v.stockFrom,
+                td: __spreadValues({
+                  n: Math.round(v.tide.nextIn * 10) / 10
+                }, v.tide.wave ? {
+                  w: [
+                    v.tide.wave.chunk,
+                    v.tide.wave.from,
+                    v.tide.wave.startsIn,
+                    v.tide.wave.endsIn,
+                    v.tide.wave.front
+                  ].map((x) => Math.round(x * 10) / 10)
+                } : {})
+              })
+            ];
+          }
+        )
+      ),
+      travellerMemorySince: state.travellerMemorySince,
+      travellerLegs: state.travellerLegs.size ? Object.fromEntries(state.travellerLegs) : void 0,
+      legacyTowns: state.legacyTowns,
+      player: state.player,
+      clock: state.clock,
+      calendarOffset: state.calendarOffset,
+      drop: state.drop,
+      observing: state.observing,
+      infectedAt: state.infectedAt,
+      infectedPeople: Object.fromEntries(state.infectedPeople),
+      inkAreas: Object.fromEntries(state.inkAreas),
+      rescueHomes: Object.fromEntries(state.rescueHomes),
+      wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) => a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0)),
+      hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id)))
+    }, state.heldWells.size ? { heldWells: [...state.heldWells] } : {}), {
+      cleansed: Object.fromEntries(state.cleansed),
+      growth: state.growth,
+      discovered: state.discovered,
+      marks: state.marks,
+      nextMark: state.nextMark,
+      // grown-back sources are the same as never harvested; drop them to keep saves small
+      harvested: Object.fromEntries([...state.harvested].filter(([id]) => !sourceReady(state, id)))
+    });
+    return JSON.stringify(json);
+  }
+  var SaveError = class extends Error {
+  };
+  function deserializeWorld(text) {
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A;
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
+    }
+    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== SAVE_VERSION)
+      throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
+    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6].some((version) => version === json.terrainVersion))
+      throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
+    if (typeof json.id !== "string" || !Number.isInteger(json.seed))
+      throw new SaveError("\u5B58\u6863\u7F3A\u5C11\u4E16\u754C\u7F16\u53F7\u6216\u79CD\u5B50");
+    const colored = ((_b = (_a2 = json.inventory) == null ? void 0 : _a2.colored) != null ? _b : []).reduce(
+      (a, x) => a + (Number.isFinite(x) ? Math.max(0, Math.floor(x)) : 0),
+      0
+    );
+    const clock = Number.isFinite(json.clock) ? Math.max(0, json.clock) : 0;
+    return {
+      version: SAVE_VERSION,
+      terrainVersion: json.version < 6 ? 1 : json.terrainVersion,
+      id: json.id,
+      legacyTowns: json.version < 4 ? Object.keys((_c = json.cities) != null ? _c : {}) : ((_d = json.legacyTowns) != null ? _d : []).filter((id) => typeof id === "string"),
+      seed: json.seed,
+      name: String((_e = json.name) != null ? _e : "\u4E16\u754C"),
+      inventory: {
+        generic: Math.max(0, Math.floor((_g = (_f = json.inventory) == null ? void 0 : _f.generic) != null ? _g : 0)) + colored,
+        ink: Math.max(0, Math.floor((_i = (_h = json.inventory) == null ? void 0 : _h.ink) != null ? _i : 0)),
+        brushTier: Math.min(BRUSH_TIERS.length - 1, Math.max(0, Math.floor((_k = (_j = json.inventory) == null ? void 0 : _j.brushTier) != null ? _k : 0))),
+        glider: ((_l = json.inventory) == null ? void 0 : _l.glider) === true,
+        weapons: ((_n = (_m = json.inventory) == null ? void 0 : _m.weapons) != null ? _n : ["rifle"]).filter((k) => WEAPONS.some((w) => w.key === k))
+      },
+      unlocked: ((_o = json.unlocked) != null ? _o : []).filter((c) => PAINTABLE.includes(c)),
+      travellerMemorySince: json.version >= 10 && Number.isFinite(json.travellerMemorySince) ? Math.max(0, Math.min(clock, json.travellerMemorySince)) : clock,
+      travellerLegs: new Map(Object.entries((_p = json.travellerLegs) != null ? _p : {}).filter(([, v]) => validTravelLeg(v))),
+      cities: new Map(
+        Object.entries((_q = json.cities) != null ? _q : {}).map(
+          ([k, v]) => typeof v === "string" ? [
+            k,
+            {
+              fingerprint: null,
+              states: fromBase64(v),
+              stainFingerprint: null,
+              stains: new Uint8Array(),
+              completed: false,
+              restoredAt: null,
+              peaceful: false,
+              monsterFingerprint: null,
+              defeated: new Uint8Array(),
+              coloredOnce: new Uint8Array(),
+              stockFrom: [],
+              tide: newTide()
+            }
+          ] : [
+            k,
+            {
+              fingerprint: Number.isInteger(v.f) ? v.f : null,
+              states: fromBase64(v.s),
+              stainFingerprint: Number.isInteger(v.sf) ? v.sf : null,
+              stains: v.st ? fromBase64(v.st) : new Uint8Array(),
+              completed: v.c === 1,
+              restoredAt: v.c === 1 ? Number.isFinite(v.restoredAt) ? Math.max(0, v.restoredAt) : clock : null,
+              peaceful: json.version >= 3 && v.p === 1,
+              monsterFingerprint: Number.isInteger(v.mf) ? v.mf : null,
+              defeated: v.d ? fromBase64(v.d) : new Uint8Array(),
+              altarGuards: Number.isInteger(v.ag) && v.ag >= 0 && v.ag <= 7 ? v.ag : 0,
+              coloredOnce: v.co ? fromBase64(v.co) : new Uint8Array(),
+              stockFrom: Array.isArray(v.sk) ? v.sk.map((t) => Number.isFinite(t) ? t : -1) : [],
+              tide: validTide(v.td)
+            }
+          ]
+        )
+      ),
+      player: (_r = json.player) != null ? _r : null,
+      clock,
+      calendarOffset: Number.isFinite(json.calendarOffset) ? Math.max(0, json.calendarOffset) : 0,
+      harvested: new Map(
+        Object.entries((_s = json.harvested) != null ? _s : {}).filter((e) => Number.isFinite(e[1]))
+      ),
+      growth: validGrowth(json.growth),
+      discovered: ((_t = json.discovered) != null ? _t : []).filter((d) => typeof d === "string"),
+      marks: ((_u = json.marks) != null ? _u : []).filter(
+        (m) => typeof (m == null ? void 0 : m.id) === "string" && [m.x, m.y, m.z].every(Number.isFinite)
+      ),
+      nextMark: Number.isInteger(json.nextMark) ? json.nextMark : 1,
+      observing: json.observing === true && !validInkSite(json.infectedAt),
+      infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
+      infectedPeople: new Map(Object.entries((_v = json.infectedPeople) != null ? _v : {}).filter(([, v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && !v.lost && v.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v), { returnedAt: clock }) : v])),
+      inkAreas: new Map(Object.entries((_w = json.inkAreas) != null ? _w : {}).filter(([, v]) => validInkSite(v))),
+      rescueHomes: new Map(Object.entries((_x = json.rescueHomes) != null ? _x : {}).filter(([, v]) => v && typeof v.city === "string" && Number.isFinite(v.since))),
+      wildOccupations: new Map(Object.entries((_y = json.wildOccupations) != null ? _y : {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
+      hunted: new Map(
+        Object.entries((_z = json.hunted) != null ? _z : {}).filter((e) => Number.isFinite(e[1]))
+      ),
+      heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter((id) => /^w-?\d+_-?\d+$/.test(id))),
+      cleansed: new Map(
+        Object.entries((_A = json.cleansed) != null ? _A : {}).filter((e) => Number.isFinite(e[1]))
+      ),
+      drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
+    };
+  }
+
+  // src/world/wilderness/traveller-memory.ts
+  function townKind(state, town) {
+    var _a2;
+    if (peacefulVillage(state, town.cityId)) return "peaceful";
+    if ((_a2 = state.cities.get(town.cityId)) == null ? void 0 : _a2.completed) return "restored";
+    return savedProgress(state, town.cityId) > 0 ? "recovering" : "infected";
+  }
+  function landmarks(w, state, j) {
+    const p = j.trail.pts;
+    const endpoint = (first) => {
+      const at = first ? 0 : j.lengths.at(-1);
+      if (first && (j.trail.id === "spawn" || j.trail.id === "spawn:second")) return { at, place: "spawn", kind: "spawn" };
+      if (!first && j.trail.id.startsWith("r")) return { at, place: "ruin", kind: "ruin" };
+      const k = first ? 0 : p.length - 2;
+      const town = w.townAt(p[k], p[k + 1], 8);
+      return town ? { at, town, place: town.cityId, kind: townKind(state, town) } : { at, place: "roadside", kind: "roadside" };
+    };
+    const stops = [endpoint(true), endpoint(false)];
+    for (const [index2, b] of j.trail.bridges.entries()) {
+      const i = p.findIndex((x, k) => k % 2 === 0 && (x === b.x0 || x === b.x1) && p[k + 1] === b.z);
+      if (i >= 0) stops.push({ at: j.lengths[i / 2], place: "bridge:" + index2, kind: "bridge" });
+    }
+    return stops;
+  }
+  function rememberedSightings(w, state, j, stops = landmarks(w, state, j)) {
+    var _a2, _b;
+    const plan = activeTravelLeg(state, j);
+    const { first, last, leg, begin } = journeyTiming(j, state.clock, plan);
+    const since = Math.max(state.travellerMemorySince, (_a2 = plan == null ? void 0 : plan.at) != null ? _a2 : 0);
+    const sightings = [...(_b = plan == null ? void 0 : plan.memory) != null ? _b : []];
+    if (state.clock < since) return sightings;
+    const startAt = travellerPose(j, since, plan).distance;
+    for (const stop of stops) {
+      if (stop.kind === "roadside" || stop.at < Math.min(first, last) || stop.at > Math.max(first, last))
+        continue;
+      const arrivals = [];
+      if (stop.at !== first) arrivals.push(begin + Math.abs(stop.at - first) / j.speed);
+      if (stop.at !== last) arrivals.push(begin + leg + Math.abs(stop.at - last) / j.speed);
+      const saved = stop.town && state.cities.get(stop.town.cityId);
+      const restored = (saved == null ? void 0 : saved.completed) ? saved.restoredAt : null;
+      const record = (limit, before) => {
+        let latest = startAt === stop.at && (before ? since < limit : since <= limit) ? since : -Infinity;
+        for (const arrival of arrivals) {
+          const period = 2 * leg;
+          let t = arrival + Math.floor((limit - arrival) / period) * period;
+          if (before && t >= limit) t -= period;
+          if (t >= since) latest = Math.max(latest, t);
+        }
+        if (!Number.isFinite(latest)) return;
+        const kind = stop.town && stop.kind !== "peaceful" ? restored != null && latest >= restored ? "restored" : "infected" : stop.kind;
+        sightings.push({ place: stop.place, kind, at: latest });
+      };
+      if (restored != null && restored >= since && restored <= state.clock) {
+        record(restored, true);
+        if (travellerPose(j, restored, plan).distance === stop.at)
+          sightings.push({ place: stop.place, kind: "restored", at: restored });
+      }
+      record(state.clock, false);
+    }
+    const unique = /* @__PURE__ */ new Map();
+    for (const s of sightings) {
+      const key = s.place + "/" + s.kind;
+      if (!unique.has(key) || unique.get(key).at < s.at) unique.set(key, s);
+    }
+    const newest = [...unique.values()].sort((a, b) => b.at - a.at);
+    const towns = newest.filter((s) => s.place.startsWith("c"));
+    return [...towns, ...newest.filter((s) => !s.place.startsWith("c"))].slice(0, MEMORY_LIMIT).sort((a, b) => b.at - a.at);
+  }
+
+  // src/world/wilderness/traveller-talk.ts
+  function travelOptions(w, state, j) {
+    const p = travellerPose(j, state.clock, activeTravelLeg(state, j));
+    const length = j.lengths.at(-1);
+    const stops = landmarks(w, state, j);
+    const roll2 = hashAt(state.seed, j.trail.id);
+    const step = roll2 % 4 === 0 ? 280 + roll2 % 121 : 145 + roll2 % 51;
+    for (const at of [p.distance - step, p.distance + step]) {
+      if (at > 0 && at < length && stops.every((s) => Math.abs(s.at - at) >= 20))
+        stops.push({ at, place: "roadside", kind: "roadside" });
+    }
+    return stops.filter((s) => Math.abs(s.at - p.distance) >= 10).sort((a, b) => Math.abs(a.at - p.distance) - Math.abs(b.at - p.distance)).slice(0, 10).map((s) => __spreadProps(__spreadValues({}, s), {
+      metres: Math.round(Math.abs(s.at - p.distance)),
+      onward: (s.at - p.distance) * (p.to - p.from) > 0
+    }));
+  }
+  function acceptStop(j, clock, previous, to) {
+    const pose = travellerPose(j, clock, previous);
+    const from = pose.distance;
+    const origin = from === 0 || from === j.lengths.at(-1) ? from : pose.origin;
+    return Number.isFinite(to) && to >= 0 && to <= j.lengths.at(-1) && Math.abs(from - to) >= 5 ? { at: clock, from, to, origin } : null;
+  }
+  function commitTravellerStop(w, state, j, target) {
+    const leg = acceptStop(j, state.clock, activeTravelLeg(state, j), target);
+    if (leg) {
+      leg.memory = rememberedSightings(w, state, j);
+      state.travellerLegs.set(j.trail.id, leg);
+    }
+    return leg;
+  }
+  function decisionDue(j, clock, plan) {
+    return !plan || clock >= plan.at + Math.abs(plan.to - plan.from) / j.speed + j.rest / 2;
+  }
+
+  // src/content/arena.ts
+  var ARENA = {
+    /** Metres from the centre to the wall. */
+    radius: 45,
+    /** How far from the world's spawn the site may be: far enough that nobody stumbles on it. */
+    nearest: 1500,
+    farthest: 3e3,
+    /** No town within this many metres of the centre (towns are only a few hundred metres apart). */
+    townClear: 60,
+    /** The ground inside: dry, rolling (this much rise from lowest to highest), not cliffs. */
+    minRelief: 2,
+    maxRelief: 14,
+    /** Most a sample may rise above its neighbour 6 m away. */
+    maxStep: 3.5,
+    minTrees: 8,
+    wall: { segments: 48, height: 4.5, thickness: 0.6 },
+    /** Spawn points on a ring this far out. */
+    spawnRing: 36,
+    spawns: 10,
+    hp: 100,
+    /** Seconds lying down before getting up again, then seconds nobody can hurt you. */
+    respawn: 3,
+    grace: 2,
+    countdown: 10,
+    results: 10,
+    /** A round ends at this many kills (a player's in a free-for-all, a team's in teams) or time. */
+    killsFfa: 10,
+    killsTeams: 20,
+    roundSeconds: 300,
+    /** Skills are softer against players than against monsters. design: 9.3 */
+    slash: { damage: 25, range: 9, halfAngle: 0.35 },
+    shield: { amount: 25, seconds: 4 },
+    focus: { seconds: 4, multiplier: 1.5 },
+    bigShell: { damage: 60, area: 9 },
+    field: { radius: 4, seconds: 4, every: 0.5, damage: 9 },
+    /** A launcher shell: as systems/tools/weapons.ts fires it (forward, kicked up a little). */
+    shell: { speed: 30, lift: 3, gravity: 9, life: 3, probe: 1 },
+    /** Server checks: a shot leaves from within this many metres of where the shooter was, and
+     * may be rewound at most this far to where its target was on the shooter's screen. */
+    reach: 4,
+    rewind: 0.2,
+    /** Remote players are drawn this far in the past (systems/net/remote-players.ts). */
+    viewDelay: 0.1
+  };
+  var ARENA_COVER = [
+    // the middle: a low cross to fight over
+    { dx: 0, dz: 0, w: 6, d: 1.2, h: 1.2 },
+    { dx: 0, dz: 0, w: 1.2, d: 6, h: 1.2 },
+    // an inner ring of corners
+    ...[
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1]
+    ].flatMap(([sx, sz]) => [
+      { dx: sx * 14, dz: sz * 14, w: 5, d: 1, h: 2.2 },
+      { dx: sx * 16, dz: sz * 12, w: 1, d: 4, h: 2.2 }
+    ]),
+    // long walls further out, to run behind
+    { dx: 0, dz: 27, w: 9, d: 1.2, h: 2.6 },
+    { dx: 0, dz: -27, w: 9, d: 1.2, h: 2.6 },
+    { dx: 27, dz: 0, w: 1.2, d: 9, h: 2.6 },
+    { dx: -27, dz: 0, w: 1.2, d: 9, h: 2.6 },
+    // a few lone blocks to crouch behind
+    { dx: 22, dz: 20, w: 2, d: 2, h: 1.4 },
+    { dx: -22, dz: -20, w: 2, d: 2, h: 1.4 },
+    { dx: -20, dz: 22, w: 2, d: 2, h: 1.4 },
+    { dx: 20, dz: -22, w: 2, d: 2, h: 1.4 }
+  ];
+
+  // src/world/city/blocks.ts
+  function studioStockSince(ratio, recorded = -1) {
+    if (recorded >= 0) return recorded;
+    return ratio >= TUNING.blocks.thrivingAt ? 0 : -1;
+  }
+  function blockState(ratio, stockFrom = -1) {
+    const b = TUNING.blocks;
+    if (ratio >= b.coloredAt) return studioStockSince(ratio, stockFrom) >= 0 ? "thriving" : "colored";
+    if (ratio >= b.clearedAt) return "cleared";
+    return "drained";
+  }
+  function blockStates(states, surfaces, side, stockFrom = []) {
+    return Array.from(
+      { length: side * side },
+      (_, c) => blockState(coloredRatio(states, surfaces, c), stockFrom[c])
+    );
+  }
+
+  // src/world/paint/release.ts
+  function releaseAround(surfaces, states, x, z, rule) {
+    const r2 = rule.radius * rule.radius;
+    const near2 = [];
+    surfaces.forEach((s, i) => {
+      if (states[i] !== DRAINED) return;
+      const d2 = (s.x - x) ** 2 + (s.z - z) ** 2;
+      if (d2 <= r2) near2.push({ i, d2 });
+    });
+    near2.sort((a, b) => a.d2 - b.d2 || a.i - b.i);
+    return near2.slice(0, rule.max).map((n) => n.i);
+  }
+
   // src/world/city/liberation.ts
   var ALTAR_GUARDS = [enemyIndex("giant"), enemyIndex("blot"), enemyIndex("spitter")];
   var ALTAR_CAPTURED = (1 << ALTAR_GUARDS.length) - 1;
@@ -4090,7 +4799,30 @@ var Rules = (() => {
       markThriving(state, city, skel, states, c);
     }
   }
+  function observerAction(patch) {
+    switch (patch.kind) {
+      case "baptize":
+      case "enterInkWell":
+      case "occupyWild":
+      case "drain":
+      case "overrun":
+      case "residentArrived":
+      case "captureVillage":
+      case "rescueInvader":
+        return true;
+      case "infectNpc":
+        return !patch.byPlayer;
+      case "defeat":
+      case "defeatAltarGuard":
+      case "hunt":
+      case "defeatInfected":
+        return !!patch.npc;
+      default:
+        return false;
+    }
+  }
   function applyPatch(state, patch, ctx) {
+    if (state.observing && !observerAction(patch)) return fail("\u8BF7\u5148\u5728\u6751\u5E84\u796D\u575B\u6216\u91CE\u5916\u58A8\u6CC9\u9009\u62E9\u9635\u8425");
     const r = applyRules(state, patch, ctx);
     if (r.ok) unlockWeapons(state);
     return r;
@@ -4108,24 +4840,8 @@ var Rules = (() => {
     state.inventory.weapons.push(...fresh);
     return fresh;
   }
-  function rescueKey(p) {
-    switch (p.kind) {
-      case "hunt":
-        return "wild:" + p.monster;
-      case "defeat":
-        return p.city + ":guard:" + p.monster;
-      case "defeatAltarGuard":
-        return p.city + ":altar:" + p.guard;
-      case "rescueInvader":
-        return p.city + ":" + p.wave + ":" + p.slot;
-    }
-  }
-  function settle(state, patch, city) {
-    const key = rescueKey(patch);
-    if (!state.rescueHomes.has(key)) state.rescueHomes.set(key, { city, since: state.clock });
-  }
   function applyRules(state, patch, ctx) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B;
     const inv = state.inventory;
     switch (patch.kind) {
       case "occupyWild": {
@@ -4147,7 +4863,7 @@ var Rules = (() => {
           return fail("\u9A7B\u7559\u58A8\u602A\u4E0D\u8DB3");
         for (const id of members) {
           const m = ctx.wildMonsterOf(id);
-          if (!m || !wildMonsterBack(state, id) || Math.hypot(m.x - patch.x, m.z - patch.z) > radius + 24 || wellOfGuard(id) && state.cleansed.has(wellOfGuard(id))) return fail("\u8FD9\u91CC\u6CA1\u6709\u8FD9\u4E9B\u58A8\u602A");
+          if (!m || !wildMonsterBack(state, id) || Math.hypot(m.x - patch.x, m.z - patch.z) > radius + 24 || wellOfGuard(id) && (state.cleansed.has(wellOfGuard(id)) || state.heldWells.has(wellOfGuard(id)))) return fail("\u8FD9\u91CC\u6CA1\u6709\u8FD9\u4E9B\u58A8\u602A");
         }
         const combined = [.../* @__PURE__ */ new Set([...(_c = existing == null ? void 0 : existing.members) != null ? _c : [], ...members])];
         if (combined.length > 64) return fail("\u8FD9\u4E2A\u533A\u57DF\u7684\u58A8\u602A\u592A\u591A");
@@ -4182,10 +4898,13 @@ var Rules = (() => {
         if (!m) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
         if (!wildMonsterBack(state, m.id)) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         const kept = wellOfGuard(m.id);
-        if (kept && state.cleansed.has(kept)) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
-        const village = (_g = ctx.villageNear) == null ? void 0 : _g.call(ctx, m.x, m.z);
-        if (village) settle(state, patch, village);
+        if (kept && (state.cleansed.has(kept) || state.heldWells.has(kept))) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
         state.hunted.set(m.id, state.clock);
+        if (kept && patch.npc) {
+          const site = (_g = ctx.inkWellOf) == null ? void 0 : _g.call(ctx, kept);
+          if ((site == null ? void 0 : site.seeping) && site.guards.some((g) => g.id === m.id) && site.guards.every((g) => !wildMonsterBack(state, g.id)))
+            state.heldWells.add(kept);
+        }
         for (const [id, a] of state.wildOccupations) {
           if (!a.members.includes(m.id)) continue;
           const members = a.members.filter((id2) => id2 !== m.id);
@@ -4197,8 +4916,19 @@ var Rules = (() => {
         if (!patch.npc) state.growth.xp += XP.monster;
         return OK;
       }
+      case "enterInkWell": {
+        const site = (_j = ctx.inkWellOf) == null ? void 0 : _j.call(ctx, patch.well);
+        if (!(site == null ? void 0 : site.seeping) || state.cleansed.has(patch.well)) return fail("\u8FD9\u91CC\u6CA1\u6709\u6D8C\u52A8\u7684\u58A8\u6CC9");
+        if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
+        if (state.infectedAt) return fail("\u5DF2\u7ECF\u662F\u58A8\u602A\u4E86");
+        const { x, y, z } = site.well;
+        state.observing = false;
+        state.infectedAt = { scene: { kind: "wild" }, x, y, z };
+        return OK;
+      }
       case "cleanse": {
-        const found2 = (_j = ctx.inkWellOf) == null ? void 0 : _j.call(ctx, patch.well);
+        if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
+        const found2 = (_k = ctx.inkWellOf) == null ? void 0 : _k.call(ctx, patch.well);
         if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
         if (state.cleansed.has(found2.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
         if (!found2.seeping) return fail("\u58A8\u6CC9\u5DF2\u7ECF\u5E72\u4E86");
@@ -4213,11 +4943,21 @@ var Rules = (() => {
       }
       case "infectNpc": {
         const previous = state.infectedPeople.get(patch.person);
-        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_k = previous.returnedAt) != null ? _k : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
+        if (previous == null ? void 0 : previous.lost) return fail("\u8FD9\u540D\u611F\u67D3\u8005\u5DF2\u88AB\u51FB\u8D25");
+        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_l = previous.returnedAt) != null ? _l : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
         if (!previous || previous.defeated) {
           state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, patch.site), { since: state.clock }));
           if (patch.byPlayer && state.infectedAt)
-            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_l = state.infectedAt.kills) != null ? _l : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
+            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_m = state.infectedAt.kills) != null ? _m : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
+        }
+        return OK;
+      }
+      case "residentArrived": {
+        const record = state.infectedPeople.get(patch.person);
+        if (!(record == null ? void 0 : record.defeated) || record.lost || record.returnedAt !== patch.returnedAt) return fail("\u65E0\u6548\u7684\u5F52\u5BB6\u8BB0\u5F55");
+        if (record.returnFrom) {
+          const _n = record, { returnFrom } = _n, arrived = __objRest(_n, ["returnFrom"]);
+          state.infectedPeople.set(patch.person, arrived);
         }
         return OK;
       }
@@ -4225,11 +4965,14 @@ var Rules = (() => {
         const person = state.infectedPeople.get(patch.person);
         if (!person) return fail("\u6CA1\u6709\u8FD9\u540D\u611F\u67D3\u8005");
         if (person.defeated) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, person), { defeated: true, returnedAt: state.clock }));
+        const resident = patch.person.startsWith("resident:");
+        state.infectedPeople.set(patch.person, __spreadValues(__spreadProps(__spreadValues({}, person), {
+          defeated: true
+        }), resident ? { returnedAt: state.clock, returnFrom: (_o = patch.site) != null ? _o : { x: person.x, y: person.y, z: person.z, scene: person.scene } } : { lost: true }));
         return OK;
       }
       case "overrun": {
-        if (patch.person !== "player" && ((_m = state.infectedPeople.get(patch.person)) == null ? void 0 : _m.defeated))
+        if (patch.person !== "player" && ((_p = state.infectedPeople.get(patch.person)) == null ? void 0 : _p.defeated))
           return fail("\u611F\u67D3\u6E90\u5DF2\u88AB\u6253\u8D25");
         const site = patch.person === "player" ? state.infectedAt : state.infectedPeople.get(patch.person);
         if (!site || !sameScene(site.scene, patch.site.scene) || site.x !== patch.site.x || site.z !== patch.site.z) return fail("\u6B64\u5904\u6CA1\u6709\u611F\u67D3\u6E90");
@@ -4237,9 +4980,12 @@ var Rules = (() => {
         return OK;
       }
       case "baptize": {
+        const layout = !state.cities.has(patch.city) && ctx.cityOf(patch.city);
+        if (layout) cityStates(state, patch.city, layout);
         const village = state.cities.get(patch.city);
-        if (!state.infectedAt || !((village == null ? void 0 : village.peaceful) || (village == null ? void 0 : village.completed)))
+        if (!state.observing && !state.infectedAt || !((village == null ? void 0 : village.peaceful) || (village == null ? void 0 : village.completed)))
           return fail("\u53EA\u6709\u6B63\u5E38\u6751\u5E84\u7684\u796D\u575B\u53EF\u4EE5\u6D17\u793C");
+        state.observing = false;
         state.infectedAt = null;
         return OK;
       }
@@ -4259,8 +5005,8 @@ var Rules = (() => {
         return OK;
       }
       case "spend": {
-        const g = Math.max(0, (_n = patch.generic) != null ? _n : 0);
-        const k = Math.max(0, (_o = patch.ink) != null ? _o : 0);
+        const g = Math.max(0, (_q = patch.generic) != null ? _q : 0);
+        const k = Math.max(0, (_r = patch.ink) != null ? _r : 0);
         if (inv.generic < g) return fail("\u989C\u6599\u4E0D\u8DB3");
         if (inv.ink < k) return fail("\u58A8\u4E0D\u8DB3");
         inv.generic -= g;
@@ -4308,7 +5054,7 @@ var Rules = (() => {
         state.harvested.set(src.id, state.clock);
         inv.generic += src.amount;
         inv.ink += src.ink;
-        if (((_p = PALETTE[src.color]) == null ? void 0 : _p.paintable) && !state.unlocked.includes(src.color))
+        if (((_s = PALETTE[src.color]) == null ? void 0 : _s.paintable) && !state.unlocked.includes(src.color))
           state.unlocked.push(src.color);
         if (PAINTABLE.every((c) => state.unlocked.includes(c)))
           milestone(state.growth, "all-colors", MILESTONES.allColors);
@@ -4326,14 +5072,13 @@ var Rules = (() => {
       case "rescueInvader": {
         if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === "raid" ? 3 : skel.chunks ** 2 * 16))
           return fail("\u6CA1\u6709\u8FD9\u540D\u5165\u4FB5\u8005");
-        settle(state, patch, patch.city);
         return OK;
       }
       case "captureVillage": {
         const saved = state.cities.get(patch.city);
         const site = state.infectedPeople.get(patch.person);
-        const altar = (_q = ctx.altarOf) == null ? void 0 : _q.call(ctx, patch.city);
-        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.defeated || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_r = saved.restoredAt) != null ? _r : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
+        const altar = (_t = ctx.altarOf) == null ? void 0 : _t.call(ctx, patch.city);
+        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.defeated || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_u = saved.restoredAt) != null ? _u : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
           return fail("\u6751\u5E84\u4E2D\u5FC3\u4ECD\u6709\u5B88\u536B");
         saved.peaceful = false;
         saved.completed = false;
@@ -4347,14 +5092,13 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_s = ctx.altarOf) == null ? void 0 : _s.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+        if (!((_v = ctx.altarOf) == null ? void 0 : _v.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
         const type = ALTAR_GUARDS[patch.guard];
         if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u6CA1\u6709\u8FD9\u540D\u9A7B\u5B88\u58A8\u602A");
         if (!liberation(skel, saved).unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
         const bit = 1 << patch.guard;
-        if (((_t = saved.altarGuards) != null ? _t : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        saved.altarGuards = ((_u = saved.altarGuards) != null ? _u : 0) | bit;
-        settle(state, patch, patch.city);
+        if (((_w = saved.altarGuards) != null ? _w : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        saved.altarGuards = ((_x = saved.altarGuards) != null ? _x : 0) | bit;
         if (!patch.npc) {
           inv.ink += ENEMIES[type].ink;
           state.growth.xp += XP.monster;
@@ -4369,7 +5113,7 @@ var Rules = (() => {
         if (saved.completed && previouslyRewarded) return fail("\u8FD9\u5EA7\u57CE\u5DF2\u7ECF\u6062\u590D\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_v = ctx.altarOf) == null ? void 0 : _v.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+          if (!((_y = ctx.altarOf) == null ? void 0 : _y.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
           const progress = liberation(skel, saved);
           if (!progress.unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
           if (!progress.captured) return fail("\u5148\u51FB\u8D25\u796D\u575B\u5927\u672C\u8425\u7684\u5168\u90E8\u9A7B\u5B88\u58A8\u602A");
@@ -4383,7 +5127,7 @@ var Rules = (() => {
           const blocks = blockStates(states, skel.surfaces, skel.chunks);
           if (!blocks.every((b) => b === "colored" || b === "thriving")) return fail("\u8FD8\u6709\u8857\u533A\u6CA1\u6709\u989C\u8272");
         }
-        (_w = saved.restoredAt) != null ? _w : saved.restoredAt = state.clock;
+        (_z = saved.restoredAt) != null ? _z : saved.restoredAt = state.clock;
         saved.completed = true;
         if (previouslyRewarded) return OK;
         inv.generic += TUNING.city.completeReward.generic;
@@ -4405,8 +5149,7 @@ var Rules = (() => {
         if (!m) return fail("\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (defeated[patch.monster]) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         defeated[patch.monster] = 1;
-        settle(state, patch, patch.city);
-        if (!patch.npc) inv.ink += (_y = (_x = ENEMIES[m.type]) == null ? void 0 : _x.ink) != null ? _y : 0;
+        if (!patch.npc) inv.ink += (_B = (_A = ENEMIES[m.type]) == null ? void 0 : _A.ink) != null ? _B : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         release(state, patch.city, skel, states, coloredOnce, m.x, m.z, TUNING.release.monster, !patch.npc);
         return OK;
@@ -5905,7 +6648,7 @@ var Rules = (() => {
       const m = /^(-?\d+),(-?\d+):/.exec(wild);
       return m ? chunk(m[1], m[2]) : null;
     }
-    if (patch.kind === "cleanse") {
+    if (patch.kind === "cleanse" || patch.kind === "enterInkWell") {
       const m = /^w(-?\d+)_(-?\d+)$/.exec(patch.well);
       return m ? chunk(m[1], m[2]) : null;
     }
@@ -5944,6 +6687,7 @@ var Rules = (() => {
         return validCity(p.city) && typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "captureVillage", city: p.city, person: p.person } : null;
       case "defeatAltarGuard":
         return validCity(p.city) && isIndex(p.guard, 3) ? __spreadValues({ kind: "defeatAltarGuard", city: p.city, guard: p.guard }, p.npc === true ? { npc: true } : {}) : null;
+      case "baptize":
       case "restoreAltar":
       case "complete":
       case "tideHeld":
@@ -5952,12 +6696,16 @@ var Rules = (() => {
         return typeof p.source === "string" && WILD_ID.test(p.source) ? { kind: "harvest", source: p.source } : null;
       case "hunt":
         return typeof p.monster === "string" && WILD_ID.test(p.monster) ? __spreadValues({ kind: "hunt", monster: p.monster }, p.npc === true ? { npc: true } : {}) : null;
+      case "enterInkWell":
       case "cleanse":
-        return typeof p.well === "string" && WELL_ID.test(p.well) ? { kind: "cleanse", well: p.well } : null;
+        return typeof p.well === "string" && WELL_ID.test(p.well) ? { kind: p.kind, well: p.well } : null;
       case "discover":
         return typeof p.ruin === "string" && RUIN_ID.test(p.ruin) ? { kind: "discover", ruin: p.ruin } : null;
+      case "residentArrived":
+        return typeof p.person === "string" && PERSON_ID.test(p.person) && p.person.startsWith("resident:") && typeof p.returnedAt === "number" && Number.isFinite(p.returnedAt) ? { kind: "residentArrived", person: p.person, returnedAt: p.returnedAt } : null;
       case "defeatInfected":
-        return typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "defeatInfected", person: p.person } : null;
+        if (p.site !== void 0 && (!validInkSite(p.site) || !validScene(p.site.scene))) return null;
+        return typeof p.person === "string" && PERSON_ID.test(p.person) ? __spreadValues(__spreadValues({ kind: "defeatInfected", person: p.person }, p.npc === true ? { npc: true } : {}), validInkSite(p.site) ? { site: { x: p.site.x, y: p.site.y, z: p.site.z, scene: validScene(p.site.scene) } } : {}) : null;
       case "infectNpc":
       case "overrun": {
         if (!validInkSite(p.site) || typeof p.person !== "string" || !(PERSON_ID.test(p.person) || p.kind === "overrun" && p.person === "player")) return null;
@@ -5995,14 +6743,16 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 17;
+  var PROTOCOL = 18;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
+  var GROUNDED = 1;
   var GLIDING = 2;
   var SWIMMING = 4;
   var FLYING = 64;
   var DOWNED = 128;
   var INFECTED = 256;
+  var OBSERVING = 512;
   var CLIENT_FLAGS = 255;
   var HELD_ITEMS = ["brush", ...WEAPONS.map((w) => w.key)];
   function validRest(value) {
@@ -6040,6 +6790,7 @@ var Rules = (() => {
     "cleanse",
     "infectNpc",
     "defeatInfected",
+    "residentArrived",
     "overrun",
     "captureVillage",
     "rescueInvader",
@@ -6335,634 +7086,6 @@ var Rules = (() => {
     }
   };
 
-  // src/world/city/streets.ts
-  var BUCKET2 = 16;
-  var bucketKey = (bx, bz) => bz * 4096 + bx;
-  var NEIGHBOURS = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [-1, -1, Math.SQRT2]
-  ];
-  function smooth(points, rounds) {
-    let p = points.slice();
-    for (let r = 0; r < rounds && p.length > 2; r++) {
-      const out = [p[0]];
-      for (let i = 0; i < p.length - 1; i++) {
-        const a = p[i];
-        const b = p[i + 1];
-        if (i > 0) out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
-        if (i < p.length - 2) out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
-      }
-      out.push(p[p.length - 1]);
-      p = out;
-    }
-    return p;
-  }
-  function layStreets(site, gates, gateCell, square, sq) {
-    const cfg = TUNING.city;
-    const { n, cell, rng, idx, inside, water, slope, centreOf } = site;
-    const sqx = sq % n;
-    const sqz = (sq - sqx) / n;
-    const roads = new Uint8Array(n * n);
-    const wander = createNoise2D(hashInts(site.seed, 39550));
-    const cost = new Float32Array(n * n);
-    for (let iz = 0; iz < n; iz++)
-      for (let ix = 0; ix < n; ix++) {
-        const i = idx(ix, iz);
-        const s = slope[i];
-        cost[i] = inside(ix, iz) || gateCell[i] ? 1 + cfg.climbCost * s * s + cfg.wander * (0.5 + 0.5 * wander(ix / 9, iz / 9)) + (water[i] ? cfg.bridgeCost : 0) : Infinity;
-      }
-    const g = new Float32Array(n * n);
-    const came = new Int32Array(n * n);
-    const cheapest = (from, done, to) => {
-      const tx = to % n;
-      const tz = (to - tx) / n;
-      g.fill(Infinity);
-      came.fill(-1);
-      const open2 = new Heap();
-      g[from] = 0;
-      open2.push(from, 0);
-      while (open2.size) {
-        const i = open2.pop();
-        if (done(i)) {
-          const path = [i];
-          for (let k = i; k !== from; ) path.push(k = came[k]);
-          return path.reverse();
-        }
-        const x = i % n;
-        const z = (i - x) / n;
-        for (const [dx, dz, len] of NEIGHBOURS) {
-          const x2 = x + dx;
-          const z2 = z + dz;
-          if (x2 < 0 || z2 < 0 || x2 >= n || z2 >= n) continue;
-          const j = idx(x2, z2);
-          const step = (cost[i] + cost[j]) / 2 * len;
-          if (!Number.isFinite(step) || g[i] + step >= g[j]) continue;
-          g[j] = g[i] + step;
-          came[j] = i;
-          open2.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
-        }
-      }
-      return null;
-    };
-    const streets = [];
-    const roadCells = [];
-    const segments = /* @__PURE__ */ new Map();
-    const lay = (points, cls, width) => {
-      streets.push({ cls, width, points });
-      for (let k = 0; k < points.length; k++) {
-        const a = points[k];
-        const b = points[Math.min(k + 1, points.length - 1)];
-        const seg = { a, b, half: width / 2 };
-        for (let bz = Math.floor(Math.min(a.z, b.z) / BUCKET2); bz <= Math.floor(Math.max(a.z, b.z) / BUCKET2); bz++)
-          for (let bx = Math.floor(Math.min(a.x, b.x) / BUCKET2); bx <= Math.floor(Math.max(a.x, b.x) / BUCKET2); bx++) {
-            const key = bucketKey(bx, bz);
-            let list = segments.get(key);
-            if (!list) segments.set(key, list = []);
-            list.push(seg);
-          }
-      }
-      const r = Math.max(width / 2 + 0.8, 3);
-      for (let k = 0; k < Math.max(1, points.length - 1); k++) {
-        const a = points[k];
-        const b = points[Math.min(k + 1, points.length - 1)];
-        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / cell));
-        const ix1 = Math.min(n - 1, Math.floor((Math.max(a.x, b.x) + r) / cell));
-        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - r) / cell));
-        const iz1 = Math.min(n - 1, Math.floor((Math.max(a.z, b.z) + r) / cell));
-        const ux = b.x - a.x;
-        const uz = b.z - a.z;
-        const len2 = ux * ux + uz * uz || 1;
-        for (let iz = iz0; iz <= iz1; iz++)
-          for (let ix = ix0; ix <= ix1; ix++) {
-            const i = idx(ix, iz);
-            if (!inside(ix, iz) && !gateCell[i]) continue;
-            const cx = (ix + 0.5) * cell;
-            const cz = (iz + 0.5) * cell;
-            const t = Math.max(0, Math.min(1, ((cx - a.x) * ux + (cz - a.z) * uz) / len2));
-            if (Math.hypot(cx - a.x - ux * t, cz - a.z - uz * t) > r) continue;
-            if (roads[i] === ROAD_NONE) roadCells.push(i);
-            if (roads[i] < cls) roads[i] = cls;
-            cost[i] = Math.min(cost[i], cfg.reuse);
-          }
-      }
-    };
-    lay([square], ROAD_MAIN, cfg.square * 2);
-    for (const gate of gates) {
-      const start = idx(gate.ix + DX[gate.dir] * 3, gate.iz + DZ[gate.dir] * 3);
-      const path = cheapest(start, (i) => i === sq, sq);
-      if (!path) continue;
-      const outside = {
-        x: (gate.ix + 0.5 - DX[gate.dir] * 0.5) * cell,
-        z: (gate.iz + 0.5 - DZ[gate.dir] * 0.5) * cell
-      };
-      const cells = [
-        outside,
-        centreOf(idx(gate.ix + DX[gate.dir], gate.iz + DZ[gate.dir])),
-        ...path.map(centreOf)
-      ];
-      lay(smooth(cells, 2), ROAD_MAIN, cfg.streets.main);
-    }
-    const spacing = cfg.reachSpacing / cell;
-    const reaches = [];
-    for (let tries = 0; tries < n * n * 3 / (spacing * spacing); tries++) {
-      const ix = rng.int(3, n - 4);
-      const iz = rng.int(3, n - 4);
-      const i = idx(ix, iz);
-      if (slope[i] > 0.4 || site.nearWater(ix, iz, 2)) continue;
-      if (reaches.some((j) => Math.hypot(j % n - ix, Math.floor(j / n) - iz) < spacing)) continue;
-      reaches.push(i);
-    }
-    const fromSquare = (i) => Math.hypot(i % n - sqx, Math.floor(i / n) - sqz);
-    reaches.sort((a, b) => fromSquare(a) - fromSquare(b));
-    for (const target of reaches) {
-      const tx = target % n;
-      const tz = (target - tx) / n;
-      let near2 = -1;
-      let nearD = Infinity;
-      for (const r of roadCells) {
-        const d = Math.hypot(r % n - tx, Math.floor(r / n) - tz);
-        if (d < nearD) {
-          nearD = d;
-          near2 = r;
-        }
-      }
-      if (near2 < 0 || nearD < 4.5) continue;
-      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near2);
-      if (!path || path.length < 3) continue;
-      const long = path.length >= 16;
-      lay(
-        smooth(path.reverse().map(centreOf), 2),
-        long ? ROAD_SIDE : ROAD_ALLEY,
-        long ? cfg.streets.side : cfg.streets.lane
-      );
-    }
-    return { roads, streets, segments };
-  }
-
-  // src/world/city/houses.ts
-  var GARDEN_MIN = 1.1;
-  function rectsOverlap(a, b) {
-    const corners = (r) => {
-      const c = Math.cos(r.angle);
-      const s = Math.sin(r.angle);
-      return [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1]
-      ].map(([u, v]) => ({ x: r.x + c * u * r.hw + s * v * r.hd, z: r.z - s * u * r.hw + c * v * r.hd }));
-    };
-    const ca = corners(a);
-    const cb = corners(b);
-    for (const r of [a, b]) {
-      const c = Math.cos(r.angle);
-      const s = Math.sin(r.angle);
-      for (const [ax, az] of [
-        [c, -s],
-        [s, c]
-      ]) {
-        const span = (pts) => {
-          const d = pts.map((p) => p.x * ax + p.z * az);
-          return [Math.min(...d), Math.max(...d)];
-        };
-        const [a0, a1] = span(ca);
-        const [b0, b1] = span(cb);
-        if (a1 <= b0 || b1 <= a0) return false;
-      }
-    }
-    return true;
-  }
-  function placeHouses(site, plan, square) {
-    const cfg = TUNING.city;
-    const H = cfg.houses;
-    const { n, cell, size, rng, idx, inside, water, ground } = site;
-    const { roads, streets, segments } = plan;
-    const buildingOf = new Uint16Array(n * n);
-    const buildings = [];
-    const pickTemplate = (centrality) => {
-      const weight = (t) => {
-        const key = BUILDINGS[t].key;
-        return BUILDINGS[t].weight * (key === "barn" ? 1.6 - centrality : key === "shop" ? 0.4 + centrality : 1);
-      };
-      const weights = BUILDINGS.map((_, t) => weight(t));
-      let r = rng.next() * weights.reduce((a, b) => a + b, 0);
-      for (let t = 0; t < BUILDINGS.length; t++) if ((r -= weights[t]) <= 0) return t;
-      return 0;
-    };
-    const range = (r) => r[0] + (r[1] - r[0]) * rng.next();
-    const cellsUnder = (x, z, angle, hw, hd, margin) => {
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      const ex = Math.abs(c) * (hw + margin) + Math.abs(s) * (hd + margin);
-      const ez = Math.abs(s) * (hw + margin) + Math.abs(c) * (hd + margin);
-      const out = [];
-      for (let iz = Math.floor((z - ez) / cell); iz <= Math.floor((z + ez) / cell); iz++)
-        for (let ix = Math.floor((x - ex) / cell); ix <= Math.floor((x + ex) / cell); ix++) {
-          const dx = (ix + 0.5) * cell - x;
-          const dz = (iz + 0.5) * cell - z;
-          const lx = dx * c - dz * s;
-          const lz = dx * s + dz * c;
-          if (Math.abs(lx) > hw + margin || Math.abs(lz) > hd + margin) continue;
-          out.push(ix < 0 || iz < 0 || ix >= n || iz >= n ? -1 : idx(ix, iz));
-        }
-      return out;
-    };
-    const placed = /* @__PURE__ */ new Map();
-    const clearOfHouses = (x, z, angle, hw, hd, gap) => {
-      var _a2;
-      const reach = 2 * (Math.hypot(hw, hd) + 12);
-      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
-        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
-          for (const o of (_a2 = placed.get(bucketKey(bx, bz))) != null ? _a2 : [])
-            if (rectsOverlap({ x, z, angle, hw: hw + gap, hd: hd + gap }, o)) return false;
-      return true;
-    };
-    const clearOfStreets = (x, z, c, s, hw, hd) => {
-      var _a2;
-      const reach = Math.hypot(hw, hd) + cfg.square;
-      const local = (p) => ({
-        x: (p.x - x) * c - (p.z - z) * s,
-        z: (p.x - x) * s + (p.z - z) * c
-      });
-      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
-        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
-          for (const seg of (_a2 = segments.get(bucketKey(bx, bz))) != null ? _a2 : []) {
-            const a = local(seg.a);
-            const b = local(seg.b);
-            const ex = hw + seg.half + 0.5;
-            const ez = hd + seg.half + 0.5;
-            const len = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
-            for (let k = 0; k <= len; k++) {
-              const px = a.x + (b.x - a.x) * k / len;
-              const pz = a.z + (b.z - a.z) * k / len;
-              if (Math.abs(px) < ex && Math.abs(pz) < ez) return false;
-            }
-          }
-      return true;
-    };
-    const tryHouse = (p, out, roadHalf) => {
-      const fromSq = Math.min(1, Math.hypot(p.x - square.x, p.z - square.z) / (size * 0.6));
-      if (!rng.chance(H.density[0] + (H.density[1] - H.density[0]) * fromSq)) return 0;
-      const t = pickTemplate(1 - fromSq);
-      const tpl = BUILDINGS[t];
-      const scale = tpl.key === "barn" ? 1.3 : tpl.key === "shop" ? 1.1 : 1;
-      const hw = range(H.width) * scale / 2;
-      const hd = range(H.depth) * scale / 2;
-      const setback = range(H.setback);
-      const back = roadHalf + setback + hd;
-      const x = p.x + out.x * back;
-      const z = p.z + out.z * back;
-      const angle = Math.atan2(-out.x, -out.z);
-      const under = cellsUnder(x, z, angle, hw, hd, 0.4);
-      const blocked = (i) => i < 0 || !inside(i % n, Math.floor(i / n)) || roads[i] !== ROAD_NONE || buildingOf[i] !== 0;
-      if (!under.length || under.some(blocked)) return 0;
-      if (cellsUnder(x, z, angle, hw, hd, 1.6).some((i) => i >= 0 && (buildingOf[i] !== 0 || water[i] !== 0)))
-        return 0;
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      if (!clearOfStreets(x, z, c, s, hw, hd) || !clearOfHouses(x, z, angle, hw, hd, 1.2)) return 0;
-      const at = (u, v) => ({ x: x + c * u + s * v, z: z - s * u + c * v });
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (const [u, v] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-        [0, 0]
-      ]) {
-        const q = at(u * hw, v * hd);
-        const h = ground(q.x, q.z);
-        lo = Math.min(lo, h);
-        hi = Math.max(hi, h);
-      }
-      if (hi - lo > H.maxRise) return 0;
-      for (const [u, v] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1]
-      ]) {
-        const q = at(u * (hw + 1), v * (hd + 1));
-        const ix = Math.floor(q.x / cell);
-        const iz = Math.floor(q.z / cell);
-        if (ix < 0 || iz < 0 || ix >= n || iz >= n || water[idx(ix, iz)]) return 0;
-      }
-      const id = buildings.length;
-      for (const i of under) buildingOf[i] = id + 1;
-      const floors = rng.int(tpl.paintFloors.min, tpl.paintFloors.max);
-      const paintHeight = floors * H.floorHeight;
-      const chunk = site.chunkOf(x, z);
-      const wall = rng.pick(tpl.walls);
-      const side = (u, v, len) => {
-        const f = at(u, v);
-        return site.addSurface("wall", chunk, wall, len * paintHeight, f.x, f.z);
-      };
-      const walls = {
-        px: side(hw, 0, 2 * hd),
-        nx: side(-hw, 0, 2 * hd),
-        pz: side(0, hd, 2 * hw),
-        nz: side(0, -hd, 2 * hw)
-      };
-      const roof = site.addSurface("roof", chunk, rng.pick(tpl.roofs), 4 * hw * hd, x, z);
-      const front = at(0, hd);
-      const door = site.addSurface("door", chunk, rng.pick(tpl.doors), 1.6 * 2.4, front.x, front.z);
-      const stepAt = at(0, hd + 1.2);
-      const depth = setback - 0.6;
-      const plot = at(0, hd + depth / 2);
-      const garden = depth >= GARDEN_MIN && rng.chance(tpl.key === "cottage" ? 0.6 : 0.3) && clearOfStreets(plot.x, plot.z, c, s, hw + 0.5, depth / 2) ? depth : 0;
-      const key = bucketKey(Math.floor(x / BUCKET2), Math.floor(z / BUCKET2));
-      let near2 = placed.get(key);
-      if (!near2) placed.set(key, near2 = []);
-      buildings.push({
-        id,
-        x,
-        z,
-        hw,
-        hd,
-        angle,
-        base: hi + 0.12,
-        foot: lo,
-        step: ground(stepAt.x, stepAt.z),
-        height: tpl.eaves + (floors - tpl.paintFloors.min) * 0.35,
-        template: t,
-        garden,
-        walls,
-        roof,
-        door
-      });
-      near2.push(buildings[id]);
-      return 2 * hw;
-    };
-    for (const st of streets) {
-      if (st.points.length < 2) continue;
-      for (const sideSign of [1, -1]) {
-        let carry = 4 + rng.next() * 4;
-        for (let k = 0; k < st.points.length - 1; k++) {
-          const a = st.points[k];
-          const b = st.points[k + 1];
-          const len = Math.hypot(b.x - a.x, b.z - a.z);
-          if (len < 1e-6) continue;
-          const tx = (b.x - a.x) / len;
-          const tz = (b.z - a.z) / len;
-          const out = { x: -tz * sideSign, z: tx * sideSign };
-          let s = carry;
-          while (s < len) {
-            const width = tryHouse({ x: a.x + tx * s, z: a.z + tz * s }, out, st.width / 2);
-            s += width ? width + range(H.gap) : 3;
-          }
-          carry = s - len;
-        }
-      }
-    }
-    return { buildings, buildingOf };
-  }
-
-  // src/world/city/yards.ts
-  var TREE_SPACING = 9;
-  var TOWN_GREAT = { height: 14, crown: 7 };
-  function fillYards(site, roads, buildingOf) {
-    const { n, cell, rng, idx, inside, water } = site;
-    const blockOf = new Uint16Array(n * n);
-    const groundOf = new Int32Array(n * n).fill(-1);
-    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
-    const yardColors = [color("grass"), color("sand"), color("green")];
-    let regions = 0;
-    for (let i0 = 0; i0 < n * n; i0++) {
-      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
-        continue;
-      const region = ++regions;
-      const cells = [];
-      const stack = [i0];
-      blockOf[i0] = region;
-      while (stack.length) {
-        const j = stack.pop();
-        cells.push(j);
-        const x = j % n;
-        const z = (j - x) / n;
-        for (let d = 0; d < 4; d++) {
-          const x2 = x + DX[d];
-          const z2 = z + DZ[d];
-          if (!inside(x2, z2)) continue;
-          const k = idx(x2, z2);
-          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
-            blockOf[k] = region;
-            stack.push(k);
-          }
-        }
-      }
-      const patches = /* @__PURE__ */ new Map();
-      for (const j of cells) {
-        if (buildingOf[j] !== 0) continue;
-        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
-        let list = patches.get(key);
-        if (!list) patches.set(key, list = []);
-        list.push(j);
-      }
-      const yardColor = rng.pick(yardColors);
-      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
-        const list = patches.get(key);
-        if (list.length < 3) continue;
-        let sx = 0;
-        let sz = 0;
-        for (const j of list) {
-          sx += (j % n + 0.5) * cell;
-          sz += (Math.floor(j / n) + 0.5) * cell;
-        }
-        const surface = site.addSurface(
-          "ground",
-          district(list[0]),
-          yardColor,
-          list.length * cell * cell,
-          sx / list.length,
-          sz / list.length
-        );
-        for (const j of list) groundOf[j] = surface;
-      }
-    }
-    return { blockOf, groundOf };
-  }
-  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
-    const { n, cell, size, idx } = site;
-    const trees = [];
-    const treeRng = new Rng(hashInts(site.seed, 32485));
-    const spacing2 = TREE_SPACING * TREE_SPACING;
-    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
-      const x = treeRng.range(cell, size - cell);
-      const z = treeRng.range(cell, size - cell);
-      const ix = Math.floor(x / cell);
-      const iz = Math.floor(z / cell);
-      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
-      let clear2 = true;
-      for (let dz = -1; dz <= 1 && clear2; dz++)
-        for (let dx = -1; dx <= 1 && clear2; dx++) {
-          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
-          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
-        }
-      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
-      if (!treeRng.chance(0.55)) continue;
-      trees.push({
-        x,
-        z,
-        y: site.ground(x, z) - 0.2,
-        height: treeRng.range(4.5, 7.5),
-        crown: treeRng.range(1.5, 2.4),
-        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
-      });
-    }
-    let greatAt = -1;
-    let greatD = Infinity;
-    trees.forEach((t, i) => {
-      const d = Math.hypot(t.x - square.x, t.z - square.z);
-      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
-      const room = buildings.every(
-        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
-      );
-      if (!room) return;
-      greatAt = i;
-      greatD = d;
-    });
-    if (greatAt >= 0) {
-      const t = trees[greatAt];
-      for (let i = trees.length - 1; i >= 0; i--)
-        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
-          trees.splice(i, 1);
-      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
-    }
-    return trees;
-  }
-
-  // src/world/city/outline.ts
-  var TAU = Math.PI * 2;
-
-  // src/world/city/layout.ts
-  var WHEEL_RADIUS = 2.4;
-  var WHEEL_DEPTH = 0.8;
-  var WHEEL_REACH = 12;
-  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
-    const site = surveySite(seed, chunks, height);
-    const { n, cell, size, heights, water, surfaces, rng } = site;
-    const { gates, gateCell } = placeGates(site, main);
-    const { square, at: sq } = placeSquare(site);
-    const plan = layStreets(site, gates, gateCell, square, sq);
-    const { roads, streets } = plan;
-    const { buildings, buildingOf } = placeHouses(site, plan, square);
-    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
-    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
-    const wheel = placeWheel(site, roads, buildings, square);
-    const spawn = spawnPoint(streets, square);
-    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
-    return __spreadValues({
-      id,
-      boundary: settlementBoundary(seed, chunks),
-      ox: 0,
-      oz: 0,
-      chunks,
-      seed,
-      name,
-      n,
-      cell,
-      size,
-      heights,
-      roads,
-      water,
-      blockOf,
-      buildingOf,
-      groundOf,
-      gates,
-      streets,
-      square,
-      trees,
-      wheel,
-      buildings,
-      surfaces,
-      spawn
-    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
-  }
-  function placeWheel(site, roads, buildings, square) {
-    const { cell, idx, inside, water, ground } = site;
-    let wheel = null;
-    let wheelD = Infinity;
-    for (const b of buildings) {
-      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
-      const bx = Math.floor(b.x / cell);
-      const bz = Math.floor(b.z / cell);
-      let near2 = -1;
-      let nearD = Infinity;
-      for (let dz = -reach; dz <= reach; dz++)
-        for (let dx = -reach; dx <= reach; dx++) {
-          const x = bx + dx;
-          const z = bz + dz;
-          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
-          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
-          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
-          if (d2 < nearD) {
-            nearD = d2;
-            near2 = idx(x, z);
-          }
-        }
-      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
-      const d = Math.hypot(b.x - square.x, b.z - square.z);
-      if (d < wheelD) {
-        wheelD = d;
-        const c = site.centreOf(near2);
-        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
-      }
-    }
-    return wheel;
-  }
-  function spawnPoint(streets, square) {
-    let spawn = { x: square.x, z: square.z, yaw: 0 };
-    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
-    if (entry) {
-      let walked = 0;
-      for (let k = 0; k < entry.points.length - 1; k++) {
-        const a = entry.points[k];
-        const b = entry.points[k + 1];
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        if (walked + len < 16 && k < entry.points.length - 2) {
-          walked += len;
-          continue;
-        }
-        const t = Math.min(1, (16 - walked) / (len || 1));
-        spawn = {
-          x: a.x + (b.x - a.x) * t,
-          z: a.z + (b.z - a.z) * t,
-          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
-        };
-        break;
-      }
-    }
-    return spawn;
-  }
-  function placeCity(c, at) {
-    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
-    return __spreadProps(__spreadValues({}, c), {
-      ox: c.ox + at.x,
-      oz: c.oz + at.z,
-      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
-      square: move(c.square),
-      wheel: c.wheel && move(c.wheel),
-      trees: c.trees.map(move),
-      buildings: c.buildings.map(move),
-      surfaces: c.surfaces.map(move),
-      stains: c.stains.map(move),
-      studios: c.studios.map((s) => __spreadProps(__spreadValues({}, s), { door: move(s.door) })),
-      monsters: c.monsters.map(move),
-      spawn: move(c.spawn)
-    });
-  }
-  function townLayout(e, w) {
-    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-    return placeCity(local, { x: e.ox, z: e.oz });
-  }
-
   // src/world/wilderness/drain.ts
   function falloff(distance) {
     return 1 - smoothstep(TUNING.drain.innerRadius, TUNING.drain.outerRadius, distance);
@@ -7066,56 +7189,6 @@ var Rules = (() => {
     return saturationAt(x, z, cities);
   }
 
-  // src/world/city/travel-altar.ts
-  var ALTAR_RADIUS = 2.3;
-  var cache2 = /* @__PURE__ */ new WeakMap();
-  function hasTravelAltar(_seed, chunks) {
-    return chunks > 0;
-  }
-  function travelAltar(l) {
-    if (cache2.has(l)) return cache2.get(l);
-    let best = null;
-    let score = Infinity;
-    if (hasTravelAltar(l.seed, l.chunks)) {
-      const phase = unit(hashAt(l.seed, "travel-altar-side")) * Math.PI * 2;
-      for (let i = 0; i < 64; i++) {
-        if (i % 16 === 0 && best) break;
-        const a = phase + i * Math.PI / 8;
-        const radius = 6.1 + Math.floor(i / 16) * 4;
-        const x = l.square.x + Math.cos(a) * radius;
-        const z = l.square.z + Math.sin(a) * radius;
-        const clear2 = ALTAR_RADIUS + 0.8;
-        if (l.buildings.some((b) => {
-          const dx = x - b.x, dz = z - b.z;
-          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
-          const v = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
-          return Math.abs(u) < b.hw + clear2 && Math.abs(v) < b.hd + b.garden + clear2;
-        }))
-          continue;
-        if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
-        let lo = Infinity, hi = -Infinity, dry = true;
-        for (let k = 0; k <= 8; k++) {
-          const r = k === 8 ? 0 : clear2;
-          const sx = x + Math.cos(k * Math.PI / 4) * r;
-          const sz = z + Math.sin(k * Math.PI / 4) * r;
-          const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
-          if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
-          const y = groundAt(l, sx, sz);
-          lo = Math.min(lo, y);
-          hi = Math.max(hi, y);
-        }
-        if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
-        const cost = hi - lo + i * 1e-3;
-        if (cost < score) {
-          score = cost;
-          best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
-        }
-      }
-    }
-    cache2.set(l, best);
-    return best;
-  }
-
   // src/world/net/patch-context.ts
   function entranceById(wilderness, id) {
     var _a2;
@@ -7169,6 +7242,7 @@ var Rules = (() => {
 
   // src/world/net/slices.ts
   var KEYS = [
+    "observing",
     "infectedAt",
     "inventory",
     "unlocked",
@@ -7181,6 +7255,7 @@ var Rules = (() => {
   ];
   function takeSlice(state) {
     return {
+      observing: state.observing,
       infectedAt: state.infectedAt,
       inventory: state.inventory,
       unlocked: state.unlocked,
@@ -7428,7 +7503,7 @@ var Rules = (() => {
         if (scene.kind !== "wild" || (motion.f & (FLYING | GLIDING)) !== 0 || Math.hypot(px - x, pz - z) > radius || py > this.wilderness.heightAt(px, pz) + ARENA.wall.height + 5)
           return;
       }
-      m.motion = __spreadProps(__spreadValues({}, motion), { inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~INFECTED | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
+      m.motion = __spreadProps(__spreadValues({}, motion), { inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~(INFECTED | OBSERVING) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
       m.motionAt = this.uptime;
       const inTown = !inArena && town !== null && this.near(motion, { kind: "complete", city: town }) ? town : null;
       if (inTown !== m.town) {
@@ -7457,27 +7532,33 @@ var Rules = (() => {
     }
     /** The true state of whatever this patch touches in the shared world. */
     truth(patch) {
-      var _a2, _b, _c, _d, _e, _f;
+      var _a2, _b, _c, _d, _e;
       const city = "city" in patch ? this.state.cities.get(patch.city) : void 0;
       const fix = {};
-      const rescued = rescueKey(patch);
-      if (rescued) fix.rescueHome = [rescued, (_a2 = this.state.rescueHomes.get(rescued)) != null ? _a2 : null];
-      if (patch.kind === "occupyWild") fix.wildOccupations = [[patch.area, (_b = this.state.wildOccupations.get(patch.area)) != null ? _b : null]];
+      if (patch.kind === "occupyWild") fix.wildOccupations = [[patch.area, (_a2 = this.state.wildOccupations.get(patch.area)) != null ? _a2 : null]];
+      if (patch.kind === "hunt") {
+        const well = wellOfGuard(patch.monster);
+        if (well) fix.heldWell = [well, this.state.heldWells.has(well)];
+      }
       if (patch.kind === "hunt") fix.wildOccupations = [...this.state.wildOccupations];
-      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_c = this.state.inkAreas.get(areaKey(patch.site))) != null ? _c : null];
-      if (patch.kind === "infectNpc" || patch.kind === "defeatInfected")
-        fix.infectedPerson = [patch.person, (_d = this.state.infectedPeople.get(patch.person)) != null ? _d : null];
+      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_b = this.state.inkAreas.get(areaKey(patch.site))) != null ? _b : null];
+      if (patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "residentArrived")
+        fix.infectedPerson = [patch.person, (_c = this.state.infectedPeople.get(patch.person)) != null ? _c : null];
       if (city && "city" in patch) fix.city = cityFix(patch.city, void 0, city);
       if (patch.kind === "harvest" && this.state.harvested.has(patch.source))
         fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
-      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_e = this.state.hunted.get(patch.monster)) != null ? _e : null]];
-      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_f = this.state.cleansed.get(patch.well)) != null ? _f : null]];
+      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_d = this.state.hunted.get(patch.monster)) != null ? _d : null]];
+      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_e = this.state.cleansed.get(patch.well)) != null ? _e : null]];
       return Object.keys(fix).length ? fix : null;
+    }
+    joinArena(id) {
+      const member = this.members.get(id);
+      return member && !member.slice.observing ? this.arena.join(id) : [];
     }
     inkTouch(id, target, cure) {
       var _a2;
       const a = this.members.get(id), b = this.members.get(target);
-      if (!(a == null ? void 0 : a.motion) || !(b == null ? void 0 : b.motion) || a === b || this.arena.has(id) || this.arena.has(target) || (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 || this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure || !!b.slice.infectedAt !== cure || cure && a.motion.h !== "brush") return [];
+      if (!(a == null ? void 0 : a.motion) || !(b == null ? void 0 : b.motion) || a === b || a.slice.observing || b.slice.observing || this.arena.has(id) || this.arena.has(target) || (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 || this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure || !!b.slice.infectedAt !== cure || cure && a.motion.h !== "brush") return [];
       const dx = b.motion.p[0] - a.motion.p[0], dy = b.motion.p[1] - a.motion.p[1], dz = b.motion.p[2] - a.motion.p[2];
       const d = Math.hypot(dx, dy, dz);
       const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch) + dy * Math.sin(a.motion.pitch);
@@ -7513,7 +7594,7 @@ var Rules = (() => {
     }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
-      var _a2, _b, _c, _d, _e, _f;
+      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j;
       const fail2 = (reason) => ({
         ok: false,
         reason,
@@ -7526,15 +7607,16 @@ var Rules = (() => {
         return fail2("\u7ADE\u6280\u573A\u4E0D\u53D7\u91CE\u5916\u62BD\u8272\u5F71\u54CD");
       if (patch.kind === "captureVillage") {
         const site = this.state.infectedPeople.get(patch.person);
-        if (!site || this.arena.has(id) || [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
+        if (!site || this.arena.has(id) || [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
           return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
       }
-      if (patch.kind === "baptize") return fail2("\u8054\u673A\u65F6\u9700\u8981\u4F19\u4F34\u7528\u753B\u7B14\u6062\u590D");
+      if (patch.kind === "baptize" && !m.slice.observing) return fail2("\u8054\u673A\u65F6\u9700\u8981\u4F19\u4F34\u7528\u753B\u7B14\u6062\u590D");
       if (patch.kind === "infectNpc" || patch.kind === "overrun" || patch.kind === "defeatInfected" || patch.kind === "death" && patch.inkMonster) {
         const site = patch.kind === "death" ? patch : patch.kind === "defeatInfected" ? this.state.infectedPeople.get(patch.person) : patch.site;
+        if (patch.kind === "defeatInfected" && patch.site && (!m.motion || Math.hypot(m.motion.p[0] - patch.site.x, m.motion.p[2] - patch.site.z) > 110)) return fail2("\u4E0D\u5728\u4EA4\u6218\u73B0\u573A");
         if (!site || this.arena.has(id) || !m.motion || !m.slice.player || Math.hypot(m.motion.p[0] - site.x, m.motion.p[2] - site.z) > (patch.kind === "death" ? 12 : 110))
           return fail2("\u4E0D\u5728\u611F\u67D3\u73B0\u573A");
-        if (patch.kind === "overrun" && [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player))) return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
+        if (patch.kind === "overrun" && [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player))) return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
         if (patch.kind === "infectNpc" && patch.byPlayer) {
           const form = m.slice.infectedAt;
           if (!form || patch.thrown && ((_a2 = form.kills) != null ? _a2 : 0) < INK_MOVES[0].kills)
@@ -7544,10 +7626,20 @@ var Rules = (() => {
             return fail2("\u6751\u6C11\u8D85\u51FA\u4E86\u653B\u51FB\u8303\u56F4");
         }
       }
+      if (patch.kind === "enterInkWell") {
+        if (!m.motion || this.arena.has(id) || m.motion.f & (DOWNED | FLYING) || !this.near(m.motion, patch)) return fail2("\u8BF7\u7AD9\u8FDB\u58A8\u6CC9");
+        const site = (_c = (_b = this.patchContext).inkWellOf) == null ? void 0 : _c.call(_b, patch.well);
+        if (!site || !inWellPool(site.well, ...m.motion.p)) return fail2("\u8BF7\u7AD9\u8FDB\u58A8\u6CC9");
+      }
       if (!this.near(m.motion, patch)) return fail2("\u79BB\u90A3\u91CC\u592A\u8FDC\u4E86");
       if ("city" in patch && !this.townAllowed(m, patch.city)) return fail2("\u4E00\u4E0B\u5B50\u53BB\u4E86\u592A\u591A\u57CE");
+      if (patch.kind === "baptize") {
+        const altar = (_e = (_d = this.patchContext).altarOf) == null ? void 0 : _e.call(_d, patch.city);
+        if (!altar || !m.motion || this.arena.has(id) || !(m.motion.f & GROUNDED) || m.motion.f & (DOWNED | GLIDING | FLYING) || Math.hypot(m.motion.p[0] - altar.x, m.motion.p[1] - (altar.y + 0.21), m.motion.p[2] - altar.z) > ALTAR_RADIUS)
+          return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u6D17\u793C");
+      }
       if (patch.kind === "restoreAltar") {
-        const altar = (_c = (_b = this.patchContext).altarOf) == null ? void 0 : _c.call(_b, patch.city);
+        const altar = (_g = (_f = this.patchContext).altarOf) == null ? void 0 : _g.call(_f, patch.city);
         if (!altar || !m.motion || this.arena.has(id) || m.slice.infectedAt || Math.hypot(m.motion.p[0] - altar.x, m.motion.p[1] - (altar.y + 0.21), m.motion.p[2] - altar.z) > 3.5)
           return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u4FEE\u590D");
       }
@@ -7556,7 +7648,7 @@ var Rules = (() => {
       }
       if (patch.kind === "drain") {
         if (m.drains < 1) return fail2("\u62BD\u8272\u592A\u5FEB\u4E86");
-        if (((_e = (_d = this.state.cities.get(patch.city)) == null ? void 0 : _d.states[patch.surface]) != null ? _e : DRAINED) === DRAINED)
+        if (((_i = (_h = this.state.cities.get(patch.city)) == null ? void 0 : _h.states[patch.surface]) != null ? _i : DRAINED) === DRAINED)
           return fail2("\u5DF2\u7ECF\u6CA1\u6709\u989C\u8272\u4E86");
         m.drains -= 1;
       }
@@ -7575,7 +7667,7 @@ var Rules = (() => {
         if (firstInfection && patch.inkMonster && blow && this.uptime - blow.at <= 3) {
           const attacker = this.members.get(blow.attacker);
           if (attacker == null ? void 0 : attacker.slice.infectedAt) {
-            const kills = ((_f = attacker.slice.infectedAt.kills) != null ? _f : 0) + 1;
+            const kills = ((_j = attacker.slice.infectedAt.kills) != null ? _j : 0) + 1;
             attacker.slice.infectedAt = __spreadProps(__spreadValues({}, attacker.slice.infectedAt), { kills });
             this.outbox.push({ to: attacker.id, m: { t: "inkStatus", kills } });
           }
@@ -7589,12 +7681,10 @@ var Rules = (() => {
         const c = cityFix(patch.city, cityBefore, city);
         if (c) fix.city = c;
       }
-      const rescued = rescueKey(patch);
-      if (rescued) fix.rescueHome = [rescued, this.state.rescueHomes.get(rescued)];
       if (patch.kind === "harvest") fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
       if (patch.kind === "hunt") fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)]];
       if (patch.kind === "cleanse") fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)]];
-      if (patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "occupyWild" || patch.kind === "hunt")
+      if (patch.kind === "residentArrived" || patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "occupyWild" || patch.kind === "hunt")
         Object.assign(fix, this.truth(patch));
       return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
     }
@@ -7719,7 +7809,7 @@ var Rules = (() => {
      * too many. The server only passes it on; nothing about it is judged. */
     gesture(id) {
       const m = this.members.get(id);
-      if (!m || m.gestures < 1) return [];
+      if (!m || m.slice.observing || m.gestures < 1) return [];
       m.gestures -= 1;
       return this.nearby(id).map((o) => o.id);
     }
@@ -7831,7 +7921,7 @@ var Rules = (() => {
       case "arena":
         return JSON.stringify(
           arena(
-            m.a === "join" ? host.arena.join(id) : m.a === "leave" ? host.arena.leave(id) : host.arena.vote(id, m.mode)
+            m.a === "join" ? host.joinArena(id) : m.a === "leave" ? host.arena.leave(id) : host.arena.vote(id, m.mode)
           )
         );
       case "inkTouch":

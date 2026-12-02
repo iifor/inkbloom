@@ -14,7 +14,7 @@ export class NpcVisitors {
     this.people.length = 0;
     if (this.ctx.arena?.inside) return;
     const p = this.ctx.player;
-    if (this.ctx.combat.alive && !this.ctx.combat.infected && !p.flying && !p.gliding) {
+    if (!this.ctx.state.observing && this.ctx.combat.alive && !this.ctx.combat.infected && !p.flying && !p.gliding) {
       this.people.push({
         id: this.ctx.net?.me ?? 0,
         x: p.position.x,

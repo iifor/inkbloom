@@ -1,15 +1,15 @@
 import { color } from '@/content/palette';
 import type { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { Rng } from '@/world/math/rng';
-import type { VillageField } from '@/world/city/fields';
+import { fieldOffset, type VillageField } from '@/world/city/fields';
 
 export function buildField(g: GeometryBuilder, field: VillageField, ground: (x:number,z:number)=>number) {
   const rng=new Rng(field.seed);
   const up={x:0,y:1,z:0};
   const phaseOffset=rng.range(0,Math.PI*2), sections=2*field.length;
   const point=(u:number,v:number,lift:number)=>{
-    const x=field.x+u+0.52*Math.sin(v*0.36+phaseOffset)+0.17*Math.sin(v*0.93+u*0.27);
-    const z=field.z+v+0.65*Math.sin(u*0.63+phaseOffset)+v/field.length*Math.cos(u*0.87);
+    const offset = fieldOffset(u, v, phaseOffset, field.length);
+    const x = field.x + offset.x, z = field.z + offset.z;
     return {x,y:ground(x,z)+lift,z};
   };
   for(let row=0;row<field.rows;row++){

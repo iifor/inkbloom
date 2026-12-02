@@ -40,6 +40,10 @@ func frontend(dir string) (http.Handler, error) {
 			http.ServeFileFS(w, r, files, "admin/index.html")
 			return
 		}
+		if r.URL.Path == "/ai" {
+			http.ServeFileFS(w, r, files, "index.html")
+			return
+		}
 		if r.URL.Path != "/" {
 			info, err := fs.Stat(files, r.URL.Path[1:])
 			if err != nil || !info.Mode().IsRegular() {
@@ -89,7 +93,16 @@ func main() {
 	if user == "" {
 		user = "admin"
 	}
-	mux.Handle("/api/admin/v1/", admin.API{DB: func() *sql.DB { return db }, Live: live.Load, Planner: planner, User: user, Password: os.Getenv("INKBLOOM_ADMIN_PASSWORD")})
+	adminAPI := admin.API{
+		DB:                 func() *sql.DB { return db },
+		Live:               live.Load,
+		Planner:            planner,
+		User:               user,
+		Password:           os.Getenv("INKBLOOM_ADMIN_PASSWORD"),
+		ModelEncryptionKey: os.Getenv("INKBLOOM_AI_PLAYER_ENCRYPTION_KEY"),
+	}
+	mux.Handle("/api/admin/v1/", adminAPI)
+	mux.Handle("/api/ai-players/v1/", admin.NewPlayerAPI(adminAPI))
 	mux.Handle("/api/traveller-plan", planner)
 	mux.HandleFunc("/multiplayer", serveSocket)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

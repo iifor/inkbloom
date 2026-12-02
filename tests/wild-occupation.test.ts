@@ -1,7 +1,8 @@
+import { residentWorld } from './support/identified-player';
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { applyPatch, type PatchContext } from '@/world/patch';
-import { createWorldState, deserializeWorld, serializeWorld } from '@/world/state';
+import { deserializeWorld, serializeWorld } from '@/world/state';
 import { applyFix } from '@/world/net/fix';
 import { validPatch } from '@/world/net/validate';
 import {
@@ -98,7 +99,7 @@ describe('continuous occupation observation', () => {
 });
 
 function fixture() {
-  const state = createWorldState('occupation-test', 42);
+  const state = residentWorld('occupation-test', 42);
   const monsters = pack([0, 1, 2, 3]).map((m) => ({ ...m, type: 0, y: 0 }));
   const ctx: PatchContext = {
     cityOf: () => null,
@@ -201,7 +202,7 @@ describe('saved occupation and combat cleanup', () => {
       { ...patch, members: [...patch.members, patch.members[0]] },
     ])
       expect(validPatch(bad)).toBeNull();
-    const client = createWorldState('client', 42);
+    const client = residentWorld('client', 42);
     applyFix(client, { wildOccupations: [...state.wildOccupations] });
     expect(client.wildOccupations).toEqual(state.wildOccupations);
     client.wildOccupations.get(patch.area)!.members.pop();

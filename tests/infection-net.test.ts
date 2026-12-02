@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 import { expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { WorldHost } from '@/world/net/host';
@@ -28,7 +29,7 @@ it('credits only lethal peer blows, persists evolution, and requires another pla
     host.move(id, { ...motion(0), p: [0, 0, z], yaw, ...(brush ? { h: 'brush' as const } : {}) }, wild, null);
   move(monster, 0, 0);
   expect(host.patch(monster, death).ok).toBe(true);
-  const conversion = { kind: 'infectNpc', byPlayer: true, person: 'resident:17', site } as const;
+  const conversion = { kind: 'infectNpc', byPlayer: true, thrown: true, person: 'resident:17', site: { ...site, z: -8 } } as const;
   expect(validPatch(conversion)).toEqual(conversion);
   expect(host.patch(monster, conversion).ok).toBe(true);
   expect(host.patch(monster, conversion).ok).toBe(true);
@@ -110,3 +111,5 @@ it('validates only an infected NPC identity in defeat requests', () => {
   for (const person of ['player', '', 'resident:', {}, 'resident:' + 'x'.repeat(101)])
     expect(validPatch({ kind: 'defeatInfected', person })).toBeNull();
 });
+
+useResidentPlayers();

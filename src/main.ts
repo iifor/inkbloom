@@ -6,6 +6,7 @@ import { PALETTE } from './content/palette';
 import { startOpenWorld, type OpenWorld } from './modes/open-world';
 import { prepareOffline } from './shell/offline';
 import { Menu } from './shell/menu';
+import { aiRequest, mountAiSetup, type AiRun } from './shell/ai-session';
 import { installDevTools } from './shell/dev-tools';
 import { CharacterPreview } from './systems/figures/preview';
 import { StartupScreen } from './shell/startup';
@@ -23,7 +24,7 @@ import {
 import { ROOM_CODE, type RoomRequest } from './world/net/protocol';
 import { hashString } from './world/math/hash';
 import { deserializeSlice, putSlice } from './world/net/slices';
-import { DEFAULT_NAME, loadProfile, saveProfile } from './world/profile';
+import { cleanName, DEFAULT_NAME, loadProfile, saveProfile } from './world/profile';
 import { loadSettings, saveSettings, type Settings } from './world/settings';
 import { SaveError, createWorldState, deserializeWorld, type WorldState } from './world/state';
 import { type KeyValue, KeyValueStore, type WorldStore, browserKeyValue } from './world/store';
@@ -54,6 +55,7 @@ function openWorld(id: string): void {
   url.searchParams.delete('seed');
   url.searchParams.delete('server');
   url.searchParams.delete('room');
+  url.searchParams.delete('ai');
   history.replaceState(null, '', url);
   location.reload();
 }
@@ -63,31 +65,82 @@ function openServer(address: string | null): void {
   const url = new URL(location.href);
   url.searchParams.delete('room');
   url.searchParams.delete('server');
+  url.searchParams.delete('ai');
   history.replaceState(address ? { address } : null, '', url);
   location.reload();
 }
 
 /** A server's password, as the player last typed it for that server. */
 const passwordKey = (url: string): string => `inkbloom:pw:${url}`;
+const aiRoomPasswordKey = (code: string): string => `inkbloom:ai-room-pw:${code}`;
 
+function openAiPage(state: { aiId?: string; aiDraft?: string }): void {
+  const url = new URL(location.href);
+  for (const key of ['ai', 'server', 'aiPlayer', 'aiServer', 'preview']) url.searchParams.delete(key);
+  url.pathname = '/ai';
+  history.replaceState(state, '', url);
+  location.reload();
+}
+
+/** Reload the existing AI session only when its game page is reachable. */
+function scheduleAiReconnect(label: HTMLElement, signal: AbortSignal): void {
+  let attempt = Number(history.state?.aiReconnect ?? 0);
+  const retry = async () => {
+    if (signal.aborted) return;
+    const seconds = Math.min(15, 2 ** Math.min(4, attempt++));
+    label.textContent = `联机已断开 · ${seconds} 秒后第 ${attempt} 次重连`;
+    const timer = window.setTimeout(async () => {
+      signal.removeEventListener('abort', cancel);
+      if (signal.aborted) return;
+      try {
+        const page = await fetch(location.pathname, {
+          method: 'HEAD', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+        });
+        if (!page.ok) throw Error();
+      } catch {
+        if (!signal.aborted) void retry();
+        return;
+      }
+      if (signal.aborted) return;
+      history.replaceState({ ...history.state, aiReconnect: attempt }, '');
+      location.reload();
+    }, seconds * 1000);
+    function cancel() { clearTimeout(timer); }
+    signal.addEventListener('abort', cancel, { once: true });
+  };
+  void retry();
+}
 /** Could not join: say why, offer to try again (with a password, if it wants one) or play alone. */
-function showJoinFailed(kv: KeyValue, url: string, e: unknown, room?: RoomRequest): void {
+function showJoinFailed(kv: KeyValue, url: string, e: unknown, room?: RoomRequest, aiRun?: AiRun): void {
   const wantsPassword = e instanceof JoinRefused && (e.password || e.roomPassword);
   const label = e instanceof JoinRefused && e.roomPassword ? '房间密码' : '服务器密码';
   startupScreen.hide();
   overlay.hidden = false;
   overlay.querySelector('.menu-body')!.innerHTML = `<h2>没能加入联机</h2><p></p>
     ${wantsPassword ? `<label>${label} <input type="password" id="pw" maxlength="128" autocomplete="off"></label>` : ''}
-    <button class="primary" id="retry">${wantsPassword ? '加入' : '再试一次'}</button><button id="alone">单人游戏</button>`;
+    <button class="primary" id="retry">${wantsPassword ? '加入' : '再试一次'}</button><button id="alone">${aiRun ? '返回 AI 玩家名单' : '单人游戏'}</button>`;
   overlay.querySelector('.menu-body p')!.textContent = e instanceof Error ? e.message : String(e);
+  const pending = new AbortController();
+  if (aiRun && history.state?.aiReconnect && !(e instanceof JoinRefused)) {
+    scheduleAiReconnect(overlay.querySelector('.menu-body p')!, pending.signal);
+    window.addEventListener('pagehide', () => pending.abort(), { once: true });
+  }
   overlay.querySelector<HTMLButtonElement>('#retry')!.onclick = () => {
+    pending.abort();
     const pw = overlay.querySelector<HTMLInputElement>('#pw');
     if (pw && e instanceof JoinRefused && e.roomPassword && room?.action === 'join')
-      sessionStorage.setItem(`inkbloom:room-pw:${room.code}`, pw.value);
+      sessionStorage.setItem(
+        aiRun ? aiRoomPasswordKey(room.code) : `inkbloom:room-pw:${room.code}`,
+        pw.value,
+      );
     else if (pw) kv.setItem(passwordKey(url), pw.value);
     location.reload();
   };
-  overlay.querySelector<HTMLButtonElement>('#alone')!.onclick = () => openServer(null);
+  overlay.querySelector<HTMLButtonElement>('#alone')!.onclick = () => {
+    pending.abort();
+    if (aiRun) openAiPage({ aiDraft: aiRun.id });
+    else openServer(null);
+  };
 }
 
 async function boot(): Promise<void> {
@@ -96,6 +149,23 @@ async function boot(): Promise<void> {
   const { kv, persistent } = browserKeyValue();
   let settings = loadSettings(kv);
   let profile = loadProfile(kv);
+  const aiPage = location.pathname === '/ai' || params.has('ai');
+  const aiRoomFilter = aiPage ? params.get('room')?.trim().toUpperCase() : undefined;
+  const aiId: unknown = aiPage ? history.state?.aiId : undefined;
+  let aiRun: AiRun | undefined;
+  let aiNotice: string | undefined;
+  if (typeof aiId === 'string') {
+    try {
+      const profiles = await aiRequest<AiRun[]>('profiles', AbortSignal.timeout(6000));
+      aiRun = profiles.find((entry) => entry.id === aiId && (aiRoomFilter === undefined || entry.room === aiRoomFilter));
+      if (!aiRun) aiNotice = '上次选择的 AI 玩家已不可用，请重新选择。';
+    } catch (error) {
+      aiNotice = error instanceof Error ? error.message : '暂时无法读取 AI 玩家';
+    }
+    if (!aiRun) history.replaceState({ aiDraft: aiId }, '', location.href);
+  }
+  const aiName = aiRun?.nickname ?? (!aiPage && params.has('aiPlayer') ? cleanName(params.get('aiPlayer')) : null);
+  if (aiName) profile = { name: aiName, look: defaultLook('courier') };
   startupScreen.startMusic(settings);
   prepareOffline(persistent);
   const local = new KeyValueStore(kv);
@@ -107,28 +177,35 @@ async function boot(): Promise<void> {
 
   let state: WorldState | null = null;
   // a server world: the server sends the world and this player's own things
-  const address: string | null = params.get('server') || history.state?.address || null;
-  const code = params.get('room')?.trim().toUpperCase();
+  const address: string | null = aiPage
+    ? aiRun && !aiRun.room
+      ? roomServerUrl()
+      : null
+    : params.get('server') || history.state?.address || null;
+  const code = aiPage ? aiRun?.room || undefined : params.get('room')?.trim().toUpperCase();
   const room: RoomRequest | undefined = address
     ? undefined
     : code !== undefined
       ? { action: 'join', code }
-      : history.state?.createRoom
+      : !aiPage && history.state?.createRoom
         ? { action: 'create' }
         : undefined;
-  const roomKey = `inkbloom:room-pw:${room?.action === 'join' ? room.code : 'create'}`;
+  const roomKey = aiRun
+    ? aiRoomPasswordKey(aiRun.room)
+    : `inkbloom:room-pw:${room?.action === 'join' ? room.code : 'create'}`;
   let net: Connection | undefined;
+  let aiToken = '';
   if (address || room) {
     const url = address ? serverUrl(address) : roomServerUrl();
     if (room?.action === 'join' && !ROOM_CODE.test(room.code)) {
-      showJoinFailed(kv, url, new Error('房间号格式无效'), room);
+      showJoinFailed(kv, url, new Error('房间号格式无效'), room, aiRun);
       return;
     }
     overlay.hidden = true;
     startup.hidden = false;
     loading.focus('world');
     // Remember the destination for retries and the direct-connect form.
-    if (address) {
+    if (address && !aiRun) {
       kv.setItem('inkbloom:server', address);
       const clean = new URL(location.href);
       clean.searchParams.delete('server');
@@ -136,20 +213,25 @@ async function boot(): Promise<void> {
       history.replaceState({ address }, '', clean);
     }
     const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('courier') };
+    const token = playerToken(kv, aiRun ? `${url}:ai-profile:${aiRun.id}` : aiName ? `${url}:ai:${aiName}` : url);
+    if (aiRun) aiToken = token;
     try {
       net = await connect(url, {
         room,
-        roomPassword: room ? (sessionStorage.getItem(roomKey) ?? '') : undefined,
-        token: playerToken(kv, url),
+        roomPassword: room?.action === 'join' && aiRun
+          ? (sessionStorage.getItem(roomKey) ?? sessionStorage.getItem(`inkbloom:room-pw:${room.code}`) ?? '')
+          : room ? (sessionStorage.getItem(roomKey) ?? '') : undefined,
+        token,
         name: p.name,
         look: p.look,
         password: kv.getItem(passwordKey(url)) ?? '',
       });
     } catch (e) {
-      showJoinFailed(kv, url, e, room);
+      showJoinFailed(kv, url, e, room, aiRun);
       return;
     }
-    if (room && net.welcome.room) {
+    if (aiRun && history.state?.aiReconnect) history.replaceState({ ...history.state, aiReconnect: 0 }, '');
+    if (room && net.welcome.room && !aiRun) {
       const clean = new URL(location.href);
       clean.searchParams.set('room', net.welcome.room);
       history.replaceState(null, '', clean);
@@ -199,6 +281,7 @@ async function boot(): Promise<void> {
     store,
     kv,
     net,
+    spectate: !!aiRun,
     onError: showFatal,
     loading,
     look: profile?.look ?? defaultLook('courier'),
@@ -320,6 +403,7 @@ async function boot(): Promise<void> {
       void game.save.flush().then(() => {
         const url = new URL(location.href);
         url.searchParams.delete('server');
+        url.searchParams.delete('ai');
         const key = `inkbloom:room-pw:${request.action === 'join' ? request.code : 'create'}`;
         if (password) sessionStorage.setItem(key, password);
         else sessionStorage.removeItem(key);
@@ -337,6 +421,36 @@ async function boot(): Promise<void> {
     leaveServer() {
       game.net?.leave();
       openServer(null);
+    },
+    inviteAi() {
+      if (!net) return;
+      const invite = new URL('/ai', location.origin);
+      if (!address || serverUrl(address) === roomServerUrl())
+        invite.searchParams.set('room', net.welcome.room ?? '');
+      window.open(invite.href, '_blank', 'noopener');
+    },
+    mountAi(root) {
+      const unmount = mountAiSetup(
+        root,
+        async (config, signal) => {
+          await game.save.flush();
+          signal.throwIfAborted();
+          game.net?.leave();
+          openAiPage({ aiId: config.id });
+        },
+        aiPage ? history.state?.aiDraft : undefined,
+        aiRoomFilter,
+        aiNotice,
+      );
+      return () => {
+        unmount();
+        if (!aiPage) return;
+        const url = new URL(location.href);
+        url.pathname = '/';
+        url.searchParams.delete('ai');
+        url.searchParams.delete('room');
+        history.replaceState(null, '', url);
+      };
     },
     arena() {
       const a = game.arena;
@@ -361,7 +475,11 @@ async function boot(): Promise<void> {
     arenaVote: (mode) => game.arena?.vote(mode),
   });
   const previewKey = CHARACTER_KEYS.find((key) => key === params.get('preview'));
-  if (previewKey) menu.editCharacter(previewKey);
+  if (aiRun) {
+    menu.hide();
+    canvas.parentElement!.classList.add('ai-spectating');
+  } else if (aiPage) menu.show('ai');
+  else if (previewKey) menu.editCharacter(previewKey);
   else if (net) {
     menu.hide();
     canvas.addEventListener('mousedown', activateOnlineControls, true);
@@ -383,6 +501,15 @@ async function boot(): Promise<void> {
   canvas.inert = false;
   if (net && !previewKey) canvas.focus();
   game.loop.start();
+  if (aiName && net) {
+    const { playerControls, watchAiPlayer } = await import('./shell/ai-player');
+    if (aiRun) {
+      watchAiPlayer(game, canvas, overlay, aiRun, aiToken, net.disconnected.signal, scheduleAiReconnect, () => {
+        game.net?.leave();
+        openAiPage({ aiDraft: aiRun.id });
+      });
+    } else window.inkPlayer = playerControls(game, canvas, overlay);
+  }
 }
 
 boot().catch(showFatal);

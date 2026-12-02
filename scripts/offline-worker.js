@@ -4,6 +4,7 @@ const scope = self.registration.scope;
 const prefix = 'inkbloom-release:' + scope + ':';
 const name = prefix + VERSION;
 const entry = new URL('./', scope).href;
+const assetRoot = new URL('assets/', scope).href;
 const assets = new Map(FILES.map((file) => [new URL(file.path, scope).href, file]));
 const total = FILES.reduce((sum, file) => sum + file.size, 0);
 let job;
@@ -67,14 +68,22 @@ function ensure() {
   return job;
 }
 self.addEventListener('install', (event) => {
-  // Waiting workers activate naturally after all old clients close.
-  event.waitUntil(ensure());
+  // A verified update can replace the old worker even if a menu is still open.
+  event.waitUntil(ensure().then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys()) {
-        if (key.startsWith(prefix) && key !== name) await caches.delete(key);
+      const old = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== name);
+      // Keep one release for already-open pages that still import older hashed chunks.
+      await Promise.all(old.slice(0, -1).map((key) => caches.delete(key)));
+      const previous = old.at(-1);
+      if (previous) {
+        const cache = await caches.open(previous);
+        const redundant = (await cache.keys()).filter(
+          ({ url }) => !url.startsWith(assetRoot) || assets.has(url),
+        );
+        await Promise.all(redundant.map((request) => cache.delete(request)));
       }
       await self.clients.claim();
     })(),
@@ -114,6 +123,21 @@ async function serve(request, key) {
     },
   });
 }
+async function navigate(request) {
+  try {
+    return await fetch(request, { cache: 'no-store' });
+  } catch {
+    return (await (await caches.open(name)).match(entry)) ?? Response.error();
+  }
+}
+async function previousAsset(request, key) {
+  try {
+    return await fetch(request);
+  } catch {
+    const previous = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== name).pop();
+    return (previous && (await (await caches.open(previous)).match(key))) || Response.error();
+  }
+}
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
@@ -122,8 +146,10 @@ self.addEventListener('fetch', (event) => {
   url.hash = '';
   if (request.mode === 'navigate') {
     if (url.href === entry || url.href === new URL('index.html', scope).href)
-      event.respondWith(serve(request, entry));
+      event.respondWith(navigate(request));
   } else if (assets.has(url.href)) {
     event.respondWith(serve(request, url.href));
+  } else if (url.href.startsWith(assetRoot)) {
+    event.respondWith(previousAsset(request, url.href));
   }
 });

@@ -9,6 +9,7 @@ import { type WorldState, createWorldState, deserializeWorld, serializeWorld } f
 
 /** Everything in a WorldState that belongs to one player. */
 export interface PlayerSlice {
+  observing: boolean;
   infectedAt: WorldState['infectedAt'];
   inventory: WorldState['inventory'];
   unlocked: WorldState['unlocked'];
@@ -21,6 +22,7 @@ export interface PlayerSlice {
 }
 
 const KEYS = [
+  'observing',
   'infectedAt',
   'inventory',
   'unlocked',
@@ -35,6 +37,7 @@ const KEYS = [
 /** The slice the state holds now (the same objects, not copies). */
 export function takeSlice(state: WorldState): PlayerSlice {
   return {
+    observing: state.observing,
     infectedAt: state.infectedAt,
     inventory: state.inventory,
     unlocked: state.unlocked,
@@ -75,6 +78,7 @@ export function newSlice(): PlayerSlice {
  */
 export function standInSlice(): PlayerSlice {
   const s = newSlice();
+  s.observing = false;
   const lots = 1e9;
   s.inventory.generic = lots;
   s.inventory.ink = lots;

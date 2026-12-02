@@ -27,6 +27,12 @@ export interface InkWell {
 }
 
 /** A guard's number in its chunk's monster ids (`cx,cz:k`), clear of the chunk's own monsters. */
+export const WELL_POOL_RADIUS = 1.7;
+export const wellGarrisonSize = (well: InkWell) => 5 + (well.seed >>> 0) % 6;
+export function inWellPool(well: InkWell, x: number, y: number, z: number): boolean {
+  return Math.hypot(x - well.x, z - well.z) <= WELL_POOL_RADIUS && Math.abs(y - well.y) < 1.5;
+}
+
 export const GUARD_BASE = 50;
 
 const cache = new WeakMap<Wilderness, StepCache<string, InkWell | null>>();

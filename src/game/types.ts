@@ -52,6 +52,8 @@ export interface InteractionAction {
 }
 
 export interface Interactable extends InteractionAction {
+  readonly observationName?: string;
+  readonly availableToObserver?: boolean;
   readonly requiresHuman?: boolean;
   /** Controls the HUD hint independently of whether the action can be used. */
   showPrompt?(label: string): boolean;
@@ -74,6 +76,7 @@ export interface PlayerApi {
   readonly eye: THREE.Vector3;
   readonly forward: THREE.Vector3;
   readonly position: THREE.Vector3;
+  readonly walkYaw: number;
   yaw: number;
   pitch: number;
   flying: boolean;
@@ -156,6 +159,7 @@ export interface CityApi {
 }
 
 export interface InteractionApi {
+  readonly registered?: Iterable<Interactable>;
   add(item: Interactable): () => void;
   readonly focused: Interactable | null;
 }

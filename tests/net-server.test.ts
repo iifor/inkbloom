@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 // Two real clients against the real WebSocket server, on a random port.
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -490,3 +491,5 @@ describe('world server: who may connect', () => {
     await closed;
   });
 });
+
+useResidentPlayers();

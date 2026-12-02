@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 import { expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { WorldHost } from '@/world/net/host';
@@ -51,3 +52,5 @@ it('shares server-timed drain and both NPC/player cleanup with peers and late ar
   const bad = { ...patch, area: '99,99:0' };
   expect(host.patch(a.id, bad)).toMatchObject({ ok: false, fix: { wildOccupations: [['99,99:0', null]] } });
 });
+
+useResidentPlayers();

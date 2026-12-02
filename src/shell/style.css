@@ -104,6 +104,28 @@ body {
 }
 
 /* ---- HUD ---- */
+.ai-decision {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(48px, env(safe-area-inset-bottom));
+  z-index: 1;
+  width: max-content;
+  max-width: min(32vw, 320px);
+  box-sizing: border-box;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: rgba(34, 33, 29, .86);
+  color: #fff9e9;
+  font: 14px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.ai-decision div:first-of-type {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 #hud {
   position: absolute;
   inset: 0;

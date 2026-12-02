@@ -3,69 +3,589 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f4f3f8" />
     <title>重彩 · 世界管理</title>
   </head>
   <body>
-    <aside>
-      <div class="brand">
-        <span class="seal">彩</span>
-        <div>重彩 <small>INKBLOOM</small></div>
-      </div>
-      <nav hidden>
-        <button data-view="world" aria-current="page">世界总览</button
-        ><button data-view="trace">模型调用链</button>
-      </nav>
-      <div class="account" hidden><span id="user"></span><button id="logout">退出</button></div>
-    </aside>
-    <main>
-      <header>
-        <h1 id="title">管理登录</h1>
-        <span id="sample"></span>
-      </header>
-      <p id="notice" role="status"></p>
-      <form id="login" hidden>
-        <label>管理员账号<input name="user" value="admin" autocomplete="username" required /></label
-        ><label>密码<input name="password" type="password" autocomplete="current-password" required /></label
-        ><button class="primary">登录管理后台</button>
-      </form>
-      <section id="world" hidden>
-        <div class="metrics">
-          <article><small>在线玩家</small><strong id="online">—</strong></article>
-          <article><small>运行中房间</small><strong id="roomsCount">—</strong></article>
-          <article><small>联机世界存档</small><strong id="saveCount">—</strong></article>
+    <main id="login-page" class="login-page">
+      <div class="login-art" aria-hidden="true"></div>
+      <section class="login-panel" aria-labelledby="login-title">
+        <div class="brand">
+          <span class="seal" aria-hidden="true">彩</span>
+          <div>重彩 <small>管理后台</small></div>
         </div>
-        <h2>房间列表</h2>
-        <div id="rooms"></div>
-        <h2>世界存档</h2>
-        <div id="saves"></div>
-        <h2>最近备份</h2>
-        <div id="backups"></div>
-      </section>
-      <section id="trace" hidden>
-        <div class="toolbar">
-          <h2>旅行者选站</h2>
-          <select id="mode" aria-label="筛选调用来源">
-            <option value="">全部来源</option>
-            <option>单机</option>
-            <option>联机</option>
-            <option>调试</option>
-          </select>
+        <div class="login-heading">
+          <h1 id="login-title" tabindex="-1">管理员登录</h1>
+          <p>登录后管理联机世界与模型服务。</p>
         </div>
-        <div id="calls"></div>
-        <div class="toolbar">
-          <button id="newer" disabled>上一页</button><button id="older" disabled>更早记录</button>
-        </div>
+        <form id="login" aria-labelledby="login-title">
+          <label>
+            管理员账号
+            <input
+              class="form-control"
+              name="user"
+              value="admin"
+              autocomplete="username"
+              autocapitalize="none"
+              required
+            />
+          </label>
+          <label>
+            密码
+            <input
+              class="form-control"
+              name="password"
+              type="password"
+              placeholder="输入管理员密码"
+              autocomplete="current-password"
+              required
+            />
+          </label>
+          <p id="login-notice" class="notice" role="status"></p>
+          <button class="btn btn-primary login-submit" id="login-submit" type="submit" disabled>
+            <span id="login-label">登录</span><span aria-hidden="true">→</span>
+          </button>
+        </form>
       </section>
     </main>
-    <dialog id="detail">
-      <div class="toolbar">
-        <h2>调用详情</h2>
-        <button id="close">关闭</button>
-      </div>
-      <div id="chain"></div>
-      <button class="primary" id="replay">用相同上下文重新调用</button>
-      <p id="debugStatus" role="status"></p>
-    </dialog>
+    <div id="dashboard" class="dashboard" hidden>
+      <header class="topbar navbar">
+        <div class="topbar-inner">
+          <div class="brand">
+            <span class="seal" aria-hidden="true">彩</span>
+            <div>重彩 <small>管理后台</small></div>
+          </div>
+          <nav class="nav nav-pills" aria-label="管理后台">
+            <button class="nav-link" data-view="world" aria-current="page" type="button">
+              <span class="icon icon-world" aria-hidden="true"></span>世界总览
+            </button>
+            <button class="nav-link" data-view="trace" type="button">
+              <span class="icon icon-trace" aria-hidden="true"></span>模型调用链
+            </button>
+            <button class="nav-link" data-view="ai" type="button">
+              <span class="icon icon-ai" aria-hidden="true"></span>AI 玩家
+            </button>
+            <button class="nav-link" data-view="prompts" type="button">公共提示词</button>
+            <button class="nav-link" data-view="models" type="button">供应商与模型</button>
+            <button class="nav-link" data-view="speech" type="button">语音管理</button>
+          </nav>
+          <div class="topbar-actions">
+            <a class="topbar-game" href="/">打开游戏 <span aria-hidden="true">↗</span></a>
+            <div class="account">
+              <span class="account-avatar" aria-hidden="true"><span class="icon icon-people"></span></span>
+              <span id="user"></span>
+              <button class="btn btn-outline-secondary" id="logout" type="button">退出</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main id="workspace" class="workspace" data-view="world">
+        <header class="page-heading">
+          <img class="world-art" src="/ui/loading/village.webp" width="1440" height="706" alt="" />
+          <img class="ai-art" src="/ui/loading/inkling.webp" width="360" height="260" alt="" />
+          <div class="heading-copy">
+            <h1 id="title" tabindex="-1">世界总览</h1>
+            <p id="view-description">联机房间和存档状态每 5 秒更新。</p>
+          </div>
+          <div class="heading-actions">
+            <div class="heading-tools" id="heading-tools">
+              <time id="sample"></time>
+              <button class="btn btn-outline-secondary" id="refresh" type="button">
+                <span class="icon icon-refresh" aria-hidden="true"></span>刷新
+              </button>
+            </div>
+            <div id="ai" hidden>
+              <a class="btn btn-outline-primary game-link" href="/ai" target="_blank" rel="noopener"
+                >打开游戏端 <span aria-hidden="true">↗</span></a
+              >
+            </div>
+          </div>
+        </header>
+        <p id="notice" class="notice" role="status"></p>
+        <section id="ai-roster" class="ai-roster" aria-labelledby="title" hidden>
+          <div class="ai-profiles-grid">
+            <section class="card panel" aria-labelledby="ai-editor-title">
+              <div class="card-header panel-header"><h2 id="ai-editor-title">新建 AI 玩家</h2></div>
+              <form id="ai-editor" autocomplete="off" hidden>
+                <fieldset id="ai-fields">
+                  <div class="ai-field-row">
+                    <label
+                      >玩家昵称<input class="form-control" name="nickname" maxlength="24" required
+                    /></label>
+                    <label
+                      >联机房间<input
+                        class="form-control"
+                        name="room"
+                        maxlength="6"
+                        pattern="[A-Fa-f0-9]{6}"
+                        placeholder="留空进入持久世界"
+                    /></label>
+                  </div>
+                  <label
+                    >个性提示词
+                    <textarea
+                      class="form-control"
+                      name="goal"
+                      rows="5"
+                      maxlength="2000"
+                      placeholder="例如：你是一位沿河采风的画师。沿河寻找村落，遇见村民就上前交谈；墨怪靠近时优先退到安全处。"
+                    ></textarea>
+                    <small
+                      >写下这位玩家主要想做什么、看重什么、遇到冲突时如何取舍。留空时由 AI 自由探索。</small
+                    >
+                  </label>
+                  <fieldset class="ai-prompt-selection">
+                    <legend>引用公共提示词</legend>
+                    <div id="ai-profile-prompts" class="list-group"></div>
+                    <button class="btn btn-link" type="button" id="manage-ai-prompts">管理公共提示词</button>
+                  </fieldset>
+                  <div class="ai-model-fields">
+                    <h3>模型配置</h3>
+                    <label
+                      >模型来源
+                      <select class="form-select" name="source">
+                        <option value="catalog">供应商模型</option>
+                        <option value="default">当前默认模型</option>
+                        <option value="custom">手动配置</option>
+                      </select>
+                    </label>
+                    <div data-ai-catalog>
+                      <label>模型<select class="form-select" name="catalog"></select></label>
+                      <button class="btn btn-link ps-0" id="manage-ai-models" type="button">
+                        管理供应商与模型
+                      </button>
+                    </div>
+                    <div class="ai-custom-fields" data-ai-custom hidden>
+                      <label
+                        >模型 Base URL<input
+                          class="form-control"
+                          name="baseUrl"
+                          type="url"
+                          maxlength="2048"
+                          placeholder="https://供应商域名/v1"
+                      /></label>
+                      <label>模型 ID<input class="form-control" name="model_id" maxlength="256" /></label>
+                      <label
+                        >API Key<input
+                          class="form-control"
+                          name="api_key"
+                          type="password"
+                          autocomplete="new-password"
+                          maxlength="4096"
+                      /></label>
+                    </div>
+                  </div>
+                  <div class="ai-editor-actions">
+                    <label class="ai-publish"
+                      ><input class="form-check-input" type="checkbox" name="enabled" />开放观战</label
+                    >
+                    <button class="btn btn-primary" type="submit">保存玩家</button>
+                  </div>
+                </fieldset>
+              </form>
+              <p id="ai-status" role="status"></p>
+              <details id="ai-memory" class="ai-prompt-panel" hidden>
+                <summary>玩家记忆</summary>
+                <div class="ai-memory-body">
+                  <p>保留最近 24 条见闻。决策时最多回忆当前世界的 8 条。</p>
+                  <ul></ul>
+                  <div>
+                    <button class="btn btn-outline-secondary" type="button" data-refresh>刷新记忆</button>
+                    <button class="btn btn-outline-secondary" type="button" data-clear disabled>
+                      清空该玩家的记忆
+                    </button>
+                  </div>
+                  <p role="status"></p>
+                </div>
+              </details>
+            </section>
+            <section class="card panel" aria-labelledby="ai-list-title">
+              <div class="card-header panel-header">
+                <h2 id="ai-list-title">玩家名单</h2>
+                <button class="btn btn-outline-secondary" type="button" id="ai-new">新建玩家</button>
+              </div>
+              <div id="ai-list" class="list-group list-group-flush"></div>
+            </section>
+          </div>
+        </section>
+        <section id="prompt-library" class="ai-profiles-grid" aria-labelledby="title" hidden>
+          <section class="card panel">
+            <div class="card-header panel-header"><h2 id="prompt-editor-title">公共提示词</h2></div>
+            <form id="prompt-editor" class="p-3">
+              <fieldset disabled class="d-grid gap-3">
+                <label>名称<input class="form-control" name="title" maxlength="80" required /></label>
+                <label
+                  >正文<textarea
+                    class="form-control"
+                    name="content"
+                    rows="10"
+                    maxlength="2000"
+                    required
+                  ></textarea>
+                </label>
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                  <button class="btn btn-outline-danger" type="button" data-prompt-delete hidden>
+                    删除提示词
+                  </button>
+                  <small>保存后，引用此项的 AI 会在下一次决策中使用更新后的内容。</small>
+                  <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-secondary" type="button" data-prompt-revert disabled>
+                      放弃修改
+                    </button>
+                    <button class="btn btn-primary" type="submit" disabled>保存提示词</button>
+                  </div>
+                </div>
+              </fieldset>
+              <p class="mt-2" role="status"></p>
+            </form>
+            <details class="ai-prompt-panel border-top" id="prompt-current" hidden>
+              <summary>查看当前生效内容</summary>
+              <p class="px-3 pb-3" data-current></p>
+            </details>
+          </section>
+          <section class="card panel">
+            <div class="card-header panel-header">
+              <h2>提示词库</h2>
+              <button class="btn btn-outline-secondary" type="button" id="prompt-new">新增提示词</button>
+            </div>
+            <div id="prompt-list" class="list-group list-group-flush"></div>
+          </section>
+        </section>
+        <section id="model-providers" class="ai-profiles-grid" aria-labelledby="title" hidden>
+          <section class="card panel">
+            <div class="card-header panel-header"><h2 id="provider-editor-title">新增供应商</h2></div>
+            <form id="provider-editor" class="p-3" autocomplete="off">
+              <fieldset disabled class="d-grid gap-3">
+                <div class="ai-field-row">
+                  <label>供应商名称<input class="form-control" name="name" maxlength="80" required /></label>
+                  <label
+                    >API 地址<input
+                      class="form-control"
+                      name="baseUrl"
+                      type="url"
+                      maxlength="2048"
+                      placeholder="https://供应商域名/v1"
+                      required
+                  /></label>
+                </div>
+                <label
+                  >API Key
+                  <input
+                    class="form-control"
+                    name="api_key"
+                    type="password"
+                    maxlength="4096"
+                    autocomplete="new-password"
+                  />
+                  <small id="provider-key-state"></small>
+                </label>
+                <label class="provider-clear" hidden
+                  ><input class="form-check-input" name="clearKey" type="checkbox" />移除已保存的 API
+                  Key</label
+                >
+                <label
+                  >模型 ID<textarea
+                    class="form-control font-monospace"
+                    name="models"
+                    rows="7"
+                    placeholder="每行一个模型 ID"
+                  ></textarea>
+                </label>
+                <div class="d-flex justify-content-end">
+                  <button class="btn btn-primary" type="submit">保存供应商与模型</button>
+                </div>
+              </fieldset>
+              <p class="mt-2" role="status"></p>
+            </form>
+            <div id="provider-default-panel" class="border-top p-3" hidden>
+              <label for="provider-default-select">默认模型</label>
+              <div class="d-flex flex-wrap gap-2 mt-2">
+                <select class="form-select" id="provider-default-select"></select>
+                <button class="btn btn-outline-secondary" type="button" id="provider-default-save">
+                  设为默认
+                </button>
+              </div>
+            </div>
+          </section>
+          <section class="card panel">
+            <div class="card-header panel-header">
+              <h2>供应商列表</h2>
+              <button class="btn btn-outline-secondary" type="button" id="provider-new">新增供应商</button>
+            </div>
+            <div id="provider-list" class="list-group list-group-flush"></div>
+          </section>
+        </section>
+        <section id="azure-speech" class="ai-profiles-grid" aria-labelledby="title" hidden>
+          <section class="card panel">
+            <div class="card-header panel-header"><h2 id="speech-editor-title">新增 Azure 音色</h2></div>
+            <form id="speech-editor" class="p-3">
+              <fieldset disabled class="d-grid gap-3">
+                <div class="ai-field-row">
+                  <label>显示名称<input class="form-control" name="name" maxlength="64" required /></label>
+                  <label
+                    >Azure 音色<input
+                      class="form-control"
+                      name="voiceName"
+                      list="speech-voice-catalog"
+                      maxlength="128"
+                      autocomplete="off"
+                      required /><datalist id="speech-voice-catalog"></datalist
+                  ></label>
+                </div>
+                <div class="ai-field-row">
+                  <label
+                    >语言<input
+                      class="form-control"
+                      name="language"
+                      maxlength="16"
+                      placeholder="zh-CN"
+                      required
+                  /></label>
+                  <label
+                    >风格<input
+                      class="form-control"
+                      name="style"
+                      list="speech-voice-styles"
+                      autocomplete="off"
+                      placeholder="留空使用自然语气" /><datalist id="speech-voice-styles"></datalist
+                  ></label>
+                </div>
+                <div class="ai-field-row">
+                  <label
+                    >语速<input class="form-control" name="rate" maxlength="8" placeholder="+10%"
+                  /></label>
+                  <label
+                    >音高<input class="form-control" name="pitch" maxlength="8" placeholder="-5%"
+                  /></label>
+                </div>
+                <label>说明<input class="form-control" name="description" maxlength="500" /></label>
+                <label
+                  >试听文本<textarea
+                    class="form-control"
+                    name="sampleText"
+                    rows="3"
+                    maxlength="200"
+                  ></textarea>
+                </label>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                  <label class="form-check"
+                    ><input class="form-check-input" name="enabled" type="checkbox" checked />启用预设</label
+                  >
+                  <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-secondary" id="speech-preview" type="button">试听</button>
+                    <button class="btn btn-primary" type="submit">保存音色</button>
+                  </div>
+                </div>
+              </fieldset>
+              <audio id="speech-audio" class="w-100 mt-2" controls hidden></audio>
+              <p class="mt-2" role="status"></p>
+            </form>
+          </section>
+          <div class="d-grid gap-3">
+            <section class="card panel">
+              <div class="card-header panel-header"><h2>Azure 语音资源</h2></div>
+              <form id="speech-config" class="p-3" autocomplete="off">
+                <fieldset disabled class="d-grid gap-3">
+                  <label
+                    >区域<input
+                      class="form-control"
+                      name="region"
+                      maxlength="40"
+                      placeholder="eastasia"
+                      required
+                  /></label>
+                  <label
+                    >资源密钥<input
+                      class="form-control"
+                      name="key"
+                      type="password"
+                      maxlength="512"
+                      autocomplete="new-password"
+                  /></label>
+                  <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-primary" type="submit">保存配置</button>
+                    <button class="btn btn-outline-secondary" id="speech-catalog" type="button">
+                      读取 Azure 音色目录
+                    </button>
+                  </div>
+                </fieldset>
+                <p class="mt-2" role="status"></p>
+              </form>
+            </section>
+            <section class="card panel">
+              <div class="card-header panel-header">
+                <h2>音色预设</h2>
+                <button class="btn btn-outline-secondary" id="speech-new" type="button">新增音色</button>
+              </div>
+              <div class="px-2 pt-2">
+                <input
+                  class="form-control"
+                  id="speech-filter"
+                  type="search"
+                  aria-label="搜索音色"
+                  placeholder="搜索音色或风格"
+                />
+              </div>
+              <div id="speech-list" class="list-group list-group-flush"></div>
+            </section>
+          </div>
+        </section>
+        <section id="world" aria-labelledby="title" hidden>
+          <div class="metrics">
+            <article class="metric">
+              <span class="metric-icon metric-players" aria-hidden="true"
+                ><span class="icon icon-people"></span
+              ></span>
+              <div><small>在线玩家</small><strong id="online">—</strong></div>
+            </article>
+            <article class="metric">
+              <span class="metric-icon metric-rooms" aria-hidden="true"
+                ><span class="icon icon-world"></span
+              ></span>
+              <div><small>运行中房间</small><strong id="roomsCount">—</strong></div>
+            </article>
+            <article class="metric">
+              <span class="metric-icon metric-saves" aria-hidden="true"
+                ><span class="icon icon-save"></span
+              ></span>
+              <div><small>联机世界存档</small><strong id="saveCount">—</strong></div>
+            </article>
+          </div>
+          <div class="overview-columns">
+            <section class="card panel" aria-labelledby="rooms-title">
+              <div class="card-header panel-header">
+                <h2 id="rooms-title"><span class="icon icon-world" aria-hidden="true"></span>运行中房间</h2>
+              </div>
+              <div id="rooms"></div>
+            </section>
+            <section class="card panel" aria-labelledby="saves-title">
+              <div class="card-header panel-header">
+                <h2 id="saves-title"><span class="icon icon-save" aria-hidden="true"></span>世界存档</h2>
+              </div>
+              <div id="saves"></div>
+            </section>
+          </div>
+          <section class="card panel" aria-labelledby="backups-title">
+            <div class="card-header panel-header">
+              <h2 id="backups-title"><span class="icon icon-backup" aria-hidden="true"></span>最近备份</h2>
+            </div>
+            <div id="backups"></div>
+          </section>
+        </section>
+        <section id="trace" aria-labelledby="title" hidden>
+          <div class="trace-toolbar card panel">
+            <label class="trace-search">
+              <span>搜索</span>
+              <input
+                class="form-control"
+                id="trace-query"
+                type="search"
+                maxlength="128"
+                placeholder="世界、模型或 #调用号"
+              />
+            </label>
+            <label class="trace-filter">
+              来源
+              <select class="form-select" id="mode">
+                <option value="">全部来源</option>
+                <option>单机</option>
+                <option>联机</option>
+                <option>调试</option>
+                <option>AI 玩家</option>
+              </select>
+            </label>
+            <label class="trace-check"
+              ><input class="form-check-input" id="trace-issues" type="checkbox" /> 只看异常</label
+            >
+            <button class="btn btn-outline-secondary" id="trace-clear" type="button" hidden>清除筛选</button>
+          </div>
+          <div class="trace-workspace">
+            <section class="card panel trace-index" aria-labelledby="calls-title">
+              <div class="card-header panel-header">
+                <h2 id="calls-title">模型请求</h2>
+                <div class="trace-switch" role="group" aria-label="调用列表视图">
+                  <button
+                    class="btn btn-outline-secondary"
+                    id="trace-timeline"
+                    type="button"
+                    aria-pressed="true"
+                  >
+                    时间线
+                  </button>
+                  <button
+                    class="btn btn-outline-secondary"
+                    id="trace-tree"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    调用树
+                  </button>
+                </div>
+              </div>
+              <p id="trace-list-status" class="trace-feedback" role="status"></p>
+              <div id="calls" class="trace-list"></div>
+              <div class="pagination">
+                <span id="page-number">第 1 页</span>
+                <div>
+                  <button class="btn btn-outline-secondary" id="newer" type="button" disabled>上一页</button>
+                  <button class="btn btn-outline-secondary" id="older" type="button" disabled>
+                    更早记录
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section id="trace-detail" class="card panel trace-detail" aria-labelledby="trace-detail-title">
+              <div class="card-header panel-header">
+                <h2 id="trace-detail-title" tabindex="-1">调用详情</h2>
+                <div id="trace-actions" class="trace-actions" hidden>
+                  <button class="btn btn-outline-secondary" id="trace-link" type="button">复制链接</button>
+                  <button class="btn btn-primary" id="replay" type="button">重新调用</button>
+                </div>
+              </div>
+              <p id="trace-detail-status" class="trace-feedback" role="status"></p>
+              <div id="trace-record" hidden>
+                <div id="trace-facts" class="trace-facts"></div>
+                <div class="trace-tabs" role="group" aria-label="查看调用数据">
+                  <button
+                    class="btn btn-outline-secondary"
+                    type="button"
+                    data-section="summary"
+                    aria-pressed="true"
+                  >
+                    摘要
+                  </button>
+                  <button
+                    class="btn btn-outline-secondary"
+                    type="button"
+                    data-section="request"
+                    aria-pressed="false"
+                  >
+                    请求
+                  </button>
+                  <button
+                    class="btn btn-outline-secondary"
+                    type="button"
+                    data-section="reply"
+                    aria-pressed="false"
+                  >
+                    回复
+                  </button>
+                  <button
+                    class="btn btn-outline-secondary"
+                    type="button"
+                    data-section="result"
+                    aria-pressed="false"
+                  >
+                    结果与重放
+                  </button>
+                </div>
+                <div id="trace-content" class="trace-content"></div>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

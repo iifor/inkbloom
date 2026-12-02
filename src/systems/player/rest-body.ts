@@ -43,13 +43,17 @@ function restMaterial(): THREE.ShaderMaterial {
 export class RestBody {
   private readonly root = new THREE.Group();
   private readonly material = restMaterial();
-  private readonly figures = new PlayerFigures(this.root, this.material, true);
+  private readonly figures: PlayerFigures;
   private readonly head = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private time = 0;
   private rowing = false;
 
-  constructor(scene: THREE.Scene) {
+  constructor(
+    scene: THREE.Scene,
+    private readonly fullBody = false,
+  ) {
+    this.figures = new PlayerFigures(this.root, this.material, !fullBody);
     this.root.name = 'resting-player';
     scene.add(this.root);
   }
@@ -65,7 +69,7 @@ export class RestBody {
     this.time += dt;
     this.root.visible = true;
     this.rowing = !!rowing;
-    this.material.uniforms.uLocalRestFade!.value = rowing ? 0 : rest.sitting + rest.lying;
+    this.material.uniforms.uLocalRestFade!.value = this.fullBody || rowing ? 0 : rest.sitting + rest.lying;
     this.figures.begin();
     this.figures.draw(
       look,

@@ -1,3 +1,4 @@
+import { EventBus, type GameEvents } from '@/game/events';
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
@@ -20,7 +21,7 @@ it.each([false, true])('crosses both banks through wading and swimming with spri
     },
     combat: { alive: true },
     state: { inventory: { glider: true } },
-    events: { emit() {} },
+    events: new EventBus<GameEvents>(),
     renderer: { camera: new THREE.PerspectiveCamera() },
   };
   const p = new PlayerSystem(ctx as unknown as GameContext);

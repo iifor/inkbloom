@@ -233,6 +233,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           const stale = sockets.get(r.replaced);
           sockets.delete(r.replaced);
           broadcast({ t: 'left', id: r.replaced });
+          if (stale) send(stale, { t: 'refused', reason: '同一角色已在其他页面加入联机' });
           stale?.close();
         }
         id = r.id;
@@ -290,7 +291,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           break;
         }
         case 'arena':
-          if (m.a === 'join') deliver(host.arena.join(id));
+          if (m.a === 'join') deliver(host.joinArena(id));
           else if (m.a === 'leave') deliver(host.arena.leave(id));
           else if (m.mode) deliver(host.arena.vote(id, m.mode));
           break;

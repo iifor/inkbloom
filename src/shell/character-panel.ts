@@ -32,8 +32,7 @@ export class CharacterPanel implements System {
     this.el.hidden = !this.open;
     if (!this.open) return;
     SLOTS.forEach((slot, i) => {
-      if (!input.consume(slot)) return;
-      if (this.ctx.combat.infected) return;
+      if (this.ctx.combat.infected || !input.consume(slot)) return;
       const attr = ATTRIBUTES[i];
       if (!attr) return;
       const r = this.ctx.apply({ kind: 'assign', attr: attr.key });

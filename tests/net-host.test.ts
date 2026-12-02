@@ -1,3 +1,4 @@
+import { useResidentPlayers } from './support/identified-player';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { MAX_SAVED_PLAYERS, NEAR, TIDE_GAP, WorldHost } from '@/world/net/host';
@@ -45,9 +46,8 @@ it.each([false, true])('accepts wilderness defeats (NPC: %s) without duplicate r
     expect(after.growth.xp).toBe(before.growth.xp);
   } else expect(after.growth.xp).toBeGreaterThan(before.growth.xp);
   expect(h.state.hunted.has(m.id)).toBe(true);
-  const birthplace = h.state.rescueHomes.get('wild:' + m.id);
-  expect(birthplace?.city).toMatch(/^c-?\d+_-?\d+$/);
-  expect(WorldHost.load(h.save()).state.rescueHomes.get('wild:' + m.id)).toEqual(birthplace);
+  expect(h.state.rescueHomes.size).toBe(0);
+  expect(WorldHost.load(h.save()).state.rescueHomes.size).toBe(0);
   expect(h.patch(id, { kind: 'hunt', monster: m.id }).ok).toBe(false);
 });
 
@@ -69,6 +69,19 @@ it('keeps infection personal and rejects district colour loss while a nearby pee
   expect(h.patch(b,death).ok).toBe(true);
   expect(h.patch(b,overrun)).toMatchObject({ok:true,shared:true});
   expect(WorldHost.load(h.save()).state.inkAreas.size).toBe(1);
+});
+
+it('accepts a personal ink spring transformation only inside the pool', () => {
+  const h = host();
+  const well = inkWellsNear(land, 0, 0, 1800).find(w => wellGuards(land, w,
+    chunkSaturation(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
+  const id = joined(h, 1, well.x + 5, well.z), other = joined(h, 2);
+  const enter = { kind: 'enterInkWell', well: well.id } as const;
+  expect(h.patch(id, enter).ok).toBe(false);
+  h.move(id, { ...at(well.x, well.z), p: [well.x, well.y, well.z] }, wild, null);
+  expect(h.patch(id, enter)).toMatchObject({ ok: true, shared: false });
+  expect(deserializeSlice(h.sliceOf(id)!).infectedAt).toBeTruthy();
+  expect(deserializeSlice(h.sliceOf(other)!).infectedAt).toBeNull();
 });
 
 function aSource(): PigmentSource {
@@ -548,3 +561,5 @@ it('shares NPC city defeats without granting personal kill rewards', () => {
   expect(after.growth.xp).toBe(before.growth.xp);
   expect(h.patch(id, { kind: 'defeat', city: town.cityId, monster: 0 }).ok).toBe(false);
 });
+
+useResidentPlayers();
