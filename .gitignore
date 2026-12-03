@@ -5,8 +5,9 @@ dist/
 .env*
 # multiplayer world saves (npm run server)
 world-data/
-# Download cache and visual QA for the Quaternius courier sample.
-artifacts/quaternius/
+# Local renders, captures, profiling traces and other generated output.
+/artifacts/
+# Quaternius courier model backups.
 art/models/quaternius/*.blend1
 # Local development worktrees, machine-specific launch paths and Python bytecode.
 .claude/worktrees/
