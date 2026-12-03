@@ -1,5 +1,5 @@
 // Page entry: load or create the world save, start the open world, and drive the menus and
-// pointer lock. URL options: ?world=<id> picks a save slot, ?seed=<n> seeds a new world,
+// pointer lock. URL options: ?seed=<n> seeds the first local world,
 // ?server=<host:port> joins a world server instead (multiplayer; see server/main.ts).
 import { CHARACTER_KEYS, defaultLook, type Look } from './content/characters';
 import { PALETTE } from './content/palette';
@@ -22,12 +22,13 @@ import {
   watchRooms,
 } from './systems/net/connection';
 import { ROOM_CODE, type RoomRequest } from './world/net/protocol';
-import { hashString } from './world/math/hash';
+import { PlanetGeography } from './world/planet/geography';
+import { hashAt, hashString } from './world/math/hash';
 import { deserializeSlice, putSlice } from './world/net/slices';
 import { cleanName, DEFAULT_NAME, loadProfile, saveProfile } from './world/profile';
 import { loadSettings, saveSettings, type Settings } from './world/settings';
-import { SaveError, createWorldState, deserializeWorld, type WorldState } from './world/state';
-import { type KeyValue, KeyValueStore, type WorldStore, browserKeyValue } from './world/store';
+import { deserializeWorld, type WorldState } from './world/state';
+import { type KeyValue, LocalWorldStore, type WorldStore, browserKeyValue } from './world/store';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const hudRoot = document.querySelector<HTMLElement>('#hud')!;
@@ -47,17 +48,6 @@ function showFatal(e: unknown): void {
   overlay.querySelector('.menu-body')!.innerHTML = '<h2>出错了</h2><button id="reload">重新加载</button>';
   overlay.querySelector<HTMLButtonElement>('#reload')!.onclick = () => location.reload();
   errorText.textContent = e instanceof Error ? e.message : String(e);
-}
-
-function openWorld(id: string): void {
-  const url = new URL(location.href);
-  url.searchParams.set('world', id);
-  url.searchParams.delete('seed');
-  url.searchParams.delete('server');
-  url.searchParams.delete('room');
-  url.searchParams.delete('ai');
-  history.replaceState(null, '', url);
-  location.reload();
 }
 
 /** Reload into a server world, or (null) back to playing alone. */
@@ -168,14 +158,11 @@ async function boot(): Promise<void> {
   if (aiName) profile = { name: aiName, look: defaultLook('courier') };
   startupScreen.startMusic(settings);
   prepareOffline(persistent);
-  const local = new KeyValueStore(kv);
+  const local = new LocalWorldStore(kv);
   let store: WorldStore = local;
   const notices: string[] = [];
   if (!persistent) notices.push('浏览器不允许本地存储：这次的进度不会保存');
-  // with no ?world=, continue the most recently used world
-  const worldId = params.get('world') ?? kv.getItem('inkbloom:last') ?? 'default';
-
-  let state: WorldState | null = null;
+  let state: WorldState;
   // a server world: the server sends the world and this player's own things
   const address: string | null = aiPage
     ? aiRun && !aiRun.room
@@ -194,6 +181,7 @@ async function boot(): Promise<void> {
     ? aiRoomPasswordKey(aiRun.room)
     : `inkbloom:room-pw:${room?.action === 'join' ? room.code : 'create'}`;
   let net: Connection | undefined;
+  let token: string;
   let aiToken = '';
   if (address || room) {
     const url = address ? serverUrl(address) : roomServerUrl();
@@ -213,7 +201,7 @@ async function boot(): Promise<void> {
       history.replaceState({ address }, '', clean);
     }
     const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('courier') };
-    const token = playerToken(kv, aiRun ? `${url}:ai-profile:${aiRun.id}` : aiName ? `${url}:ai:${aiName}` : url);
+    token = playerToken(kv, aiRun ? `${url}:ai-profile:${aiRun.id}` : aiName ? `${url}:ai:${aiName}` : url);
     if (aiRun) aiToken = token;
     try {
       net = await connect(url, {
@@ -245,27 +233,16 @@ async function boot(): Promise<void> {
     putSlice(state, deserializeSlice(net.welcome.you));
     store = new NetStore();
   } else {
-    kv.setItem('inkbloom:last', worldId);
-    try {
-      state = await store.load(worldId);
-    } catch (e) {
-      if (!(e instanceof SaveError)) throw e;
-      const backup = await store.quarantine(worldId);
-      notices.push(`存档损坏（${e.message}），已备份到 ${backup} 并新建世界`);
-    }
-  }
-  if (!state) {
     const seedParam = params.get('seed');
-    const seed =
-      seedParam !== null && /^-?\d+$/.test(seedParam)
-        ? Number(seedParam) | 0
-        : hashString(`${worldId}:${Date.now()}`);
-    const count = (await store.list()).length;
-    state = createWorldState(worldId, seed, `世界 ${count + 1}`);
-    try {
-      await store.save(state);
-    } catch (e) {
-      notices.push(`无法写入存档：${(e as Error).message}`);
+    const requestedSeed = seedParam !== null && /^-?\d+$/.test(seedParam) ? Number(seedParam) : NaN;
+    const seed = Number.isSafeInteger(requestedSeed) ? requestedSeed : crypto.getRandomValues(new Uint32Array(1))[0]!;
+    state = await local.open(seed, notices);
+    token = playerToken(kv, 'local');
+    if (params.has('world') || params.has('seed')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('world');
+      url.searchParams.delete('seed');
+      history.replaceState(history.state, '', url);
     }
   }
 
@@ -279,6 +256,7 @@ async function boot(): Promise<void> {
     hudRoot,
     state,
     store,
+    spawnSeed: hashAt(state.seed, 'player-birth', hashString(state.id), hashString(token)),
     kv,
     net,
     spectate: !!aiRun,
@@ -315,6 +293,7 @@ async function boot(): Promise<void> {
   loading.report('frame', 2, 3);
   const preview = new CharacterPreview(game.ctx);
   const world = state;
+  let previewPlanet: PlanetGeography | undefined;
   const input = game.ctx.input;
   // Reloading into a room loses the browser's click activation. Enter immediately;
   // the first click on the world starts audio and captures the mouse, without firing.
@@ -327,7 +306,16 @@ async function boot(): Promise<void> {
     void input.requestLock();
   };
   const menu = new Menu(overlay, state, {
+    planetMap: () => {
+      const { planet, terrainHeightAt } = game.ctx.wilderness;
+      return {
+        planet: planet ?? (previewPlanet ??= new PlanetGeography(world.seed)),
+        position: planet ? game.player.position : null,
+        elevation: terrainHeightAt,
+      };
+    },
     async play() {
+      game.save.beginExploring();
       canvas.removeEventListener('mousedown', activateOnlineControls, true);
       errorText.textContent = '';
       // audio may only start from a click; the play button is one
@@ -342,13 +330,15 @@ async function boot(): Promise<void> {
           once: 'pointer-lock',
         });
     },
-    newWorld() {
-      void game.save.flush().then(() => openWorld(`w${Date.now().toString(36)}`));
+    async newWorld(seed) {
+      if (net) return;
+      try {
+        await local.replace(state.id, seed ?? crypto.getRandomValues(new Uint32Array(1))[0]!);
+        location.reload();
+      } catch (error) {
+        errorText.textContent = `无法重建世界：${(error as Error).message}`;
+      }
     },
-    openWorld(id) {
-      void game.save.flush().then(() => openWorld(id));
-    },
-    listWorlds: () => local.list(),
     settings: () => settings,
     applySettings: apply,
     exportReport() {
@@ -386,7 +376,10 @@ async function boot(): Promise<void> {
     },
     trackFriend: (id) => game.net?.trackFriend(id),
     visitFriend: (id) => game.net?.visitFriend(id) ?? false,
-    lastServer: () => kv.getItem('inkbloom:server') ?? `${location.hostname || '127.0.0.1'}`,
+    lastServer() {
+      const last = kv.getItem('inkbloom:server');
+      return last && last !== location.hostname ? last : roomServerUrl();
+    },
     watchRooms(password, update, failed) {
       const url = roomServerUrl();
       return watchRooms(

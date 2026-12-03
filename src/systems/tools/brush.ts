@@ -1,6 +1,8 @@
 // The brush. Restore mode returns a surface to its original colour with generic pigment;
 // graffiti mode paints a chosen colour with that colour's pigment. Hold the use button on a
 // surface for secondsPerSurface; switching target resets progress.
+import { aimedPool, poolStroke } from '@/systems/combat/ink-pools';
+import { INK_BRUSH_SECONDS } from '@/world/infection';
 import { PALETTE } from '@/content/palette';
 import { BRUSH_TIERS } from '@/content/brush-tiers';
 import { TUNING } from '@/content/tuning';
@@ -69,6 +71,35 @@ export class Brush implements Tool {
     if (input.pressed('nextColor') || wheel > 0) this.colorIndex++;
     if (input.pressed('prevColor') || wheel < 0) this.colorIndex--;
 
+    const pool = aimedPool(this.ctx, (BRUSH_TIERS[this.ctx.state.inventory.brushTier] ?? BRUSH_TIERS[0]).range);
+    if (pool) {
+      const [id, site] = pool;
+      const key = 'pool:' + id + ':' + site.since;
+      if (this.strokeKey !== key || !input.held('use')) this.progress = 0;
+      this.strokeKey = key;
+      this.target = null;
+      this.hint = '按住左键给墨迹染色';
+      this.setStroking(input.held('use'));
+      this.hasPaintTarget = this.stroking;
+      if (this.stroking) {
+        this.paintColor = this.color;
+        Object.assign(this.hitPoint, { x: site.x, y: site.y + 0.06, z: site.z });
+        this.progress = Math.min(1, this.progress + dt / INK_BRUSH_SECONDS);
+        poolStroke.set(this.ctx, { id, fraction: this.progress, color: this.color });
+        this.dabT -= dt;
+        if (this.dabT <= 0) {
+          this.dabT = DAB_INTERVAL;
+          this.ctx.events.emit('paint:dab', { at: { ...this.hitPoint }, color: this.color });
+        }
+        if (this.progress >= 1) this.ctx.apply({ kind: 'paintInkPool', pool: id });
+      } else poolStroke.delete(this.ctx);
+      return;
+    }
+    if (this.strokeKey.startsWith('pool:')) {
+      this.strokeKey = '';
+      this.progress = 0;
+      poolStroke.delete(this.ctx);
+    }
     const scene = scenes.active;
     if (scene.ref.kind !== 'city') {
       this.target = null;
@@ -202,7 +233,7 @@ export class Brush implements Tool {
         : `涂鸦 · ${PALETTE[this.color]!.name} · 颜料 ${inv.generic}`;
     return {
       lines: [modeLine, this.hint].filter(Boolean),
-      progress: this.target !== null && this.progress > 0 ? this.progress : null,
+      progress: (this.target !== null || this.strokeKey.startsWith('pool:')) && this.progress > 0 ? this.progress : null,
       swatch: this.mode === 'graffiti' ? this.color : null,
     };
   }
@@ -222,6 +253,8 @@ export class Brush implements Tool {
   }
 
   onUnequip(): void {
+    poolStroke.delete(this.ctx);
+    this.strokeKey = '';
     this.setStroking(false);
     this.target = null;
     this.progress = 0;

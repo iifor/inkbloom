@@ -3,12 +3,16 @@
 import { TUNING } from '@/content/tuning';
 import type { GameContext, System } from '@/game/types';
 import type { WorldStore } from '@/world/store';
+import { recordFootprint } from '@/world/planet/footprints';
 
 export class SaveSystem implements System {
   readonly id = 'save';
   private dirtyAt: number | null = null;
   private positionT = 10;
   private saving = false;
+  private exploring = false;
+  private lastX = NaN;
+  private lastZ = NaN;
   private readonly release: (() => void)[] = [];
 
   constructor(
@@ -23,7 +27,22 @@ export class SaveSystem implements System {
     this.dirtyAt ??= performance.now();
   }
 
+  beginExploring(): void {
+    this.exploring = !!this.ctx.wilderness.planet && !this.ctx.net;
+    this.visit();
+  }
+
+  private visit(): void {
+    if (!this.exploring) return;
+    const { position } = this.ctx.player;
+    if (position.x === this.lastX && position.z === this.lastZ) return;
+    this.lastX = position.x;
+    this.lastZ = position.z;
+    if (recordFootprint(this.ctx.state.explored, this.ctx.wilderness.planet!, position)) this.markDirty();
+  }
+
   update(dt: number): void {
+    this.visit();
     this.positionT -= dt;
     if (this.positionT <= 0) {
       this.positionT = 10;
@@ -34,6 +53,7 @@ export class SaveSystem implements System {
 
   async flush(): Promise<void> {
     if (this.saving) return;
+    this.visit();
     this.saving = true;
     this.dirtyAt = null;
     const { player, scenes, state } = this.ctx;

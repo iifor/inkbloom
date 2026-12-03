@@ -77,145 +77,148 @@ html #overlay [data-ai-setup] [hidden] {
 .ai-spectating #hud {
   visibility: hidden;
 }
+.ai-spectating #hud .hud-cross:not([hidden]) {
+  visibility: visible;
+}
 
 .ai-spectating #view {
-  cursor: grab;
+  cursor: default;
   touch-action: none;
 }
 
-.ai-spectating #view:active {
-  cursor: grabbing;
-}
 
 .ai-watch {
   position: absolute;
   z-index: 1;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  left: max(16px, env(safe-area-inset-left));
+  left: calc(18px + env(safe-area-inset-left));
+  top: calc(20px + env(safe-area-inset-top));
+  opacity: .7;
   box-sizing: border-box;
-  width: min(316px, calc(100vw - 32px));
-  max-height: calc(100dvh - 92px);
-  overflow: auto;
+  width: min(354px, calc(100vw - 36px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 17px;
+  border: 1px solid #c9b998;
+  border-radius: 18px;
+  background: linear-gradient(135deg,#fffdf6,#f7f0de 56%,#e9ddbd);
+  color: #332b20;
+  box-shadow: 0 5px 18px #211d2040;
+  font: 14px/1.4 Georgia, 'Songti SC', SimSun, serif;
   overflow-wrap: anywhere;
-  padding: 12px 14px;
-  border: 1px solid #f2ddac72;
-  border-radius: 12px;
-  box-shadow: 0 6px 26px #18191145;
-  background: #222923ec;
-  color: #fff4d9;
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
 }
-
-.ai-watch header {
+.ai-watch::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed #c6b999;
+  border-radius: 13px;
+  pointer-events: none;
+}
+.ai-watch::after {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: -15px;
+  width: 52px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: url('/ui/watch-seal.png') center/cover;
+  box-shadow: 1px 3px 6px #30271a50;
+  pointer-events: none;
+}
+.ai-watch header, .ai-watch-meter-heading, .ai-watch-usage > span {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
-
-.ai-watch strong {
-  display: block;
-  font-size: 17px;
+.ai-watch header { padding-left: 34px; align-items: flex-start; }
+.ai-watch-identity { min-width: 0; }
+.ai-watch-identity strong { font-size: 22px; letter-spacing: .07em; }
+.ai-watch [data-form] { color: #786b56; font-size: 12px; }
+.ai-watch-eyebrow {
+  display: inline-block;
+  padding: 2px 8px;
+  margin-bottom: 3px;
+  border: 1px solid #adc09a;
+  border-radius: 20px;
+  color: #42653a;
+  background: #e6ead9;
+  font-size: 11px;
 }
-
+.ai-watch-eyebrow::before, .ai-watch-usage > span::before {
+  content: ''; display: inline-block; width: .65em; height: .65em;
+  border-radius: 50%; background: #518544; margin-right: .4em;
+}
 .ai-watch button {
   flex: none;
-  min-height: 32px;
-  padding: 5px 9px;
-  border: 1px solid #b6b79a70;
-  border-radius: 7px;
-  background: transparent;
-  color: #eee5d1;
-  font: inherit;
+  padding: 6px 10px;
+  border: 1px solid #df9575;
+  border-radius: 22px;
+  background: #b7432d;
+  color: #fff8e8;
+  box-shadow: 0 3px 7px #8b372a39;
   font-size: 12px;
+  font-family: inherit;
+  font-weight: bold;
   cursor: pointer;
 }
-
-.ai-watch button:is(:hover, :focus-visible) {
-  background: #ffffff16;
+.ai-watch button:hover { background: #963720; }
+.ai-watch button:focus-visible { outline: 2px solid #5c733d; outline-offset: 2px; }
+.ai-watch-info { margin: 4px 0 0 34px; color: #867658; font-size: 12px; }
+.ai-watch-info progress {
+  width: min(95px, 24vw); height: 7px; margin: 0 5px;
+  vertical-align: middle; appearance: none; border: 0; border-radius: 8px; overflow: hidden;
 }
-
-.ai-watch-info {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-top: 6px;
-  font-size: 12px;
-  color: #dedbca;
+.ai-watch-info progress::-webkit-progress-bar { background: #dcd5bf; }
+.ai-watch-info progress::-webkit-progress-value { background: linear-gradient(90deg,#628e45,#a6c973); }
+.ai-watch-info b, .ai-watch-meter b { color: #322c20; font-family: system-ui,sans-serif; font-variant-numeric: tabular-nums; }
+.ai-watch [role=status]:not(:empty) { margin-top: 6px; color: #963720; font-size: 12px; }
+.ai-watch-decision {
+  margin-top: 12px; padding: 13px 14px 9px;
+  background: #fffcf1b8; border: 1px solid #d7cdb5; border-radius: 16px;
 }
-
-.ai-watch-vitals:empty {
-  display: none;
+.ai-watch-decision h2 {
+  margin: 0 0 7px; padding-left: 18px; background: url('/ui/watch-clock.png') left center/12px auto no-repeat;
+  color: #8c795b; font-size: 12px; font-weight: normal;
 }
-.ai-watch-info [role='status'] {
-  color: #c4e4bf;
+.ai-watch-action { position: relative; height: 99px; overflow: clip; list-style: none; margin: 0; padding: 0; }
+.ai-watch-decision:has(.ai-watch-action:empty) { display: none; }
+.ai-watch-action li { position: absolute; inset: 0; overflow: hidden; }
+.ai-watch-heading { display: flex; gap: 12px; align-items: center; min-height: 53px; font-weight: bold; font-size: 17px; }
+.ai-watch-heading i { flex: none; width: 45px; aspect-ratio: 1; border-radius: 50%; background: url('/ui/watch-compass.png') center/cover; }
+.ai-watch-heading small { display: block; color: #587342; font-size: 11px; margin-top: 2px; font-weight: normal; }
+.ai-watch-intent {
+  margin-top: 6px; padding: 6px 0 0 23px; border-top: 1px dashed #d9cdb5;
+  background: url('/ui/watch-quill.png') left 9px/15px auto no-repeat;
+  color: #73654d; font-size: 13px; line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-
-.ai-watch-action {
-  position: relative;
-  list-style: none;
-  height: min(70px, 22dvh);
-  overflow: clip;
-  margin: 0;
-  padding: 0;
-}
-.ai-watch-action:not(:empty) {
-  margin-top: 8px;
-  border-top: 1px solid #b6b79a40;
-}
-.ai-watch-action:empty { display: none; }
-.ai-watch-action li {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  color: #dddccf;
-  font-size: 12px;
-}
-.ai-watch-action li > div > div:first-child {
-  padding-top: 7px;
-  color: #fff4d9;
-  font-size: 14px;
-  font-weight: 650;
-}
-.ai-watch-action li > div > div:nth-child(2) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-@media (max-width: 560px) {
-  .ai-setup-columns {
-    grid-template-columns: 1fr;
-  }
-}
-
 .ai-watch-meter {
-  position: absolute;
-  z-index: 1;
-  top: max(34px, env(safe-area-inset-top));
-  right: max(16px, env(safe-area-inset-right));
-  max-width: min(42vw, 340px);
-  padding: 8px 12px;
-  border-radius: 9px;
-  background: #222923ec;
-  color: #fff4d9;
-  font:
-    13px/1.45 system-ui,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  overflow-wrap: anywhere;
-  pointer-events: none;
+  margin-top: 12px; padding: 10px 12px; background: #e7dbbd8c;
+  border: 1px dashed #cdbd9b; border-radius: 12px; font-size: 11px; color: #7a6950;
 }
-.ai-watch-meter strong,
-.ai-watch-meter span {
-  display: block;
-}
-@media (max-width: 610px) {
-  .ai-watch-meter {
-    max-width: calc(45vw - 32px);
+.ai-watch-usage { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.ai-watch-usage > span { justify-content: flex-start; gap: 2px; padding: 6px 8px; background: #faf5e8; border-radius: 7px; }
+.ai-watch-usage b { margin-left: auto; font-size: 15px; }
+.ai-watch-usage > span::before, .ai-watch-ratio i { background: #3882a4; }
+.ai-watch-usage > span + span::before, .ai-watch-ratio { background: #d46b35; }
+.ai-watch-ratio { height: 4px; border-radius: 4px; overflow: hidden; }
+.ai-watch-ratio i { display: block; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ai-watch { animation: watch-card-enter 340ms ease-out; }
+  .ai-watch::after { animation: watch-seal-enter 360ms 70ms ease-out both; }
+  .ai-watch-info progress::-webkit-progress-value,
+  .ai-watch-ratio i { transition: width 340ms ease-out; }
+  .ai-watch button { transition: background-color 140ms, transform 140ms; }
+  .ai-watch button:active { transform: translateY(1px); }
+  @keyframes watch-card-enter {
+    from { opacity: 0; transform: translateY(-6px); }
   }
+  @keyframes watch-seal-enter {
+    from { opacity: 0; transform: rotate(-10deg) scale(1.1); }
+    to { opacity: 1; transform: none; }
+  }
+}
+@media (max-width: 560px) { .ai-setup-columns { grid-template-columns: 1fr; } }
+@media (max-height: 420px) {
+  .ai-watch { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
 }

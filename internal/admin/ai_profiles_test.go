@@ -184,7 +184,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 18, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 21, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
 			conn.CloseNow()
 			t.Fatal(err)

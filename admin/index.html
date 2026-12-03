@@ -251,68 +251,109 @@
             <div id="prompt-list" class="list-group list-group-flush"></div>
           </section>
         </section>
-        <section id="model-providers" class="ai-profiles-grid" aria-labelledby="title" hidden>
-          <section class="card panel">
-            <div class="card-header panel-header"><h2 id="provider-editor-title">新增供应商</h2></div>
-            <form id="provider-editor" class="p-3" autocomplete="off">
-              <fieldset disabled class="d-grid gap-3">
-                <div class="ai-field-row">
-                  <label>供应商名称<input class="form-control" name="name" maxlength="80" required /></label>
-                  <label
-                    >API 地址<input
-                      class="form-control"
-                      name="baseUrl"
-                      type="url"
-                      maxlength="2048"
-                      placeholder="https://供应商域名/v1"
-                      required
-                  /></label>
-                </div>
-                <label
-                  >API Key
-                  <input
-                    class="form-control"
-                    name="api_key"
-                    type="password"
-                    maxlength="4096"
-                    autocomplete="new-password"
-                  />
-                  <small id="provider-key-state"></small>
-                </label>
-                <label class="provider-clear" hidden
-                  ><input class="form-check-input" name="clearKey" type="checkbox" />移除已保存的 API
-                  Key</label
-                >
-                <label
-                  >模型 ID<textarea
-                    class="form-control font-monospace"
-                    name="models"
-                    rows="7"
-                    placeholder="每行一个模型 ID"
-                  ></textarea>
-                </label>
-                <div class="d-flex justify-content-end">
-                  <button class="btn btn-primary" type="submit">保存供应商与模型</button>
-                </div>
-              </fieldset>
-              <p class="mt-2" role="status"></p>
-            </form>
-            <div id="provider-default-panel" class="border-top p-3" hidden>
-              <label for="provider-default-select">默认模型</label>
-              <div class="d-flex flex-wrap gap-2 mt-2">
-                <select class="form-select" id="provider-default-select"></select>
-                <button class="btn btn-outline-secondary" type="button" id="provider-default-save">
-                  设为默认
+        <section id="model-providers" class="provider-layout" aria-labelledby="title" hidden>
+          <div class="provider-sidebar">
+            <section class="card panel provider-current">
+              <div class="card-body">
+                <h2>当前默认模型</h2>
+                <strong id="provider-current-model"></strong>
+                <small id="provider-current-source"></small>
+              </div>
+            </section>
+            <section class="card panel">
+              <div class="card-header panel-header">
+                <h2>供应商</h2>
+                <button class="btn btn-outline-secondary btn-sm" type="button" id="provider-new" disabled>
+                  新增供应商
                 </button>
               </div>
-            </div>
-          </section>
-          <section class="card panel">
+              <div id="provider-list" class="list-group list-group-flush"></div>
+            </section>
+          </div>
+          <section class="card panel provider-detail">
             <div class="card-header panel-header">
-              <h2>供应商列表</h2>
-              <button class="btn btn-outline-secondary" type="button" id="provider-new">新增供应商</button>
+              <h2 id="provider-editor-title">新增供应商</h2>
+              <span id="provider-key-badge" class="badge" hidden></span>
             </div>
-            <div id="provider-list" class="list-group list-group-flush"></div>
+            <form id="provider-editor" autocomplete="off">
+              <fieldset disabled>
+                <section class="provider-body" aria-labelledby="provider-connection-title">
+                  <h3 id="provider-connection-title">连接设置</h3>
+                  <div class="ai-field-row">
+                    <label
+                      >供应商名称<input class="form-control" name="name" maxlength="80" required
+                    /></label>
+                    <label
+                      >API 地址<input
+                        class="form-control"
+                        name="baseUrl"
+                        type="url"
+                        maxlength="2048"
+                        placeholder="https://供应商域名/v1"
+                        required
+                    /></label>
+                  </div>
+                  <label
+                    >API Key
+                    <input
+                      class="form-control"
+                      name="api_key"
+                      type="password"
+                      maxlength="4096"
+                      autocomplete="new-password"
+                      aria-describedby="provider-key-state"
+                    />
+                    <small id="provider-key-state"></small>
+                  </label>
+                  <label class="provider-clear" hidden
+                    ><input class="form-check-input" name="clearKey" type="checkbox" />移除已保存的 API
+                    Key</label
+                  >
+                </section>
+                <section class="provider-body border-top" aria-labelledby="provider-models-title">
+                  <div class="provider-models-header">
+                    <h3 id="provider-models-title">
+                      模型列表 <span id="provider-model-count" class="badge"></span>
+                    </h3>
+                    <input
+                      class="form-control form-control-sm"
+                      name="modelSearch"
+                      type="search"
+                      placeholder="搜索模型 ID"
+                      aria-label="搜索模型 ID"
+                    />
+                  </div>
+                  <div class="provider-model-table">
+                    <table class="table table-hover align-middle mb-0">
+                      <thead>
+                        <tr>
+                          <th scope="col">模型 ID</th>
+                          <th scope="col" class="text-end">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody id="provider-model-list"></tbody>
+                    </table>
+                  </div>
+                  <p id="provider-model-empty" class="provider-model-empty" hidden></p>
+                  <div class="provider-model-add">
+                    <textarea
+                      class="form-control font-monospace"
+                      name="modelIds"
+                      rows="1"
+                      placeholder="输入模型 ID，可粘贴多行"
+                      aria-label="要添加的模型 ID，每行一项"
+                    ></textarea>
+                    <button class="btn btn-outline-secondary" type="button" id="provider-model-add">
+                      添加模型
+                    </button>
+                  </div>
+                </section>
+                <div class="provider-footer border-top">
+                  <p role="status"></p>
+                  <button class="btn btn-primary" type="submit">保存更改</button>
+                </div>
+              </fieldset>
+            </form>
           </section>
         </section>
         <section id="azure-speech" class="ai-profiles-grid" aria-labelledby="title" hidden>
@@ -484,16 +525,33 @@
                 placeholder="世界、模型或 #调用号"
               />
             </label>
-            <label class="trace-filter">
-              来源
-              <select class="form-select" id="mode">
-                <option value="">全部来源</option>
-                <option>单机</option>
-                <option>联机</option>
-                <option>调试</option>
-                <option>AI 玩家</option>
-              </select>
-            </label>
+            <div class="trace-filter">
+              <span id="trace-mode-label">来源</span>
+              <div class="dropdown">
+                <button
+                  class="btn btn-outline-secondary dropdown-toggle"
+                  id="trace-mode"
+                  type="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                  aria-controls="trace-mode-options"
+                  aria-labelledby="trace-mode-label trace-mode-value"
+                >
+                  <span id="trace-mode-value">全部来源</span>
+                </button>
+                <ul id="trace-mode-options" class="dropdown-menu" aria-labelledby="trace-mode-label">
+                  <li>
+                    <button class="dropdown-item active" type="button" data-mode="" aria-current="true">
+                      全部来源
+                    </button>
+                  </li>
+                  <li><button class="dropdown-item" type="button" data-mode="单机">单机</button></li>
+                  <li><button class="dropdown-item" type="button" data-mode="联机">联机</button></li>
+                  <li><button class="dropdown-item" type="button" data-mode="调试">调试</button></li>
+                  <li><button class="dropdown-item" type="button" data-mode="AI 玩家">AI 玩家</button></li>
+                </ul>
+              </div>
+            </div>
             <label class="trace-check"
               ><input class="form-check-input" id="trace-issues" type="checkbox" /> 只看异常</label
             >
@@ -523,7 +581,10 @@
                 </div>
               </div>
               <p id="trace-list-status" class="trace-feedback" role="status"></p>
-              <div id="calls" class="trace-list"></div>
+              <p id="trace-view-description" class="trace-view-description" hidden>
+                当前页按来源、世界和玩家或行程分组。关联重放列在原调用下方。
+              </p>
+              <div id="calls" class="trace-list" tabindex="0" aria-label="调用记录"></div>
               <div class="pagination">
                 <span id="page-number">第 1 页</span>
                 <div>
@@ -579,7 +640,13 @@
                     结果与重放
                   </button>
                 </div>
-                <div id="trace-content" class="trace-content"></div>
+                <div
+                  id="trace-content"
+                  class="trace-content"
+                  tabindex="0"
+                  role="region"
+                  aria-label="调用内容"
+                ></div>
               </div>
             </section>
           </div>

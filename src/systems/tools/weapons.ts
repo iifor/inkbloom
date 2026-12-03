@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { WEAPONS, type WeaponDef, type WeaponKey } from '@/content/weapons';
+import { ACTION_SECONDS } from '@/systems/figures/player-hold';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
@@ -112,7 +113,7 @@ export class WeaponSlot implements Tool {
   private readonly selection = new CharacterModelSelection();
   private disposed = false;
   /** Held weapons are painted like the people: brush strokes on every part. */
-  private readonly viewMaterial = makeInkMaterial({ cloth: true });
+  private readonly viewMaterial = makeInkMaterial({ cloth: true, viewModel: true });
 
   constructor(private readonly ctx: GameContext) {
     this.fx = new ShotFx(ctx, this.material, color('cream'), color('yellow'));
@@ -387,6 +388,7 @@ export class WeaponSlot implements Tool {
     const def = h.def;
     h.cooldown = def.interval;
     if (def.magazine) h.mag--;
+    this.ctx.events.emit('player:attack', { seconds: ACTION_SECONDS[def.key as WeaponKey].attack });
     this.ctx.events.emit('weapon:fired', { key: def.key });
     const look = def.shot;
     if (look) {
@@ -478,6 +480,8 @@ export class WeaponSlot implements Tool {
       }
     }
     h.skillT = h.def.skill.cooldown;
+    if (h.def.key === 'katana' || h.def.key === 'launcher' || h.def.key === 'staff')
+      this.ctx.events.emit('player:attack', { seconds: ACTION_SECONDS[h.def.key].skill });
     this.ctx.events.emit('weapon:skill', { key: h.def.key });
   }
 

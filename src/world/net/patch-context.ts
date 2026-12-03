@@ -32,6 +32,27 @@ export function worldPatchContext(
 ): PatchContext {
   return {
     canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
+    springNear: (site, state) => {
+      const size = TUNING.world.chunkSize;
+      const cx = Math.floor(site.x / size), cz = Math.floor(site.z / size);
+      let nearest: { x: number; y: number; z: number } | undefined;
+      let distance = Infinity;
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        const well = inkWellById(wilderness, 'w' + (cx + dx) + '_' + (cz + dz));
+        if (!well || state.cleansed.has(well.id) || state.heldWells.has(well.id) ||
+          !wellSeeping(chunkSaturation(wilderness, well.cx, well.cz, progressOf))) continue;
+        const d = Math.hypot(site.x - well.x, site.z - well.z);
+        if (d < distance) { nearest = well; distance = d; }
+      }
+      if (nearest) return { x: nearest.x, y: nearest.y, z: nearest.z, scene: { kind: 'wild' } };
+      for (const radius of [24, 64, 120, 200]) for (let i = 0; i < 12; i++) {
+        const x = site.x + radius * Math.cos(i * Math.PI / 6);
+        const z = site.z + radius * Math.sin(i * Math.PI / 6);
+        const y = wilderness.heightAt(x, z);
+        if (y > 1 && !wilderness.townAt(x, z)) return { x, y, z, scene: { kind: 'wild' } };
+      }
+      return site;
+    },
     villageNear: (x, z) => wilderness.entrancesNear(x, z, 1)
       .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]?.cityId
       ?? wilderness.entrancesNear(0, 0, 0)[0]!.cityId,

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { OVERLAY_DEPTH } from './precipitation';
 import { shared } from './ink-material';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 
 const FIREFLIES = 220;
 const BUTTERFLIES = 36;
@@ -27,6 +28,8 @@ export interface CritterLevels {
   readonly fireflies: number;
   /** 0..1 of the butterflies out. */
   readonly butterflies: number;
+  /** Highest ground warm enough for insects this frame. */
+  readonly warmCeiling?: number;
   /** Wind, m/s: butterflies drift with it. */
   readonly windX: number;
   readonly windZ: number;
@@ -102,6 +105,8 @@ interface Home {
   /** 0..1, fixed: its phase, and the share of the swarm it belongs to (low ones come out first). */
   seed: number;
   placed?: boolean;
+  high?: number;
+  low?: number;
 }
 
 function visibleCount(level: number, capacity: number): number {
@@ -197,6 +202,11 @@ export class Critters {
     h.x = x + Math.cos(a) * d;
     h.z = z + Math.sin(a) * d;
     h.y = ground(h.x, h.z);
+    // Cache the extent of the flutter patch only when choosing a new home.
+    const west = ground(h.x - 4, h.z), east = ground(h.x + 4, h.z);
+    const north = ground(h.x, h.z - 4), south = ground(h.x, h.z + 4);
+    h.low = Math.min(h.y, west, east, north, south);
+    h.high = Math.max(h.y, west, east, north, south);
     h.placed = true;
   }
 
@@ -217,6 +227,7 @@ export class Critters {
     // Seeds are ordered: only the visible prefix needs a home, animation or GPU upload.
     const flies = visibleCount(levels.fireflies, FIREFLIES);
     const butterflies = visibleCount(levels.butterflies, BUTTERFLIES);
+    const ceiling = levels.warmCeiling ?? Infinity;
     this.flyPoints.visible = flies > 0;
     this.bflyPoints.visible = butterflies > 0;
     this.flyGeom.setDrawRange(0, flies);
@@ -226,6 +237,10 @@ export class Critters {
       if (!h.placed) this.rehome(h, x, z, ground, Math.random() * Math.PI * 2);
       else if (Math.hypot(h.x - x, h.z - z) > LEAVE)
         this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
+      if (h.low! <= WATER_LEVEL || h.high! >= Math.min(ceiling, WATER_LEVEL + 24)) {
+        this.flyGlow[i] = 0;
+        continue;
+      }
       const p = h.seed * 97;
       // a slow loop round its home, hovering knee to head high
       this.flyPos[i * 3] = h.x + Math.sin(t * 0.37 + p) * 1.6 + Math.sin(t * 0.9 + p * 2.1) * 0.4;
@@ -241,13 +256,15 @@ export class Critters {
       if (!h.placed) this.rehome(h, x, z, ground, Math.random() * Math.PI * 2);
       else if (Math.hypot(h.x - x, h.z - z) > LEAVE)
         this.rehome(h, x, z, ground, Math.atan2(z - h.z, x - h.x));
-      // a wandering flutter, nudged downwind
-      h.x += levels.windX * 0.04 * dt;
-      h.z += levels.windZ * 0.04 * dt;
+      if (h.low! <= WATER_LEVEL || h.high! >= ceiling) {
+        this.bflyFlap[i] = -1;
+        continue;
+      }
       const p = h.seed * 61;
-      this.bflyPos[i * 3] = h.x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5;
+      const sway = Math.sin(t * 0.3 + p) * 0.05;
+      this.bflyPos[i * 3] = h.x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5 + levels.windX * sway;
       this.bflyPos[i * 3 + 1] = h.y + 0.8 + Math.abs(Math.sin(t * 1.1 + p)) * 0.9;
-      this.bflyPos[i * 3 + 2] = h.z + Math.cos(t * 0.43 + p * 1.7) * 3;
+      this.bflyPos[i * 3 + 2] = h.z + Math.cos(t * 0.43 + p * 1.7) * 3 + levels.windZ * sway;
       this.bflyFlap[i] = 0.2 + 0.8 * Math.abs(Math.sin(t * 13 + p));
     }
     upload(this.flyGeom, flies, 'aGlow');

@@ -104,8 +104,10 @@ it('instances planes only for living riders, supports a crowd, and removes them 
   material.dispose();
 });
 
-it('F2 keeps the first-person view clear while flying and restores the camera when toggled off', () => {
+it.each(['unaffiliated', 'human', 'ink'])('F2 toggles first-person flight for the %s player', (form) => {
   const h = headless();
+  h.ctx.state.observing = form === 'unaffiliated';
+  if (form === 'ink') h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
   const scene = new THREE.Scene();
   let action = '';
   Object.assign(h.ctx, {

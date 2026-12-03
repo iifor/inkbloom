@@ -25,6 +25,27 @@ beforeAll(async () => {
 });
 const pos = (node: THREE.Object3D) => node.getWorldPosition(new THREE.Vector3());
 
+it('keeps the same finger transforms in the GPU bone texture at a distant continental spawn', () => {
+  const material = makeInkMaterial({ cloth: true, viewModel: true });
+  const arms = new CourierViewArms(source, material);
+  const camera = new THREE.PerspectiveCamera();
+  camera.rotation.set(0.14, 1.32, 0);
+  camera.add(arms.root);
+  const mesh = arms.actor.model.getObjectByName('Adventurer_Body_2') as THREE.SkinnedMesh;
+  const palette = () => {
+    camera.updateMatrixWorld(true);
+    mesh.skeleton.update();
+    return mesh.skeleton.boneMatrices.slice();
+  };
+  const near = palette();
+  camera.position.set(-1_340_000, 36, 1_480_000);
+  const far = palette();
+  const largestChange = far.reduce((max, n, i) => Math.max(max, Math.abs(n - near[i]!)), 0);
+  expect(largestChange).toBeLessThan(0.00001);
+  arms.dispose();
+  material.dispose();
+});
+
 it.each<WeaponKey>(['katana', 'rifle', 'sniper', 'launcher', 'staff'])(
   'keeps %s wrists connected and unstrained through a complete attack/reload',
   (key) => {

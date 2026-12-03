@@ -7,6 +7,7 @@
 // go down in ink, and wear their team's colour.
 import { InkTransition, humanMelt, monsterSize } from '@/systems/figures/ink-transition';
 import { inkForm } from '@/world/infection';
+import { swimPoseY } from '@/systems/figures/player-swim';
 import * as THREE from 'three';
 import { ENEMIES } from '@/content/enemies';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
@@ -267,6 +268,11 @@ export class RemotePlayers implements System {
     const r = this.players.get(id);
     if (!r) return;
     const wasDown = !!(r.samples.at(-1)?.m.f! & DOWNED);
+    const last = r.samples.at(-1)?.m.p;
+    if (last && Math.hypot(m.p[0]-last[0],m.p[2]-last[2]) > 2000) {
+      r.samples.length = 0;
+      r.walkYaw = m.yaw;
+    }
     if (m.f & DOWNED) {
       if (r.dying < 0) this.fall(id);
     } else if (wasDown) {
@@ -314,9 +320,9 @@ export class RemotePlayers implements System {
       const speed = Math.hypot(m.v[0], m.v[2]);
       r.flight.update(dt, (m.f & FLYING) !== 0 && r.dying < 0, m.yaw, speed, m.v[1]);
       const stride = Math.min(1.7, speed / TUNING.player.walkSpeed);
-      r.walk += dt * 6 * Math.min(1.5, stride);
-      const look: Look = r.accent === null ? r.info.look : { ...r.info.look, accent: r.accent };
       const swim = (m.f & SWIMMING) !== 0;
+      r.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
+      const look: Look = r.accent === null ? r.info.look : { ...r.info.look, accent: r.accent };
       const rest = r.dying < 0 && !(m.f & (FLYING | GLIDING | SWIMMING | DOWNED)) ? validRest(m.rest) : null;
       const resting = rest ? rest.sitting + rest.lying : 0;
       // what they act with: the weapon an arena attack named, while it plays out
@@ -371,7 +377,7 @@ export class RemotePlayers implements System {
         look,
         {
           x: m.p[0],
-          y: m.p[1],
+          y: swimPoseY(m.p[1], swim),
           z: m.p[2],
           ground: this.ctx.scenes.active.physics.ground ?? undefined,
           yaw: bodyYaw,

@@ -103,7 +103,7 @@ export interface PlayerApi {
   knock(dir: THREE.Vector3, speed: number): void;
   /** Move at `factor` of normal speed for `seconds`. */
   slow(factor: number, seconds: number): void;
-  teleport(pos: THREE.Vector3, yaw?: number): void;
+  teleport(pos: THREE.Vector3, yaw?: number, onGround?: boolean): void;
 }
 
 export interface SceneApi {

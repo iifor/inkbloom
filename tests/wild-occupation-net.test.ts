@@ -53,4 +53,30 @@ it('shares server-timed drain and both NPC/player cleanup with peers and late ar
   expect(host.patch(a.id, bad)).toMatchObject({ ok: false, fix: { wildOccupations: [['99,99:0', null]] } });
 });
 
+it('shares a fallen monster and grants only one resident when two players colour the same pool', () => {
+  const state = createWorldState('pool-net', 1);
+  const host = new WorldHost(state);
+  const site = { x: 64, y: 1, z: 64, scene: { kind: 'wild' as const } };
+  const a = host.join('ink-pool-a', 'A', defaultLook('courier'));
+  const b = host.join('ink-pool-b', 'B', defaultLook('courier'));
+  if (!a.ok || !b.ok) throw new Error('join failed');
+  for (const member of [a, b]) host.move(member.id, { p: [64, 1, 64], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED }, site.scene, null);
+  const person = 'outing:test';
+  host.patch(a.id, { kind: 'infectNpc', person, site });
+  const fallen = host.patch(a.id, { kind: 'defeatInfected', person, site, fall: site });
+  expect(fallen).toMatchObject({ ok: true, shared: true });
+  const peer = createWorldState('peer', 1);
+  applyFix(peer, fallen.fix);
+  expect(peer.inkPools).toEqual(state.inkPools);
+  host.tick(4);
+  const paint = { kind: 'paintInkPool' as const, pool: person };
+  const rescue = host.patch(b.id, paint);
+  expect(rescue).toMatchObject({ ok: true, shared: true });
+  applyFix(peer, rescue.fix);
+  expect(peer.inkPools.size).toBe(0);
+  expect(peer.rescueHomes).toEqual(state.rescueHomes);
+  expect(host.patch(a.id, paint).ok).toBe(false);
+  expect(WorldHost.load(host.save()).state.rescueHomes.size).toBe(1);
+});
+
 useResidentPlayers();

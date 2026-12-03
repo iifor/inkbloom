@@ -305,6 +305,10 @@ export const waterGLSL = /* glsl */ `
       float clear = exp(-max(0.0, waterDepth) * 0.82);
       vec3 waterPigment = paletteColor(float(uWater));
       vec3 naturalTint = naturalWaterTint(clear, sediment);
+      if (submerged && uOpenSea > 0.0) {
+        vec3 marineTint = mix(vec3(0.26,0.61,0.61), vec3(0.15,0.38,0.52), smoothstep(2.0,20.0,waterDepth));
+        naturalTint = mix(naturalTint, marineTint, uOpenSea * smoothstep(0.15,2.0,waterDepth));
+      }
       if (fish) {
         // Looking down, the reflection belongs to the lake surface, independent
         // of the fish's orientation. Below the surface only the water tint remains.
@@ -328,6 +332,16 @@ export const waterGLSL = /* glsl */ `
         // (only partly: a river seen from its bank is nearly all at a glancing angle, and a
         // full mirror there shows the pale horizon and nothing of the water's own colour)
         if (submerged) opacity = max(opacity, smoothstep(0.0, 0.12, waterDepth) * pow(grazing, 5.0) * 0.5);
+        // From a hillside the broad surface wash should read through bed shadows,
+        // even beyond the local current texture where individual crests disappear.
+        if (submerged && ground && eye.y > surfaceY) {
+          float overlook = smoothstep(45.0, 145.0, d) * smoothstep(5.0, 28.0, eye.y - surfaceY)
+                         * (1.0 - uOpenSea);
+          vec3 channel = mix(vec3(0.20, 0.43, 0.48), vec3(0.45, 0.64, 0.59), clear);
+          vec3 ambientWater = channel * mix(uShade, uSunColor, 0.42 * (1.0 - uNight));
+          water = mix(water, mix(ambientWater, reflected, 0.24 + 0.22 * grazing), overlook * 0.78);
+          opacity = max(opacity, overlook * smoothstep(0.0, 0.40, waterDepth) * 0.86);
+        }
         // A thin sheet still reads as water when seen from above, even over sand.
         float wash = bankRange * (1.0 - smoothstep(0.18, 0.45, abs(meanDepth)));
         opacity = max(opacity, wash * smoothstep(0.0, 0.055, waterDepth) * mix(0.17, 0.46, bankStrength));

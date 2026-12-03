@@ -15,7 +15,7 @@ function setup(job: NpcJobKey = 'villager', kills = 0) {
   h.place(0, 0, 0);
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills };
   const npc = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1.5), 'resident:feedback', job);
-  const sys = new InfectionSystem(h.ctx);
+  const sys = new InfectionSystem(h.ctx, undefined, true);
   const draw = vi.spyOn(MonsterFigures.prototype, 'draw');
   const tick = (seconds: number) => h.run(seconds, (dt) => sys.update(dt), 0.005);
   const attack = () => { h.held.add('use'); sys.update(0.005); h.held.clear(); };

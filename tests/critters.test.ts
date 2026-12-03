@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Critters } from '@/engine/render/critters';
+import { fireflyHabitat } from '@/systems/atmosphere/atmosphere';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 
 /** The critters' point attributes (positions, glow, wing beat), read back for the test. */
 const points = (
@@ -17,6 +19,18 @@ const points = (
 const flat = (): number => 0;
 
 describe('critters', () => {
+  it('keeps insects out of water and cold patches even when nearby lowlands are active', () => {
+    for (const height of [WATER_LEVEL - 1, 30]) {
+      const c = new Critters(new THREE.Texture());
+      c.update(1, 0, 0, () => height, { butterflies: 1, fireflies: 1, windX: 2, windZ: 1, warmCeiling: 20 });
+      expect(points(c).flap.every(f => f < 0)).toBe(true);
+      expect(points(c).glow.every(g => g === 0)).toBe(true);
+      c.dispose();
+    }
+  });
+  it('thins fireflies on the climb and removes them at mountain height', () => {
+    expect([0, 12, 18, 24, 60].map(h => fireflyHabitat(WATER_LEVEL + h))).toEqual([1, 1, 0.5, 0, 0]);
+  });
   it('none are out when the levels are zero, some when they are up', () => {
     const c = new Critters(new THREE.Texture());
     const calm = { windX: 0, windZ: 0 };

@@ -3,6 +3,7 @@
 // as the game. It turns slowly to show its silhouette and hops when the look changes. Runs on
 // its own animation frame while shown, since the menu is up and nothing else drives it.
 import * as THREE from 'three';
+import { TUNING } from '@/content/tuning';
 import '@/shell/character-motion-preview.css';
 import { characterDef, characterModel, defaultLook, type Look } from '@/content/characters';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -299,7 +300,7 @@ export class CharacterPreview {
     const stride = this.stride;
     // Integrate cadence: multiplying elapsed time by a changed speed jumps to another footstep.
     this.walkPhase +=
-      dt * (this.act === 'swim' ? 4.2 : (6 + 3 * Math.max(0, (stride - 1) / 0.7)) * Math.min(1, stride));
+      dt * (this.act === 'swim' ? TUNING.player.swimStrokeRate : (6 + 3 * Math.max(0, (stride - 1) / 0.7)) * Math.min(1, stride));
     const jump = this.act === 'jump' ? Math.max(0, Math.sin(this.actionT * 3.2)) : 0;
     this.lift = THREE.MathUtils.lerp(
       this.lift,

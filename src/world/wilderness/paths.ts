@@ -45,6 +45,8 @@ export interface PathNetwork {
   prepare(x0: number, z0: number, x1: number, z1: number): Generator<void, readonly Trail[], void>;
   /** Prepare the distance/earthwork buckets before a distant landmark samples ground there. */
   prepareGround(x0: number, z0: number, x1: number, z1: number): Generator<void, void>;
+  /** Whether ground queries in this box can reuse completed earthwork buckets. */
+  groundReady(x0: number, z0: number, x1: number, z1: number): boolean;
   /** Paths whose bounds overlap the box. */
   trailsNear(x0: number, z0: number, x1: number, z1: number): readonly Trail[];
   /** Metres from (x, z) to the edge of the nearest path: negative on it, Infinity far off. */
@@ -183,7 +185,8 @@ function createNetwork(w: Wilderness): PathNetwork {
         const nearEnd =
           (gateA && Math.hypot(x - a.x, z - a.z) < 30) || (gateB && Math.hypot(x - b.x, z - b.z) < 30);
         const town = !nearEnd && w.entrancesNear(x, z, 1).some((e) => townDistance(e, x, z) < TOWN_ROOM);
-        state[i] = town ? 2 : 1;
+        const offshore = w.planet && w.planet.shore(x, z) < 0;
+        state[i] = town || offshore ? 2 : 1;
       }
       return state[i] === 1;
     };
@@ -445,6 +448,7 @@ function createNetwork(w: Wilderness): PathNetwork {
 
   function* prepare(x0: number, z0: number, x1: number, z1: number): Generator<void, Trail[], void> {
     const out: Trail[] = [];
+    if (w.planet && w.planet.shore((x0+x1)/2,(z0+z1)/2) < -3000 - 2*Math.hypot(x1-x0,z1-z0)) return out;
     const add = (t: Trail | null): void => {
       if (t && t.maxX >= x0 && t.minX <= x1 && t.maxZ >= z0 && t.minZ <= z1) out.push(t);
     };
@@ -565,6 +569,12 @@ function createNetwork(w: Wilderness): PathNetwork {
 
   return {
     prepare,
+    groundReady(x0, z0, x1, z1) {
+      for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)
+        for (let bz = Math.floor(z0 / BUCKET); bz <= Math.floor(z1 / BUCKET); bz++)
+          if (!buckets.has((bx + 32768) * 65536 + bz + 32768)) return false;
+      return true;
+    },
     *prepareGround(x0, z0, x1, z1) {
       for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)
         for (let bz = Math.floor(z0 / BUCKET); bz <= Math.floor(z1 / BUCKET); bz++) {

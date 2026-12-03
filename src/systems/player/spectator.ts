@@ -4,6 +4,7 @@ import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import { localInk } from '@/systems/figures/ink-transition';
 import { FlightMotion } from '@/systems/figures/flight-motion';
+import { swimPoseY } from '@/systems/figures/player-swim';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import type { Gesture, HeldItem } from '@/world/net/protocol';
 import type { ToolBelt } from '@/systems/tools/tool';
@@ -136,12 +137,12 @@ export class PlayerSpectator implements System {
       this.lastFeet ??= new THREE.Vector3();
       this.lastFeet.copy(player.position);
       const stride = Math.min(1.7, speed / TUNING.player.walkSpeed);
-      this.walk += dt * 6 * Math.min(1.5, stride);
+      const swim = player.waterMode === 'swimming';
+      this.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
       this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
       if (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration) this.gesture = null;
       const action = this.gesture;
-      const swim = player.waterMode === 'swimming';
       if (swim || player.flying || player.gliding || hands.aiming || hands.painting || action)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
@@ -149,6 +150,7 @@ export class PlayerSpectator implements System {
       else this.gaitYaw = player.walkYaw;
       this.figures.draw(player.currentLook, {
         ...player.position,
+        y: swimPoseY(player.position.y, swim),
         ground: physics.ground ?? undefined,
         yaw: this.gaitYaw,
         pitch: player.pitch,

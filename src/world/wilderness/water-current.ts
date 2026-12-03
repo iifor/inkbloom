@@ -57,6 +57,7 @@ export class WaterCurrents {
 
   private compute(x: number, z: number, surface: boolean): Velocity {
     const { world } = this;
+    if (world.planet && world.planet.shore(x,z) < 0) return STILL;
     const lane = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
     const river = world.riverAt(lane, z);
     const { basin, branch } = world.waterGuidesAt(x, z);

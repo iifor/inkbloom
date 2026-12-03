@@ -21,6 +21,7 @@
     "server:legacy": "vite-node server/main.ts --"
   },
   "dependencies": {
+    "@alenaksu/json-viewer": "2.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "bootstrap": "^5.3.9",
     "playwright-core": "^1.65.1",

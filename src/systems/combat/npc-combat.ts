@@ -184,12 +184,14 @@ export class NpcBattles {
 }
 
 export function inkFighter(ctx: GameContext, physics: PhysicsWorld, position: Vector3, person: string, job: NpcJobKey = 'villager'): NpcFighter {
-  return new NpcFighter(npcBattles(ctx), physics, position, (attacker) => {
+  const fighter = new NpcFighter(npcBattles(ctx), physics, position, (attacker) => {
     if (ctx.arena?.inside) return;
     const {x,y,z} = position;
     ctx.apply({kind:'infectNpc', person, site:{scene:ctx.scenes.active.ref,x,y,z},
       ...(attacker?.localPlayer ? { byPlayer: true, thrown: attacker.thrown } : {})});
   }, job);
+  fighter.person = person;
+  return fighter;
 }
 
 export function populationSurvey(ctx:GameContext, physics:PhysicsWorld,
@@ -203,6 +205,7 @@ export function populationSurvey(ctx:GameContext, physics:PhysicsWorld,
 
 /** A defender can close the gap, but stays within sight of the spot where the fight started. */
 export class NpcFighter {
+  person?: string;
   private refuge?: { physics: PhysicsWorld; entrance: Vector3; inside: Vector3 };
   private insideRefuge = false;
   private refugeQuiet = 0;

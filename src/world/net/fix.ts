@@ -5,7 +5,7 @@
 // the sender included; each client sets them. Whatever the order things arrived in, everyone
 // ends on the server's values.
 import type { CitySave, RescueHome, WorldState } from '../state';
-import type { InkSite, InfectedPerson } from '../infection';
+import { validInkPool, type InkSite, type InkPool, type InfectedPerson } from '../infection';
 import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
 
 /** Index -> value pairs. */
@@ -25,6 +25,7 @@ export interface CityFix {
 }
 
 export interface Fix {
+  readonly inkPool?: [string, InkPool | null];
   readonly rescueHome?: [string, RescueHome | null];
   readonly wildOccupations?: [string, WildOccupation | null][];
   readonly infectedPerson?: [string, InfectedPerson | null];
@@ -80,6 +81,11 @@ export interface Changed {
 export function applyFix(state: WorldState, fix: Fix | null | undefined): Changed {
   const changed: Changed = { city: null, surfaces: [], stains: [], defeated: [] };
   if (!fix) return changed;
+  if (fix.inkPool) {
+    const [id, pool] = fix.inkPool;
+    if (validInkPool(pool)) state.inkPools.set(id, pool);
+    else if (pool === null) state.inkPools.delete(id);
+  }
   if (fix.rescueHome) {
     const [id, home] = fix.rescueHome;
     if (home) state.rescueHomes.set(id, home);

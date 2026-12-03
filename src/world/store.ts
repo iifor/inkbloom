@@ -1,6 +1,6 @@
 // Where saves live. The game only talks to WorldStore, so swapping browser storage for the
 // local world server (planned for multiplayer) does not touch any system.
-import { type WorldState, deserializeWorld, serializeWorld } from './state';
+import { type WorldState, SaveError, createWorldState, deserializeWorld, serializeWorld } from './state';
 
 export interface WorldStore {
   load(id: string): Promise<WorldState | null>;
@@ -8,7 +8,7 @@ export interface WorldStore {
   remove(id: string): Promise<void>;
   /** Move an unreadable save aside so a new one can be created. Returns where it went. */
   quarantine(id: string): Promise<string | null>;
-  /** Every readable save, for the world list. */
+  /** Readable saves, including those written by older versions. */
   list(): Promise<WorldState[]>;
 }
 
@@ -62,6 +62,62 @@ export class KeyValueStore implements WorldStore {
     this.kv.setItem(backup, text);
     this.kv.removeItem(this.prefix + id);
     return backup;
+  }
+}
+
+const ACTIVE_WORLD = 'inkbloom:last';
+
+/** Only the current local world can be opened or autosaved by the game. */
+export class LocalWorldStore extends KeyValueStore {
+  constructor(private readonly storage: KeyValue) {
+    super(storage);
+  }
+
+  private exclusive<T>(action: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request('inkbloom:local-world', action) : action();
+  }
+
+  open(seed: number, notices: string[]): Promise<WorldState> {
+    return this.exclusive(async () => {
+      let id = this.storage.getItem(ACTIVE_WORLD) ?? 'default';
+      let state: WorldState | null;
+      try {
+        state = await this.load(id);
+        if (!state) state = (await this.list())[0] ?? null;
+      } catch (error) {
+        if (!(error instanceof SaveError)) throw error;
+        const backup = await this.quarantine(id);
+        notices.push(`存档损坏，已备份到 ${backup}`);
+        state = (await this.list())[0] ?? null;
+      }
+      if (state) id = state.id;
+      else {
+        state = createWorldState(id, seed, '我的世界');
+        await super.save(state);
+      }
+      this.storage.setItem(ACTIVE_WORLD, id);
+      return state;
+    });
+  }
+
+  override async save(state: WorldState): Promise<void> {
+    if (this.storage.getItem(ACTIVE_WORLD) === state.id) await super.save(state);
+  }
+
+  replace(previous: string, seed: number): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.storage.getItem(ACTIVE_WORLD) !== previous) throw new Error('当前世界已更换，请刷新游戏');
+      const next = createWorldState(`w${crypto.getRandomValues(new Uint32Array(4)).join('-')}`, seed, '我的世界');
+      await super.save(next);
+      try {
+        this.storage.setItem(ACTIVE_WORLD, next.id);
+      } catch (error) {
+        await this.remove(next.id);
+        throw error;
+      }
+      await this.remove(previous);
+    });
   }
 }
 

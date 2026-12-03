@@ -19,7 +19,11 @@ export function init(id: string, seed: number, max: number, archive: string) {
     ? WorldHost.load(archive, max)
     : new WorldHost(createWorldState(id, seed, id), new Map(), max);
 }
-export const validate = (text: string) => JSON.stringify(parseClientMessage(text));
+export function validate(text: string) {
+  const m = parseClientMessage(text);
+  if ((m?.t === 'hello' || m?.t === 'listRooms') && m.v !== PROTOCOL) return 'null';
+  return JSON.stringify(m);
+}
 export const checkpoint = () => host.save();
 export function join(key: string, raw: string, room: string, ai = false) {
   const m = JSON.parse(raw);
@@ -74,7 +78,7 @@ export function command(id: number, raw: string) {
       break;
     case 'patch': {
       const r = host.patch(id, m.patch),
-        you = host.sliceOf(id);
+        you = host.sliceOf(id, false);
       out.push({
         ids: [id],
         message: r.ok

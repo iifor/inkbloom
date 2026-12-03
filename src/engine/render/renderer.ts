@@ -13,6 +13,8 @@
 // water chunks in sky-paint.ts and water-paint.ts), brush-pass.ts, glow.ts and sun-shadows.ts.
 import * as THREE from 'three';
 import type { WorkProgress } from '@/game/loading';
+import type { PlanetGeography } from '@/world/planet/geography';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { waitForGpuFrame } from './frame-ready';
 import { GpuFrameQueue } from './frame-queue';
 import { TUNING } from '@/content/tuning';
@@ -32,7 +34,7 @@ import { GlowPass } from './glow';
 import { Lamps } from './lamps';
 import { makeNoise, makePaintMaterial } from './paint-pass';
 import { PaintedTextures } from './painted-textures';
-import { SEA_SLOTS } from './paint-shader';
+import { SEA_DIRECTIONS, SEA_SLOTS } from './paint-shader';
 import { PassTimer } from './pass-timer';
 import { SunShadows } from './sun-shadows';
 import { RiverTable } from './water-paint';
@@ -54,6 +56,8 @@ const _size = new THREE.Vector2();
 const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 
 export class InkRenderer {
+  planet?: PlanetGeography;
+  private readonly lastSeaView = new THREE.Vector3(Infinity, Infinity, Infinity);
   readonly renderer: THREE.WebGLRenderer;
   /** Cumulative submitted output, independent of simulation updates and render passes. */
   readonly frameStats = { frames: 0, calls: 0, triangles: 0 };
@@ -622,6 +626,31 @@ export class InkRenderer {
     }
   }
 
+  private updatePlanetView(eye: THREE.Vector3): void {
+    const planet = this.planet, u = this.post.uniforms;
+    if (!planet) {
+      shared.uPlanetBend.value = 0;
+      u.uOpenSea!.value = 0;
+      return;
+    }
+    const scale = planet.scaleAt(eye.x, eye.z);
+    shared.uPlanetBend.value = 1 / (2 * planet.radius * scale ** 2);
+    const shore = planet.shore(eye.x, eye.z);
+    u.uOpenSea!.value = 1 - THREE.MathUtils.smoothstep(shore, 0, 5000);
+    if (!u.uOpenSea!.value) return;
+    const altitude = Math.max(0, eye.y - WATER_LEVEL);
+    const range = THREE.MathUtils.clamp(Math.sqrt(2 * planet.radius * altitude), 1800, 6000) * scale;
+    const last = this.lastSeaView;
+    if (Math.hypot(eye.x - last.x, eye.z - last.z) < 64 && Math.abs(range - last.y) < 140) return;
+    last.set(eye.x, range, eye.z);
+    const samples = u.uSeaHorizon!.value as Float32Array;
+    for (let i = 0; i < SEA_DIRECTIONS; i++) {
+      const angle = i * 2 * Math.PI / SEA_DIRECTIONS;
+      const farShore = planet.shore(eye.x + range * Math.cos(angle), eye.z + range * Math.sin(angle));
+      samples[i] = 1 - THREE.MathUtils.smoothstep(farShore, -200, 100);
+    }
+  }
+
   private draw(camera: THREE.PerspectiveCamera, playerPosition?: THREE.Vector3Like): void {
     if (playerPosition) this.smokeAnchor.copy(playerPosition);
     const now = performance.now();
@@ -643,6 +672,8 @@ export class InkRenderer {
       camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld();
+    const eye = camera.getWorldPosition(_eye);
+    this.updatePlanetView(eye);
     daylightAt(this.atmosphere.hour, this.atmosphere.declination, this.day);
     this.applyWeather();
     shared.uLightDir.value.copy(this.day.dir).transformDirection(camera.matrixWorldInverse);
@@ -651,6 +682,9 @@ export class InkRenderer {
     this.pass('wake');
     this.post.uniforms.uHasWakes!.value =
       this.post.uniforms.uWildWater!.value && this.wakes.render(r, camera.getWorldPosition(_eye), now / 1000);
+    shared.uSeaTemp.value = this.atmosphere.seaTemp;
+    shared.uFreshSnow.value = w.freshSnow;
+    shared.uWarm.value.copy(this.warmSpot);
     this.pass('shadows');
     this.shadows.update(r, this.scene, camera, this.day.dir);
     this.pass('scene');
@@ -668,12 +702,10 @@ export class InkRenderer {
     u.uSkySat!.value = this.atmosphere.colour;
     u.uGloom!.value = this.atmosphere.gloom;
     u.uYear!.value = this.atmosphere.year;
-    u.uSeaTemp!.value = this.atmosphere.seaTemp;
     u.uCloud!.value = w.cloud;
     u.uOvercast!.value = Math.min(1, w.rain + w.snowfall);
     u.uFog!.value = w.fog;
     u.uWet!.value = w.wet;
-    u.uFreshSnow!.value = w.freshSnow;
     u.uCloudShade!.value = this.cloudShade;
     // the bow stands 42° from the point opposite the sun: none once the sun is higher than that
     const sunUp = this.day.dir.y;
@@ -684,7 +716,6 @@ export class InkRenderer {
       (1 - this.day.night);
     u.uFrost!.value = w.frost;
     u.uRainfall!.value = w.rain;
-    (u.uWarm!.value as THREE.Vector4).copy(this.warmSpot);
     u.uNight!.value = this.day.night;
     u.uTime!.value = shared.uTime.value;
     // which windows and chimneys are nearest changes slowly: look every few frames

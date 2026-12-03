@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { WorldHost } from '@/world/net/host';
 import { PROTOCOL, parseClientMessage } from '@/world/net/protocol';
 import { SAVE_VERSION } from '@/world/state';
+import { PLANET_CIRCUMFERENCE } from '@/world/planet/surface';
 import { TERRAIN_VERSION } from '@/world/wilderness/terrain-version';
 import { defaultLook } from '@/content/characters';
 
@@ -23,8 +24,11 @@ it('uses the current handshake version and recovers both players from the v1 ser
     if (!joined.ok) throw new Error(joined.reason);
     expect(JSON.parse(host.sliceOf(joined.id)!)).toEqual({
       ...JSON.parse(original.players[token].slice), observing: false, version: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
-      infectedAt:null,infectedPeople:{},inkAreas:{},wildOccupations:{},rescueHomes:{},
+      circumference: PLANET_CIRCUMFERENCE,
+      infectedAt:null,infectedPeople:{},inkAreas:{},inkPools:{},wildOccupations:{},rescueHomes:{},
     });
   }
   expect(host.state.seed).toBe(7);
+  expect(host.state.terrainVersion).toBe(JSON.parse(original.world).terrainVersion);
+  expect(host.state.circumference).toBeUndefined();
 });

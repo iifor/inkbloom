@@ -1,6 +1,11 @@
+import { RecoveredTravellers } from './recovered-travellers';
+import { InkPoolsView } from './ink-pools';
+import { INK_POOL_SECONDS } from '@/world/infection';
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { pathsOf } from '@/world/wilderness/paths';
 import { PlayerFigures } from '@/systems/figures/player-figure';
+import { swimPoseY } from '@/systems/figures/player-swim';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { defaultLook, type Look } from '@/content/characters';
 import { inkForm, inkLevel, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
 import { inkKit, inkStats } from '@/content/ink-player';
@@ -32,6 +37,8 @@ export class InfectionSystem implements System {
   private readonly root = new THREE.Group();
   private readonly material = makeInkMaterial();
   private group?: MonsterGroup;
+  private readonly recovered: RecoveredTravellers;
+  private readonly pools = new InkPoolsView(this.root);
   private avatar?: MonsterFigures;
   private foe?: NpcEnemy;
   private readonly spawned = new Set<string>();
@@ -51,6 +58,7 @@ export class InfectionSystem implements System {
   private hurt = 0;
   private readonly releaseHurt: () => void;
   private walk = 0;
+  private raisedHands = 0;
   private refresh = 0;
   private readonly areaColours = new Map<string, AreaColour>();
   private visibleAreas: AreaColour[] = [];
@@ -60,7 +68,8 @@ export class InfectionSystem implements System {
   private human?: PlayerFigures;
   private humanMaterial?: THREE.ShaderMaterial;
   private readonly transition: InkTransition;
-  constructor(private readonly ctx: GameContext, private readonly getLook: () => Look = () => defaultLook('courier')) {
+  constructor(private readonly ctx: GameContext, private readonly getLook: () => Look = () => defaultLook('courier'), private readonly spectated = false) {
+    this.recovered = new RecoveredTravellers(ctx, this.root);
     this.transition = new InkTransition(!!ctx.combat.infected, ctx.state.infectedAt?.kills);
     this.releaseHurt = ctx.events.on('player:hurt', ({ amount }) => {
       if (ctx.combat.infected && amount > 0) this.hurt = 0.24;
@@ -148,10 +157,27 @@ export class InfectionSystem implements System {
         this.group.spawn(0, new THREE.Vector3(site.x, site.y, site.z), {
           tag: 'infected',
           key: id,
-          onDefeat: (byNpc, { x, y, z }) => this.ctx.apply({ kind: 'defeatInfected', ...(byNpc ? { npc: true as const } : {}), person: id, site: { scene: site.scene, x, y, z } }),
+          onDefeat: (byNpc, { x, y, z }) => this.ctx.apply({ kind: 'defeatInfected', fall: { scene: site.scene, x, y, z }, ...(byNpc ? { npc: true as const } : {}), person: id, site: { scene: site.scene, x, y, z } }),
         });
         this.spawned.add(id);
       }
+    if (!this.ctx.arena?.inside) for (const [id, pool] of state.inkPools) {
+      if (state.clock - pool.since < INK_POOL_SECONDS) continue;
+      const key = 'reborn:' + id;
+      const position = this.group?.positionOf(key);
+      if (position && !this.ctx.net) pool.roaming = { x: position.x, y: position.y, z: position.z };
+      const start = pool.roaming ?? pool.spring;
+      if (Math.hypot((position ?? start).x - player.position.x, (position ?? start).z - player.position.z) > (position ? 150 : 105)) continue;
+      present.add(key);
+      if (this.group?.has(key)) continue;
+      this.group ??= new MonsterGroup(this.ctx, scene.physics, this.root, this.material);
+      startNpcInk(this.ctx, key);
+      this.group.spawn(pool.type, new THREE.Vector3(start.x, start.y + 0.05, start.z), {
+        tag: 'reborn', key, roamRadius: 18,
+        onDefeat: (npc, at) => this.ctx.apply({ kind: 'defeatReborn', pool: id, ...(npc ? { npc: true } : {}), fall: { ...at, scene: this.ctx.scenes.active.ref } }),
+      });
+      this.spawned.add(key);
+    }
     for (const id of this.spawned)
       if (!present.has(id)) {
         this.group?.dismiss(id);
@@ -211,6 +237,7 @@ export class InfectionSystem implements System {
     this.avatar = undefined;
     this.group?.dispose();
     this.group = undefined;
+    this.recovered.dispose();
     this.spawned.clear();
     for (const work of this.preparing.values()) work.steps?.return();
     this.preparing.clear();
@@ -260,11 +287,13 @@ export class InfectionSystem implements System {
         this.flight.copy(player.forward).normalize();
         this.remaining = INK_THROW_RANGE;
         this.pellet.visible = true;
+        this.ctx.events.emit('player:attack', { seconds: TUNING.combat.feel.inkAttack.animation });
       } else if (i === 1) {
         this.rolling = 0.36;
         player.dash(player.forward, 5, this.rolling);
       } else {
         this.charging = 0.32;
+        this.ctx.events.emit('player:attack', { seconds: this.charging });
         this.chargeStart.copy(player.position);
         player.dash(player.forward, 6, this.charging);
       }
@@ -353,11 +382,14 @@ export class InfectionSystem implements System {
       this.scene = scene;
       this.refresh = 0;
     }
+    this.recovered.update(dt);
+    this.pools.update(this.ctx);
     this.checkPopulation();
     this.refresh -= dt;
     if (this.refresh <= 0) {
       this.refresh = 0.45;
       this.syncScene();
+      this.recovered.sync();
     }
     this.prepareSpawns();
     this.visibleAreas.forEach((area, i) => {
@@ -379,18 +411,37 @@ export class InfectionSystem implements System {
     morph.grow(morph.kills, dt);
     const form = ENEMIES[inkForm(morph.kills)];
     const melt = humanMelt(morph.amount);
-    const showHuman = state.observing || (morph.changing && melt < 1);
-    if (state.observing) this.walk += player.speed * dt * 2.5;
+    const showHuman = this.spectated && (state.observing || (morph.changing && melt < 1));
+    const swim = player.waterMode === 'swimming';
+    if (showHuman && swim) this.walk += dt * TUNING.player.swimStrokeRate;
+    else if (state.observing) this.walk += player.speed * dt * 2.5;
     if (showHuman && !this.human) {
       this.humanMaterial = makeInkMaterial({ cloth: true });
       this.humanMaterial.defines.LOCAL_TRANSFORM_BODY = '';
       this.human = new PlayerFigures(this.root, this.humanMaterial);
     }
     this.human?.begin();
-    if (showHuman)
-      this.human?.draw(this.getLook(), { x: player.position.x, y: player.position.y, z: player.position.z,
-        yaw: player.walkYaw, pitch: 0, walk: this.walk, stride: state.observing ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded,
+    if (showHuman && this.human) {
+      const rig = this.human.draw(this.getLook(), { x: player.position.x, y: swimPoseY(player.position.y, swim), z: player.position.z,
+        yaw: player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim,
+        stride: state.observing && !swim ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded && !swim,
         hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
+      if (state.observing && swim) {
+        for (const [side, palm] of [rig.palmL, rig.palmR].entries()) {
+          const bit = 1 << side;
+          const elements = palm.matrixWorld.elements;
+          if (elements[13] > WATER_LEVEL + 0.02) this.raisedHands |= bit;
+          else if ((this.raisedHands & bit) && elements[13] <= WATER_LEVEL) {
+            this.raisedHands &= ~bit;
+            this.ctx.events.emit('player:stroke', {
+              hands: [{ x: elements[12], y: WATER_LEVEL, z: elements[14] }],
+              power: Math.min(1, player.speed / TUNING.player.swimSpeed),
+            });
+          }
+        }
+      }
+    }
+    if (!state.observing || !swim) this.raisedHands = 0;
     this.human?.end();
     this.avatar?.begin();
     if (combat.infected && combat.alive && !this.ctx.arena?.inside) {
@@ -439,6 +490,7 @@ export class InfectionSystem implements System {
       if (!player.resting && !player.gettingUp && this.swing === 0 && (pounce || this.ctx.input.held('use'))) {
         this.swing = form.key === 'giant' ? form.attack.cooldown : feel.cycle;
         this.attackAge = 0;
+        this.ctx.events.emit('player:attack', { seconds: feel.animation });
         this.struck = false;
         this.hitstop = 0;
         this.attackEvent('windup', form);
@@ -450,7 +502,7 @@ export class InfectionSystem implements System {
       this.resetAttack();
     }
     const emergence = monsterSize(morph.amount);
-    if (emergence > 0 && (combat.alive || morph.changing)) {
+    if (this.spectated && emergence > 0 && (combat.alive || morph.changing)) {
       if (!this.avatar) {
         this.avatar = new MonsterFigures(this.root, this.material);
         this.avatar.begin();
@@ -478,6 +530,7 @@ export class InfectionSystem implements System {
     this.avatar?.end();
   }
   dispose(): void {
+    this.pools.dispose();
     localInk.delete(this.ctx);
     this.human?.dispose();
     this.humanMaterial?.dispose();

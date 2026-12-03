@@ -112,7 +112,7 @@ export class PlayerFigures {
     for (const w of this.weapons.values()) w.used = 0;
   }
 
-  draw(look: Look, p: PlayerPose, head?: THREE.Vector3): void {
+  draw(look: Look, p: PlayerPose, head?: THREE.Vector3): Rig {
     this.planes.draw(p);
     const imported = this.couriers.draw(look, p);
     const r = imported ?? this.rig(look.character);
@@ -142,16 +142,17 @@ export class PlayerFigures {
       }
     });
     const item = heldIn(p);
-    if (!item) return;
+    if (!item) return r;
     if (IS_WEAPON.has(item)) {
       // dropped as the ink takes them
       if (p.dying < 0.3) this.carry(item as WeaponKey, r.props[item].node.matrixWorld);
-      return;
+      return r;
     }
     this.figures.add(r.props[item].parts, (part) => {
       if (inkTo > -Infinity && this.at.setFromMatrixPosition(part.node.matrixWorld).y < inkTo) return INK;
       return brushPaint(part.paint, look.accent);
     });
+    return r;
   }
 
   end(): void {

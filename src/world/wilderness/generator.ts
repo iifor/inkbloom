@@ -15,6 +15,7 @@ import { RIVER_LANE, RIVER_X } from './river-corridors';
 import { createSettlementSiting } from './settlement-siting';
 import { heightInterpolator } from './height-interpolator';
 import { FifoCache } from '../fifo-cache';
+import { PlanetGeography } from '../planet/geography';
 
 export { WATER_LEVEL } from './water-level';
 /** Rivers run north–south, this many metres apart, the first this far east of spawn. */
@@ -24,7 +25,8 @@ export const BANK_HEIGHT = 0.9;
 
 /** Exposed sand also follows the old riverbeds in the climate map, including on dry ground. */
 export function riverbedMeadow(s: ClimateSample): number {
-  return 1 - smoothstep(0.24, 0.4, s.wildness) * (1 - smoothstep(0.025, 0.065, s.water));
+  const meadow = 1 - smoothstep(0.24, 0.4, s.wildness) * (1 - smoothstep(0.025, 0.065, s.water));
+  return meadow * (1 - (s.aridity ?? 0));
 }
 
 /** A town: where it stands in the world. The name is historical (towns used to be entered
@@ -57,6 +59,7 @@ export function townDistance(e: Entrance, x: number, z: number): number {
 }
 
 export interface Wilderness {
+  readonly planet?: PlanetGeography;
   readonly seed: number;
   readonly terrainVersion: TerrainVersion;
   /** Towns loaded from older saves keep their original footprint. */
@@ -65,6 +68,8 @@ export interface Wilderness {
   biomeAt(x: number, z: number): number;
   /** Ground height including riverbeds, lake shelves and the level ground of towns. */
   heightAt(x: number, z: number): number;
+  /** Prepare only the road earthwork needed by height samples in this world-space box. */
+  prepareHeights(x0: number, z0: number, x1: number, z1: number): Generator<void, void> | undefined;
   /** Surveyed terrain before road cut/fill. Routing must use this to avoid feedback. */
   terrainHeightAt(x: number, z: number): number;
   /** Ground height before water channels and town levelling. */
@@ -94,7 +99,9 @@ export function createWilderness(
   seed: number,
   legacyTowns: readonly string[] = [],
   terrainVersion: TerrainVersion = TERRAIN_VERSION,
+  circumference?: number,
 ): Wilderness {
+  const planet = terrainVersion >= 7 ? new PlanetGeography(seed, circumference) : undefined;
   const legacy = new Set(legacyTowns);
   const n = (salt: string): Noise2D => createNoise2D(hashAt(seed, salt));
   const reliefN = n('relief');
@@ -131,12 +138,22 @@ export function createWilderness(
     };
   };
   const climate = (x: number, z: number): ClimateSample => {
+    if (planet && planet.shore(x, z) < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
     const s = legacyClimate(x, z),
       blend = regional(x, z);
     if (!blend) return s;
+    const region = planet?.region(x, z);
+    let aridity = 0;
+    if (region && region.moisture < -0.25) {
+      const river = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
+      const bank = Math.abs(x - river.x) - river.half;
+      aridity = smoothstep(18, 110, bank) * (0.68 - s.moisture * 0.22);
+    }
     return {
       ...s,
-      relief: lerp(s.relief, landforms(x, z).mountain * 0.9, blend),
+      ...(aridity ? { aridity } : {}),
+      relief: lerp(s.relief, landforms(x, z).mountain * 0.9 * (region?.relief ?? 1), blend),
+      moisture: s.moisture + (region?.moisture ?? 0) * blend,
       // Wet ground is defined by the carved channel, not unrelated noise contours.
       water: lerp(s.water, Math.max(0.12, s.water), blend),
     };
@@ -147,9 +164,9 @@ export function createWilderness(
     return BIOME_INDEX.get(climateBiome(climate(x, z)))!;
   };
 
-  const rawHeightAt = (x: number, z: number): number => {
+  const inlandHeight = (x: number, z: number): number => {
     const blend = regional(x, z);
-    if (blend === 1) return landforms(x, z).height;
+    if (blend === 1) return landforms(x, z).height * (planet?.region(x,z)?.relief ?? 1);
     const s = legacyClimate(x, z);
     const wild = s.wildness;
     let h = 2.5 * fbm(baseN, x / 300, z / 300, 3) + 1.5;
@@ -161,9 +178,15 @@ export function createWilderness(
     return blend ? lerp(h, landforms(x, z).height, blend) : h;
   };
 
-  const siteInCell = createSettlementSiting(seed, (x, z) =>
-    drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z),
-  );
+  const rawHeightAt = (x:number,z:number):number => {
+    if (!planet) return inlandHeight(x,z);
+    const shore = planet.shore(x,z);
+    return planet.coastalHeight(shore,shore > 0 ? inlandHeight(x,z) : 0,WATER_LEVEL);
+  };
+  const siteInCell = createSettlementSiting(seed, (x, z) => {
+    if (planet && planet.shore(x,z) < 60) return WATER_LEVEL - 1;
+    return drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
+  });
   /** Numeric key for a pair of city-cell coordinates (cells are hundreds of metres across). */
   const cellKey = (gx: number, gz: number): number => (gx + 32768) * 65536 + (gz + 32768);
   const cache = new Map<number, Entrance | null>();
@@ -171,8 +194,19 @@ export function createWilderness(
     const key = cellKey(gx, gz);
     const known = cache.get(key);
     if (known !== undefined) return known;
+    if (cache.size >= 32_768) cache.clear();
     const half = Math.floor(S.cityGrid / 2);
     const first = gx === 0 && gz === 0;
+    if (planet && !first) {
+      const cell = S.cityGrid * W.chunkSize, x = gx*cell, z = gz*cell;
+      const region = planet.region(x,z);
+      if (!region || planet.shore(x,z) < -cell || (Math.hypot(x,z) > 4000 &&
+          unit(hashAt(seed,'planet-settlements',gx,gz)) >
+          region.population * (1 - .8*landforms(x,z).mountain))) {
+        cache.set(key,null);
+        return null;
+      }
+    }
     // the id names a chunk of the cell, as it always has, so saved progress keeps its key
     let cx: number;
     let cz: number;
@@ -199,6 +233,11 @@ export function createWilderness(
         return null;
       }
       ({ ox, oz } = site);
+      if (planet && [[0,0],[size,0],[0,size],[size,size],[size/2,size/2]].some(
+        ([dx,dz]) => planet.shore(ox+dx!,oz+dz!) < 40)) {
+        cache.set(key,null);
+        return null;
+      }
     } else {
       // the middle of the cell, nudged a little, so towns never crowd one another
       const mid = (S.cityGrid * 0.5 - half) * W.chunkSize;
@@ -296,7 +335,11 @@ export function createWilderness(
   const townsNear = (x: number, z: number): Entrance[] => {
     const key = cellKey(cityCellOf(Math.floor(x / W.chunkSize)), cityCellOf(Math.floor(z / W.chunkSize)));
     let near = nearCache.get(key);
-    if (!near) nearCache.set(key, (near = entrancesNear(x, z, 1)));
+    if (!near) {
+      if (nearCache.size >= 4096) nearCache.clear();
+      near = entrancesNear(x, z, 1);
+      nearCache.set(key, near);
+    }
     return near;
   };
   const townAt = (x: number, z: number, margin = 0): Entrance | null => {
@@ -323,7 +366,10 @@ export function createWilderness(
     return Math.hypot((x - lakeX) / (152 + 14 * variation), (z - lakeZ) / (107 + 10 * variation));
   };
   const ground = (x: number, z: number): number => {
-    let h = rawHeightAt(x, z);
+    const shore = planet?.shore(x,z) ?? Infinity;
+    if (planet && shore <= 0) return planet.coastalHeight(shore,0,WATER_LEVEL);
+    let h = inlandHeight(x, z);
+    if (planet && shore < 450) h = planet.coastalHeight(shore, h, WATER_LEVEL);
     if (h < WATER_LEVEL - 0.45) {
       // A small isolated hollow holds ankle-to-knee-deep water. Broad natural basins retain their depth.
       const rim = Math.max(
@@ -367,7 +413,7 @@ export function createWilderness(
       if (dx === 0 && dz === 0) return town;
       h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
     }
-    return h;
+    return shore < 100 ? lerp(WATER_LEVEL+shore*.032,h,smoothstep(0,100,shore)) : h;
   };
 
   // Cache corner samples in bounded tiles. Streaming, raycasts, and placement all share them.
@@ -392,6 +438,15 @@ export function createWilderness(
   // Keep the hot tile directly: avoid rebuilding its string key and looking it up each time.
   let roadTileX = NaN, roadTileZ = NaN;
   let roadTile: Float32Array | undefined;
+  const earthworkAt = (ix: number, iz: number, h: number): number => {
+    // Water and town surfaces never use road earthwork. Do not prepare roads there.
+    if (h <= WATER_LEVEL + 0.25) return 0;
+    const slope =
+      Math.hypot(corner(ix + 1, iz) - corner(ix - 1, iz), corner(ix, iz + 1) - corner(ix, iz - 1)) /
+      (2 * W.cellSize);
+    const amount = smoothstep(0.1, 0.22, slope);
+    return amount && !townAt(ix * W.cellSize, iz * W.cellSize, 4) ? amount : 0;
+  };
   const roadCorner = (ix: number, iz: number): number => {
     const cx = Math.floor(ix / nSide),
       cz = Math.floor(iz / nSide);
@@ -412,19 +467,50 @@ export function createWilderness(
       const x = ix * W.cellSize,
         z = iz * W.cellSize,
         h = corner(ix, iz);
-      const slope =
-        Math.hypot(corner(ix + 1, iz) - corner(ix - 1, iz), corner(ix, iz + 1) - corner(ix, iz - 1)) /
-        (2 * W.cellSize);
-      const earthwork = smoothstep(0.1, 0.22, slope);
+      const earthwork = earthworkAt(ix, iz, h);
       // Keep towns, gates, water channels and fords exactly where they were surveyed.
       tile[i] =
-        !earthwork || h <= WATER_LEVEL + 0.25 || townAt(x, z, 4)
+        !earthwork
           ? h
           : lerp(h, pathsOf(world).groundAt(x, z, h), earthwork);
     }
     return tile[i]!;
   };
   const heightAt = heightInterpolator(W.cellSize, roadCorner);
+  function* prepareRoad(ix: number, iz: number): Generator<void, void> {
+    const x = ix * W.cellSize, z = iz * W.cellSize, paths = pathsOf(world);
+    do { yield* paths.prepareGround(x, z, x, z); }
+    while (!paths.groundReady(x, z, x, z));
+    roadCorner(ix, iz);
+  }
+  const prepareCorner = (ix: number, iz: number): Generator<void, void> | undefined => {
+    const cx = Math.floor(ix / nSide), cz = Math.floor(iz / nSide);
+    const tile = cx === roadTileX && cz === roadTileZ ? roadTile : roadTiles.get(cx + ',' + cz);
+    const i = (iz - cz * nSide) * nSide + ix - cx * nSide;
+    if (tile && !Number.isNaN(tile[i])) return;
+    if (earthworkAt(ix, iz, corner(ix, iz))) {
+      const x = ix * W.cellSize, z = iz * W.cellSize;
+      if (!pathsOf(world).groundReady(x, z, x, z)) return prepareRoad(ix, iz);
+    }
+    roadCorner(ix, iz);
+  };
+  function* prepareHeightRegion(first: Generator<void, void>, x0: number, z0: number, x1: number, z1: number): Generator<void, void> {
+    yield* first;
+    for (let x = x0; x <= x1; x++)
+      for (let z = z0; z <= z1; z++) {
+        const work = prepareCorner(x, z);
+        if (work) yield* work;
+      }
+  }
+  const prepareHeights = (x0: number, z0: number, x1: number, z1: number): Generator<void, void> | undefined => {
+    const ax = Math.floor(x0 / W.cellSize), az = Math.floor(z0 / W.cellSize),
+      bx = Math.ceil(x1 / W.cellSize), bz = Math.ceil(z1 / W.cellSize);
+    for (let x = ax; x <= bx; x++)
+      for (let z = az; z <= bz; z++) {
+        const work = prepareCorner(x, z);
+        if (work) return prepareHeightRegion(work, ax, az, bx, bz);
+      }
+  };
 
   const sampleRiver = (lane: number, z: number) => {
     const old = { x: riverMiddle(lane, z), half: riverHalf(z) };
@@ -446,11 +532,13 @@ export function createWilderness(
   };
   const world: Wilderness = {
     seed,
+    planet,
     terrainVersion,
     legacyTowns: [...legacyTowns],
     climate,
     biomeAt,
     heightAt,
+    prepareHeights,
     terrainHeightAt,
     rawHeightAt,
     entranceInCell,
@@ -458,6 +546,7 @@ export function createWilderness(
     townAt,
     riverAt,
     waterGuidesAt(x, z) {
+      if (planet && planet.shore(x,z) < 0) return { basin:0, branch:null };
       const blend = regional(x, z);
       const old = blend < 1 ? 1 - smoothstep(0.8, 1.25, legacyLakeDistance(x, z)) : 0;
       if (!blend) return { basin: old, branch: null };

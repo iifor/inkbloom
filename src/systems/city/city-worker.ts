@@ -15,6 +15,7 @@ export interface CityJob {
   /** The world's seed: the town is laid out on the land, which the worker works out itself. */
   readonly worldSeed: number;
   readonly terrainVersion: TerrainVersion;
+  readonly circumference?: number;
   readonly legacyTowns: readonly string[];
 }
 
@@ -30,13 +31,14 @@ export type CityResult =
     };
 
 self.addEventListener('message', (event: MessageEvent<CityJob>) => {
-  const { town, worldSeed, legacyTowns, terrainVersion } = event.data;
+  const { town, worldSeed, legacyTowns, terrainVersion, circumference } = event.data;
   if (
     wilderness?.seed !== worldSeed ||
     wilderness.terrainVersion !== terrainVersion ||
+    wilderness.planet?.circumference !== circumference ||
     JSON.stringify(wilderness.legacyTowns) !== JSON.stringify(legacyTowns)
   )
-    wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion);
+    wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion, circumference);
   const layout = townLayout(town, wilderness);
   const cityId = layout.id;
   // Publish the cheap-to-use layout before building all meshes. A player reaching the town

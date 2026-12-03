@@ -143,6 +143,8 @@ export const TUNING = {
     halfWidth: 0.35,
     stepHeight: 0.55,
     swimDepth: 1.15,
+    swimBodyDepth: 0.72,
+    swimStrokeRate: 4.2,
     swimSpeed: 3,
     walkSpeed: 6,
     sprintSpeed: 10,
@@ -172,6 +174,8 @@ export const TUNING = {
     /** Free flight (F2) goes no higher than this, metres: the land seen as a map, still within
      * the camera's reach. */
     flyCeiling: 300,
+    /** New spherical worlds measure free flight above land or the sea surface. */
+    planetFlightHeight: 10,
   },
   combat: {
     playerHp: 100,

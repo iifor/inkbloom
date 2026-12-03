@@ -25,6 +25,7 @@ function fixture(steps = 8) {
     edgeDistance: () => Infinity,
     bridgeAt: () => null,
     groundAt: (_x, _z, natural) => natural,
+    groundReady: () => ready,
     *prepareGround() {
       try {
         for (let i = 0; i < steps; i++) {

@@ -15,6 +15,7 @@ import { TravelVeil } from './travel-veil';
 import { friendLanding } from '@/world/friend-landing';
 import { TUNING } from '@/content/tuning';
 import { cityApproachClearance } from '@/world/city/approach-clearance';
+import { groundedArrival } from '@/world/player-arrival';
 import type { CityScene } from '../city/city-scene';
 import type { WildScene } from '../wilderness/wild-scene';
 
@@ -161,11 +162,13 @@ export class SceneManager implements SceneApi, System {
   }
 
   /** Put the player down somewhere, with the ground and any town there ready under them. */
-  private place(at: { pos: THREE.Vector3; yaw: number }): void {
+  private place(at: { pos: THREE.Vector3; yaw: number }, arrival?: 'saved' | 'spawn'): void {
     this.wild.ensureAt(at.pos.x, at.pos.z);
     const town = this.ctx.wilderness.townAt(at.pos.x, at.pos.z, SHOW_NOW);
     if (town) this.show(town).finish();
-    this.ctx.player.teleport(at.pos, at.yaw);
+    const pos = arrival === 'saved' ? groundedArrival(this.wild.physics, at.pos) : at.pos;
+    if (arrival) this.ctx.player.flying = false;
+    this.ctx.player.teleport(pos, at.yaw, arrival === 'spawn');
     this.follow();
   }
 
@@ -378,7 +381,8 @@ export class SceneManager implements SceneApi, System {
   /** Put the player back where a save says they were. */
   restore(save: PlayerSave | null): void {
     if (!save) {
-      this.place(this.wild.spawn());
+      // A fresh spawn already has its walkable surface; the first physics frame starts on it.
+      this.place(this.wild.spawn(), 'spawn');
       this.emitEntered();
       return;
     }
@@ -390,12 +394,12 @@ export class SceneManager implements SceneApi, System {
         // a save from before towns stood in the wilderness has the player at city-local
         // coordinates, and one from an older layout may have them inside a house
         const inside = townDistance(e, pos.x, pos.z) === 0;
-        this.place(inside && !town.wasReset ? { pos, yaw: save.yaw } : town.spawn());
+        this.place(inside && !town.wasReset ? { pos, yaw: save.yaw } : town.spawn(), 'saved');
         this.emitEntered();
         return;
       }
     }
-    this.place({ pos, yaw: save.yaw });
+    this.place({ pos, yaw: save.yaw }, 'saved');
     this.emitEntered();
   }
 

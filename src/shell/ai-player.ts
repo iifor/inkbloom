@@ -112,20 +112,40 @@ export function playerControls(
     if (readout) {
       const entry = document.createElement('li');
       const content = document.createElement('div');
-      content.append(actionLine);
+      const heading = document.createElement('div');
+      heading.className = 'ai-watch-heading';
+      const compass = document.createElement('i');
+      compass.setAttribute('aria-hidden', 'true');
+      const turn = right + (player.grounded && !player.flying && player.waterMode !== 'swimming' && ms > 0 && isWalkDirection(action) ? walkingTurn[action] : 0);
+      compass.style.transform = `rotate(${turn}deg)`;
+      const bearing = document.createElement('small');
+      bearing.textContent = `航向偏角  ${turn > 0 ? '+' : ''}${turn}°`;
+      actionLine.append(bearing);
+      heading.append(compass, actionLine);
+      content.append(heading);
+      intentLine.className = 'ai-watch-intent';
       if (intentLine.textContent && intentLine.textContent !== actionLine.textContent)
         content.append(intentLine);
       entry.append(content);
       const previous = readout.firstElementChild;
+      const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const oldCompass = previous?.querySelector('.ai-watch-heading i');
+      const startAngle = motion && oldCompass ? getComputedStyle(oldCompass).transform : 'none';
+      const exitFrom = motion && previous ? getComputedStyle(previous).transform : 'none';
       readout.replaceChildren(entry);
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const timing = { duration: 240, easing: 'ease-out' };
-        entry.animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0)' }], timing);
+      if (motion) {
+        const timing = { duration: 300, easing: 'cubic-bezier(.22,.68,.25,1)' };
+        entry.animate([{ transform: 'translateY(-100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], timing);
+        const matrix = new DOMMatrixReadOnly(startAngle === 'none' ? undefined : startAngle);
+        const from = Math.atan2(matrix.b, matrix.a) * 180 / Math.PI;
+        const delta = ((turn - from + 540) % 360) - 180;
+        compass.animate([{ transform: `rotate(${from}deg)` }, { transform: `rotate(${from + delta}deg)` }],
+          { ...timing, duration: 400 });
         if (previous) {
           previous.setAttribute('aria-hidden', 'true');
           readout.append(previous);
           const exit = previous.animate(
-            [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }],
+            [{ transform: exitFrom, opacity: 1 }, { transform: 'translateY(100%)', opacity: 0 }],
             { ...timing, fill: 'forwards' },
           );
           exit.onfinish = () => previous.remove();
@@ -204,27 +224,39 @@ export function watchAiPlayer(
   const panel = document.createElement('aside');
   panel.className = 'ai-watch';
   panel.innerHTML = `
-    <header><strong></strong>
-      <button type="button">停止并返回</button></header>
-    <div class="ai-watch-info"><span class="ai-watch-vitals"></span><span role="status"></span></div>
-    <ol class="ai-watch-action" aria-label="当前行动"></ol>`;
+    <header><div class="ai-watch-identity"><span class="ai-watch-eyebrow">AI 观战</span><div><strong></strong> <span data-form></span></div></div>
+      <button type="button">↶ 停止并返回</button></header>
+    <div class="ai-watch-info"><label>生命 <progress max="100" value="0"></progress></label> <b data-hp>—</b></div>
+    <div role="status"></div>
+    <section class="ai-watch-decision" aria-label="当前决策">
+      <h2>当前决策</h2>
+      <ol class="ai-watch-action" aria-label="当前行动"></ol>
+    </section>
+    <footer class="ai-watch-meter" aria-label="最近一次已采用决策的模型用量">
+      <div class="ai-watch-meter-heading">模型调用 <span>本次用量 · <b data-total>—</b> tokens</span></div>
+      <div class="ai-watch-usage">
+        <span>输入 <b data-usage-input>—</b></span>
+        <span>输出 <b data-usage-output>—</b></span>
+      </div>
+      <div class="ai-watch-ratio" aria-hidden="true" hidden><i></i></div>
+    </footer>`;
   panel.querySelector('strong')!.textContent = config.nickname;
   const status = panel.querySelector<HTMLElement>('[role="status"]')!;
-  const vitals = panel.querySelector<HTMLElement>('.ai-watch-vitals')!;
+  const formLabel = panel.querySelector<HTMLElement>('[data-form]')!;
+  const hp = panel.querySelector<HTMLElement>('[data-hp]')!;
+  const health = panel.querySelector('progress')!;
+  const totalLabel = panel.querySelector<HTMLElement>('[data-total]')!;
+  const ratio = panel.querySelector<HTMLElement>('.ai-watch-ratio i')!;
   const controls = playerControls(
     game,
     canvas,
     overlay,
     panel.querySelector<HTMLElement>('.ai-watch-action')!,
   );
-  const meter = document.createElement('aside');
-  meter.className = 'ai-watch-meter';
-  meter.innerHTML = '<strong></strong><span></span>';
-  const modelName = meter.querySelector('strong')!;
-  const tokens = meter.querySelector('span')!;
-  modelName.textContent = '模型调用';
-  meter.hidden = true;
-  canvas.insertAdjacentElement('afterend', meter);
+  const inputTokens = panel.querySelector<HTMLElement>('[data-usage-input]')!;
+  const outputTokens = panel.querySelector<HTMLElement>('[data-usage-output]')!;
+  const formatTokens = (count: number | null | undefined) =>
+    count == null ? '未报告' : count.toLocaleString('zh-CN');
   const walking = new AiWalking(game.ctx.input);
   const stop = () => {
     walking.stop();
@@ -262,7 +294,10 @@ export function watchAiPlayer(
         if (wait > 0) await delay(wait, signal);
         const state = controls.observe();
         const form = state.form === 'ink' ? '墨怪' : '人类';
-        vitals.textContent = `${form} · 生命 ${Math.ceil(state.hp)}`;
+        formLabel.textContent = form;
+        hp.textContent = String(Math.ceil(state.hp));
+        health.max = Math.max(1, state.maxHp);
+        health.value = state.hp;
         status.textContent = '';
         // Once stopped, the new observation is a valid starting point again.
         walking.interrupted = false;
@@ -296,8 +331,13 @@ export function watchAiPlayer(
           walking.stop();
           continue;
         }
-        tokens.textContent = `输入 ${usage?.prompt_tokens ?? '未报告'} · 输出 ${usage?.completion_tokens ?? '未报告'} tokens`;
-        meter.hidden = false;
+        inputTokens.textContent = formatTokens(usage?.prompt_tokens);
+        outputTokens.textContent = formatTokens(usage?.completion_tokens);
+        const total = usage?.prompt_tokens != null && usage.completion_tokens != null
+          ? usage.prompt_tokens + usage.completion_tokens : null;
+        totalLabel.textContent = total == null ? '—' : formatTokens(total);
+        ratio.parentElement!.hidden = !total;
+        ratio.style.width = total ? `${100 * usage!.prompt_tokens! / total}%` : '0';
         if (isWalkDirection(command.action) && command.ms !== 0) {
           const { ms, key } = controls.prepare(command, signal);
           const { scenes, interactions, combat, player } = game.ctx;

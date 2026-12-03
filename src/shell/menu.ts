@@ -1,7 +1,6 @@
 import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 // The overlay menus: main menu at start, pause menu on Escape, and the
-// character, settings, world list and controls screens. Plain DOM; worlds switch by reloading
-// the page with ?world=<id>, so every world starts from a clean session.
+// character, settings and controls screens.
 import './character-picker.css';
 import './multiplayer-menu.css';
 import { inkKit } from '@/content/ink-player';
@@ -33,10 +32,13 @@ import type { WorldState } from '@/world/state';
 import type { FriendStatus } from '@/game/types';
 import { mountRooms, type WatchRooms } from './rooms-panel';
 import { mountFriends } from './friends-panel';
+import { mountPlanetMap, planetMapPage } from './planet-map';
+import type { PlanetGeography } from '@/world/planet/geography';
+import type { SurfacePoint } from '@/world/planet/surface';
 import { RESIDENT_MODELS, residentInfo, type ResidentModel } from '@/systems/figures/resident-models';
 
 export type Screen =
-  'main' | 'pause' | 'character' | 'join' | 'settings' | 'worlds' | 'controls' | 'arena' | 'friends' | 'ai';
+  'main' | 'pause' | 'character' | 'join' | 'settings' | 'planet' | 'controls' | 'arena' | 'friends' | 'ai';
 
 /** The arena as the menu shows it. */
 export interface ArenaInfo {
@@ -63,10 +65,13 @@ export interface Online {
 }
 
 export interface MenuActions {
+  planetMap(): {
+    planet: PlanetGeography;
+    position: SurfacePoint | null;
+    elevation: (x: number, z: number) => number;
+  };
   play(): void;
-  newWorld(): void;
-  openWorld(id: string): void;
-  listWorlds(): Promise<WorldState[]>;
+  newWorld(seed?: number): void;
   settings(): Settings;
   applySettings(s: Settings): void;
   /** Download the playtest report for this world. */
@@ -117,7 +122,7 @@ const CONTROLS = [
   ['J', '再看一眼当前目标'],
   ['U', '释放鼠标，点击画面恢复操作'],
   ['Esc / P', '打开暂停菜单和设置'],
-  ['F2', '展开 / 收起纸翼滑翔器；WASD 飞行，空格上升，Ctrl 下降，Shift 加速'],
+  ['F2', '切换飞行：人类展开纸翼，墨怪腾空。WASD 移动，空格上升，Ctrl 下降，Shift 加速'],
   ['F3', '帧率（再按：详细信息、关闭）'],
 ];
 
@@ -202,6 +207,8 @@ export class Menu {
       ? `<button data-a="arena">竞技场${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
       : '<button disabled title="联机时可用">竞技场（联机时可用）</button>';
     let body = '';
+    let atlas: ReturnType<MenuActions['planetMap']> | undefined;
+    const mapButton = '<button data-a="planet">星球地图</button>';
     switch (this.screen) {
       case 'main':
         body = `<h1>重彩</h1><p>世界本来是彩色的。墨潮抽走了颜色。</p>
@@ -212,14 +219,16 @@ export class Menu {
           ${online ? '<button data-a="invite-ai">邀请 AI 玩家</button>' : '<button data-a="ai">AI 玩家 · 观战</button>'}
           ${arenaButton}
           ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
-          <button data-a="new">新世界</button>
-          <button data-a="worlds">世界列表</button>
+          ${online ? '' : '<button data-a="new">清除并新建世界</button>'}
+          ${!online && w.circumference === undefined ? '<button data-a="new-planet">按原种子重建为星球</button>' : ''}
+          ${mapButton}
           <button data-a="settings">设置</button>
           <button data-a="controls">操作说明</button>`;
         break;
       case 'pause':
         body = `<h2>暂停</h2><p>${esc(summary)}</p>${net}
           <button class="primary" data-a="play">继续游戏</button>
+          ${mapButton}
           ${arena?.inside ? '<button data-a="arena-leave">退出竞技场</button>' : ''}
           <button data-a="character">${who || '选择角色'}</button>
           ${arenaButton}
@@ -231,6 +240,11 @@ export class Menu {
           <button data-a="report">导出试玩报告</button>
           <button data-a="main">回到主菜单</button>`;
         break;
+      case 'planet': {
+        atlas = this.actions.planetMap();
+        body = planetMapPage(atlas.position === null);
+        break;
+      }
       case 'join':
         body = `<header class="join-header">
           <svg class="join-emblem" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 30 54 12 39 53 28 37 10 30Z M28 37 54 12 M28 37 26 49 34 44"/><path class="join-trail" d="M9 45c-9 9 8 15 12 7"/></svg>
@@ -254,13 +268,13 @@ export class Menu {
           </div>
           <p class="join-note">临时房间 · 所有人离开 5 分钟后，房间及进度会清除。</p>
           <details class="join-server"><summary>直连已有世界服务器</summary>
-            <form data-join-action="join-go"><label><span>服务器地址</span><input type="text" data-server autocomplete="off" spellcheck="false" value="${esc(this.actions.lastServer())}" placeholder="例如 127.0.0.1:5195"></label>
+            <form data-join-action="join-go"><label><span>服务器地址</span><input type="text" data-server autocomplete="off" spellcheck="false" value="${esc(this.actions.lastServer())}" placeholder="ws://服务器地址/multiplayer"></label>
             <button type="submit">连接世界</button></form>
           </details>
           <footer class="join-footer"><button data-a="back"><span aria-hidden="true">←</span> 返回</button><span>沿途的风景，一起慢慢看。</span></footer>`;
         break;
       case 'ai':
-        body = `<h2>AI 玩家</h2><p>选择一位 AI 玩家，进入游戏以第三人称观战。</p>
+        body = `<h2>AI 玩家</h2><p>选择一位 AI 玩家，从它的第一人称视角观战。</p>
           <div data-ai-setup></div><button data-a="back">返回</button>`;
         break;
       case 'friends':
@@ -307,17 +321,6 @@ export class Menu {
           <p class="hint">${online ? '联机时跟随服务器时间。' : '加快昼夜、天气和四季；移动、战斗与资源刷新保持原速。'}</p>
           <button data-a="reset">恢复默认</button>
           <button data-a="back">返回</button>`;
-        break;
-      }
-      case 'worlds': {
-        const worlds = await this.actions.listWorlds();
-        const rows = worlds
-          .map((x) => {
-            const here = x.id === w.id ? '（当前）' : '';
-            return `<button data-world="${esc(x.id)}">${esc(x.name)}${here} · Lv ${levelOf(x.growth.xp)}</button>`;
-          })
-          .join('');
-        body = `<h2>世界列表</h2>${rows || '<p>还没有世界</p>'}<button data-a="new">新世界</button><button data-a="back">返回</button>`;
         break;
       }
       case 'character': {
@@ -413,6 +416,14 @@ export class Menu {
     const characterList = this.root.querySelector('.chars');
     if (characterList) characterList.scrollTop = characterScroll;
     this.bind();
+    if (atlas)
+      this.stopPanel = mountPlanetMap(
+        this.root.querySelector('.planet-map')!,
+        atlas.planet,
+        atlas.position,
+        this.world.explored,
+        atlas.elevation,
+      );
     if (this.screen === 'ai') this.stopPanel = this.actions.mountAi(this.root.querySelector('[data-ai-setup]')!);
     if (this.screen === 'join') {
       this.stopPanel?.();
@@ -456,9 +467,6 @@ export class Menu {
     });
     body.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach((b) => {
       b.onclick = () => this.act(b.dataset.a!);
-    });
-    body.querySelectorAll<HTMLButtonElement>('button[data-world]').forEach((b) => {
-      b.onclick = () => this.actions.openWorld(b.dataset.world!);
     });
     const edit = (look: Partial<Look>): void => {
       this.draft.look = { ...this.draft.look, ...look };
@@ -560,9 +568,11 @@ export class Menu {
         } else this.show(this.back);
         break;
       case 'new':
-        this.actions.newWorld();
+      case 'new-planet':
+        if (!this.actions.online() && window.confirm(`清除「${this.world.name}」的全部游戏进度并创建新世界？此操作无法撤销。`))
+          this.actions.newWorld(a === 'new-planet' ? this.world.seed : undefined);
         break;
-      case 'worlds':
+      case 'planet':
       case 'settings':
       case 'controls':
       case 'join':

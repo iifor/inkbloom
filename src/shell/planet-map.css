@@ -1,0 +1,165 @@
+#overlay:has(.planet-map) {
+  justify-content: safe center;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    color-mix(in srgb, var(--paper) 30%, transparent) 12%,
+    rgb(238 233 217 / 30%) 65%,
+    rgb(225 223 207 / 30%)
+  );
+}
+#overlay .menu-body:has(.planet-map) {
+  flex: none;
+  width: 80vw;
+  height: 80vh;
+  height: 80dvh;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#overlay .menu-body:has(.planet-map)::before,
+#overlay:has(.planet-map) > #offline,
+#hud:has(+ #overlay:not([hidden]) .planet-map) {
+  display: none;
+}
+.planet-map {
+  --map-button: 44px;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.planet-map [hidden] {
+  display: none !important;
+}
+.planet-map.nearby .planet-mark.land,
+.planet-map.nearby .planet-mark.ocean {
+  visibility: hidden !important;
+}
+.planet-map.nearby .planet-sphere::after {
+  background: none;
+  box-shadow: inset 0 0 12px #756d4925;
+}
+#overlay .planet-map button {
+  display: grid;
+  place-items: center;
+  width: var(--map-button);
+  height: var(--map-button);
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--wood-dark);
+  background-color: var(--paper);
+}
+#overlay .planet-map button:focus-visible {
+  outline: 2px solid var(--wood-dark);
+  outline-offset: 3px;
+}
+.planet-map button svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.planet-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+}
+.planet-actions {
+  justify-self: center;
+  position: relative;
+}
+.planet-actions [data-resume] {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 0;
+}
+.planet-stage {
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.planet-sphere {
+  position: relative;
+  width: calc(min(100cqw, 100cqh) - 10px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #457f8c;
+  box-shadow:
+    0 0 0 1px #526f62,
+    0 0 0 4px #f6efda,
+    0 0 0 5px #b9ac85,
+    0 8px 18px #51493222;
+}
+.planet-sphere::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(circle at 34% 28%, #fff8d015, transparent 42%, #153e412e 78%, #122f4265);
+  box-shadow: inset 0 0 12px #17434c30;
+}
+.planet-sphere canvas,
+.planet-labels {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.planet-sphere canvas {
+  touch-action: none;
+  cursor: grab;
+}
+.planet-sphere canvas:active {
+  cursor: grabbing;
+}
+.planet-sphere canvas:focus-visible {
+  outline: 2px solid var(--wood-dark);
+  outline-offset: 5px;
+}
+.planet-labels {
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.planet-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.planet-mark.land {
+  color: #293e31;
+  font: 400 clamp(18px, 2.2vw, 32px)/1.2 var(--title);
+  text-shadow:
+    0 1px 2px #fff7d8,
+    0 0 5px #fff7d8;
+}
+.planet-mark.ocean {
+  color: #f3f6df;
+  font: 400 clamp(14px, 1.6vw, 23px)/1.2 var(--hand);
+  letter-spacing: 0.16em;
+  text-shadow:
+    0 1px 3px #193f4c,
+    0 0 4px #326471;
+}
+.planet-mark.pin {
+  width: 12px;
+  height: 12px;
+  background: #ae4934;
+  border: 2px solid #fff8df;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #764736;
+}

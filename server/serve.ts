@@ -280,7 +280,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           break;
         case 'patch': {
           const r = host.patch(id, m.patch);
-          const you = host.sliceOf(id)!;
+          const you = host.sliceOf(id, false)!;
           if (!r.ok)
             send(ws, { t: 'rejected', seq: m.seq, kind: m.patch.kind, reason: r.reason, you, fix: r.fix });
           else {

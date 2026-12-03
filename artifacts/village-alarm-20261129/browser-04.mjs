@@ -1,4 +1,0 @@
-const task=await taskSpace(4),page=task.page('p1');
-console.log(await page.evaluate(()=>{const a=window.inkbloom,r=a.game.scenes.active.residents;a.game.loop.start();return {actors:r.actors.size,fighters:[...r.fighters].map(([s,f])=>({seed:s.seed,name:s.name,p:f.position.toArray()})),population:r.population().length};}));
-await page.waitForFunction(()=>window.inkbloom.game.scenes.active.residents.actors.size>3,undefined,{timeout:15000});
-console.log(await page.evaluate(()=>{const a=window.inkbloom;a.game.loop.stop();const r=a.game.scenes.active.residents;return {actors:r.actors.size,altar:r.alarmVillage.altar,spots:r.population().slice(0,18).map(s=>({seed:s.seed,name:s.name,p:r.poseFor(s)})),fighters:[...r.fighters].map(([s,f])=>({seed:s.seed,p:f.position.toArray()})),systems:a.game.loop.systems.map(s=>({id:s.id,keys:Object.keys(s).slice(0,10)}))};}));

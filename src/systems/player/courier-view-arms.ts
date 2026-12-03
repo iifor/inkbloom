@@ -6,6 +6,35 @@ import { modelBrush } from '@/systems/tools/viewmodels';
 import type { WeaponKey } from '@/content/weapons';
 
 type Grip = { at: readonly [number, number, number]; turn: readonly [number, number, number] };
+
+/** Store bone offsets relative to the arm rig before uploading them as 32-bit floats. */
+function useLocalSkinning(model: THREE.Object3D, root: THREE.Group): void {
+  const inverseRoot = new THREE.Matrix4();
+  const offset = new THREE.Matrix4();
+  model.traverse((mesh) => {
+    if (!(mesh instanceof THREE.SkinnedMesh) || !mesh.visible) return;
+    const skin = mesh.skeleton;
+    skin.update = () => {
+      inverseRoot.copy(root.matrixWorld).invert();
+      for (let i = 0; i < skin.bones.length; i++) {
+        offset
+          .multiplyMatrices(inverseRoot, skin.bones[i]!.matrixWorld)
+          .multiply(skin.boneInverses[i]!)
+          .toArray(skin.boneMatrices, i * 16);
+      }
+      if (skin.boneTexture) skin.boneTexture.needsUpdate = true;
+    };
+    // Convert the rig-local palette back into mesh space just for this draw.
+    const worldBindInverse = new THREE.Matrix4();
+    mesh.onBeforeRender = () => {
+      worldBindInverse.copy(mesh.bindMatrixInverse);
+      mesh.bindMatrixInverse.multiply(root.matrixWorld);
+    };
+    mesh.onAfterRender = () => {
+      mesh.bindMatrixInverse.copy(worldBindInverse);
+    };
+  });
+}
 /** Palm contact points in the actual first-person weapon geometry, clear of receivers/guards. */
 const WEAPON_GRIPS: Record<WeaponKey, readonly [Grip, Grip]> = {
   katana: [
@@ -72,6 +101,7 @@ export class CourierViewArms {
     rig.props.brush.node.add(this.brush);
     this.root.name = 'courier-model-arms';
     this.root.add(rig.root, model);
+    useLocalSkinning(model, this.root);
   }
 
   /** Solve the wrist separately from the long palm so the fingers stay on their grip. */

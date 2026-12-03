@@ -19,12 +19,14 @@ import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
 import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
 
-import { areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
+import { INK_POOL_SECONDS, INK_BRUSH_SECONDS, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import type { AltarSite } from './city/travel-altar';
 
-export type Patch =
+export type Patch = { readonly fall?: InkSite } & (
+  | { readonly kind: 'paintInkPool'; readonly pool: string }
+  | { readonly kind: 'defeatReborn'; readonly pool: string; readonly npc?: true }
   | {
       readonly kind: 'occupyWild';
       readonly area: string;
@@ -32,7 +34,7 @@ export type Patch =
       readonly z: number;
       readonly members: readonly string[];
     }
-  | { readonly kind: 'rescueInvader'; readonly city: string; readonly wave: 'raid' | 'tide'; readonly slot: number }
+  | { readonly kind: 'rescueInvader'; readonly city: string; readonly wave: 'raid' | 'tide'; readonly slot: number; readonly waveStart?: number }
   | { readonly kind: 'captureVillage'; readonly city: string; readonly person: string }
   | { readonly kind: 'baptize'; readonly city: string }
   | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
@@ -92,11 +94,12 @@ export type Patch =
       readonly generic?: number;
       readonly ink?: number;
       readonly unlock?: readonly number[];
-    };
+    });
 
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface PatchContext {
+  springNear?(site: InkSite, state: WorldState): InkSite;
   villageNear?(x: number, z: number): string;
   canOccupyWild?(x: number, z: number, radius: number): boolean;
   /** A city's skeleton, or null when the city is unknown. */
@@ -190,15 +193,38 @@ function observerAction(patch: Patch): boolean {
     case 'captureVillage': case 'rescueInvader':
       return true;
     case 'infectNpc': return !patch.byPlayer;
-    case 'defeat': case 'defeatAltarGuard': case 'hunt': case 'defeatInfected': return !!patch.npc;
+    case 'defeat': case 'defeatAltarGuard': case 'hunt': case 'defeatInfected': case 'defeatReborn': return !!patch.npc;
     default: return false;
   }
 }
 
+export function fallenId(p: Patch): string | undefined {
+  switch (p.kind) {
+    case 'hunt': return 'wild:' + p.monster;
+    case 'defeat': return p.city + ':guard:' + p.monster;
+    case 'defeatAltarGuard': return p.city + ':altar:' + p.guard;
+    case 'rescueInvader': return p.city + ':' + p.wave + ':' + p.slot + ':' + (p.waveStart ?? 0);
+    case 'defeatInfected': return p.person;
+    case 'defeatReborn': case 'paintInkPool': return p.pool;
+    default: return undefined;
+  }
+}
 export function applyPatch(state: WorldState, patch: Patch, ctx: PatchContext): PatchResult {
   if (state.observing && !observerAction(patch)) return fail('请先在村庄祭坛或野外墨泉选择阵营');
   const r = applyRules(state, patch, ctx);
-  if (r.ok) unlockWeapons(state);
+  if (r.ok) {
+    const id = fallenId(patch);
+    if (id && patch.fall && patch.kind !== 'paintInkPool') {
+      const old = state.inkPools.get(id);
+      const type = patch.kind === 'hunt' ? ctx.wildMonsterOf(patch.monster)?.type :
+        patch.kind === 'defeat' ? ctx.cityOf(patch.city)?.monsters[patch.monster]?.type :
+        patch.kind === 'defeatAltarGuard' ? ALTAR_GUARDS[patch.guard] : old?.type;
+      const person = patch.kind === 'defeatInfected' ? patch.person : old?.person;
+      state.inkPools.set(id, { ...patch.fall, type: type ?? 0, since: state.clock,
+        spring: ctx.springNear?.(patch.fall, state) ?? patch.fall, ...(person ? { person } : {}) });
+    }
+    unlockWeapons(state);
+  }
   return r;
 }
 
@@ -280,6 +306,26 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       inv.brushTier += 1;
       return OK;
     }
+    case 'defeatReborn': {
+      const pool = state.inkPools.get(patch.pool);
+      if (!pool || !patch.fall || state.clock - pool.since < INK_POOL_SECONDS) return fail('墨怪尚未重生');
+      if (!patch.npc) { inv.ink += ENEMIES[pool.type]?.ink ?? 0; state.growth.xp += XP.monster; }
+      return OK;
+    }
+    case 'paintInkPool': {
+      const pool = state.inkPools.get(patch.pool);
+      if (!pool || state.infectedAt || state.clock - pool.since < INK_BRUSH_SECONDS ||
+          state.clock - pool.since >= INK_POOL_SECONDS) return fail('墨迹已无法染色');
+      const city = pool.scene.kind === 'city' ? pool.scene.id : ctx.villageNear?.(pool.x, pool.z);
+      if (!city) return fail('附近没有村庄');
+      const native = pool.person?.startsWith('resident:');
+      const id = native ? pool.person! : 'resident:rescued:' + patch.pool;
+      if (!native) state.rescueHomes.set(patch.pool, { city, since: state.clock });
+      const site = { x: pool.x, y: pool.y, z: pool.z, scene: pool.scene };
+      state.infectedPeople.set(id, { ...site, defeated: true, returnedAt: state.clock, returnFrom: site });
+      state.inkPools.delete(patch.pool);
+      return OK;
+    }
     case 'hunt': {
       const m = ctx.wildMonsterOf(patch.monster);
       if (!m) return fail('这里没有墨怪');
@@ -355,7 +401,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (person.defeated) return fail('已经打败了');
       const resident = patch.person.startsWith('resident:');
       state.infectedPeople.set(patch.person, { ...person, defeated: true,
-        ...(resident ? { returnedAt: state.clock, returnFrom: patch.site ?? { x: person.x, y: person.y, z: person.z, scene: person.scene } }
+        ...(resident && !patch.fall ? { returnedAt: state.clock, returnFrom: patch.site ?? { x: person.x, y: person.y, z: person.z, scene: person.scene } }
           : { lost: true as const }) });
       return OK;
     }

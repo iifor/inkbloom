@@ -215,7 +215,7 @@ export class SwimArms {
   readonly head = { lift: 0, surge: 0, nod: 0, roll: 0 };
   private readonly root = new THREE.Group();
   /** Painted like cloth, as the hands holding the weapons are (see viewmodels.ts). */
-  private readonly material = makeInkMaterial({ cloth: true });
+  private readonly material = makeInkMaterial({ cloth: true, viewModel: true });
   private limbs: ReturnType<SwimArms['build']>;
   private phase = REST;
   /** The stroke has come to rest at REST and waits for the swimmer to move off. */

@@ -26,6 +26,10 @@ import { PLANT_COLUMNS } from './painted-textures';
 export const MAX_WELLS = 4;
 
 export const shared = {
+  uSeaTemp: new THREE.Uniform<number>(TUNING.season.meanTemp),
+  uFreshSnow: { value: 0 },
+  uWarm: { value: new THREE.Vector4() },
+  uPlanetBend: { value: 0 },
   uCanopyBrush: { value: null as THREE.Texture | null },
   /** The meadow's painted plants (painted-textures.ts): grass tufts and wildflowers. */
   uPlants: { value: null as THREE.Texture | null },
@@ -99,6 +103,15 @@ float derivedSat(vec3 wp) {
   return 1.0 - drain;
 }`;
 
+export const snowHabitatGLSL = /* glsl */ `
+float groundSnow(vec3 root) {
+  float cover = max(1.0 - smoothstep(-3.0, 1.0, uSeaTemp - uLapse * root.y), uFreshSnow);
+  if (uWarm.z > 0.0) cover *= smoothstep(uWarm.z + 0.5, uWarm.z + 14.0, distance(root.xz, uWarm.xy));
+  return cover;
+}
+float meadowShare(float cover) { return 1.0 - smoothstep(0.12, 0.55, cover); }
+`;
+
 const vert = /* glsl */ `
 attribute float aColor;
 attribute float aSurface;
@@ -107,6 +120,7 @@ uniform sampler2D uState;
 uniform int uStateWidth;
 ${wildernessDrainGLSL}
 uniform mat4 uShadowMatrix;
+uniform float uPlanetBend;
 uniform float uTime;
 #include <skinning_pars_vertex>
 #ifdef WIND
@@ -155,6 +169,10 @@ uniform vec4 uRestArea;
 uniform vec2 uRestDirection;
 uniform vec2 uFieldFade;
 uniform float uDensity;
+uniform float uSeaTemp, uFreshSnow;
+uniform vec4 uWarm;
+const float uLapse = ${TUNING.season.lapse};
+${snowHabitatGLSL}
 #ifdef SEA
 uniform vec4 uBloom;
 #endif
@@ -201,6 +219,8 @@ void main() {
       float range = length(offset);
       bool hidden = range >= uFieldFade.y;
       #ifdef USE_INSTANCING_COLOR
+        float snow = groundSnow((modelMatrix * instanceMatrix[3]).xyz);
+        hidden = hidden || instanceColor.b >= meadowShare(snow);
         #ifdef SEA
           // a flower sea: green carries its kind and the flower's place in its bloom
           float sea = floor(instanceColor.g);
@@ -240,12 +260,21 @@ void main() {
     #endif
   #endif
   vec4 world = modelMatrix * vec4(transformed, 1.0);
+  #ifdef VIEW_MODEL
+    // Three composes modelViewMatrix on the CPU before rounding to floats. A hand is
+    // only centimetres from the lens, even on a continent a million metres from (0, 0).
+    vec4 eye = modelViewMatrix * vec4(transformed, 1.0);
+  #endif
   #ifdef TREE
     vTreePosition = world.xyz;
     vTreeView = (viewMatrix * world).xyz;
   #endif
   #ifdef CLOTH
-    vClothDepth = -(viewMatrix * world).z;
+    #ifdef VIEW_MODEL
+      vClothDepth = -eye.z;
+    #else
+      vClothDepth = -(viewMatrix * world).z;
+    #endif
     // where on its part this point is, in metres, turning with the part: the strokes are
     // painted on the cloth and move with it rather than sliding over it
     #ifdef USE_INSTANCING
@@ -373,9 +402,13 @@ void main() {
   // pushed out along the normal a little, so surfaces do not shadow themselves
   vec3 wn = normalize(mat3(modelMatrix) * objectNormal);
   vShadow = uShadowMatrix * vec4(world.xyz + wn * 0.12, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * world;
   #ifdef VIEW_MODEL
+    gl_Position = projectionMatrix * eye;
     gl_Position.xy *= uViewScale;
+  #else
+    vec2 radial = world.xz - cameraPosition.xz;
+    world.y -= dot(radial, radial) * uPlanetBend;
+    gl_Position = projectionMatrix * viewMatrix * world;
   #endif
 }`;
 
@@ -704,6 +737,7 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uReversedDepth: shared.uReversedDepth,
       uYardGrid: { value: opts.yardGrid ?? new THREE.Vector3(0, 0, 1) },
       uShadowMatrix: shared.uShadowMatrix,
+      uPlanetBend: shared.uPlanetBend,
       uShadowTexel: shared.uShadowTexel,
       uShadowOn: shared.uShadowOn,
       uTime: shared.uTime,
@@ -717,7 +751,7 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uShadeBias: { value: opts.shadeBias ?? 0 },
       ...(opts.viewModel ? { uViewScale: { value: 1 } } : {}),
       ...(opts.fishPaint ? { uFishPaint: { value: opts.fishPaint } } : {}),
-      ...(opts.field ?? {}),
+      ...(opts.field ? { ...opts.field, uSeaTemp: shared.uSeaTemp, uFreshSnow: shared.uFreshSnow, uWarm: shared.uWarm } : {}),
     },
     vertexShader: vert,
     fragmentShader: frag,

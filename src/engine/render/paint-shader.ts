@@ -5,7 +5,7 @@ import { MAX_COLORS, PALETTE, color } from '@/content/palette';
 import { INFECTION_RADIUS } from '@/world/infection';
 import { TUNING } from '@/content/tuning';
 import { BANK_HEIGHT, WATER_LEVEL } from '@/world/wilderness/generator';
-import { wildernessDrainGLSL } from './ink-material';
+import { snowHabitatGLSL, wildernessDrainGLSL } from './ink-material';
 import { LAMP_COUNT, LAMP_REACH, LIT_ROOMS } from './lamps';
 import { surfaceLayer } from './painted-textures';
 import { skyGLSL } from './sky-paint';
@@ -20,6 +20,8 @@ import {
 
 /** Flower seas the paint pass washes in at once (the nearest). */
 export const SEA_SLOTS = 6;
+/** Azimuth samples of the real shoreline around a coastal observer. */
+export const SEA_DIRECTIONS = 16;
 
 /** Cells on a side of the value-noise lattice (see makeNoise); the pattern repeats this often. */
 export const NOISE_SIZE = 256;
@@ -49,6 +51,9 @@ uniform float uSolid[${MAX_COLORS}];
 uniform float uTexture[${MAX_COLORS}];
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
+uniform float uPlanetBend;
+uniform float uOpenSea;
+uniform float uSeaHorizon[${SEA_DIRECTIONS}];
 /** World to clip space, for finding where a reflected ray lands on the screen. */
 uniform mat4 uViewProj;
 uniform vec3 uSun;
@@ -103,6 +108,7 @@ uniform vec4 uSeas[${SEA_SLOTS}];
 uniform vec4 uSeaLobes[${SEA_SLOTS}];
 /** A warm spot (a hot spring): x, z, radius; snow will not lie within a few metres of it. */
 uniform vec4 uWarm;
+${snowHabitatGLSL}
 uniform float uSkySat;
 uniform float uGloom;
 uniform vec2 uInkAreas[12];
@@ -254,12 +260,29 @@ void main() {
     pageWeight = 0.8;
     vec3 painted = skyPaint(rd);
     vec4 ranges = farRanges(rd);
-    painted = mix(painted, ranges.rgb, ranges.w * (1.0 - uNight * 0.5));
+    float seaward = 0.0;
+    if (uOpenSea > 0.0 && rd.y < 0.22) {
+      float angle = fract(atan(rd.z, rd.x) / 6.2831853 + 1.0) * ${SEA_DIRECTIONS.toFixed(1)};
+      int slot = int(angle);
+      seaward = mix(uSeaHorizon[slot], uSeaHorizon[(slot + 1) % ${SEA_DIRECTIONS}], fract(angle))
+              * smoothstep(0.0, 0.12, uOpenSea);
+    }
+    painted = mix(painted, ranges.rgb, ranges.w * (1.0 - uNight * 0.5) * (1.0 - seaward));
+    if (seaward > 0.0) {
+      float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
+      float horizon = -sqrt(4.0 * altitude * uPlanetBend);
+      float ocean = 1.0 - smoothstep(horizon - 0.001, horizon + 0.001, rd.y);
+      vec3 sea = uHorizon * mix(vec3(0.40,0.66,0.78), vec3(0.65,0.83,0.89),
+                                smoothstep(horizon - 0.08,horizon,rd.y));
+      painted = mix(painted, mix(sea, horizonOf(rd), uFog * 0.8), ocean * seaward);
+    }
     if (uRainbow > 0.0) painted = withRainbow(painted, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow));
     // drained: an overcast grey version of the same sky
     col = mix(drainedAt(painted), painted, skySat);
   } else {
     vec3 wpos = (uInvView * vec4(vpos, 1.0)).xyz;
+    vec2 radial = (mat3(uInvView) * vpos).xz;
+    wpos.y += dot(radial,radial) * uPlanetBend;
     // the swimmer's own arms under the surface waver as the water moves over them: read the
     // frame a little to one side, where that is still the arm (not the lake behind it)
     if (uWildWater && d < ${OWN_ARMS.toFixed(1)} && wpos.y < ${WATER_LEVEL}) {
@@ -486,7 +509,8 @@ void main() {
     }
     // a flower sea: close by its flowers stand on their own over the meadow; further off they
     // melt into a broken wash of their colour (the same lobed edge as groves.ts patchMask)
-    if ((ground || grassBlade) && uSeas[0].z > 0.0) {
+    float cover = groundSnow(wpos);
+    if ((ground || grassBlade) && uSeas[0].z > 0.0 && cover < 0.55) {
       float bloom = 0.0;
       float hue = 0.0;
       for (int i = 0; i < ${SEA_SLOTS}; i++) {
@@ -503,13 +527,11 @@ void main() {
       if (bloom > 0.0) {
         float blot = smoothstep(0.25, 0.65, leaf + (big - 0.5) * 0.9);
         float far = mix(0.35, 0.8, smoothstep(10.0, 60.0, d));
-        base = mix(base, paletteColor(hue) * mix(0.85, 1.08, leaf), bloom * blot * far * (ground ? meadow : 0.7));
+        base = mix(base, paletteColor(hue) * mix(0.85, 1.08, leaf), bloom * blot * far * meadowShare(cover) * (ground ? meadow : 0.7));
       }
     }
     // snow lies on what faces up wherever the day's mean temperature is below freezing (colder
     // higher up), in patches at first, then over everything
-    float cover = max(smoothstep(1.0, -3.0, uSeaTemp - uLapse * wpos.y), uFreshSnow);
-    if (uWarm.z > 0.0) cover *= smoothstep(uWarm.z + 0.5, uWarm.z + 14.0, distance(wpos.xz, uWarm.xy));
     if (!fish && cover > 0.0 && indexOf(s.g) != uWater && indexOf(s.g) != uGlass) {
       float lie = 0.55 * wn.y + 0.45 * big + (leaf - 0.5) * 0.1;
       float th = mix(1.15, 0.3, cover);
@@ -787,6 +809,10 @@ ${waterGLSL}
     }
     // aerial perspective: far things melt into blue-white haze
     vec3 haze = horizonOf(rd);
+    if (submerged && ground && uOpenSea > 0.0) {
+      float marine = uOpenSea * smoothstep(0.6, 5.0, waterDepth) * (1.0 - uFog * 0.8);
+      haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
+    }
     haze = mix(drainedAt(haze), haze, skySat);
     // mist and rain thicken it and pull it close
     float airDistance = length(vpos);

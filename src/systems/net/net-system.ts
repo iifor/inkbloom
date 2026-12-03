@@ -32,6 +32,7 @@ import {
 } from '@/world/net/protocol';
 import { deserializeSlice, putSlice } from '@/world/net/slices';
 import { validPatch } from '@/world/net/validate';
+import { recordFootprint } from '@/world/planet/footprints';
 import type { InHand } from '@/systems/tools/tool';
 import type { Connection } from './connection';
 import type { RemotePlayers } from './remote-players';
@@ -142,7 +143,10 @@ export class NetSystem implements System, NetApi {
   private friendDetail(p: FriendLocation): string {
     if (!p.p) return '';
     const { player } = this.ctx;
-    const dir = bearing(player.position, player.yaw, { x: p.p[0], z: p.p[2] });
+    let target = { x: p.p[0], z: p.p[2] };
+    const offset = this.ctx.wilderness?.planet?.offset(player.position, target);
+    if (offset) target = { x: player.position.x + offset.x, z: player.position.z + offset.z };
+    const dir = bearing(player.position, player.yaw, target);
     const distance = dir.metres >= 1000 ? `${(dir.metres / 1000).toFixed(1)} 公里` : `${dir.metres} 米`;
     const place = p.scene?.kind === 'city' ? (this.ctx.cities.byId(p.scene.id)?.name ?? '村庄') : '野外';
     const height = p.p[1] - player.position.y;
@@ -375,7 +379,14 @@ export class NetSystem implements System, NetApi {
   private answered(seq: number, fix: Fix | null, you: string): void {
     this.pending.delete(seq);
     this.remotePatches.correct(fix);
-    if (!this.pending.size) putSlice(this.ctx.state, deserializeSlice(you));
+    if (!this.pending.size) {
+      const slice = deserializeSlice(you);
+      // A reply may precede a more recent move. Visits only accumulate.
+      const visited = this.ctx.state.explored;
+      for (const id of slice.explored) visited.add(id);
+      slice.explored = visited;
+      putSlice(this.ctx.state, slice);
+    }
   }
 
   private sendMotion(dt: number): void {
@@ -393,6 +404,10 @@ export class NetSystem implements System, NetApi {
     this.sendT -= dt;
     if (this.sendT > 0) return;
     this.sendT = 1 / SEND_HZ;
+    const planet = this.ctx.wilderness?.planet;
+    if (planet && !this.conn.closed && !this.ctx.arena?.inside) {
+      recordFootprint(this.ctx.state.explored, planet, p);
+    }
     const hands = this.inHand();
     const f =
       (player.grounded ? GROUNDED : 0) |

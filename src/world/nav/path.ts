@@ -1,12 +1,17 @@
 // A* on a square cell grid. Both worlds are rasters already (city: 4 m road/lot cells,
 // wilderness: 4 m terrace cells), so one small pathfinder serves both. Pure; tested in Node.
 
+/** Prepare an inclusive cell rectangle before navigation reads it. Ready data returns no work. */
+export type NavPreparation = (x0: number, z0: number, x1: number, z1: number) => Generator<void, void> | undefined;
+
 export interface NavGrid {
   /** Cell size in metres; cell (ix, iz) covers [ox + ix*cell, ox + (ix+1)*cell). */
   readonly cell: number;
   /** World position of cell (0, 0)'s corner; the origin when left out. */
   readonly ox?: number;
   readonly oz?: number;
+  /** Optional cooperative preparation of cold terrain. Does not change walkability. */
+  prepare?: NavPreparation;
   /** Can a monster stand in this cell? */
   walkable(ix: number, iz: number): boolean;
   /** Can it step from one cell to a neighbouring one (terrace heights)? Default: yes. */
@@ -28,9 +33,6 @@ const DIRS = [
   [-1, 1, Math.SQRT2],
   [-1, -1, Math.SQRT2],
 ] as const;
-
-const OFFSET = 1 << 15;
-const key = (ix: number, iz: number): number => (ix + OFFSET) * 65536 + (iz + OFFSET);
 
 /** Binary min-heap of node keys by f-score. */
 /** Min-heap of integer keys by priority. */
@@ -109,6 +111,14 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
   const gx = Math.floor((to.x - ox) / c);
   const gz = Math.floor((to.z - oz) / c);
   if (sx === gx && sz === gz) return [to];
+  // The frontier can travel at most one cell per expansion. Pack relative to the
+  // starting cell so the same search works on every continent and in legacy worlds.
+  const reach = Math.ceil(maxExpand) + 1;
+  const stride = 2 * reach + 1;
+  const baseX = sx - reach, baseZ = sz - reach;
+  const key = (ix: number, iz: number) => (ix - baseX) * stride + iz - baseZ;
+  const goalWork = g.prepare?.(gx, gz, gx, gz);
+  if (goalWork) yield* goalWork;
   const goalOpen = g.walkable(gx, gz);
   const h = (ix: number, iz: number): number => {
     const dx = Math.abs(ix - gx);
@@ -133,8 +143,8 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     const node = nodes.get(k)!;
     if (node.settled) continue;
     node.settled = true;
-    const ix = Math.floor(k / 65536) - OFFSET;
-    const iz = (k % 65536) - OFFSET;
+    const ix = Math.floor(k / stride) + baseX;
+    const iz = (k % stride) + baseZ;
     expanded++;
     const hk = h(ix, iz);
     if (hk < bestH) {
@@ -145,6 +155,10 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
       reached = k;
       break;
     }
+    // All eight neighbours, diagonal corner checks and the source height share this
+    // small rectangle. Cold road generation must yield inside the same path budget.
+    const work = g.prepare?.(ix - 1, iz - 1, ix + 1, iz + 1);
+    if (work) yield* work;
     const gk = node.cost;
     // A generator can retain for-of/destructuring iterator objects across its yields.
     // The fixed neighbour table needs no temporary arrays or iterators per expansion.
@@ -177,7 +191,7 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
   }
   const cells: [number, number][] = [];
   for (let k = reached; k !== start; k = nodes.get(k)!.parent)
-    cells.push([Math.floor(k / 65536) - OFFSET, (k % 65536) - OFFSET]);
+    cells.push([Math.floor(k / stride) + baseX, (k % stride) + baseZ]);
   cells.reverse();
   const pts = (yield* smooth(g, [sx, sz], cells)).map(([ix, iz]) => ({
     x: ox + (ix + 0.5) * c,
@@ -194,7 +208,7 @@ function* smooth(g: NavGrid, start: [number, number], cells: [number, number][])
   for (let i = 0; i < cells.length; i++) {
     if (i && i % 16 === 0) yield;
     const next = cells[i + 1];
-    if (next && clearLine(g, anchor, next)) continue;
+    if (next && (yield* clearLine(g, anchor, next))) continue;
     out.push(cells[i]!);
     anchor = cells[i]!;
   }
@@ -202,7 +216,7 @@ function* smooth(g: NavGrid, start: [number, number], cells: [number, number][])
 }
 
 /** Every cell a straight line between two cells passes through is walkable and passable. */
-function clearLine(g: NavGrid, a: [number, number], b: [number, number]): boolean {
+function* clearLine(g: NavGrid, a: [number, number], b: [number, number]): Generator<void, boolean> {
   let [x, z] = a;
   const [x1, z1] = b;
   const dx = Math.abs(x1 - x);
@@ -210,6 +224,7 @@ function clearLine(g: NavGrid, a: [number, number], b: [number, number]): boolea
   const sx = x < x1 ? 1 : -1;
   const sz = z < z1 ? 1 : -1;
   let err = dx - dz;
+  let checks = 0;
   while (x !== x1 || z !== z1) {
     const e2 = 2 * err;
     const px = x;
@@ -222,8 +237,11 @@ function clearLine(g: NavGrid, a: [number, number], b: [number, number]): boolea
       err += dx;
       z += sz;
     }
+    const work = g.prepare?.(Math.min(px, x), Math.min(pz, z), Math.max(px, x), Math.max(pz, z));
+    if (work) yield* work;
     if (!step(g, px, pz, x, z)) return false;
     if (px !== x && pz !== z && (!step(g, px, pz, x, pz) || !step(g, px, pz, px, z))) return false;
+    if (++checks % 64 === 0) yield;
   }
   return true;
 }

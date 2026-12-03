@@ -12,11 +12,14 @@ import { type Growth, createGrowth, validGrowth } from './progression';
 import { type CitySkeleton, monsterFingerprint, stainFingerprint } from './city/features';
 
 import { TERRAIN_VERSION, type TerrainVersion } from './wilderness/terrain-version';
+import { PLANET_CIRCUMFERENCE, PlanetSurface } from './planet/surface';
+import { recordFootprint, validFootprint } from './planet/footprints';
 
 import { type PlayerInfection, type InkSite, type InfectedPerson, validInkSite } from './infection';
 import { type WildOccupation, validOccupation, wildId, occupationAmount } from './wilderness/occupation';
 
-export const SAVE_VERSION = 15;
+import { validInkPool, type InkPool } from './infection';
+export const SAVE_VERSION = 18;
 export interface RescueHome { city: string; since: number }
 
 export type SceneRef = { readonly kind: 'wild' } | { readonly kind: 'city'; readonly id: string };
@@ -56,6 +59,7 @@ export interface WorldState {
   readonly id: string;
   readonly seed: number;
   readonly terrainVersion: TerrainVersion;
+  readonly circumference?: number;
   name: string;
   inventory: Inventory;
   /** Palette indices the player can graffiti with. */
@@ -76,6 +80,7 @@ export interface WorldState {
   infectedAt: PlayerInfection | null;
   infectedPeople: Map<string, InfectedPerson>;
   inkAreas: Map<string, InkSite>;
+  inkPools: Map<string, InkPool>;
   rescueHomes: Map<string, RescueHome>;
   wildOccupations: Map<string, WildOccupation>;
   harvested: Map<string, number>;
@@ -89,6 +94,8 @@ export interface WorldState {
   growth: Growth;
   /** Ruins already found, by id. */
   discovered: string[];
+  /** Planet surface cells visited by this player in this world. */
+  explored: Set<number>;
   marks: InkMark[];
   /** Counter for mark ids. */
   nextMark: number;
@@ -182,6 +189,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
   return {
     version: SAVE_VERSION,
     terrainVersion: TERRAIN_VERSION,
+    circumference: PLANET_CIRCUMFERENCE,
     id,
     seed,
     name,
@@ -204,6 +212,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     infectedAt: null,
     infectedPeople: new Map(),
     inkAreas: new Map(),
+    inkPools: new Map(),
     rescueHomes: new Map(),
     wildOccupations: new Map(),
     harvested: new Map(),
@@ -213,6 +222,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     heldWells: new Set(),
     growth: createGrowth(),
     discovered: [],
+    explored: new Set(),
     marks: [],
     nextMark: 1,
   };
@@ -322,6 +332,7 @@ export function cityStates(
 
 /** Whether a defeated wilderness monster has come back. */
 export function wildMonsterBack(state: WorldState, id: string): boolean {
+  if (state.inkPools.has('wild:' + id) || state.rescueHomes.has('wild:' + id)) return false;
   const t = state.hunted.get(id);
   return t === undefined || state.clock - t >= TUNING.combat.wildRespawnSeconds;
 }
@@ -351,6 +362,7 @@ export function savedProgress(state: WorldState, cityId: string): number {
 
 interface WorldJson {
   terrainVersion?: TerrainVersion;
+  circumference?: number;
   legacyTowns?: string[];
   version: number;
   id: string;
@@ -391,6 +403,7 @@ interface WorldJson {
   infectedAt?: PlayerInfection | null;
   infectedPeople?: Record<string, InfectedPerson>;
   inkAreas?: Record<string, InkSite>;
+  inkPools?: Record<string, InkPool>;
   rescueHomes?: Record<string, RescueHome>;
   wildOccupations?: Record<string, WildOccupation>;
   hunted?: Record<string, number>;
@@ -398,6 +411,7 @@ interface WorldJson {
   heldWells?: string[];
   growth?: Growth;
   discovered?: string[];
+  explored?: number[];
   marks?: InkMark[];
   nextMark?: number;
 }
@@ -418,6 +432,7 @@ export function serializeWorld(state: WorldState): string {
   const json: WorldJson = {
     version: state.version,
     terrainVersion: state.terrainVersion,
+    circumference: state.circumference,
     id: state.id,
     seed: state.seed,
     name: state.name,
@@ -470,6 +485,7 @@ export function serializeWorld(state: WorldState): string {
     infectedAt: state.infectedAt,
     infectedPeople: Object.fromEntries(state.infectedPeople),
     inkAreas: Object.fromEntries(state.inkAreas),
+    inkPools: Object.fromEntries(state.inkPools),
     rescueHomes: Object.fromEntries(state.rescueHomes),
     wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) =>
       a.clearedAt === undefined || occupationAmount(a, state.clock) > 0)),
@@ -478,6 +494,7 @@ export function serializeWorld(state: WorldState): string {
     cleansed: Object.fromEntries(state.cleansed),
     growth: state.growth,
     discovered: state.discovered,
+    explored: state.explored.size ? [...state.explored] : undefined,
     marks: state.marks,
     nextMark: state.nextMark,
     // grown-back sources are the same as never harvested; drop them to keep saves small
@@ -510,11 +527,16 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== 12 &&
     json.version !== 13 &&
     json.version !== 14 &&
+    json.version !== 15 &&
+    json.version !== 16 &&
+    json.version !== 17 &&
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
-  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6].some((version) => version === json.terrainVersion))
+  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7].some((version) => version === json.terrainVersion))
     throw new SaveError(`不支持的地形版本 ${json.terrainVersion}`);
+  if (json.terrainVersion === 7 && json.circumference !== PLANET_CIRCUMFERENCE)
+    throw new SaveError('不支持的星球周长');
   if (typeof json.id !== 'string' || !Number.isInteger(json.seed))
     throw new SaveError('存档缺少世界编号或种子');
   // saves from before pigment was one paint kept coloured pigment per colour: it all counts now
@@ -523,9 +545,20 @@ export function deserializeWorld(text: string): WorldState {
     0,
   );
   const clock = Number.isFinite(json.clock) ? Math.max(0, json.clock!) : 0;
+  const explored = new Set(Array.isArray(json.explored) ? json.explored.filter(validFootprint) : []);
+  const marks = (json.marks ?? []).filter(
+    (m) => typeof m?.id === 'string' && [m.x, m.y, m.z].every(Number.isFinite),
+  );
+  if (json.version === 16 && json.terrainVersion === 7) {
+    // These are known stops. Shared towns and the route between stops are not personal history.
+    const planet = new PlanetSurface(json.circumference);
+    if (json.player) recordFootprint(explored, planet, json.player);
+    for (const mark of marks) recordFootprint(explored, planet, mark);
+  }
   return {
     version: SAVE_VERSION,
     terrainVersion: json.version < 6 ? 1 : json.terrainVersion!,
+    ...(json.terrainVersion === 7 ? { circumference: json.circumference } : {}),
     id: json.id,
     legacyTowns:
       json.version < 4
@@ -595,14 +628,14 @@ export function deserializeWorld(text: string): WorldState {
     ),
     growth: validGrowth(json.growth),
     discovered: (json.discovered ?? []).filter((d) => typeof d === 'string'),
-    marks: (json.marks ?? []).filter(
-      (m) => typeof m?.id === 'string' && [m.x, m.y, m.z].every(Number.isFinite),
-    ),
+    explored,
+    marks,
     nextMark: Number.isInteger(json.nextMark) ? json.nextMark! : 1,
     observing: json.observing === true && !validInkSite(json.infectedAt),
     infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
     infectedPeople: new Map(Object.entries(json.infectedPeople ?? {}).filter(([,v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && !v.lost && v.returnedAt === undefined ? { ...v, returnedAt: clock } : v])),
     inkAreas: new Map(Object.entries(json.inkAreas ?? {}).filter(([,v]) => validInkSite(v))),
+    inkPools: new Map(Object.entries(json.inkPools ?? {}).filter(([, p]) => validInkPool(p))),
     rescueHomes: new Map(Object.entries(json.rescueHomes ?? {}).filter(([, v]) => v && typeof v.city === "string" && Number.isFinite(v.since))),
     wildOccupations: new Map(Object.entries(json.wildOccupations ?? {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
     hunted: new Map(

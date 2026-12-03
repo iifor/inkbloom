@@ -1,4 +1,5 @@
 import { TUNING } from '@/content/tuning';
+import { WORLD_COORD_LIMIT } from '../planet/surface';
 
 export interface OccupationRules {
   enabled: boolean;
@@ -32,7 +33,7 @@ export function validOccupation(v: unknown): v is WildOccupation {
   const a = v as WildOccupation | null;
   return (
     !!a &&
-    [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6) &&
+    [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= WORLD_COORD_LIMIT) &&
     Number.isFinite(a.radius) &&
     a.radius > 0 &&
     a.radius <= 200 &&

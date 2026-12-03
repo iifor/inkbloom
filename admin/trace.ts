@@ -1,3 +1,4 @@
+import 'bootstrap/js/dist/dropdown';
 import './trace.css';
 import {
   callNumber,
@@ -27,8 +28,11 @@ export class TraceWorkspace {
   private selected = '';
   private detail: TraceDetail | null = null;
   private layout: 'timeline' | 'tree' = 'timeline';
+  private readonly closedGroups = new Set<string>();
   private replaying = false;
   private searchTimer?: number;
+  private mode = '';
+  private readonly modeOptions = get('trace-mode-options').querySelectorAll<HTMLButtonElement>('[data-mode]');
 
   constructor(
     private readonly api: Request,
@@ -36,7 +40,14 @@ export class TraceWorkspace {
   ) {
     get('trace-timeline').onclick = () => this.setLayout('timeline');
     get('trace-tree').onclick = () => this.setLayout('tree');
-    get('mode').onchange = () => this.filtersChanged();
+    this.modeOptions.forEach((option) => {
+      option.onclick = () => {
+        const previous = this.mode;
+        this.setMode(option.dataset.mode!);
+        get('trace-mode').focus();
+        if (this.mode !== previous) this.filtersChanged();
+      };
+    });
     get('trace-issues').onchange = () => this.filtersChanged();
     get('trace-query').oninput = () => this.filtersChanged(250);
     get('trace-query').onkeydown = (event) => {
@@ -44,7 +55,7 @@ export class TraceWorkspace {
     };
     get('trace-clear').onclick = () => {
       get<HTMLInputElement>('trace-query').value = '';
-      get<HTMLSelectElement>('mode').value = '';
+      this.setMode('');
       get<HTMLInputElement>('trace-issues').checked = false;
       this.filtersChanged();
     };
@@ -59,6 +70,20 @@ export class TraceWorkspace {
     document.querySelectorAll<HTMLButtonElement>('.trace-tabs button').forEach((button) => {
       button.onclick = () => this.renderSection(button.dataset.section as DetailSection);
     });
+  }
+
+  private setMode(value: string) {
+    this.mode = value;
+    for (const option of this.modeOptions) {
+      const selected = option.dataset.mode === value;
+      option.classList.toggle('active', selected);
+      if (selected) {
+        option.setAttribute('aria-current', 'true');
+        get('trace-mode-value').textContent = option.textContent?.trim() ?? '';
+      } else {
+        option.removeAttribute('aria-current');
+      }
+    }
   }
 
   enter(deepLink: string | null) {
@@ -81,6 +106,7 @@ export class TraceWorkspace {
       this.cursors = [''];
       this.next = '';
       this.rows = [];
+      this.closedGroups.clear();
       get('calls').replaceChildren();
       get('trace-record').hidden = true;
       get('trace-actions').hidden = true;
@@ -92,7 +118,7 @@ export class TraceWorkspace {
   private filtersChanged(delay = 0) {
     get('trace-clear').hidden = !(
       get<HTMLInputElement>('trace-query').value.trim() ||
-      get<HTMLSelectElement>('mode').value ||
+      this.mode ||
       get<HTMLInputElement>('trace-issues').checked
     );
     window.clearTimeout(this.searchTimer);
@@ -103,6 +129,7 @@ export class TraceWorkspace {
 
   private page(cursors: string[]) {
     this.cursors = cursors;
+    this.closedGroups.clear();
     this.next = '';
     get<HTMLButtonElement>('older').disabled = true;
     get<HTMLButtonElement>('newer').disabled = true;
@@ -113,7 +140,7 @@ export class TraceWorkspace {
   async refresh(): Promise<void> {
     if (!this.active) return;
     const query = new URLSearchParams({
-      mode: get<HTMLSelectElement>('mode').value,
+      mode: this.mode,
       before: this.cursors.at(-1)!,
       q: get<HTMLInputElement>('trace-query').value.trim(),
       issues: get<HTMLInputElement>('trace-issues').checked ? '1' : '',
@@ -154,9 +181,12 @@ export class TraceWorkspace {
   }
 
   private setLayout(layout: 'timeline' | 'tree') {
+    if (this.layout === layout) return;
     this.layout = layout;
     get('trace-tree').setAttribute('aria-pressed', String(layout === 'tree'));
     get('trace-timeline').setAttribute('aria-pressed', String(layout === 'timeline'));
+    get('trace-view-description').hidden = layout === 'timeline';
+    get('calls').scrollTop = 0;
     this.renderList();
   }
 
@@ -166,28 +196,12 @@ export class TraceWorkspace {
       ? (document.activeElement as HTMLElement).dataset.call
       : undefined;
     const scroll = list.scrollTop;
-    const sequence = [...this.rows];
-    const grouped = new Map<string, TraceSummary[]>();
-    const byID = new Map(this.rows.map((trace) => [trace.ID, trace]));
-    const roots =
-      this.layout === 'timeline'
-        ? sequence
-        : sequence.filter((trace) => {
-            const parent = byID.get(trace.Parent);
-            if (!parent?.Seq || !trace.Seq || parent.Seq >= trace.Seq) return true;
-            const children = grouped.get(parent.ID) ?? [];
-            children.push(trace);
-            grouped.set(parent.ID, children);
-            return false;
-          });
-    const items = node('ol', '', 'trace-rows');
     let focus: HTMLButtonElement | undefined;
-    const append = (trace: TraceSummary, depth = 0) => {
+    const row = (trace: TraceSummary) => {
       const item = node('li');
       const button = node('button', '', 'btn trace-row');
       button.type = 'button';
       button.dataset.call = trace.ID;
-      button.dataset.depth = String(Math.min(depth, 3));
       if (trace.ID === this.selected) button.setAttribute('aria-current', 'true');
       const heading = node('span', '', 'trace-row-heading');
       heading.append(
@@ -195,20 +209,96 @@ export class TraceWorkspace {
         node('strong', traceLabel(trace)),
         traceBadge(trace),
       );
-      const meta = [trace.Mode, trace.Model, traceDate(trace.Started), trace.DurationMS + ' ms'].filter(
+      const meta = [trace.Mode, trace.DurationMS + ' ms', traceDate(trace.Started), trace.Model].filter(
         Boolean,
       );
-      button.append(heading, node('span', meta.join(' · '), 'trace-row-meta'));
+      const metadata = node('span', meta.join(' · '), 'trace-row-meta');
+      metadata.title = metadata.textContent ?? '';
+      button.append(heading, metadata);
       button.onclick = () => void this.open(trace.ID, true);
       item.append(button);
-      items.append(item);
       if (trace.ID === focused) focus = button;
-      for (const child of grouped.get(trace.ID) ?? []) append(child, depth + 1);
+      return item;
     };
-    for (const root of roots) append(root);
+    const items = this.layout === 'tree' ? this.renderTree(row) : node('ol', '', 'trace-rows');
+    if (this.layout === 'timeline') items.append(...this.rows.map(row));
     list.replaceChildren(items);
     list.scrollTop = scroll;
     focus?.focus({ preventScroll: true });
+  }
+
+  private renderTree(row: (trace: TraceSummary) => HTMLLIElement): HTMLElement {
+    const tree = node('div', '', 'trace-groups');
+    const byID = new Map(this.rows.map((trace) => [trace.ID, trace]));
+    const children = new Map<string, TraceSummary[]>();
+    const groups = new Map<string, TraceSummary[]>();
+    for (const trace of this.rows) {
+      const parent = byID.get(trace.Parent);
+      if (parent?.Seq && trace.Seq && parent.Seq < trace.Seq) {
+        const branch = children.get(parent.ID) ?? [];
+        branch.push(trace);
+        children.set(parent.ID, branch);
+      } else {
+        const key = JSON.stringify([trace.Mode, trace.World, trace.Trail]);
+        const group = groups.get(key) ?? [];
+        group.push(trace);
+        groups.set(key, group);
+      }
+    }
+
+    const branch = (trace: TraceSummary, nested = false) => {
+      const item = row(trace);
+      let count = 1;
+      if (trace.Parent) {
+        if (nested) {
+          item.prepend(node('span', '重放', 'trace-relationship'));
+        } else {
+          const link = node('button', '查看原调用', 'btn btn-link btn-sm trace-parent-link');
+          link.type = 'button';
+          link.onclick = () => void this.open(trace.Parent, true);
+          item.append(link);
+        }
+      }
+      const descendants = children.get(trace.ID);
+      if (descendants?.length) {
+        const list = node('ol', '', 'trace-branches');
+        for (const child of descendants) {
+          const rendered = branch(child, true);
+          count += rendered.count;
+          list.append(rendered.item);
+        }
+        item.append(list);
+      }
+      return { item, count };
+    };
+
+    for (const [key, roots] of groups) {
+      const first = roots[0]!;
+      const group = node('details', '', 'trace-group');
+      const summary = node('summary');
+      const context = [first.World, first.Trail].filter(Boolean).join(' · ');
+      const list = node('ol', '', 'trace-rows');
+      let count = 0;
+      for (const root of roots) {
+        const rendered = branch(root);
+        count += rendered.count;
+        list.append(rendered.item);
+      }
+      summary.append(
+        node('strong', first.Mode || '未知来源'),
+        node('span', context, 'trace-group-context'),
+        node('span', count + ' 条', 'trace-group-count'),
+      );
+      group.open = !this.closedGroups.has(key);
+      group.ontoggle = () => {
+        if (!group.isConnected) return;
+        if (group.open) this.closedGroups.delete(key);
+        else this.closedGroups.add(key);
+      };
+      group.append(summary, list);
+      tree.append(group);
+    }
+    return tree;
   }
 
   private async open(id: string, focus = false): Promise<void> {
@@ -265,7 +355,9 @@ export class TraceWorkspace {
     document.querySelectorAll<HTMLButtonElement>('.trace-tabs button').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.section === section));
     });
-    get('trace-content').replaceChildren(renderTraceContent(detail, section, (id) => void this.open(id)));
+    const content = get('trace-content');
+    content.replaceChildren(renderTraceContent(detail, section, (id) => void this.open(id)));
+    content.scrollTop = 0;
   }
 
   private detailStatus(message: string) {

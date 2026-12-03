@@ -42,7 +42,9 @@ const SPIT_LIFE = 3;
 const PLANS_PER_FRAME = 3;
 /** A long or unreachable route must yield before it holds up movement and drawing. */
 const PATH_MS = 1.5;
-const PATH_STEPS_PER_FRAME = 12;
+// Cold terrain yields much smaller pieces than A* expansions. The time budget still
+// governs expensive work; cheap preparation should not take seconds just to resume.
+const PATH_STEPS_PER_FRAME = 128;
 /** Line-of-sight checks are refreshed this often (seconds). */
 const SIGHT_INTERVAL = 0.25;
 
@@ -281,6 +283,10 @@ export class MonsterGroup implements TargetSource {
     return this.monsters.filter((m) => !m.dead && (!tag || m.tag === tag)).map((m) => m.body.pos);
   }
 
+  positionOf(key: string): THREE.Vector3 | undefined {
+    return this.monsters.find(m => !m.dead && m.key === key)?.body.pos;
+  }
+
   /** Stable identities and actual positions, used to observe wilderness occupation. */
   occupants(): { id: string; x: number; z: number }[] {
     return this.monsters.filter(m => !m.dead && m.key !== undefined)
@@ -400,9 +406,17 @@ export class MonsterGroup implements TargetSource {
     return out.sort((a, b) => a.dist - b.dist);
   }
 
+  private cancelPlan<T extends PathPlan | DetourPlan>(plans: Map<Monster, T>, m: Monster): void {
+    const plan = plans.get(m);
+    if (!plan) return;
+    plans.delete(m);
+    // Close delegated terrain work so its finally blocks release shared preparation.
+    plan.steps.return([]);
+  }
+
   private remove(m: Monster): void {
-    this.pathPlans.delete(m);
-    this.detourPlans.delete(m);
+    this.cancelPlan(this.pathPlans, m);
+    this.cancelPlan(this.detourPlans, m);
     m.dead = true;
     this.contacts.delete(m);
     if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);
@@ -415,7 +429,9 @@ export class MonsterGroup implements TargetSource {
     m.hp = 0;
     this.remove(m);
     if (!byNpc) this.ctx.events.emit('monster:died', { at, id: m.id, amount, colors: m.colors });
-    m.onDefeat?.(byNpc, m.body.pos);
+    const p = m.body.pos;
+    const y = this.physics.groundBelow(p.x, p.y + 0.5, p.z, 100) ?? p.y;
+    m.onDefeat?.(byNpc, new THREE.Vector3(p.x, y, p.z));
   }
 
   private sees(m: Monster, eye: THREE.Vector3): boolean {
@@ -454,7 +470,7 @@ export class MonsterGroup implements TargetSource {
   private follow(m: Monster, goal: Waypoint): void {
     const p = m.body.pos;
     if (!this.nav) {
-      this.pathPlans.delete(m);
+      this.cancelPlan(this.pathPlans, m);
       _dir.set(goal.x - p.x, 0, goal.z - p.z).normalize();
       return;
     }
@@ -464,7 +480,7 @@ export class MonsterGroup implements TargetSource {
       (pending.nav !== this.nav ||
         Math.hypot(goal.x - pending.goal.x, goal.z - pending.goal.z) > this.nav.cell * 2)
     ) {
-      this.pathPlans.delete(m);
+      this.cancelPlan(this.pathPlans, m);
       pending = undefined;
     }
     if (pending) pending.frame = this.pathFrame;
@@ -488,9 +504,9 @@ export class MonsterGroup implements TargetSource {
   /** Share the frame budget fairly; keep walking while a replacement route is prepared. */
   private planPaths(): void {
     for (const [m, plan] of this.pathPlans)
-      if (m.dead || plan.frame !== this.pathFrame || plan.nav !== this.nav) this.pathPlans.delete(m);
+      if (m.dead || plan.frame !== this.pathFrame || plan.nav !== this.nav) this.cancelPlan(this.pathPlans, m);
     for (const [m, plan] of this.detourPlans)
-      if (m.dead || plan.frame !== this.pathFrame) this.detourPlans.delete(m);
+      if (m.dead || plan.frame !== this.pathFrame) this.cancelPlan(this.detourPlans, m);
     const until = performance.now() + PATH_MS;
     for (
       let step = 0;
@@ -521,8 +537,8 @@ export class MonsterGroup implements TargetSource {
   }
 
   private pauseRoam(m: Monster): void {
-    this.pathPlans.delete(m);
-    this.detourPlans.delete(m);
+    this.cancelPlan(this.pathPlans, m);
+    this.cancelPlan(this.detourPlans, m);
     m.detour = null;
     m.detourRetry = 0;
     m.roamGoal = null;
@@ -535,6 +551,7 @@ export class MonsterGroup implements TargetSource {
   /** Choose a destination occasionally, not a new heading on every frame. */
   private roam(m: Monster, dt: number): void {
     const p = m.body.pos;
+    if (m.tag === 'reborn') m.home.copy(p);
     const homeDistance = Math.hypot(p.x - m.home.x, p.z - m.home.z);
     if (homeDistance > m.roamRadius + 1 && !m.returning) {
       m.returning = true;
@@ -721,8 +738,8 @@ export class MonsterGroup implements TargetSource {
         const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? b.pos.distanceTo(playerPos) : Infinity;
         const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange), def.elite);
         if (victim !== m.victim) {
-          this.pathPlans.delete(m);
-          this.detourPlans.delete(m);
+          this.cancelPlan(this.pathPlans, m);
+          this.cancelPlan(this.detourPlans, m);
           m.act = null;
           m.path = null;
           m.repathT = 0;
@@ -864,7 +881,7 @@ export class MonsterGroup implements TargetSource {
             Math.hypot(destination.x - pendingDetour.goal.x, destination.z - pendingDetour.goal.z) > 3 ||
             Math.hypot(b.pos.x - pendingDetour.origin.x, b.pos.z - pendingDetour.origin.z) > 1.5 ||
             Math.abs(b.pos.y - pendingDetour.origin.y) > b.stepHeight)
-          this.detourPlans.delete(m);
+          this.cancelPlan(this.detourPlans, m);
         else pendingDetour.frame = this.pathFrame;
       }
       if (m.detour && (m.detour.pursuing !== pursuing ||
@@ -944,7 +961,7 @@ export class MonsterGroup implements TargetSource {
         b.vel.y = Math.sqrt(2 * GRAVITY * (rise + JUMP_MARGIN));
         m.jumpT = 0.6;
         m.detour = null;
-        this.detourPlans.delete(m);
+        this.cancelPlan(this.detourPlans, m);
       } else if (b.hitWall && b.onGround && wantsMovement && !m.act && !reeling && m.knockT <= 0 &&
         m.detourRetry <= 0 && !this.detourPlans.has(m) && this.plans < PLANS_PER_FRAME && _dir.lengthSq() > 0.04) {
         this.plans++;
@@ -1009,7 +1026,7 @@ export class MonsterGroup implements TargetSource {
       }
       // a heavy hit holds the drawn pose still for a moment (the body still moves underneath)
       // a hit flashes the body in the colour it stole for a blink (also through the hitstop)
-      const emergence = m.tag === 'infected' && m.key ? monsterSize(npcInk(this.ctx, m.key)) : 1;
+      const emergence = (m.tag === 'infected' || m.tag === 'reborn') && m.key ? monsterSize(npcInk(this.ctx, m.key)) : 1;
       if (emergence <= 0) continue;
       const flash = !m.dead && m.hurtT > FLASH_AFTER;
       if (m.freezeT > 0 && m.pose && !m.dead) {
@@ -1079,8 +1096,8 @@ export class MonsterGroup implements TargetSource {
   }
 
   dispose(): void {
-    this.pathPlans.clear();
-    this.detourPlans.clear();
+    for (const m of this.pathPlans.keys()) this.cancelPlan(this.pathPlans, m);
+    for (const m of this.detourPlans.keys()) this.cancelPlan(this.detourPlans, m);
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();

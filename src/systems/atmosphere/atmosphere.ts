@@ -25,6 +25,10 @@ const TIDE_GLOOM = 1;
 /** Lightning within this many metres is seen and heard. */
 const BOLT_REACH = 900;
 
+export function fireflyHabitat(height: number): number {
+  return 1 - smoothstep(12, 24, height - WATER_LEVEL);
+}
+
 interface NearbyScenery {
   seas: FlowerSea[];
   springs: Spring[];
@@ -270,16 +274,19 @@ export class AtmosphereSystem implements System {
     const [spring, summer, autumn] = [share(0), share(1), share(2)];
     const fair = (1 - Math.min(1, w.rain + w.snowfall)) * (scenes.active.ref.kind === 'wild' ? 1 : 0);
     // grey, drained land has none: they come back with the colour
-    const life = smoothstep(0.3, 0.8, this.colour) * fair;
-    const fireflies = (1 - day) * Math.min(1, summer + 0.5 * spring + 0.25 * autumn) * life;
+    const life = smoothstep(0.3, 0.8, this.colour) * fair * (1 - smoothstep(0.02, 0.2, w.freshSnow));
+    const warmCeiling = (renderer.atmosphere.seaTemp - 5) / TUNING.season.lapse;
+    const lowland = fireflyHabitat(player.position.y);
+    const fireflies = (1 - day) * Math.min(1, summer + 0.5 * spring + 0.25 * autumn) * life * lowland;
     const calm = 1 - smoothstep(5, 10, Math.hypot(w.windX, w.windZ));
-    const butterflies = day * (spring + summer + 0.3 * autumn) * calm * (1 - 0.6 * w.cloud) * life;
+    const warmth = 1 - smoothstep(warmCeiling - 5, warmCeiling, player.position.y);
+    const butterflies = day * (spring + summer + 0.3 * autumn) * calm * (1 - 0.6 * w.cloud) * life * warmth;
     renderer.critters.update(
       dt,
       player.position.x,
       player.position.z,
-      (x, z) => Math.max(WATER_LEVEL, wilderness.heightAt(x, z)),
-      { fireflies, butterflies, windX: w.windX, windZ: w.windZ },
+      (x, z) => wilderness.heightAt(x, z),
+      { fireflies, butterflies, warmCeiling, windX: w.windX, windZ: w.windZ },
     );
     // birds go to roost at dusk and keep off in rain and gales; fewer over grey land
     const gale = 1 - smoothstep(9, 16, Math.hypot(w.windX, w.windZ));

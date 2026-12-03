@@ -123,3 +123,41 @@ it('advances more than one pending monster fairly within the same budget', () =>
   expect(internal.monsters.every((m) => m.repathT > 0)).toBe(true);
   group.dispose();
 });
+
+it.each(['defeat', 'unload', 'grid', 'destination', 'enemy', 'dispose'])(
+  'closes delegated terrain preparation when a route ends by %s',
+  (reason) => {
+    const { h, group, internal } = setup();
+    const closed = vi.fn();
+    group.nav!.prepare = function* () {
+      try { for (let i = 0; i < 1000; i++) yield; } finally { closed(); }
+    };
+    group.update(0);
+    expect(internal.pathPlans.size).toBe(1);
+    expect(closed).not.toHaveBeenCalled();
+    if (reason === 'defeat') group.dismiss('route-test');
+    else if (reason === 'unload') group.clear('raid');
+    else if (reason === 'grid') { group.nav = null; group.update(0); }
+    else if (reason === 'destination') { internal.monsters[0]!.home.set(-20, 0, 0); group.update(0); }
+    else if (reason === 'enemy') { h.place(0.5, 0, -2); h.run(0.3, dt => group.update(dt)); }
+    else group.dispose();
+    expect(closed).toHaveBeenCalledOnce();
+    if (reason !== 'dispose') group.dispose();
+  },
+);
+
+it('advances cheap terrain preparation without waiting hundreds of frames', () => {
+  const { group, internal } = setup();
+  let prepared = false;
+  group.nav = { cell: 1, walkable: () => true, prepare: () => prepared ? undefined : (function* () {
+    for (let i = 0; i < 1000; i++) yield;
+    prepared = true;
+  })() };
+  let frames = 0;
+  do { group.update(0); frames++; } while (internal.pathPlans.size && frames < 20);
+  expect(prepared).toBe(true);
+  expect(frames).toBeGreaterThan(1);
+  expect(frames).toBeLessThan(12);
+  expect(internal.monsters[0]!.path?.at(-1)).toEqual({ x: 20.5, z: 0.5 });
+  group.dispose();
+});

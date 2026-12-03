@@ -75,7 +75,6 @@ export class PlayerSystem implements System, PlayerApi {
   private flightBody: FlightBody | null = null;
   private look = defaultLook('courier');
   private swimBlend = 0;
-  private observerCamera = 0;
   private readonly arms: SwimArms;
   private readonly walkArms: WalkArms;
   private dashT = 0;
@@ -99,7 +98,6 @@ export class PlayerSystem implements System, PlayerApi {
   private readonly wish = new THREE.Vector3();
 
   constructor(private readonly ctx: GameContext, private readonly spectated = false) {
-    this.observerCamera = Number(!!ctx.state.observing);
     this.releaseCheer = ctx.events.on('player:cheer', () => { this.cheerUntil = ctx.state.clock + 1.2; });
     this.body = makeBody(new THREE.Vector3(0, 10, 0), P.halfWidth, P.height, P.stepHeight);
     this.arms = new SwimArms(ctx.renderer.camera);
@@ -195,14 +193,14 @@ export class PlayerSystem implements System, PlayerApi {
     this.dashT = seconds;
   }
 
-  teleport(pos: THREE.Vector3, yaw = this.yaw): void {
+  teleport(pos: THREE.Vector3, yaw = this.yaw, onGround = false): void {
     this.restAisle = undefined;
     this.restPose.bench = false;
     this.rowing = undefined;
     this.pilotBoat = undefined;
     this.body.pos.copy(pos);
     this.body.vel.set(0, 0, 0);
-    this.body.onGround = false;
+    this.body.onGround = onGround;
     this.body.landVel = 0;
     this.waterMode = 'dry';
     this.resting = null;
@@ -357,13 +355,12 @@ export class PlayerSystem implements System, PlayerApi {
     }
     const { scene } = this.ctx.renderer;
     if (!scene) return;
-    this.restBody ??= new RestBody(scene, this.spectated);
+    this.restBody ??= new RestBody(scene);
     this.restBody.draw(dt, this.look, this.position, this.restYaw, this.restPose, this.pilotBoat ? this.rowing : undefined);
   }
 
   update(dt: number): void {
     const { input } = this.ctx;
-    this.observerCamera = this.ctx.state.observing ? 1 : Math.max(0, this.observerCamera - dt * 2);
     const look = input.takeLook();
     this.yaw += look.yaw;
     if (this.resting) {
@@ -398,10 +395,10 @@ export class PlayerSystem implements System, PlayerApi {
       this.restPose.sitting = 0;
       this.restBody?.hide();
     }
-    if (this.ctx.state.observing || !this.ctx.combat.alive || this.ctx.combat.infected) this.flying = false;
+    if (!this.ctx.combat.alive) this.flying = false;
     else if (input.pressed('debugFly')) {
       if (this.ctx.arena?.inside)
-        this.ctx.events.emit('toast', { text: '竞技场内不能使用飞行器', seconds: 2 });
+        this.ctx.events.emit('toast', { text: '竞技场内无法飞行', seconds: 2 });
       else this.flying = !this.flying;
     }
     if (!input.held('jump')) this.waitForGliderRelease = false;
@@ -478,7 +475,7 @@ export class PlayerSystem implements System, PlayerApi {
         Math.exp(-dt * STEP_RETURN);
     }
     this.stepFeel(dt);
-    const kicked = this.arms.update(dt, this.ctx.state.observing || this.ctx.combat.infected ? 0 : this.swimBlend, this.body.vel, this.yaw, this.pitch);
+    const kicked = this.arms.update(dt, this.ctx.combat.infected ? 0 : this.swimBlend, this.body.vel, this.yaw, this.pitch);
     if (this.flying && !this.flightBody) {
       this.flightBody = new FlightBody();
     }
@@ -537,7 +534,7 @@ export class PlayerSystem implements System, PlayerApi {
       this.flightDrop = false;
       this.landRecovery = 0;
       this.airJumps = 0;
-      const buoyancy = THREE.MathUtils.clamp((WATER_LEVEL - 0.72 - b.pos.y) * 5, -2.5, 3.5);
+      const buoyancy = THREE.MathUtils.clamp((WATER_LEVEL - P.swimBodyDepth - b.pos.y) * 5, -2.5, 3.5);
       b.vel.y = THREE.MathUtils.damp(Math.max(b.vel.y, -3), buoyancy, 9, dt);
       this.moveBody(dt);
       return;
@@ -594,7 +591,7 @@ export class PlayerSystem implements System, PlayerApi {
     const depth = submerged ? WATER_LEVEL - this.ctx.wilderness.heightAt(x, z) : 0;
     // A fast fall can cross the surface and hit the bed in the same physics frame.
     if (submerged && wasAboveWater && down > 4 && this.canSwimAt(x, z, depth)) {
-      b.pos.y = WATER_LEVEL - 0.72;
+      b.pos.y = WATER_LEVEL - TUNING.player.swimBodyDepth;
       b.vel.y = -2;
       b.onGround = false;
       this.waterMode = 'swimming';
@@ -630,9 +627,12 @@ export class PlayerSystem implements System, PlayerApi {
     const up = Number(input.held('jump')) - Number(input.held('crouch'));
     // Flight steers without gravity. Use the same swept body as walking and gliding so fast
     // travel and vertical steering are both stopped by solid scenery.
-    const floor = Math.max(this.ctx.wilderness.heightAt(b.pos.x, b.pos.z), WATER_LEVEL) + 0.2;
-    const targetY = THREE.MathUtils.clamp(b.pos.y + up * speed * dt, floor, Math.max(floor, P.flyCeiling));
-    b.vel.y = THREE.MathUtils.clamp((targetY - b.pos.y) / dt, -speed, speed);
+    const surface = Math.max(this.ctx.wilderness.heightAt(b.pos.x, b.pos.z), WATER_LEVEL);
+    const floor = surface + 0.2;
+    const ceiling = this.ctx.wilderness.planet ? surface + P.planetFlightHeight : Math.max(floor, P.flyCeiling);
+    const targetY = THREE.MathUtils.clamp(b.pos.y + up * speed * dt, floor, ceiling);
+    const descent = this.ctx.wilderness.planet && b.pos.y > ceiling && up >= 0 ? Math.min(speed, 5) : speed;
+    b.vel.y = THREE.MathUtils.clamp((targetY - b.pos.y) / dt, -descent, speed);
     this.moveBody(dt);
     b.onGround = false;
     if (!pushed) b.vel.set(0, 0, 0);
@@ -650,7 +650,28 @@ export class PlayerSystem implements System, PlayerApi {
         }
       }
     }
+    const planet = this.ctx.wilderness.planet;
+    const { pos, vel } = this.body;
+    const x = pos.x, z = pos.z;
+    const scale = planet?.scaleAt(x, z) ?? 1;
+    vel.x *= scale;
+    vel.z *= scale;
     physics.moveBody(this.body, dt);
+    vel.x /= scale;
+    vel.z /= scale;
+    if (planet && (pos.x !== x || pos.z !== z)) {
+      const next = planet.advance(x, z, (pos.x - x) / scale, (pos.z - z) / scale);
+      pos.x = next.x;
+      pos.z = next.z;
+      this.yaw += next.turn;
+      this.walkYaw += next.turn;
+      const c = Math.cos(next.turn), s = Math.sin(next.turn);
+      for (const vector of [vel, this.dashVel]) {
+        const east = vector.x;
+        vector.x = c * east + s * vector.z;
+        vector.z = c * vector.z - s * east;
+      }
+    }
   }
 
   /** Head bob from walking and the spring back from a landing dip (presentation only). */
@@ -718,14 +739,6 @@ export class PlayerSystem implements System, PlayerApi {
       'YXZ',
     );
     this.forward.set(0, 0, -1).applyQuaternion(cam.quaternion);
-    const pullback = Math.max(this.observerCamera, localInk.get(this.ctx)?.camera ?? Number(!!this.ctx.combat.infected));
-    if (pullback > 0 && this.ctx.scenes?.active) {
-      const back = this.flightEyeOffset.copy(this.forward).negate();
-      const halfHeight = cam.near * Math.tan(THREE.MathUtils.degToRad(cam.getEffectiveFOV()) / 2);
-      const clearance = Math.hypot(cam.near, halfHeight, halfHeight * cam.aspect) + 0.035;
-      const travel = this.ctx.scenes.active.physics.cameraTravel(cam.position, back, 3.08 * pullback, clearance);
-      cam.position.addScaledVector(back, travel);
-    }
     cam.updateMatrixWorld();
   }
 
@@ -756,7 +769,7 @@ export class PlayerSystem implements System, PlayerApi {
       dt,
       this,
       held,
-      !this.ctx.state.observing && this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
+      this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
       brace,
       this.cheerLift(),
     );

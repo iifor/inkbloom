@@ -59,6 +59,16 @@ export class WildMonsterCamps {
       (ix, iz) =>
         this.blocked.has(`${ix},${iz}`) ||
         ctx.wilderness.townAt((ix + 0.5) * cell, (iz + 0.5) * cell) !== null,
+      (x0, z0, x1, z1) => {
+        let loaded = true;
+        for (let cx = Math.floor(x0 / n); cx <= Math.floor(x1 / n); cx++)
+          for (let cz = Math.floor(z0 / n); cz <= Math.floor(z1 / n); cz++)
+            if (!this.chunks.has(chunkKey(cx, cz))) loaded = false;
+        if (loaded) return;
+        return ctx.wilderness.prepareHeights(
+          (x0 + 0.5) * cell, (z0 + 0.5) * cell, (x1 + 0.5) * cell, (z1 + 0.5) * cell,
+        );
+      },
     );
     this.group.nav = this.navigation;
   }
@@ -124,9 +134,9 @@ export class WildMonsterCamps {
       key: m.id,
       roamRadius: wellOfGuard(m.id) ? 6 : roll % 4 === 0 ? 56 + roll % 33 : 16 + roll % 13,
       colors: this.colors.get(key) ?? [],
-      onDefeat: (byNpc) => {
+      onDefeat: (byNpc, pos) => {
         // the ink count on the HUD ticks up: no message
-        this.ctx.apply({ kind: 'hunt', monster: m.id, ...(byNpc ? { npc: true } : {}) });
+        this.ctx.apply({ kind: 'hunt', monster: m.id, fall: { scene: this.ctx.scenes.active.ref, x: pos.x, y: pos.y, z: pos.z }, ...(byNpc ? { npc: true } : {}) });
       },
     });
   }

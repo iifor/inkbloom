@@ -7,6 +7,7 @@ import { ATTRIBUTES } from '@/content/progression';
 import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import type { Patch } from '../patch';
+import { WORLD_COORD_LIMIT as MAX_COORD } from '../planet/surface';
 import { validInkSite } from '../infection';
 import { wildId } from '../wilderness/occupation';
 import type { SceneRef } from '../state';
@@ -15,8 +16,6 @@ import type { SceneRef } from '../state';
 const MAX_INDEX = 100_000;
 /** Largest amount a `spend` may name. */
 const MAX_AMOUNT = 100_000;
-/** Coordinates beyond this are not in any world anyone walks. */
-const MAX_COORD = 1_000_000;
 
 const CITY = /^c-?\d{1,6}_-?\d{1,6}$/;
 /** A pigment source or wilderness monster: its chunk, then its number there ("cx,cz:k"). */
@@ -83,7 +82,17 @@ export function placeOf(patch: Patch): { x: number; z: number } | null {
 export function validPatch(raw: unknown): Patch | null {
   const p = raw as Record<string, unknown> | null;
   if (!p || typeof p !== 'object') return null;
+  const base = parsePatch(p);
+  if (!base || p.fall === undefined) return base;
+  if (!['hunt', 'defeat', 'defeatAltarGuard', 'rescueInvader', 'defeatInfected', 'defeatReborn'].includes(base.kind) ||
+      !validInkSite(p.fall)) return null;
+  const { scene, x, y, z } = p.fall;
+  return { ...base, fall: { scene: validScene(scene)!, x, y, z } };
+}
+function parsePatch(p: Record<string, unknown>): Patch | null {
   switch (p.kind) {
+    case 'defeatReborn': case 'paintInkPool':
+      return typeof p.pool === 'string' && /^[\w,:.-]{1,120}$/.test(p.pool) ? { kind: p.kind, pool: p.pool, ...(p.kind === 'defeatReborn' && p.npc === true ? { npc: true as const } : {}) } : null;
     case 'occupyWild':
       return wildId(p.area) && isCoord(p.x) && isCoord(p.z) && Array.isArray(p.members) &&
         p.members.length > 0 && p.members.length <= 64 && p.members.every(wildId) &&
@@ -117,7 +126,7 @@ export function validPatch(raw: unknown): Patch | null {
         : null;
     case 'rescueInvader':
       return validCity(p.city) && (p.wave === 'raid' || p.wave === 'tide') && isIndex(p.slot)
-        ? { kind: p.kind, city: p.city, wave: p.wave, slot: p.slot } : null;
+        ? { kind: p.kind, city: p.city, wave: p.wave, slot: p.slot, ...(Number.isSafeInteger(p.waveStart) ? { waveStart: p.waveStart as number } : {}) } : null;
     case 'captureVillage':
       return validCity(p.city) && typeof p.person === 'string' && PERSON_ID.test(p.person)
         ? { kind: 'captureVillage', city: p.city, person: p.person } : null;

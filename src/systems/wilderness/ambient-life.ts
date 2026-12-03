@@ -14,6 +14,7 @@ import { lifeInChunk, lifeGround, RIDGE_ORBIT, type LifeSite } from '@/world/wil
 import { chunkSaturation } from '@/world/wilderness/wild-monsters';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
 import { ruinById } from '@/world/wilderness/ruins';
@@ -222,6 +223,11 @@ export class WildAmbientLife {
             continue;
           if (site.kind === 'bat' && !afterSunset) continue;
           if (site.kind === 'penguin' && cal.season !== 3) continue;
+          if (site.kind === 'bee' || site.kind === 'frog' || site.kind === 'grassSnake') {
+            if (meanTemperature(cal.yearPhase, w.heightAt(site.x, site.z)) <= 5 ||
+                this.ctx.renderer.atmosphere.weather.freshSnow >= 0.2) continue;
+            if (site.kind === 'bee' && afterSunset) continue;
+          }
           if (Math.hypot(site.x - player.position.x, site.z - player.position.z) < 170) nearby.push(site);
         }
       }

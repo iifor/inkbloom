@@ -1,5 +1,16 @@
+import { ENEMIES } from '@/content/enemies';
 import type { SceneRef } from './state';
+import { WORLD_COORD_LIMIT } from './planet/surface';
 
+export const INK_POOL_SECONDS = 10;
+export const INK_BRUSH_SECONDS = 3;
+export interface InkPool extends InkSite {
+  since: number;
+  type: number;
+  spring: InkSite;
+  roaming?: { x: number; y: number; z: number };
+  person?: string;
+}
 export interface InkSite {
   readonly scene: SceneRef;
   readonly x: number;
@@ -65,11 +76,18 @@ export function inInfectionArea(center: { x: number; z: number }, p: { x: number
 export function areaKey(p: InkSite): string {
   return [p.scene.kind === 'wild' ? 'wild' : p.scene.id, Math.round(p.x), Math.round(p.z)].join(':');
 }
+export function validInkPool(pool: unknown): pool is InkPool {
+  if (!validInkSite(pool)) return false;
+  const p = pool as InkPool;
+  return validInkSite(p.spring) && Number.isSafeInteger(p.type) && !!ENEMIES[p.type] &&
+    Number.isFinite(p.since) && (p.person === undefined || typeof p.person === 'string') &&
+    (p.roaming === undefined || validInkSite({ ...p.roaming, scene: p.spring.scene }));
+}
 export function validInkSite(v: unknown): v is InkSite {
   const s = v as Partial<InkSite> | null;
   return (
     !!s &&
     (s.scene?.kind === 'wild' || (s.scene?.kind === 'city' && /^c-?\d+_-?\d+$/.test(s.scene.id))) &&
-    [s.x, s.y, s.z].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6)
+    [s.x, s.y, s.z].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= WORLD_COORD_LIMIT)
   );
 }

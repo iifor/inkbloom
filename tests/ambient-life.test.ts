@@ -99,6 +99,8 @@ describe('wilderness life', () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Bee.glb'));
     const bee = await new GLTFLoader().parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const weather = { freshSnow: 0 };
+    Object.assign(h.ctx, { renderer: { atmosphere: { weather } } });
     Object.assign(h.ctx, { wilderness: { ...createWilderness(173), entrancesNear: () => [],
       heightAt: (x: number) => WATER_LEVEL + (x > 12.5 ? -4 : 0.2), townAt: () => null } });
     const life = new WildAmbientLife(h.ctx, root, material, h.physics);
@@ -115,6 +117,9 @@ describe('wilderness life', () => {
       }, 0.1);
       expect(Number.isFinite(lowest)).toBe(true);
       expect(lowest).toBeGreaterThan(WATER_LEVEL + 0.4);
+      weather.freshSnow = 1;
+      h.run(2, dt => life.update(dt, loaded), 0.1);
+      expect(root.children).toHaveLength(0);
     } finally {
       life.dispose();
       material.dispose();

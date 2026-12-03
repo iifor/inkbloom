@@ -21,7 +21,7 @@ import type { TravelOption, Sighting } from '../wilderness/traveller-options';
 import type { Look } from '@/content/characters';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import { applyPatch, type Patch, type PatchResult } from '../patch';
+import { fallenId, applyPatch, type Patch, type PatchResult } from '../patch';
 import { DRAINED } from '../paint/surfaces';
 import { cleanName, validLook } from '../profile';
 import {
@@ -33,6 +33,7 @@ import {
   serializeWorld,
 } from '../state';
 import { createWilderness, type Wilderness } from '../wilderness/generator';
+import { chartAt } from '../planet/surface';
 import { ArenaHost, type Outgoing } from './arena-host';
 import { entranceById, layoutCache, worldPatchContext } from './patch-context';
 import {
@@ -53,6 +54,7 @@ import {
 import { type PlayerSlice, deserializeSlice, newSlice, serializeSlice, withSlice } from './slices';
 import { type Fix, cityFix } from './fix';
 import { placeOf } from './validate';
+import { recordFootprint } from '../planet/footprints';
 
 /** A patch must act within this distance of where its sender stands, metres. */
 export const NEAR = 600;
@@ -145,7 +147,7 @@ export class WorldHost {
     readonly max = DEFAULT_MAX_PLAYERS,
   ) {
     this.players = players;
-    const wilderness = createWilderness(state.seed, state.legacyTowns, state.terrainVersion);
+    const wilderness = createWilderness(state.seed, state.legacyTowns, state.terrainVersion, state.circumference);
     this.wilderness = wilderness;
     this.patchContext = worldPatchContext(wilderness, layoutCache(wilderness),
       (id) => savedProgress(this.state, id),
@@ -312,6 +314,7 @@ export class WorldHost {
   move(id: number, motion: Motion, scene: SceneRef, town: string | null): void {
     const m = this.members.get(id);
     if (!m) return;
+    if (this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
     const inArena = this.arena.has(id);
     if (inArena) {
       const { x, z, radius } = this.arena.site;
@@ -338,6 +341,7 @@ export class WorldHost {
       return;
     }
     m.slice.player = { scene, x: motion.p[0], y: motion.p[1], z: motion.p[2], yaw: motion.yaw };
+    if (this.wilderness.planet) recordFootprint(m.slice.explored, this.wilderness.planet, m.slice.player);
     // where everyone stands is worth keeping too (saves still come at most every few seconds)
     this.dirty = true;
   }
@@ -365,6 +369,15 @@ export class WorldHost {
   private truth(patch: Patch): Fix | null {
     const city = 'city' in patch ? this.state.cities.get(patch.city) : undefined;
     const fix: { -readonly [K in keyof Fix]?: Fix[K] } = {};
+    const poolId = fallenId(patch);
+    if (poolId) {
+      fix.inkPool = [poolId, this.state.inkPools.get(poolId) ?? null];
+      if (patch.kind === 'paintInkPool') {
+        fix.rescueHome = [poolId, this.state.rescueHomes.get(poolId) ?? null];
+        const resident = poolId.startsWith('resident:') ? poolId : 'resident:rescued:' + poolId;
+        fix.infectedPerson = [resident, this.state.infectedPeople.get(resident) ?? null];
+      }
+    }
     if (patch.kind === 'occupyWild') fix.wildOccupations = [[patch.area, this.state.wildOccupations.get(patch.area) ?? null]];
     if (patch.kind === 'hunt') {
       const well = wellOfGuard(patch.monster);
@@ -396,7 +409,10 @@ export class WorldHost {
         (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 ||
         this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure ||
         !!b.slice.infectedAt !== cure || (cure && a.motion.h !== 'brush')) return [];
-    const dx = b.motion.p[0] - a.motion.p[0], dy = b.motion.p[1] - a.motion.p[1], dz = b.motion.p[2] - a.motion.p[2];
+    const [ax, ay, az] = a.motion.p, [bx, by, bz] = b.motion.p;
+    const planet = this.wilderness.planet;
+    const { x: dx, z: dz } = planet ? planet.offset({ x: ax, z: az }, { x: bx, z: bz }) : { x: bx - ax, z: bz - az };
+    const dy = by - ay;
     const d = Math.hypot(dx, dy, dz);
     const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch)
       + dy * Math.sin(a.motion.pitch);
@@ -416,7 +432,19 @@ export class WorldHost {
       inkStrength(a.slice.infectedAt) * INK_GROWTH.attack;
     for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
     b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
-    return [{ to: target, m: { t: 'inkBlow', from: a.motion.p, damage, serial } }];
+    return [{ to: target, m: { t: 'inkBlow', from: this.positionFor(a.motion.p, b.motion.p), damage, serial } }];
+  }
+
+  /** An effect on the other side of an ocean chart edge must use its viewer's coordinates. */
+  private positionFor(position: Vec3, viewer: Vec3): Vec3 {
+    const planet = this.wilderness.planet;
+    const [x, y, z] = position;
+    const face = chartAt(viewer[0], viewer[2]);
+    if (!planet || chartAt(x, z) === face) return position;
+    const delta = planet.offset({ x: viewer[0], z: viewer[2] }, { x, z });
+    if (Math.hypot(delta.x, delta.z) > VIEW_RANGE) return position;
+    const projected = planet.onChart({ x, z }, face);
+    return [projected.x, y, projected.z];
   }
 
   /** Outdoor health belongs to the victim client; accept only one bounded result for a real blow. */
@@ -429,8 +457,11 @@ export class WorldHost {
     if (amount + absorbed <= 0) return [];
     const at: Vec3 = [receipt.position[0], receipt.position[1] + 1.1, receipt.position[2]];
     const viewers = new Set([id, receipt.attacker, ...this.nearby(id).map(p => p.id)]);
-    return [...viewers].filter(to => this.members.has(to)).map(to => ({ to,
-      m: { t: 'inkResult', attacker: receipt.attacker, target: id, serial, amount, absorbed, hp, at } }));
+    return [...viewers].filter(to => this.members.has(to)).map(to => {
+      const viewer = this.members.get(to)?.motion;
+      return { to, m: { t: 'inkResult', attacker: receipt.attacker, target: id, serial, amount, absorbed, hp,
+        at: viewer ? this.positionFor(at, viewer.p) : at } };
+    });
   }
 
   /** Judge a player's patch against their own things and the shared world. */
@@ -483,6 +514,9 @@ export class WorldHost {
       const site = this.patchContext.inkWellOf?.(patch.well);
       if (!site || !inWellPool(site.well, ...m.motion.p)) return fail('请站进墨泉');
     }
+    const target = patch.kind === 'paintInkPool' ? this.state.inkPools.get(patch.pool) : patch.fall;
+    if (target && (!m.motion || Math.hypot(target.x - m.motion.p[0], target.z - m.motion.p[2],
+      target.y - m.motion.p[1]) > (patch.kind === 'paintInkPool' ? 12 : 160))) return fail('距离墨迹太远');
     if (!this.near(m.motion, patch)) return fail('离那里太远了');
     if ('city' in patch && !this.townAllowed(m, patch.city)) return fail('一下子去了太多城');
     if (patch.kind === 'baptize') {
@@ -540,7 +574,7 @@ export class WorldHost {
     if (patch.kind === 'harvest') fix.harvested = [[patch.source, this.state.harvested.get(patch.source)!]];
     if (patch.kind === 'hunt') fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)!]];
     if (patch.kind === 'cleanse') fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)!]];
-    if (patch.kind === 'residentArrived' || patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
+    if (fallenId(patch) || patch.kind === 'residentArrived' || patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
       Object.assign(fix, this.truth(patch));
     return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
   }
@@ -556,7 +590,9 @@ export class WorldHost {
   /** Run a patch so that it either fully happens or leaves nothing behind (not even a half-paid
    * reward from one that threw partway). */
   private attempt(m: Member, patch: Patch): { result: PatchResult; cityBefore: CitySave | undefined } {
-    const slice = structuredClone(m.slice);
+    // Patches cannot change the movement journal. Keep it out of the per-action rollback copy.
+    const { explored, ...rest } = m.slice;
+    const slice = { ...structuredClone(rest), explored };
     const city = 'city' in patch ? patch.city : null;
     const citySave = city ? this.state.cities.get(city) : undefined;
     const cityBefore = citySave ? structuredClone(citySave) : undefined;
@@ -590,9 +626,10 @@ export class WorldHost {
   }
 
   /** A player's own things as text (sent to them on joining, or to correct them). */
-  sliceOf(id: number): string | null {
+  sliceOf(id: number, includeFootprints = true): string | null {
     const m = this.members.get(id);
-    return m ? serializeSlice(m.slice) : null;
+    if (!m) return null;
+    return serializeSlice(includeFootprints ? m.slice : { ...m.slice, explored: new Set() });
   }
 
   /** The shared world as text, for a joining player. */
@@ -670,10 +707,23 @@ export class WorldHost {
     const me = this.members.get(id)?.motion;
     if (!me) return [];
     const out: (Motion & { id: number })[] = [];
+    const planet = this.wilderness.planet;
+    const face = chartAt(me.p[0], me.p[2]);
+    const range = VIEW_RANGE * (planet?.scaleAt(me.p[0], me.p[2]) ?? 1);
     for (const m of this.members.values()) {
       if (m.id === id || !m.motion) continue;
-      const d = Math.hypot(m.motion.p[0] - me.p[0], m.motion.p[2] - me.p[2]);
-      if (d <= VIEW_RANGE) out.push({ id: m.id, ...m.motion });
+      const motion = m.motion, [x,y,z] = motion.p;
+      if (planet && face !== chartAt(x,z)) {
+        const delta = planet.offset({ x:me.p[0],z:me.p[2] },{ x,z });
+        if (Math.hypot(delta.x,delta.z) > VIEW_RANGE) continue;
+        const p = planet.onChart({x,z},face), c = Math.cos(p.turn), s = Math.sin(p.turn);
+        const [vx,vy,vz] = motion.v;
+        out.push({ ...motion,id:m.id,p:[p.x,y,p.z],yaw:motion.yaw+p.turn,
+          v:[c*vx+s*vz,vy,c*vz-s*vx],
+          ...(motion.rest ? { rest:{ ...motion.rest,yaw:motion.rest.yaw+p.turn } } : {}) });
+      } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
+        out.push({ id:m.id,...motion });
+      }
     }
     return out;
   }

@@ -12,6 +12,47 @@ import { levelOf } from '@/world/progression';
 import { localInk } from '@/systems/figures/ink-transition';
 import { headless } from './support/headless';
 import { InteractionSystem } from '@/systems/interaction/interaction';
+import { Brush } from '@/systems/tools/brush';
+import { npcInfected } from '@/world/infection';
+
+it('requires an uninterrupted brush stroke to recover a fallen resident from ink', () => {
+  const h = headless();
+  const person = 'resident:7';
+  const fall = { scene: { kind: 'city' as const, id: 'c0_0' }, x: 0, y: 0, z: 0 };
+  h.ctx.apply({ kind: 'infectNpc', person, site: fall });
+  h.ctx.apply({ kind: 'defeatInfected', person, site: fall, fall });
+  expect(npcInfected(h.ctx.state.infectedPeople, person)).toBe(true);
+  expect(deserializeWorld(serializeWorld(h.ctx.state)).inkPools.get(person)).toMatchObject(fall);
+  h.place(0, 0, 1, new Vector3(0, -1.6, -1));
+  h.ctx.input.takeWheel = () => 0;
+  const brush = new Brush(h.ctx);
+  h.held.add('use');
+  h.run(2, dt => brush.update(dt));
+  h.held.clear();
+  h.run(0.1, dt => brush.update(dt));
+  h.held.add('use');
+  h.run(2, dt => brush.update(dt));
+  expect(h.ctx.state.inkPools.has(person)).toBe(true);
+  h.run(1.1, dt => brush.update(dt));
+  expect(h.ctx.state.inkPools.has(person)).toBe(false);
+  expect(h.ctx.state.infectedPeople.get(person)).toMatchObject({ defeated: true, returnFrom: fall });
+  expect(npcInfected(h.ctx.state.infectedPeople, person)).toBe(false);
+});
+
+it('lets an untouched pool respawn a roaming monster only after its ten seconds', () => {
+  const h = headless();
+  const id = 'wild:1,2:3';
+  const fall = { scene: { kind: 'wild' as const }, x: 0, y: 2, z: -1 };
+  h.ctx.state.inkPools.set(id, { ...fall, spring: { ...fall, x: 8 }, since: h.ctx.state.clock, type: 0 });
+  const sys = new InfectionSystem(h.ctx);
+  h.run(9.5, dt => sys.update(dt));
+  expect(npcBattles(h.ctx).enemies.size).toBe(0);
+  h.run(1, dt => sys.update(dt));
+  expect(npcBattles(h.ctx).enemies.size).toBe(1);
+  expect(h.ctx.apply({ kind: 'paintInkPool', pool: id }).ok).toBe(false);
+  expect(h.ctx.state.rescueHomes.size).toBe(0);
+  sys.dispose();
+});
 
 it.each([0, 2, 5])('uses the current ink skill once per cooldown at %i kills', kills => {
   const h = headless();
@@ -229,7 +270,7 @@ it('credits a lethal player swipe once, strengthens the next swipe and reduces i
 
 it('draws the human first, overlaps the growing monster, and reverses the handoff after recovery', () => {
   const h = headless();
-  const sys = new InfectionSystem(h.ctx);
+  const sys = new InfectionSystem(h.ctx, undefined, true);
   const human = vi.spyOn(PlayerFigures.prototype, 'draw');
   const monster = vi.spyOn(MonsterFigures.prototype, 'draw');
   const frame = (dt: number) => { human.mockClear(); monster.mockClear(); sys.update(dt); };
@@ -436,7 +477,7 @@ it('grows between skill unlocks and keeps the displayed height continuous when t
   const h = headless();
   const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: 0 };
   h.ctx.state.infectedAt = { ...site, kills: 1 };
-  const sys = new InfectionSystem(h.ctx);
+  const sys = new InfectionSystem(h.ctx, undefined, true);
   const draw = vi.spyOn(MonsterFigures.prototype, 'draw');
   const sample = (kills: number, dt: number) => {
     h.ctx.state.infectedAt = { ...site, kills };

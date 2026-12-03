@@ -21,7 +21,6 @@ import { ClockSystem } from '@/systems/clock/clock';
 import { DebugPanel } from '@/systems/debug/debug-panel';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { PlayerSystem } from '@/systems/player/player';
-import { PlayerSpectator } from '@/systems/player/spectator';
 import { SaveSystem } from '@/systems/save/save-system';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import { Brush } from '@/systems/tools/brush';
@@ -77,6 +76,7 @@ export async function startOpenWorld(opts: {
   hudRoot: HTMLElement;
   state: WorldState;
   store: WorldStore;
+  spawnSeed: number;
   /** Where the playtest log is kept; null keeps it in memory only. */
   kv?: KeyValue | null;
   /** Joined to a world server (multiplayer); absent when playing alone. */
@@ -103,7 +103,8 @@ export async function startOpenWorld(opts: {
   ctx.renderer = new InkRenderer(opts.canvas, loading.track('textures'));
   ctx.renderer.setQuality(opts.quality);
   ctx.input = new Input(opts.canvas, lifetime.signal, !opts.spectate);
-  ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion);
+  ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion, opts.state.circumference);
+  ctx.renderer.planet = ctx.wilderness.planet;
   const cities = new CityRegistry(ctx);
   ctx.cities = cities;
   // a town nobody here has walked to yet still has a layout: work it out when a patch needs it
@@ -152,7 +153,7 @@ export async function startOpenWorld(opts: {
   const player = new PlayerSystem(ctx, opts.spectate);
   ctx.player = player;
   const homecomings = new Homecomings(ctx.wilderness, ctx.state);
-  const wild = new WildScene(ctx, homecomings);
+  const wild = new WildScene(ctx, homecomings, opts.spawnSeed);
   const scenes = new SceneManager(
     ctx,
     wild,
@@ -163,7 +164,6 @@ export async function startOpenWorld(opts: {
   weapons.setLook(opts.look);
   player.setLook(opts.look);
   const belt = new ToolBelt(ctx, [new Brush(ctx), weapons, new Marker(ctx)]);
-  const spectator = opts.spectate ? new PlayerSpectator(ctx, player, belt, opts.canvas, lifetime.signal) : null;
   const inkDrop = new InkDropSystem(ctx);
   const save = new SaveSystem(ctx, opts.store);
   const clock = new ClockSystem(ctx);
@@ -252,7 +252,6 @@ export async function startOpenWorld(opts: {
     ...(arena ? [arena] : []),
     interactions,
     belt,
-    ...(spectator ? [spectator] : []),
     { id: 'walking-hands', update: (dt) => player.updateHands(dt, belt.inHand()) },
     inkDrop,
     objectives,
@@ -300,10 +299,7 @@ export async function startOpenWorld(opts: {
   const loop = new Loop(
     systems,
     () => ctx.input.update(),
-    () => {
-      if (spectator) spectator.render();
-      else ctx.renderer.renderFrame(ctx.player.position);
-    },
+    () => ctx.renderer.renderFrame(ctx.player.position),
     opts.onError,
   );
   return {

@@ -62,17 +62,17 @@ var Rules = (() => {
       method = (k) => it[k] = (x) => obj[k](x);
     } else {
       obj = obj.call(value);
-      method = (k) => it[k] = (v) => {
+      method = (k) => it[k] = (v2) => {
         if (isAwait) {
           isAwait = false;
-          if (k === "throw") throw v;
-          return v;
+          if (k === "throw") throw v2;
+          return v2;
         }
         isAwait = true;
         return {
           done: false,
           value: new __await(new Promise((resolve) => {
-            var x = obj[k](v);
+            var x = obj[k](v2);
             if (!(x instanceof Object)) __typeError("Object expected");
             resolve(x);
           }), 1)
@@ -111,7 +111,7 @@ var Rules = (() => {
   }
   function hashInts(seed, ...values) {
     let h = mix(seed >>> 0);
-    for (const v of values) h = mix(h ^ Math.imul((v | 0) + 2654435769, 668265261));
+    for (const v2 of values) h = mix(h ^ Math.imul((v2 | 0) + 2654435769, 668265261));
     return h;
   }
   function hashAt(seed, salt, ...values) {
@@ -290,6 +290,8 @@ var Rules = (() => {
       halfWidth: 0.35,
       stepHeight: 0.55,
       swimDepth: 1.15,
+      swimBodyDepth: 0.72,
+      swimStrokeRate: 4.2,
       swimSpeed: 3,
       walkSpeed: 6,
       sprintSpeed: 10,
@@ -318,7 +320,9 @@ var Rules = (() => {
       flySpeed: 18,
       /** Free flight (F2) goes no higher than this, metres: the land seen as a map, still within
        * the camera's reach. */
-      flyCeiling: 300
+      flyCeiling: 300,
+      /** New spherical worlds measure free flight above land or the sea surface. */
+      planetFlightHeight: 10
     },
     combat: {
       playerHp: 100,
@@ -739,7 +743,7 @@ var Rules = (() => {
     }
     return sum / norm;
   }
-  var clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+  var clamp = (v2, lo, hi) => v2 < lo ? lo : v2 > hi ? hi : v2;
   function smoothstep(edge0, edge1, x) {
     const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
     return t * t * (3 - 2 * t);
@@ -762,13 +766,13 @@ var Rules = (() => {
     const ix = Math.min(n - 1, Math.floor(gx));
     const iz = Math.min(n - 1, Math.floor(gz));
     const u = gx - ix;
-    const v = gz - iz;
+    const v2 = gz - iz;
     const h = l.heights;
     const a = iz * (n + 1) + ix;
     const c10 = h[a + 1];
     const c01 = h[a + n + 1];
-    if (u + v <= 1) return (1 - u - v) * h[a] + u * c10 + v * c01;
-    return (u + v - 1) * h[a + n + 2] + (1 - v) * c10 + (1 - u) * c01;
+    if (u + v2 <= 1) return (1 - u - v2) * h[a] + u * c10 + v2 * c01;
+    return (u + v2 - 1) * h[a + n + 2] + (1 - v2) * c10 + (1 - u) * c01;
   }
   function surveySite(seed, chunks, height) {
     const cell = TUNING.city.cell;
@@ -927,7 +931,6 @@ var Rules = (() => {
   }
 
   // src/world/nav/path.ts
-  var OFFSET = 1 << 15;
   var Heap = class {
     constructor() {
       __publicField(this, "keys", []);
@@ -1099,6 +1102,10 @@ var Rules = (() => {
       __publicField(this, "values", /* @__PURE__ */ new Map());
       __publicField(this, "pending", /* @__PURE__ */ new Map());
     }
+    /** Read a completed result without advancing any background work. */
+    peek(key) {
+      return this.values.get(key);
+    }
     *prepare(key, make) {
       if (this.values.has(key)) return this.values.get(key);
       let work = this.pending.get(key);
@@ -1149,7 +1156,7 @@ var Rules = (() => {
     if (!net) networks.set(w, net = createNetwork(__spreadProps(__spreadValues({}, w), { heightAt: w.terrainHeightAt })));
     return net;
   }
-  var cityCell = (v) => Math.floor((v / SIZE + Math.floor(S2.cityGrid / 2)) / S2.cityGrid);
+  var cityCell = (v2) => Math.floor((v2 / SIZE + Math.floor(S2.cityGrid / 2)) / S2.cityGrid);
   function createNetwork(w) {
     const linksOf = createSettlementLinks(w);
     const trails = new StepCache();
@@ -1212,7 +1219,8 @@ var Rules = (() => {
           const z = pz(i);
           const nearEnd = gateA && Math.hypot(x - a.x, z - a.z) < 30 || gateB && Math.hypot(x - b.x, z - b.z) < 30;
           const town = !nearEnd && w.entrancesNear(x, z, 1).some((e) => townDistance(e, x, z) < TOWN_ROOM);
-          state[i] = town ? 2 : 1;
+          const offshore = w.planet && w.planet.shore(x, z) < 0;
+          state[i] = town || offshore ? 2 : 1;
         }
         return state[i] === 1;
       };
@@ -1419,6 +1427,7 @@ var Rules = (() => {
     });
     function* prepare(x0, z0, x1, z1) {
       const out = [];
+      if (w.planet && w.planet.shore((x0 + x1) / 2, (z0 + z1) / 2) < -3e3 - 2 * Math.hypot(x1 - x0, z1 - z0)) return out;
       const add = (t) => {
         if (t && t.maxX >= x0 && t.minX <= x1 && t.maxZ >= z0 && t.minZ <= z1) out.push(t);
       };
@@ -1584,13 +1593,13 @@ var Rules = (() => {
     const ridge = noise("ridge"), base = noise("base"), detail = noise("detail");
     const sample = (x, z) => {
       const u = x + 210 * warpX(x / 1900, z / 1900);
-      const v = z + 210 * warpZ(x / 1900, z / 1900);
-      const province = fbm(region, u / 2300, v / 2300, 2);
+      const v2 = z + 210 * warpZ(x / 1900, z / 1900);
+      const province = fbm(region, u / 2300, v2 / 2300, 2);
       const mountain = smoothstep(-0.02, 0.42, province);
       const foothill = smoothstep(-0.3, 0.12, province);
-      const spine = (1 - Math.abs(fbm(ridge, (u + v * 0.32) / 680, (v - u * 0.2) / 1300, 3))) ** 2.4;
-      const plain = 4.5 + 3 * fbm(base, u / 1200, v / 1200, 2);
-      const rolling = fbm(detail, u / 210, v / 210, 3);
+      const spine = (1 - Math.abs(fbm(ridge, (u + v2 * 0.32) / 680, (v2 - u * 0.2) / 1300, 3))) ** 2.4;
+      const plain = 4.5 + 3 * fbm(base, u / 1200, v2 / 1200, 2);
+      const rolling = fbm(detail, u / 210, v2 / 210, 3);
       return {
         height: plain + foothill * 6 + mountain * (14 + 78 * spine) + rolling * (0.9 + foothill * 3 + mountain * 3),
         mountain
@@ -1936,7 +1945,7 @@ var Rules = (() => {
   }
 
   // src/world/wilderness/terrain-version.ts
-  var TERRAIN_VERSION = 6;
+  var TERRAIN_VERSION = 7;
 
   // src/world/wilderness/settlement-siting.ts
   function createSettlementSiting(seed, ground) {
@@ -1963,8 +1972,8 @@ var Rules = (() => {
         if (starterGap < TUNING.structures.townSkirt * 2) continue;
         let low = Infinity, high = -Infinity, sum = 0, wet = 0;
         for (const u of [0.1, 0.5, 0.9])
-          for (const v of [0.1, 0.5, 0.9]) {
-            const h = ground(ox + size * u, oz + size * v);
+          for (const v2 of [0.1, 0.5, 0.9]) {
+            const h = ground(ox + size * u, oz + size * v2);
             low = Math.min(low, h);
             high = Math.max(high, h);
             sum += h;
@@ -1972,13 +1981,13 @@ var Rules = (() => {
           }
         if (wet > 1 || high - low > 32 || sum / 9 <= WATER_LEVEL + 1) continue;
         let bank = Infinity;
-        for (const [u, v] of [
+        for (const [u, v2] of [
           [-0.15, 0.5],
           [1.15, 0.5],
           [0.5, -0.15],
           [0.5, 1.15]
         ])
-          bank = Math.min(bank, Math.abs(ground(ox + size * u, oz + size * v) - WATER_LEVEL));
+          bank = Math.min(bank, Math.abs(ground(ox + size * u, oz + size * v2) - WATER_LEVEL));
         const score = (high - low) * 1.4 + sum / 9 * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22;
         if (score < bestScore) {
           bestScore = score;
@@ -1988,6 +1997,250 @@ var Rules = (() => {
       return best;
     };
   }
+
+  // src/world/planet/surface.ts
+  var PLANET_CIRCUMFERENCE = 4e6;
+  var WORLD_COORD_LIMIT = 2e6;
+  var STRIDE = 1310720;
+  var v = (x, y, z) => ({ x, y, z });
+  var dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  var chart = (col, row, n, e, s) => ({
+    x: col * STRIDE,
+    z: row * STRIDE,
+    n,
+    e,
+    s
+  });
+  var CHARTS = [
+    chart(0, 0, v(0, 0, 1), v(1, 0, 0), v(0, -1, 0)),
+    chart(1, 0, v(0, 1, 0), v(1, 0, 0), v(0, 0, 1)),
+    chart(-1, 0, v(-1, 0, 0), v(0, 0, 1), v(0, -1, 0)),
+    chart(0, 1, v(0, 0, -1), v(-1, 0, 0), v(0, -1, 0)),
+    chart(1, 1, v(1, 0, 0), v(0, 0, -1), v(0, -1, 0)),
+    chart(-1, 1, v(0, -1, 0), v(1, 0, 0), v(0, 0, -1))
+  ];
+  var PACKING = [
+    [2, 0, 1],
+    [5, 3, 4]
+  ];
+  function chartAt(x, z) {
+    return PACKING[z > STRIDE / 2 ? 1 : 0][x < -STRIDE / 2 ? 0 : x > STRIDE / 2 ? 2 : 1];
+  }
+  function chartFor(n) {
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    if (az >= ay && az >= ax) return n.z >= 0 ? 0 : 3;
+    if (ay >= ax) return n.y >= 0 ? 1 : 5;
+    return n.x >= 0 ? 4 : 2;
+  }
+  function tangent(axis, normal, n, u) {
+    return v(axis.x - u * (normal.x + n.x), axis.y - u * (normal.y + n.y), axis.z - u * (normal.z + n.z));
+  }
+  var PlanetSurface = class {
+    constructor(circumference = PLANET_CIRCUMFERENCE) {
+      this.circumference = circumference;
+      __publicField(this, "radius");
+      this.radius = circumference / (2 * Math.PI);
+    }
+    direction(x, z) {
+      const c = CHARTS[chartAt(x, z)];
+      const u = (x - c.x) / (2 * this.radius), w = (z - c.z) / (2 * this.radius);
+      const q = u * u + w * w, a = (1 - q) / (1 + q), b = 2 * u / (1 + q), d = 2 * w / (1 + q);
+      return v(
+        a * c.n.x + b * c.e.x + d * c.s.x,
+        a * c.n.y + b * c.e.y + d * c.s.y,
+        a * c.n.z + b * c.e.z + d * c.s.z
+      );
+    }
+    project(n, face = chartFor(n)) {
+      const c = CHARTS[face], scale = 2 * this.radius / (1 + dot(c.n, n));
+      return { x: c.x + scale * dot(n, c.e), z: c.z + scale * dot(n, c.s) };
+    }
+    /** Projected metres per metre travelled. */
+    scaleAt(x, z) {
+      const c = CHARTS[chartAt(x, z)];
+      return 1 + ((x - c.x) ** 2 + (z - c.z) ** 2) / (4 * this.radius ** 2);
+    }
+    valid(x, z) {
+      const c = CHARTS[chartAt(x, z)], n = this.direction(x, z);
+      return dot(c.n, n) + 2e-5 >= Math.max(Math.abs(n.x), Math.abs(n.y), Math.abs(n.z));
+    }
+    frame(p, n, face = chartAt(p.x, p.z)) {
+      const c = CHARTS[face];
+      return {
+        e: tangent(c.e, c.n, n, (p.x - c.x) / (2 * this.radius)),
+        s: tangent(c.s, c.n, n, (p.z - c.z) / (2 * this.radius))
+      };
+    }
+    /** Great-circle distance and initial heading, expressed in the observer's tangent plane. */
+    offset(a, b) {
+      const n = this.direction(a.x, a.z), m = this.direction(b.x, b.z);
+      const f = this.frame(a, n), east = dot(m, f.e), south = dot(m, f.s);
+      const sin = Math.hypot(east, south), metres = this.radius * Math.atan2(sin, dot(n, m));
+      if (sin < 1e-14) return { x: 0, z: metres };
+      return { x: metres * east / sin, z: metres * south / sin };
+    }
+    /** Parallel transport the direction of travel as well as the position. Holding
+     * forward therefore crosses both chart boundaries and poles without a turn. */
+    advance(x, z, dx, dz) {
+      const distance = Math.hypot(dx, dz);
+      if (!distance) return { x, z, turn: 0 };
+      const n = this.direction(x, z), f = this.frame({ x, z }, n);
+      const e = dx / distance, s = dz / distance;
+      const t = v(f.e.x * e + f.s.x * s, f.e.y * e + f.s.y * s, f.e.z * e + f.s.z * s);
+      const a = distance / this.radius, ca = Math.cos(a), sa = Math.sin(a);
+      const m = v(n.x * ca + t.x * sa, n.y * ca + t.y * sa, n.z * ca + t.z * sa);
+      const to = this.project(m), end = this.frame(to, m);
+      const heading = v(t.x * ca - n.x * sa, t.y * ca - n.y * sa, t.z * ca - n.z * sa);
+      const turn = Math.atan2(dot(heading, end.e), dot(heading, end.s)) - Math.atan2(dx, dz);
+      return __spreadProps(__spreadValues({}, to), { turn: Math.atan2(Math.sin(turn), Math.cos(turn)) });
+    }
+    /** Render a nearby point and its heading on the viewer's chart. */
+    onChart(p, face) {
+      const n = this.direction(p.x, p.z), to = this.project(n, face);
+      const before = this.frame(p, n), after = this.frame(to, n, face);
+      return __spreadProps(__spreadValues({}, to), { turn: Math.atan2(dot(before.s, after.e), dot(before.s, after.s)) });
+    }
+  };
+
+  // src/world/planet/geography.ts
+  var CONTINENTS = [
+    {
+      name: "\u6D04\u79BE\u6D32",
+      landscape: "\u6CB3\u8C37\u4E0E\u5E73\u539F",
+      moisture: 0.14,
+      relief: 1,
+      population: 0.92,
+      lobes: [
+        [-0.12, 0.1, 0.67, 0.47, -0.3],
+        [0.27, -0.2, 0.37, 0.43, 0.4],
+        [-0.44, -0.28, 0.22, 0.36, -0.6],
+        [0.55, 0.31, 0.16, 0.1, 0.45]
+      ]
+    },
+    {
+      name: "\u6795\u5C9A\u6D32",
+      landscape: "\u5C71\u8109\u4E0E\u9AD8\u5730",
+      moisture: -0.03,
+      relief: 1.8,
+      population: 0.48,
+      lobes: [
+        [-0.13, -0.04, 0.46, 0.7, -0.58],
+        [0.31, 0.13, 0.37, 0.36, 0.2],
+        [-0.44, 0.37, 0.21, 0.23, 0.8]
+      ]
+    },
+    {
+      name: "\u843D\u706F\u7FA4\u5C9B",
+      landscape: "\u7FA4\u5C9B\u4E0E\u6D77\u5CE1",
+      moisture: 0.32,
+      relief: 0.78,
+      population: 0.72,
+      lobes: [
+        [-0.3, -0.24, 0.36, 0.22, 0.65],
+        [0.12, 0.13, 0.29, 0.18, 0.75],
+        [0.39, 0.44, 0.19, 0.13, -0.3],
+        [0.45, -0.27, 0.15, 0.22, -0.5],
+        [-0.39, 0.28, 0.17, 0.13, 0.4],
+        [-0.07, 0.52, 0.11, 0.08, 0.1],
+        [0.12, -0.48, 0.14, 0.09, -0.2]
+      ]
+    },
+    {
+      name: "\u8D6D\u6CC9\u6D32",
+      landscape: "\u65F1\u539F\u4E0E\u6CB3\u5CB8\u7EFF\u6D32",
+      moisture: -0.32,
+      relief: 1.14,
+      population: 0.55,
+      lobes: [
+        [0.03, 0.02, 0.68, 0.48, -0.31],
+        [-0.24, -0.31, 0.34, 0.31, 0.35],
+        [0.41, 0.38, 0.2, 0.27, -0.7]
+      ]
+    }
+  ];
+  var OCEANS = {
+    east: { name: "\u521D\u7167\u6D0B", direction: { x: 0.82, y: 0.14, z: Math.sqrt(1 - 0.82 ** 2 - 0.14 ** 2) } },
+    south: { name: "\u6C89\u78A7\u6E0A", direction: { x: 0.25, y: -0.83, z: Math.sqrt(1 - 0.25 ** 2 - 0.83 ** 2) } },
+    west: { name: "\u8854\u971E\u6D77", direction: { x: -0.63, y: 0.48, z: -Math.sqrt(1 - 0.63 ** 2 - 0.48 ** 2) } }
+  };
+  var GRID2 = 512;
+  var PlanetGeography = class extends PlanetSurface {
+    constructor(seed, circumference) {
+      super(circumference);
+      __publicField(this, "warp");
+      __publicField(this, "lobes");
+      __publicField(this, "lastX", NaN);
+      __publicField(this, "lastZ", NaN);
+      __publicField(this, "last", [0, 0, 0, 0]);
+      __publicField(this, "corners", /* @__PURE__ */ new Map());
+      this.warp = createNoise2D(hashAt(seed, "planet-coasts"));
+      this.lobes = CONTINENTS.map(
+        (region) => region.lobes.map(([x, z, w, h, angle]) => ({ x, z, w, h, c: Math.cos(angle), s: Math.sin(angle) }))
+      );
+    }
+    /** Signed coastal distance in approximate metres. All projection overlaps lie
+     * in deep ocean, where streamed neighbouring charts have identical terrain. */
+    coast(x, z) {
+      const face = chartAt(x, z), lobes = this.lobes[face];
+      if (!lobes) return -5e4;
+      const c = CHARTS[face], u = (x - c.x) / this.radius, v2 = (z - c.z) / this.radius;
+      const edge = (0.81 - Math.hypot(u, v2)) * this.radius;
+      if (edge < -5e4) return -5e4;
+      const n = this.warp;
+      const a = u + 0.095 * n(3 * u + face * 11, 3 * v2) + 0.025 * n(13 * u, 13 * v2 + face);
+      const b = v2 + 0.09 * n(3 * u, 3 * v2 + face * 13 + 5) + 0.023 * n(13 * u + 32, 13 * v2);
+      let score = -Infinity;
+      for (const l of lobes) {
+        const dx = a - l.x, dz = b - l.z;
+        const norm = Math.hypot((dx * l.c + dz * l.s) / l.w, (dz * l.c - dx * l.s) / l.h);
+        score = Math.max(score, (1 - norm) * Math.min(l.w, l.h));
+      }
+      let shore = Math.min(edge, (score + 6e-3 * n(47 * u + face, 47 * v2)) * this.radius);
+      if (face === 0 && z < 0) {
+        const run = Math.max(0, -z - 6e3);
+        const axis = 160 + run * 0.13 * Math.sin(run / 32e3);
+        shore = Math.min(shore, Math.max(z + 6e3, Math.abs(x - axis) - (80 + run * 0.23)));
+      }
+      return Math.max(-5e4, shore);
+    }
+    /** Adjacent terrain samples share four macro samples, including either side of a chunk edge. */
+    shore(x, z) {
+      if (!CONTINENTS[chartAt(x, z)]) return -5e4;
+      const gx = x / GRID2, gz = z / GRID2, ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix !== this.lastX || iz !== this.lastZ) {
+        const corner = (i, j) => {
+          const key = (i + 8192) * 16384 + j + 8192;
+          let value = this.corners.get(key);
+          if (value === void 0) {
+            value = this.coast(i * GRID2, j * GRID2);
+            if (this.corners.size >= 8192) this.corners.clear();
+            this.corners.set(key, value);
+          }
+          return value;
+        };
+        this.last = [corner(ix, iz), corner(ix + 1, iz), corner(ix, iz + 1), corner(ix + 1, iz + 1)];
+        this.lastX = ix;
+        this.lastZ = iz;
+      }
+      const [a, b, c, d] = this.last;
+      return lerp(lerp(a, b, gx - ix), lerp(c, d, gx - ix), gz - iz);
+    }
+    region(x, z) {
+      return CONTINENTS[chartAt(x, z)];
+    }
+    ocean(x, z) {
+      const n = this.direction(x, z);
+      if (n.y < -0.45) return OCEANS.south.name;
+      return n.x > 0 ? OCEANS.east.name : OCEANS.west.name;
+    }
+    /** Level surf at the shoreline, then a continental shelf and deep water. */
+    coastalHeight(shore, inland, sea) {
+      if (shore >= 450) return inland;
+      if (shore <= -2400) return sea - 48;
+      if (shore < 0) return sea - 5 * smoothstep(0, 110, -shore) - 43 * smoothstep(65, 2400, -shore);
+      return lerp(sea + Math.min(shore * 0.032, 2.3), inland, smoothstep(0, 450, shore));
+    }
+  };
 
   // src/world/wilderness/generator.ts
   function townDistance(e, x, z) {
@@ -2002,7 +2255,8 @@ var Rules = (() => {
     const half = Math.floor(S3.cityGrid / 2);
     return Math.floor((chunk + half) / S3.cityGrid);
   }
-  function createWilderness(seed, legacyTowns = [], terrainVersion = TERRAIN_VERSION) {
+  function createWilderness(seed, legacyTowns = [], terrainVersion = TERRAIN_VERSION, circumference) {
+    const planet = terrainVersion >= 7 ? new PlanetGeography(seed, circumference) : void 0;
     const legacy = new Set(legacyTowns);
     const n = (salt) => createNoise2D(hashAt(seed, salt));
     const reliefN = n("relief");
@@ -2032,10 +2286,20 @@ var Rules = (() => {
       };
     };
     const climate = (x, z) => {
+      var _a2, _b;
+      if (planet && planet.shore(x, z) < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
       const s = legacyClimate(x, z), blend = regional(x, z);
       if (!blend) return s;
-      return __spreadProps(__spreadValues({}, s), {
-        relief: lerp(s.relief, landforms(x, z).mountain * 0.9, blend),
+      const region = planet == null ? void 0 : planet.region(x, z);
+      let aridity = 0;
+      if (region && region.moisture < -0.25) {
+        const river2 = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
+        const bank = Math.abs(x - river2.x) - river2.half;
+        aridity = smoothstep(18, 110, bank) * (0.68 - s.moisture * 0.22);
+      }
+      return __spreadProps(__spreadValues(__spreadValues({}, s), aridity ? { aridity } : {}), {
+        relief: lerp(s.relief, landforms(x, z).mountain * 0.9 * ((_a2 = region == null ? void 0 : region.relief) != null ? _a2 : 1), blend),
+        moisture: s.moisture + ((_b = region == null ? void 0 : region.moisture) != null ? _b : 0) * blend,
         // Wet ground is defined by the carved channel, not unrelated noise contours.
         water: lerp(s.water, Math.max(0.12, s.water), blend)
       });
@@ -2044,9 +2308,10 @@ var Rules = (() => {
       if (terrainHeightAt(x, z) <= WATER_LEVEL + 0.2) return BIOME_INDEX.get("water");
       return BIOME_INDEX.get(climateBiome(climate(x, z)));
     };
-    const rawHeightAt = (x, z) => {
+    const inlandHeight = (x, z) => {
+      var _a2, _b;
       const blend = regional(x, z);
-      if (blend === 1) return landforms(x, z).height;
+      if (blend === 1) return landforms(x, z).height * ((_b = (_a2 = planet == null ? void 0 : planet.region(x, z)) == null ? void 0 : _a2.relief) != null ? _b : 1);
       const s = legacyClimate(x, z);
       const wild = s.wildness;
       let h = 2.5 * fbm(baseN, x / 300, z / 300, 3) + 1.5;
@@ -2057,18 +2322,32 @@ var Rules = (() => {
       h = lerp(h, -2, river2);
       return blend ? lerp(h, landforms(x, z).height, blend) : h;
     };
-    const siteInCell = createSettlementSiting(
-      seed,
-      (x, z) => drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z)
-    );
+    const rawHeightAt = (x, z) => {
+      if (!planet) return inlandHeight(x, z);
+      const shore = planet.shore(x, z);
+      return planet.coastalHeight(shore, shore > 0 ? inlandHeight(x, z) : 0, WATER_LEVEL);
+    };
+    const siteInCell = createSettlementSiting(seed, (x, z) => {
+      if (planet && planet.shore(x, z) < 60) return WATER_LEVEL - 1;
+      return drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
+    });
     const cellKey = (gx, gz) => (gx + 32768) * 65536 + (gz + 32768);
     const cache3 = /* @__PURE__ */ new Map();
     const entranceInCell = (gx, gz) => {
       const key = cellKey(gx, gz);
       const known = cache3.get(key);
       if (known !== void 0) return known;
+      if (cache3.size >= 32768) cache3.clear();
       const half = Math.floor(S3.cityGrid / 2);
       const first = gx === 0 && gz === 0;
+      if (planet && !first) {
+        const cell = S3.cityGrid * W.chunkSize, x = gx * cell, z = gz * cell;
+        const region = planet.region(x, z);
+        if (!region || planet.shore(x, z) < -cell || Math.hypot(x, z) > 4e3 && unit2(hashAt(seed, "planet-settlements", gx, gz)) > region.population * (1 - 0.8 * landforms(x, z).mountain)) {
+          cache3.set(key, null);
+          return null;
+        }
+      }
       let cx;
       let cz;
       if (first) [cx, cz] = S3.firstCityChunk;
@@ -2090,6 +2369,12 @@ var Rules = (() => {
           return null;
         }
         ({ ox, oz } = site);
+        if (planet && [[0, 0], [size, 0], [0, size], [size, size], [size / 2, size / 2]].some(
+          ([dx, dz]) => planet.shore(ox + dx, oz + dz) < 40
+        )) {
+          cache3.set(key, null);
+          return null;
+        }
       } else {
         const mid = (S3.cityGrid * 0.5 - half) * W.chunkSize;
         ox = gx * S3.cityGrid * W.chunkSize + mid - size / 2 + S3.townJitter * (2 * unit2(h >>> 4) - 1);
@@ -2107,8 +2392,8 @@ var Rules = (() => {
               const pz = Math.round((centreZ + dz - size / 2) / W.cellSize) * W.cellSize;
               let low = Infinity, high = -Infinity, total = 0, wet = 0;
               for (const u of [0.15, 0.5, 0.85])
-                for (const v of [0.15, 0.5, 0.85]) {
-                  const x = px + u * size, z = pz + v * size;
+                for (const v2 of [0.15, 0.5, 0.85]) {
+                  const x = px + u * size, z = pz + v2 * size;
                   const height = drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
                   low = Math.min(low, height);
                   high = Math.max(high, height);
@@ -2171,7 +2456,11 @@ var Rules = (() => {
     const townsNear = (x, z) => {
       const key = cellKey(cityCellOf(Math.floor(x / W.chunkSize)), cityCellOf(Math.floor(z / W.chunkSize)));
       let near2 = nearCache.get(key);
-      if (!near2) nearCache.set(key, near2 = entrancesNear(x, z, 1));
+      if (!near2) {
+        if (nearCache.size >= 4096) nearCache.clear();
+        near2 = entrancesNear(x, z, 1);
+        nearCache.set(key, near2);
+      }
       return near2;
     };
     const townAt = (x, z, margin = 0) => {
@@ -2196,7 +2485,11 @@ var Rules = (() => {
       return Math.hypot((x - lakeX) / (152 + 14 * variation), (z - lakeZ) / (107 + 10 * variation));
     };
     const ground = (x, z) => {
-      let h = rawHeightAt(x, z);
+      var _a2;
+      const shore = (_a2 = planet == null ? void 0 : planet.shore(x, z)) != null ? _a2 : Infinity;
+      if (planet && shore <= 0) return planet.coastalHeight(shore, 0, WATER_LEVEL);
+      let h = inlandHeight(x, z);
+      if (planet && shore < 450) h = planet.coastalHeight(shore, h, WATER_LEVEL);
       if (h < WATER_LEVEL - 0.45) {
         const rim = Math.max(
           rawHeightAt(x - 10, z),
@@ -2214,9 +2507,9 @@ var Rules = (() => {
       if (blend < 1) {
         const basin = legacyLakeDistance(x, z);
         if (basin < 1.45) {
-          const shore = basin + 0.08 * bends(x / 48, z / 48);
-          const bed = WATER_LEVEL - 4.8 * (1 - smoothstep(0.4, 1.12, shore));
-          h = lerp(Math.min(h, bed), h, smoothstep(0.92, 1.35, shore));
+          const shore2 = basin + 0.08 * bends(x / 48, z / 48);
+          const bed = WATER_LEVEL - 4.8 * (1 - smoothstep(0.4, 1.12, shore2));
+          h = lerp(Math.min(h, bed), h, smoothstep(0.92, 1.35, shore2));
         }
       }
       if (blend) h = lerp(h, drainage.basinGround(beforeBasin, x, z), blend);
@@ -2233,7 +2526,7 @@ var Rules = (() => {
         if (dx === 0 && dz === 0) return town;
         h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
       }
-      return h;
+      return shore < 100 ? lerp(WATER_LEVEL + shore * 0.032, h, smoothstep(0, 100, shore)) : h;
     };
     const tiles = /* @__PURE__ */ new Map();
     const nSide = W.chunkSize / W.cellSize;
@@ -2252,11 +2545,11 @@ var Rules = (() => {
     const interpolate = (x, z, sample) => {
       const gx = x / W.cellSize, gz = z / W.cellSize;
       const ix = Math.floor(gx), iz = Math.floor(gz);
-      const u = gx - ix, v = gz - iz;
-      if (u === 0 && v === 0) return sample(ix, iz);
+      const u = gx - ix, v2 = gz - iz;
+      if (u === 0 && v2 === 0) return sample(ix, iz);
       const east = sample(ix + 1, iz), south = sample(ix, iz + 1);
-      if (u + v <= 1) return (1 - u - v) * sample(ix, iz) + u * east + v * south;
-      return (u + v - 1) * sample(ix + 1, iz + 1) + (1 - v) * east + (1 - u) * south;
+      if (u + v2 <= 1) return (1 - u - v2) * sample(ix, iz) + u * east + v2 * south;
+      return (u + v2 - 1) * sample(ix + 1, iz + 1) + (1 - v2) * east + (1 - u) * south;
     };
     const terrainHeightAt = (x, z) => interpolate(x, z, corner);
     const roadTiles = /* @__PURE__ */ new Map();
@@ -2305,6 +2598,7 @@ var Rules = (() => {
     };
     const world = {
       seed,
+      planet,
       terrainVersion,
       legacyTowns: [...legacyTowns],
       climate,
@@ -2317,6 +2611,7 @@ var Rules = (() => {
       townAt,
       riverAt,
       waterGuidesAt(x, z) {
+        if (planet && planet.shore(x, z) < 0) return { basin: 0, branch: null };
         const blend = regional(x, z);
         const old = blend < 1 ? 1 - smoothstep(0.8, 1.25, legacyLakeDistance(x, z)) : 0;
         if (!blend) return { basin: old, branch: null };
@@ -3014,7 +3309,7 @@ var Rules = (() => {
         [1, -1],
         [1, 1],
         [-1, 1]
-      ].map(([u, v]) => ({ x: r.x + c * u * r.hw + s * v * r.hd, z: r.z - s * u * r.hw + c * v * r.hd }));
+      ].map(([u, v2]) => ({ x: r.x + c * u * r.hw + s * v2 * r.hd, z: r.z - s * u * r.hw + c * v2 * r.hd }));
     };
     const ca = corners(a);
     const cb = corners(b);
@@ -3125,29 +3420,29 @@ var Rules = (() => {
       const c = Math.cos(angle);
       const s = Math.sin(angle);
       if (!clearOfStreets(x, z, c, s, hw, hd) || !clearOfHouses(x, z, angle, hw, hd, 1.2)) return 0;
-      const at = (u, v) => ({ x: x + c * u + s * v, z: z - s * u + c * v });
+      const at = (u, v2) => ({ x: x + c * u + s * v2, z: z - s * u + c * v2 });
       let lo = Infinity;
       let hi = -Infinity;
-      for (const [u, v] of [
+      for (const [u, v2] of [
         [-1, -1],
         [1, -1],
         [-1, 1],
         [1, 1],
         [0, 0]
       ]) {
-        const q = at(u * hw, v * hd);
+        const q = at(u * hw, v2 * hd);
         const h = ground(q.x, q.z);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);
       }
       if (hi - lo > H.maxRise) return 0;
-      for (const [u, v] of [
+      for (const [u, v2] of [
         [-1, -1],
         [1, -1],
         [-1, 1],
         [1, 1]
       ]) {
-        const q = at(u * (hw + 1), v * (hd + 1));
+        const q = at(u * (hw + 1), v2 * (hd + 1));
         const ix = Math.floor(q.x / cell);
         const iz = Math.floor(q.z / cell);
         if (ix < 0 || iz < 0 || ix >= n || iz >= n || water[idx(ix, iz)]) return 0;
@@ -3158,8 +3453,8 @@ var Rules = (() => {
       const paintHeight = floors * H.floorHeight;
       const chunk = site.chunkOf(x, z);
       const wall = rng.pick(tpl.walls);
-      const side = (u, v, len) => {
-        const f = at(u, v);
+      const side = (u, v2, len) => {
+        const f = at(u, v2);
         return site.addSurface("wall", chunk, wall, len * paintHeight, f.x, f.z);
       };
       const walls = {
@@ -3483,8 +3778,8 @@ var Rules = (() => {
         if (l.buildings.some((b) => {
           const dx = x - b.x, dz = z - b.z;
           const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
-          const v = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
-          return Math.abs(u) < b.hw + clear2 && Math.abs(v) < b.hd + b.garden + clear2;
+          const v2 = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
+          return Math.abs(u) < b.hw + clear2 && Math.abs(v2) < b.hd + b.garden + clear2;
         }))
           continue;
         if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
@@ -3622,7 +3917,7 @@ var Rules = (() => {
     const lx = Math.floor(cx / LOOKOUT_GRID), lz = Math.floor(cz / LOOKOUT_GRID);
     yield* __yieldStar(cached(lookouts, w, `${lx},${lz}`, () => lookoutSteps(w, lx, lz)));
   }
-  var cellOf = (v, grid) => Math.floor(v / (grid * SIZE2));
+  var cellOf = (v2, grid) => Math.floor(v2 / (grid * SIZE2));
   function springsInChunk(w, cx, cz) {
     const gx = Math.floor(cx / SPRING_GRID);
     const gz = Math.floor(cz / SPRING_GRID);
@@ -3634,9 +3929,6 @@ var Rules = (() => {
     const gz = Math.floor(cz / LOOKOUT_GRID);
     const l = lookoutInCell(w, gx, gz);
     return l && Math.floor(l.x / SIZE2) === cx && Math.floor(l.z / SIZE2) === cz ? [l] : [];
-  }
-  function springsNear(w, x, z, reach) {
-    return finishSteps(springsNearSteps(w, x, z, reach));
   }
   function* springsNearSteps(w, x, z, reach) {
     const out = [];
@@ -3778,13 +4070,15 @@ var Rules = (() => {
     return out;
   }
   function inkWellInChunk(w, cx, cz) {
-    let m = cache2.get(w);
-    if (!m) cache2.set(w, m = /* @__PURE__ */ new Map());
-    const key = `${cx},${cz}`;
-    if (!m.has(key)) m.set(key, findWell(w, cx, cz));
-    return m.get(key);
+    return finishSteps(inkWellInChunkSteps(w, cx, cz));
   }
-  function findWell(w, cx, cz) {
+  function* inkWellInChunkSteps(w, cx, cz) {
+    let m = cache2.get(w);
+    if (!m) cache2.set(w, m = new StepCache());
+    const key = `${cx},${cz}`;
+    return yield* __yieldStar(m.prepare(key, () => findWell(w, cx, cz)));
+  }
+  function* findWell(w, cx, cz) {
     const W2 = TUNING.combat.wells;
     const h0 = hashAt(w.seed, "ink-well", cx, cz);
     if (unit(h0) >= W2.chance) return null;
@@ -3805,11 +4099,13 @@ var Rules = (() => {
       const y = w.terrainHeightAt(x, z);
       if (y < WATER_LEVEL + 1) continue;
       if (Math.hypot(w.terrainHeightAt(x + 4, z) - y, w.terrainHeightAt(x, z + 4) - y) > 1.5) continue;
+      const pad = TUNING.world.cellSize;
+      yield* __yieldStar(pathsOf(w).prepareGround(cx * size - pad, cz * size - pad, (cx + 1) * size + pad, (cz + 1) * size + pad));
       if (pathsOf(w).edgeDistance(x, z) < 6) continue;
       if (near9(cx, cz, (ax, az) => ruinsInChunk(w, ax, az)).some((r) => Math.hypot(r.x - x, r.z - z) < 25))
         continue;
       if (sourcesInChunk(w, cx, cz).some((s) => Math.hypot(s.x - x, s.z - z) < 10)) continue;
-      if (springsNear(w, x, z, 20).length) continue;
+      if ((yield* __yieldStar(springsNearSteps(w, x, z, 20))).length) continue;
       return { id: `w${cx}_${cz}`, cx, cz, x, y: w.heightAt(x, z), z, seed: h };
     }
     return null;
@@ -3845,6 +4141,8 @@ var Rules = (() => {
   }
 
   // src/world/infection.ts
+  var INK_POOL_SECONDS = 10;
+  var INK_BRUSH_SECONDS = 3;
   var INK_THROW_RANGE = 12;
   var INK_MOVES = [
     { key: "slot1", name: "\u6295\u63B7", kills: 0, cooldown: 3 },
@@ -3889,10 +4187,15 @@ var Rules = (() => {
   function areaKey(p) {
     return [p.scene.kind === "wild" ? "wild" : p.scene.id, Math.round(p.x), Math.round(p.z)].join(":");
   }
-  function validInkSite(v) {
+  function validInkPool(pool) {
+    if (!validInkSite(pool)) return false;
+    const p = pool;
+    return validInkSite(p.spring) && Number.isSafeInteger(p.type) && !!ENEMIES[p.type] && Number.isFinite(p.since) && (p.person === void 0 || typeof p.person === "string") && (p.roaming === void 0 || validInkSite(__spreadProps(__spreadValues({}, p.roaming), { scene: p.spring.scene })));
+  }
+  function validInkSite(v2) {
     var _a2, _b;
-    const s = v;
-    return !!s && (((_a2 = s.scene) == null ? void 0 : _a2.kind) === "wild" || ((_b = s.scene) == null ? void 0 : _b.kind) === "city" && /^c-?\d+_-?\d+$/.test(s.scene.id)) && [s.x, s.y, s.z].every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6);
+    const s = v2;
+    return !!s && (((_a2 = s.scene) == null ? void 0 : _a2.kind) === "wild" || ((_b = s.scene) == null ? void 0 : _b.kind) === "city" && /^c-?\d+_-?\d+$/.test(s.scene.id)) && [s.x, s.y, s.z].every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= WORLD_COORD_LIMIT);
   }
 
   // src/world/wilderness/traveller-options.ts
@@ -4183,7 +4486,7 @@ var Rules = (() => {
     const g = createGrowth();
     if (!raw || typeof raw !== "object") return g;
     const r = raw;
-    const n = (v) => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+    const n = (v2) => Number.isFinite(v2) ? Math.max(0, Math.floor(v2)) : 0;
     g.xp = n(r.xp);
     g.points = n(r.points);
     for (const a of ATTRIBUTES) g.attrs[a.key] = n((_a2 = r.attrs) == null ? void 0 : _a2[a.key]);
@@ -4191,11 +4494,37 @@ var Rules = (() => {
     return g;
   }
 
+  // src/world/planet/footprints.ts
+  var BANDS = 8192;
+  var TAU2 = 2 * Math.PI;
+  var latitudeOf = (band, bands) => (band / bands - 0.5) * Math.PI;
+  var columnsIn = (band, bands) => Math.max(1, Math.round(2 * bands * Math.cos(latitudeOf(band, bands))));
+  function cellOf2(n, bands) {
+    const latitude = Math.atan2(n.y, Math.hypot(n.x, n.z));
+    const band = Math.round((latitude / Math.PI + 0.5) * bands);
+    const columns = columnsIn(band, bands);
+    const lon = Math.atan2(n.x, n.z);
+    const column = (Math.round(lon / TAU2 * columns) + columns) % columns;
+    return band * (2 * bands) + column;
+  }
+  function recordFootprint(visited, planet, at) {
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.z) || !planet.valid(at.x, at.z)) return false;
+    const cell = cellOf2(planet.direction(at.x, at.z), BANDS);
+    if (visited.has(cell)) return false;
+    visited.add(cell);
+    return true;
+  }
+  function validFootprint(id) {
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 0) return false;
+    const band = Math.floor(id / (2 * BANDS));
+    return band <= BANDS && id % (2 * BANDS) < columnsIn(band, BANDS);
+  }
+
   // src/world/wilderness/occupation.ts
-  var wildId = (v) => typeof v === "string" && /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/.test(v);
-  function validOccupation(v) {
-    const a = v;
-    return !!a && [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6) && Number.isFinite(a.radius) && a.radius > 0 && a.radius <= 200 && Number.isFinite(a.startedAt) && a.startedAt >= 0 && Array.isArray(a.members) && a.members.length <= 64 && a.members.every(wildId) && new Set(a.members).size === a.members.length && (a.clearedAt === void 0 ? a.members.length > 0 : a.members.length === 0 && Number.isFinite(a.clearedAt) && a.clearedAt >= a.startedAt);
+  var wildId = (v2) => typeof v2 === "string" && /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/.test(v2);
+  function validOccupation(v2) {
+    const a = v2;
+    return !!a && [a.x, a.z].every((n) => Number.isFinite(n) && Math.abs(n) <= WORLD_COORD_LIMIT) && Number.isFinite(a.radius) && a.radius > 0 && a.radius <= 200 && Number.isFinite(a.startedAt) && a.startedAt >= 0 && Array.isArray(a.members) && a.members.length <= 64 && a.members.every(wildId) && new Set(a.members).size === a.members.length && (a.clearedAt === void 0 ? a.members.length > 0 : a.members.length === 0 && Number.isFinite(a.clearedAt) && a.clearedAt >= a.startedAt);
   }
   function occupationAmount(a, now, rules = TUNING.occupation) {
     var _a2, _b;
@@ -4210,7 +4539,7 @@ var Rules = (() => {
   }
 
   // src/world/state.ts
-  var SAVE_VERSION = 15;
+  var SAVE_VERSION = 18;
   var newTide = () => ({ nextIn: TUNING.tide.firstDelay, wave: null });
   function validTide(t) {
     const j = t;
@@ -4232,6 +4561,7 @@ var Rules = (() => {
     return {
       version: SAVE_VERSION,
       terrainVersion: TERRAIN_VERSION,
+      circumference: PLANET_CIRCUMFERENCE,
       id,
       seed,
       name,
@@ -4254,6 +4584,7 @@ var Rules = (() => {
       infectedAt: null,
       infectedPeople: /* @__PURE__ */ new Map(),
       inkAreas: /* @__PURE__ */ new Map(),
+      inkPools: /* @__PURE__ */ new Map(),
       rescueHomes: /* @__PURE__ */ new Map(),
       wildOccupations: /* @__PURE__ */ new Map(),
       harvested: /* @__PURE__ */ new Map(),
@@ -4263,6 +4594,7 @@ var Rules = (() => {
       heldWells: /* @__PURE__ */ new Set(),
       growth: createGrowth(),
       discovered: [],
+      explored: /* @__PURE__ */ new Set(),
       marks: [],
       nextMark: 1
     };
@@ -4340,6 +4672,7 @@ var Rules = (() => {
     };
   }
   function wildMonsterBack(state, id) {
+    if (state.inkPools.has("wild:" + id) || state.rescueHomes.has("wild:" + id)) return false;
     const t = state.hunted.get(id);
     return t === void 0 || state.clock - t >= TUNING.combat.wildRespawnSeconds;
   }
@@ -4374,6 +4707,7 @@ var Rules = (() => {
     const json = __spreadProps(__spreadValues({
       version: state.version,
       terrainVersion: state.terrainVersion,
+      circumference: state.circumference,
       id: state.id,
       seed: state.seed,
       name: state.name,
@@ -4381,26 +4715,26 @@ var Rules = (() => {
       unlocked: state.unlocked,
       cities: Object.fromEntries(
         [...state.cities].map(
-          ([k, v]) => {
+          ([k, v2]) => {
             var _a2;
-            return v.fingerprint === null ? [k, toBase64(v.states)] : [
+            return v2.fingerprint === null ? [k, toBase64(v2.states)] : [
               k,
               __spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
-                f: v.fingerprint,
-                s: toBase64(v.states)
-              }, v.stainFingerprint === null ? {} : { sf: v.stainFingerprint, st: toBase64(v.stains) }), v.completed ? { c: 1, restoredAt: (_a2 = v.restoredAt) != null ? _a2 : state.clock } : {}), v.peaceful ? { p: 1 } : {}), v.monsterFingerprint === null ? {} : { mf: v.monsterFingerprint, d: toBase64(v.defeated) }), {
-                co: toBase64(v.coloredOnce)
-              }), v.altarGuards ? { ag: v.altarGuards } : {}), {
-                sk: v.stockFrom,
+                f: v2.fingerprint,
+                s: toBase64(v2.states)
+              }, v2.stainFingerprint === null ? {} : { sf: v2.stainFingerprint, st: toBase64(v2.stains) }), v2.completed ? { c: 1, restoredAt: (_a2 = v2.restoredAt) != null ? _a2 : state.clock } : {}), v2.peaceful ? { p: 1 } : {}), v2.monsterFingerprint === null ? {} : { mf: v2.monsterFingerprint, d: toBase64(v2.defeated) }), {
+                co: toBase64(v2.coloredOnce)
+              }), v2.altarGuards ? { ag: v2.altarGuards } : {}), {
+                sk: v2.stockFrom,
                 td: __spreadValues({
-                  n: Math.round(v.tide.nextIn * 10) / 10
-                }, v.tide.wave ? {
+                  n: Math.round(v2.tide.nextIn * 10) / 10
+                }, v2.tide.wave ? {
                   w: [
-                    v.tide.wave.chunk,
-                    v.tide.wave.from,
-                    v.tide.wave.startsIn,
-                    v.tide.wave.endsIn,
-                    v.tide.wave.front
+                    v2.tide.wave.chunk,
+                    v2.tide.wave.from,
+                    v2.tide.wave.startsIn,
+                    v2.tide.wave.endsIn,
+                    v2.tide.wave.front
                   ].map((x) => Math.round(x * 10) / 10)
                 } : {})
               })
@@ -4419,6 +4753,7 @@ var Rules = (() => {
       infectedAt: state.infectedAt,
       infectedPeople: Object.fromEntries(state.infectedPeople),
       inkAreas: Object.fromEntries(state.inkAreas),
+      inkPools: Object.fromEntries(state.inkPools),
       rescueHomes: Object.fromEntries(state.rescueHomes),
       wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) => a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0)),
       hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id)))
@@ -4426,6 +4761,7 @@ var Rules = (() => {
       cleansed: Object.fromEntries(state.cleansed),
       growth: state.growth,
       discovered: state.discovered,
+      explored: state.explored.size ? [...state.explored] : void 0,
       marks: state.marks,
       nextMark: state.nextMark,
       // grown-back sources are the same as never harvested; drop them to keep saves small
@@ -4436,17 +4772,19 @@ var Rules = (() => {
   var SaveError = class extends Error {
   };
   function deserializeWorld(text) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B;
     let json;
     try {
       json = JSON.parse(text);
     } catch (e) {
       throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
     }
-    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== SAVE_VERSION)
+    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
-    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6].some((version) => version === json.terrainVersion))
+    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
+    if (json.terrainVersion === 7 && json.circumference !== PLANET_CIRCUMFERENCE)
+      throw new SaveError("\u4E0D\u652F\u6301\u7684\u661F\u7403\u5468\u957F");
     if (typeof json.id !== "string" || !Number.isInteger(json.seed))
       throw new SaveError("\u5B58\u6863\u7F3A\u5C11\u4E16\u754C\u7F16\u53F7\u6216\u79CD\u5B50");
     const colored = ((_b = (_a2 = json.inventory) == null ? void 0 : _a2.colored) != null ? _b : []).reduce(
@@ -4454,30 +4792,40 @@ var Rules = (() => {
       0
     );
     const clock = Number.isFinite(json.clock) ? Math.max(0, json.clock) : 0;
-    return {
+    const explored = new Set(Array.isArray(json.explored) ? json.explored.filter(validFootprint) : []);
+    const marks = ((_c = json.marks) != null ? _c : []).filter(
+      (m) => typeof (m == null ? void 0 : m.id) === "string" && [m.x, m.y, m.z].every(Number.isFinite)
+    );
+    if (json.version === 16 && json.terrainVersion === 7) {
+      const planet = new PlanetSurface(json.circumference);
+      if (json.player) recordFootprint(explored, planet, json.player);
+      for (const mark of marks) recordFootprint(explored, planet, mark);
+    }
+    return __spreadProps(__spreadValues({
       version: SAVE_VERSION,
-      terrainVersion: json.version < 6 ? 1 : json.terrainVersion,
+      terrainVersion: json.version < 6 ? 1 : json.terrainVersion
+    }, json.terrainVersion === 7 ? { circumference: json.circumference } : {}), {
       id: json.id,
-      legacyTowns: json.version < 4 ? Object.keys((_c = json.cities) != null ? _c : {}) : ((_d = json.legacyTowns) != null ? _d : []).filter((id) => typeof id === "string"),
+      legacyTowns: json.version < 4 ? Object.keys((_d = json.cities) != null ? _d : {}) : ((_e = json.legacyTowns) != null ? _e : []).filter((id) => typeof id === "string"),
       seed: json.seed,
-      name: String((_e = json.name) != null ? _e : "\u4E16\u754C"),
+      name: String((_f = json.name) != null ? _f : "\u4E16\u754C"),
       inventory: {
-        generic: Math.max(0, Math.floor((_g = (_f = json.inventory) == null ? void 0 : _f.generic) != null ? _g : 0)) + colored,
-        ink: Math.max(0, Math.floor((_i = (_h = json.inventory) == null ? void 0 : _h.ink) != null ? _i : 0)),
-        brushTier: Math.min(BRUSH_TIERS.length - 1, Math.max(0, Math.floor((_k = (_j = json.inventory) == null ? void 0 : _j.brushTier) != null ? _k : 0))),
-        glider: ((_l = json.inventory) == null ? void 0 : _l.glider) === true,
-        weapons: ((_n = (_m = json.inventory) == null ? void 0 : _m.weapons) != null ? _n : ["rifle"]).filter((k) => WEAPONS.some((w) => w.key === k))
+        generic: Math.max(0, Math.floor((_h = (_g = json.inventory) == null ? void 0 : _g.generic) != null ? _h : 0)) + colored,
+        ink: Math.max(0, Math.floor((_j = (_i = json.inventory) == null ? void 0 : _i.ink) != null ? _j : 0)),
+        brushTier: Math.min(BRUSH_TIERS.length - 1, Math.max(0, Math.floor((_l = (_k = json.inventory) == null ? void 0 : _k.brushTier) != null ? _l : 0))),
+        glider: ((_m = json.inventory) == null ? void 0 : _m.glider) === true,
+        weapons: ((_o = (_n = json.inventory) == null ? void 0 : _n.weapons) != null ? _o : ["rifle"]).filter((k) => WEAPONS.some((w) => w.key === k))
       },
-      unlocked: ((_o = json.unlocked) != null ? _o : []).filter((c) => PAINTABLE.includes(c)),
+      unlocked: ((_p = json.unlocked) != null ? _p : []).filter((c) => PAINTABLE.includes(c)),
       travellerMemorySince: json.version >= 10 && Number.isFinite(json.travellerMemorySince) ? Math.max(0, Math.min(clock, json.travellerMemorySince)) : clock,
-      travellerLegs: new Map(Object.entries((_p = json.travellerLegs) != null ? _p : {}).filter(([, v]) => validTravelLeg(v))),
+      travellerLegs: new Map(Object.entries((_q = json.travellerLegs) != null ? _q : {}).filter(([, v2]) => validTravelLeg(v2))),
       cities: new Map(
-        Object.entries((_q = json.cities) != null ? _q : {}).map(
-          ([k, v]) => typeof v === "string" ? [
+        Object.entries((_r = json.cities) != null ? _r : {}).map(
+          ([k, v2]) => typeof v2 === "string" ? [
             k,
             {
               fingerprint: null,
-              states: fromBase64(v),
+              states: fromBase64(v2),
               stainFingerprint: null,
               stains: new Uint8Array(),
               completed: false,
@@ -4492,50 +4840,50 @@ var Rules = (() => {
           ] : [
             k,
             {
-              fingerprint: Number.isInteger(v.f) ? v.f : null,
-              states: fromBase64(v.s),
-              stainFingerprint: Number.isInteger(v.sf) ? v.sf : null,
-              stains: v.st ? fromBase64(v.st) : new Uint8Array(),
-              completed: v.c === 1,
-              restoredAt: v.c === 1 ? Number.isFinite(v.restoredAt) ? Math.max(0, v.restoredAt) : clock : null,
-              peaceful: json.version >= 3 && v.p === 1,
-              monsterFingerprint: Number.isInteger(v.mf) ? v.mf : null,
-              defeated: v.d ? fromBase64(v.d) : new Uint8Array(),
-              altarGuards: Number.isInteger(v.ag) && v.ag >= 0 && v.ag <= 7 ? v.ag : 0,
-              coloredOnce: v.co ? fromBase64(v.co) : new Uint8Array(),
-              stockFrom: Array.isArray(v.sk) ? v.sk.map((t) => Number.isFinite(t) ? t : -1) : [],
-              tide: validTide(v.td)
+              fingerprint: Number.isInteger(v2.f) ? v2.f : null,
+              states: fromBase64(v2.s),
+              stainFingerprint: Number.isInteger(v2.sf) ? v2.sf : null,
+              stains: v2.st ? fromBase64(v2.st) : new Uint8Array(),
+              completed: v2.c === 1,
+              restoredAt: v2.c === 1 ? Number.isFinite(v2.restoredAt) ? Math.max(0, v2.restoredAt) : clock : null,
+              peaceful: json.version >= 3 && v2.p === 1,
+              monsterFingerprint: Number.isInteger(v2.mf) ? v2.mf : null,
+              defeated: v2.d ? fromBase64(v2.d) : new Uint8Array(),
+              altarGuards: Number.isInteger(v2.ag) && v2.ag >= 0 && v2.ag <= 7 ? v2.ag : 0,
+              coloredOnce: v2.co ? fromBase64(v2.co) : new Uint8Array(),
+              stockFrom: Array.isArray(v2.sk) ? v2.sk.map((t) => Number.isFinite(t) ? t : -1) : [],
+              tide: validTide(v2.td)
             }
           ]
         )
       ),
-      player: (_r = json.player) != null ? _r : null,
+      player: (_s = json.player) != null ? _s : null,
       clock,
       calendarOffset: Number.isFinite(json.calendarOffset) ? Math.max(0, json.calendarOffset) : 0,
       harvested: new Map(
-        Object.entries((_s = json.harvested) != null ? _s : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_t = json.harvested) != null ? _t : {}).filter((e) => Number.isFinite(e[1]))
       ),
       growth: validGrowth(json.growth),
-      discovered: ((_t = json.discovered) != null ? _t : []).filter((d) => typeof d === "string"),
-      marks: ((_u = json.marks) != null ? _u : []).filter(
-        (m) => typeof (m == null ? void 0 : m.id) === "string" && [m.x, m.y, m.z].every(Number.isFinite)
-      ),
+      discovered: ((_u = json.discovered) != null ? _u : []).filter((d) => typeof d === "string"),
+      explored,
+      marks,
       nextMark: Number.isInteger(json.nextMark) ? json.nextMark : 1,
       observing: json.observing === true && !validInkSite(json.infectedAt),
       infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
-      infectedPeople: new Map(Object.entries((_v = json.infectedPeople) != null ? _v : {}).filter(([, v]) => validInkSite(v)).map(([id, v]) => [id, v.defeated && !v.lost && v.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v), { returnedAt: clock }) : v])),
-      inkAreas: new Map(Object.entries((_w = json.inkAreas) != null ? _w : {}).filter(([, v]) => validInkSite(v))),
-      rescueHomes: new Map(Object.entries((_x = json.rescueHomes) != null ? _x : {}).filter(([, v]) => v && typeof v.city === "string" && Number.isFinite(v.since))),
-      wildOccupations: new Map(Object.entries((_y = json.wildOccupations) != null ? _y : {}).filter(([id, v]) => wildId(id) && validOccupation(v))),
+      infectedPeople: new Map(Object.entries((_v = json.infectedPeople) != null ? _v : {}).filter(([, v2]) => validInkSite(v2)).map(([id, v2]) => [id, v2.defeated && !v2.lost && v2.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v2), { returnedAt: clock }) : v2])),
+      inkAreas: new Map(Object.entries((_w = json.inkAreas) != null ? _w : {}).filter(([, v2]) => validInkSite(v2))),
+      inkPools: new Map(Object.entries((_x = json.inkPools) != null ? _x : {}).filter(([, p]) => validInkPool(p))),
+      rescueHomes: new Map(Object.entries((_y = json.rescueHomes) != null ? _y : {}).filter(([, v2]) => v2 && typeof v2.city === "string" && Number.isFinite(v2.since))),
+      wildOccupations: new Map(Object.entries((_z = json.wildOccupations) != null ? _z : {}).filter(([id, v2]) => wildId(id) && validOccupation(v2))),
       hunted: new Map(
-        Object.entries((_z = json.hunted) != null ? _z : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_A = json.hunted) != null ? _A : {}).filter((e) => Number.isFinite(e[1]))
       ),
       heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter((id) => /^w-?\d+_-?\d+$/.test(id))),
       cleansed: new Map(
-        Object.entries((_A = json.cleansed) != null ? _A : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_B = json.cleansed) != null ? _B : {}).filter((e) => Number.isFinite(e[1]))
       ),
       drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
-    };
+    });
   }
 
   // src/world/wilderness/traveller-memory.ts
@@ -4816,15 +5164,50 @@ var Rules = (() => {
       case "defeatAltarGuard":
       case "hunt":
       case "defeatInfected":
+      case "defeatReborn":
         return !!patch.npc;
       default:
         return false;
     }
   }
+  function fallenId(p) {
+    var _a2;
+    switch (p.kind) {
+      case "hunt":
+        return "wild:" + p.monster;
+      case "defeat":
+        return p.city + ":guard:" + p.monster;
+      case "defeatAltarGuard":
+        return p.city + ":altar:" + p.guard;
+      case "rescueInvader":
+        return p.city + ":" + p.wave + ":" + p.slot + ":" + ((_a2 = p.waveStart) != null ? _a2 : 0);
+      case "defeatInfected":
+        return p.person;
+      case "defeatReborn":
+      case "paintInkPool":
+        return p.pool;
+      default:
+        return void 0;
+    }
+  }
   function applyPatch(state, patch, ctx) {
+    var _a2, _b, _c, _d, _e;
     if (state.observing && !observerAction(patch)) return fail("\u8BF7\u5148\u5728\u6751\u5E84\u796D\u575B\u6216\u91CE\u5916\u58A8\u6CC9\u9009\u62E9\u9635\u8425");
     const r = applyRules(state, patch, ctx);
-    if (r.ok) unlockWeapons(state);
+    if (r.ok) {
+      const id = fallenId(patch);
+      if (id && patch.fall && patch.kind !== "paintInkPool") {
+        const old = state.inkPools.get(id);
+        const type = patch.kind === "hunt" ? (_a2 = ctx.wildMonsterOf(patch.monster)) == null ? void 0 : _a2.type : patch.kind === "defeat" ? (_c = (_b = ctx.cityOf(patch.city)) == null ? void 0 : _b.monsters[patch.monster]) == null ? void 0 : _c.type : patch.kind === "defeatAltarGuard" ? ALTAR_GUARDS[patch.guard] : old == null ? void 0 : old.type;
+        const person = patch.kind === "defeatInfected" ? patch.person : old == null ? void 0 : old.person;
+        state.inkPools.set(id, __spreadValues(__spreadProps(__spreadValues({}, patch.fall), {
+          type: type != null ? type : 0,
+          since: state.clock,
+          spring: (_e = (_d = ctx.springNear) == null ? void 0 : _d.call(ctx, patch.fall, state)) != null ? _e : patch.fall
+        }), person ? { person } : {}));
+      }
+      unlockWeapons(state);
+    }
     return r;
   }
   function unlockWeapons(state) {
@@ -4841,7 +5224,7 @@ var Rules = (() => {
     return fresh;
   }
   function applyRules(state, patch, ctx) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C, _D, _E, _F;
     const inv = state.inventory;
     switch (patch.kind) {
       case "occupyWild": {
@@ -4893,6 +5276,28 @@ var Rules = (() => {
         inv.brushTier += 1;
         return OK;
       }
+      case "defeatReborn": {
+        const pool = state.inkPools.get(patch.pool);
+        if (!pool || !patch.fall || state.clock - pool.since < INK_POOL_SECONDS) return fail("\u58A8\u602A\u5C1A\u672A\u91CD\u751F");
+        if (!patch.npc) {
+          inv.ink += (_h = (_g = ENEMIES[pool.type]) == null ? void 0 : _g.ink) != null ? _h : 0;
+          state.growth.xp += XP.monster;
+        }
+        return OK;
+      }
+      case "paintInkPool": {
+        const pool = state.inkPools.get(patch.pool);
+        if (!pool || state.infectedAt || state.clock - pool.since < INK_BRUSH_SECONDS || state.clock - pool.since >= INK_POOL_SECONDS) return fail("\u58A8\u8FF9\u5DF2\u65E0\u6CD5\u67D3\u8272");
+        const city = pool.scene.kind === "city" ? pool.scene.id : (_i = ctx.villageNear) == null ? void 0 : _i.call(ctx, pool.x, pool.z);
+        if (!city) return fail("\u9644\u8FD1\u6CA1\u6709\u6751\u5E84");
+        const native = (_j = pool.person) == null ? void 0 : _j.startsWith("resident:");
+        const id = native ? pool.person : "resident:rescued:" + patch.pool;
+        if (!native) state.rescueHomes.set(patch.pool, { city, since: state.clock });
+        const site = { x: pool.x, y: pool.y, z: pool.z, scene: pool.scene };
+        state.infectedPeople.set(id, __spreadProps(__spreadValues({}, site), { defeated: true, returnedAt: state.clock, returnFrom: site }));
+        state.inkPools.delete(patch.pool);
+        return OK;
+      }
       case "hunt": {
         const m = ctx.wildMonsterOf(patch.monster);
         if (!m) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
@@ -4901,7 +5306,7 @@ var Rules = (() => {
         if (kept && (state.cleansed.has(kept) || state.heldWells.has(kept))) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
         state.hunted.set(m.id, state.clock);
         if (kept && patch.npc) {
-          const site = (_g = ctx.inkWellOf) == null ? void 0 : _g.call(ctx, kept);
+          const site = (_k = ctx.inkWellOf) == null ? void 0 : _k.call(ctx, kept);
           if ((site == null ? void 0 : site.seeping) && site.guards.some((g) => g.id === m.id) && site.guards.every((g) => !wildMonsterBack(state, g.id)))
             state.heldWells.add(kept);
         }
@@ -4912,12 +5317,12 @@ var Rules = (() => {
             members
           }), members.length ? {} : { clearedAt: state.clock }));
         }
-        if (!patch.npc) inv.ink += (_i = (_h = ENEMIES[m.type]) == null ? void 0 : _h.ink) != null ? _i : 0;
+        if (!patch.npc) inv.ink += (_m = (_l = ENEMIES[m.type]) == null ? void 0 : _l.ink) != null ? _m : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         return OK;
       }
       case "enterInkWell": {
-        const site = (_j = ctx.inkWellOf) == null ? void 0 : _j.call(ctx, patch.well);
+        const site = (_n = ctx.inkWellOf) == null ? void 0 : _n.call(ctx, patch.well);
         if (!(site == null ? void 0 : site.seeping) || state.cleansed.has(patch.well)) return fail("\u8FD9\u91CC\u6CA1\u6709\u6D8C\u52A8\u7684\u58A8\u6CC9");
         if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
         if (state.infectedAt) return fail("\u5DF2\u7ECF\u662F\u58A8\u602A\u4E86");
@@ -4928,7 +5333,7 @@ var Rules = (() => {
       }
       case "cleanse": {
         if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
-        const found2 = (_k = ctx.inkWellOf) == null ? void 0 : _k.call(ctx, patch.well);
+        const found2 = (_o = ctx.inkWellOf) == null ? void 0 : _o.call(ctx, patch.well);
         if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
         if (state.cleansed.has(found2.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
         if (!found2.seeping) return fail("\u58A8\u6CC9\u5DF2\u7ECF\u5E72\u4E86");
@@ -4944,11 +5349,11 @@ var Rules = (() => {
       case "infectNpc": {
         const previous = state.infectedPeople.get(patch.person);
         if (previous == null ? void 0 : previous.lost) return fail("\u8FD9\u540D\u611F\u67D3\u8005\u5DF2\u88AB\u51FB\u8D25");
-        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_l = previous.returnedAt) != null ? _l : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
+        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_p = previous.returnedAt) != null ? _p : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
         if (!previous || previous.defeated) {
           state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, patch.site), { since: state.clock }));
           if (patch.byPlayer && state.infectedAt)
-            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_m = state.infectedAt.kills) != null ? _m : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
+            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_q = state.infectedAt.kills) != null ? _q : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
         }
         return OK;
       }
@@ -4956,7 +5361,7 @@ var Rules = (() => {
         const record = state.infectedPeople.get(patch.person);
         if (!(record == null ? void 0 : record.defeated) || record.lost || record.returnedAt !== patch.returnedAt) return fail("\u65E0\u6548\u7684\u5F52\u5BB6\u8BB0\u5F55");
         if (record.returnFrom) {
-          const _n = record, { returnFrom } = _n, arrived = __objRest(_n, ["returnFrom"]);
+          const _r = record, { returnFrom } = _r, arrived = __objRest(_r, ["returnFrom"]);
           state.infectedPeople.set(patch.person, arrived);
         }
         return OK;
@@ -4968,11 +5373,11 @@ var Rules = (() => {
         const resident = patch.person.startsWith("resident:");
         state.infectedPeople.set(patch.person, __spreadValues(__spreadProps(__spreadValues({}, person), {
           defeated: true
-        }), resident ? { returnedAt: state.clock, returnFrom: (_o = patch.site) != null ? _o : { x: person.x, y: person.y, z: person.z, scene: person.scene } } : { lost: true }));
+        }), resident && !patch.fall ? { returnedAt: state.clock, returnFrom: (_s = patch.site) != null ? _s : { x: person.x, y: person.y, z: person.z, scene: person.scene } } : { lost: true }));
         return OK;
       }
       case "overrun": {
-        if (patch.person !== "player" && ((_p = state.infectedPeople.get(patch.person)) == null ? void 0 : _p.defeated))
+        if (patch.person !== "player" && ((_t = state.infectedPeople.get(patch.person)) == null ? void 0 : _t.defeated))
           return fail("\u611F\u67D3\u6E90\u5DF2\u88AB\u6253\u8D25");
         const site = patch.person === "player" ? state.infectedAt : state.infectedPeople.get(patch.person);
         if (!site || !sameScene(site.scene, patch.site.scene) || site.x !== patch.site.x || site.z !== patch.site.z) return fail("\u6B64\u5904\u6CA1\u6709\u611F\u67D3\u6E90");
@@ -5005,8 +5410,8 @@ var Rules = (() => {
         return OK;
       }
       case "spend": {
-        const g = Math.max(0, (_q = patch.generic) != null ? _q : 0);
-        const k = Math.max(0, (_r = patch.ink) != null ? _r : 0);
+        const g = Math.max(0, (_u = patch.generic) != null ? _u : 0);
+        const k = Math.max(0, (_v = patch.ink) != null ? _v : 0);
         if (inv.generic < g) return fail("\u989C\u6599\u4E0D\u8DB3");
         if (inv.ink < k) return fail("\u58A8\u4E0D\u8DB3");
         inv.generic -= g;
@@ -5054,7 +5459,7 @@ var Rules = (() => {
         state.harvested.set(src.id, state.clock);
         inv.generic += src.amount;
         inv.ink += src.ink;
-        if (((_s = PALETTE[src.color]) == null ? void 0 : _s.paintable) && !state.unlocked.includes(src.color))
+        if (((_w = PALETTE[src.color]) == null ? void 0 : _w.paintable) && !state.unlocked.includes(src.color))
           state.unlocked.push(src.color);
         if (PAINTABLE.every((c) => state.unlocked.includes(c)))
           milestone(state.growth, "all-colors", MILESTONES.allColors);
@@ -5077,8 +5482,8 @@ var Rules = (() => {
       case "captureVillage": {
         const saved = state.cities.get(patch.city);
         const site = state.infectedPeople.get(patch.person);
-        const altar = (_t = ctx.altarOf) == null ? void 0 : _t.call(ctx, patch.city);
-        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.defeated || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_u = saved.restoredAt) != null ? _u : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
+        const altar = (_x = ctx.altarOf) == null ? void 0 : _x.call(ctx, patch.city);
+        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.defeated || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_y = saved.restoredAt) != null ? _y : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
           return fail("\u6751\u5E84\u4E2D\u5FC3\u4ECD\u6709\u5B88\u536B");
         saved.peaceful = false;
         saved.completed = false;
@@ -5092,13 +5497,13 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_v = ctx.altarOf) == null ? void 0 : _v.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+        if (!((_z = ctx.altarOf) == null ? void 0 : _z.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
         const type = ALTAR_GUARDS[patch.guard];
         if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u6CA1\u6709\u8FD9\u540D\u9A7B\u5B88\u58A8\u602A");
         if (!liberation(skel, saved).unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
         const bit = 1 << patch.guard;
-        if (((_w = saved.altarGuards) != null ? _w : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        saved.altarGuards = ((_x = saved.altarGuards) != null ? _x : 0) | bit;
+        if (((_A = saved.altarGuards) != null ? _A : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        saved.altarGuards = ((_B = saved.altarGuards) != null ? _B : 0) | bit;
         if (!patch.npc) {
           inv.ink += ENEMIES[type].ink;
           state.growth.xp += XP.monster;
@@ -5113,7 +5518,7 @@ var Rules = (() => {
         if (saved.completed && previouslyRewarded) return fail("\u8FD9\u5EA7\u57CE\u5DF2\u7ECF\u6062\u590D\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_y = ctx.altarOf) == null ? void 0 : _y.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+          if (!((_C = ctx.altarOf) == null ? void 0 : _C.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
           const progress = liberation(skel, saved);
           if (!progress.unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
           if (!progress.captured) return fail("\u5148\u51FB\u8D25\u796D\u575B\u5927\u672C\u8425\u7684\u5168\u90E8\u9A7B\u5B88\u58A8\u602A");
@@ -5127,7 +5532,7 @@ var Rules = (() => {
           const blocks = blockStates(states, skel.surfaces, skel.chunks);
           if (!blocks.every((b) => b === "colored" || b === "thriving")) return fail("\u8FD8\u6709\u8857\u533A\u6CA1\u6709\u989C\u8272");
         }
-        (_z = saved.restoredAt) != null ? _z : saved.restoredAt = state.clock;
+        (_D = saved.restoredAt) != null ? _D : saved.restoredAt = state.clock;
         saved.completed = true;
         if (previouslyRewarded) return OK;
         inv.generic += TUNING.city.completeReward.generic;
@@ -5149,7 +5554,7 @@ var Rules = (() => {
         if (!m) return fail("\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (defeated[patch.monster]) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         defeated[patch.monster] = 1;
-        if (!patch.npc) inv.ink += (_B = (_A = ENEMIES[m.type]) == null ? void 0 : _A.ink) != null ? _B : 0;
+        if (!patch.npc) inv.ink += (_F = (_E = ENEMIES[m.type]) == null ? void 0 : _E.ink) != null ? _F : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         release(state, patch.city, skel, states, coloredOnce, m.x, m.z, TUNING.release.monster, !patch.npc);
         return OK;
@@ -5619,9 +6024,9 @@ var Rules = (() => {
   // src/world/profile.ts
   var NAME_MAX = 12;
   var DEFAULT_NAME = "\u65C5\u4EBA";
-  var index = (v, count) => Number.isInteger(v) && v >= 0 && v < count ? v : null;
-  function validLook(v) {
-    const l = v;
+  var index = (v2, count) => Number.isInteger(v2) && v2 >= 0 && v2 < count ? v2 : null;
+  function validLook(v2) {
+    const l = v2;
     if (!l || !CHARACTER_KEYS.includes(l.character)) return null;
     const skin = index(l.skin, SKIN_TONES.length);
     const hair = index(l.hair, HAIR_COLORS.length);
@@ -5629,8 +6034,8 @@ var Rules = (() => {
     if (skin === null || hair === null || accent === null || !PALETTE[accent].paintable) return null;
     return { character: l.character, skin, hair, accent };
   }
-  function cleanName(v) {
-    const s = typeof v === "string" ? [...v.trim()].slice(0, NAME_MAX).join("") : "";
+  function cleanName(v2) {
+    const s = typeof v2 === "string" ? [...v2.trim()].slice(0, NAME_MAX).join("") : "";
     return s || DEFAULT_NAME;
   }
 
@@ -5747,11 +6152,11 @@ var Rules = (() => {
     const S4 = ARENA.shell;
     const dt = 1 / 60;
     let p = o;
-    let v = { x: d.x * S4.speed, y: d.y * S4.speed + S4.lift, z: d.z * S4.speed };
+    let v2 = { x: d.x * S4.speed, y: d.y * S4.speed + S4.lift, z: d.z * S4.speed };
     for (let t = 0; t < S4.life; t += dt) {
-      v = { x: v.x, y: v.y - S4.gravity * dt, z: v.z };
-      const step = Math.hypot(v.x, v.y, v.z) * dt;
-      const dir = { x: v.x * dt / step, y: v.y * dt / step, z: v.z * dt / step };
+      v2 = { x: v2.x, y: v2.y - S4.gravity * dt, z: v2.z };
+      const step = Math.hypot(v2.x, v2.y, v2.z) * dt;
+      const dir = { x: v2.x * dt / step, y: v2.y * dt / step, z: v2.z * dt / step };
       const stop = clearDistance(solid, p, dir, step);
       const next = { x: p.x + dir.x * stop, y: p.y + dir.y * stop, z: p.z + dir.z * stop };
       if (stop < step - 1e-6 || next.y <= solid.heightAt(next.x, next.z)) return next;
@@ -6091,7 +6496,7 @@ var Rules = (() => {
   function* near(store, make, grid, w, x, z, reach) {
     let m = store.get(w);
     if (!m) store.set(w, m = new StepCache());
-    const cell = (v) => Math.floor(v / (grid * SIZE3));
+    const cell = (v2) => Math.floor(v2 / (grid * SIZE3));
     const out = [];
     const pad = reach + 60;
     for (let gx = cell(x - pad); gx <= cell(x + pad); gx++)
@@ -6114,11 +6519,11 @@ var Rules = (() => {
   var OUTSKIRTS_RANGE = 180;
   var SIZE4 = TUNING.world.chunkSize;
   var CELL = TUNING.world.cellSize;
-  var GRID2 = 3;
+  var GRID3 = 3;
   function farmsteadInChunk(w, cx, cz, obstacles, isPeaceful = (id) => startsPeaceful(w.seed, id)) {
     if (w.terrainVersion < 4) return null;
-    const region = hashAt(w.seed, "farmstead", Math.floor(cx / GRID2), Math.floor(cz / GRID2));
-    const original = unit(region) < 0.85 && (cx % GRID2 + GRID2) % GRID2 === hashInts(region, 1) % GRID2 && (cz % GRID2 + GRID2) % GRID2 === hashInts(region, 2) % GRID2;
+    const region = hashAt(w.seed, "farmstead", Math.floor(cx / GRID3), Math.floor(cz / GRID3));
+    const original = unit(region) < 0.85 && (cx % GRID3 + GRID3) % GRID3 === hashInts(region, 1) % GRID3 && (cz % GRID3 + GRID3) % GRID3 === hashInts(region, 2) % GRID3;
     const h = original ? region : hashAt(w.seed, "refuge-homes", cx, cz);
     const centreX = (cx + 0.5) * SIZE4, centreZ = (cz + 0.5) * SIZE4;
     const towns = w.entrancesNear(centreX, centreZ, 1);
@@ -6294,6 +6699,28 @@ var Rules = (() => {
     const n = size / cell;
     const x0 = cx * size;
     const z0 = cz * size;
+    if (w.planet && w.planet.shore(x0 + size / 2, z0 + size / 2) < -5e3) {
+      return {
+        cx,
+        cz,
+        x0,
+        z0,
+        n,
+        cell,
+        heights: new Float32Array(n * n).fill(w.rawHeightAt(x0, z0)),
+        biomes: new Uint8Array(n * n).fill(BIOME_INDEX.get("water")),
+        hasWater: true,
+        trees: [],
+        groundProps: [],
+        sources: [],
+        ruins: [],
+        trails: [],
+        bridges: [],
+        springs: [],
+        lookouts: [],
+        farmstead: null
+      };
+    }
     yield* __yieldStar(pathsOf(w).prepare(x0 - 96, z0 - 96, x0 + size + 96, z0 + size + 96));
     const heights = new Float32Array(n * n);
     const biomes = new Uint8Array(n * n);
@@ -6613,23 +7040,22 @@ var Rules = (() => {
   // src/world/net/validate.ts
   var MAX_INDEX = 1e5;
   var MAX_AMOUNT = 1e5;
-  var MAX_COORD = 1e6;
   var CITY = /^c-?\d{1,6}_-?\d{1,6}$/;
   var WILD_ID = /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/;
   var RUIN_ID = /^r-?\d{1,5}_-?\d{1,5}$/;
   var MARK_ID = /^[\w-]{1,24}$/;
   var WELL_ID = /^w-?\d{1,6}_-?\d{1,6}$/;
   var PERSON_ID = /^(resident|outing|traveller):[\w,:.-]{1,100}$/;
-  var isIndex = (v, max = MAX_INDEX) => Number.isInteger(v) && v >= 0 && v < max;
-  var isCoord = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
-  var isAmount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_AMOUNT;
-  function validScene(v) {
-    const s = v;
+  var isIndex = (v2, max = MAX_INDEX) => Number.isInteger(v2) && v2 >= 0 && v2 < max;
+  var isCoord = (v2) => typeof v2 === "number" && Number.isFinite(v2) && Math.abs(v2) <= WORLD_COORD_LIMIT;
+  var isAmount = (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 >= 0 && v2 <= MAX_AMOUNT;
+  function validScene(v2) {
+    const s = v2;
     if ((s == null ? void 0 : s.kind) === "wild") return { kind: "wild" };
     if ((s == null ? void 0 : s.kind) === "city" && typeof s.id === "string" && CITY.test(s.id)) return { kind: "city", id: s.id };
     return null;
   }
-  var validCity = (v) => typeof v === "string" && CITY.test(v);
+  var validCity = (v2) => typeof v2 === "string" && CITY.test(v2);
   function placeOf(patch) {
     if (patch.kind === "occupyWild") return patch;
     if (patch.kind === "infectNpc" || patch.kind === "overrun") return patch.site;
@@ -6662,7 +7088,17 @@ var Rules = (() => {
   function validPatch(raw) {
     const p = raw;
     if (!p || typeof p !== "object") return null;
+    const base = parsePatch(p);
+    if (!base || p.fall === void 0) return base;
+    if (!["hunt", "defeat", "defeatAltarGuard", "rescueInvader", "defeatInfected", "defeatReborn"].includes(base.kind) || !validInkSite(p.fall)) return null;
+    const { scene, x, y, z } = p.fall;
+    return __spreadProps(__spreadValues({}, base), { fall: { scene: validScene(scene), x, y, z } });
+  }
+  function parsePatch(p) {
     switch (p.kind) {
+      case "defeatReborn":
+      case "paintInkPool":
+        return typeof p.pool === "string" && /^[\w,:.-]{1,120}$/.test(p.pool) ? __spreadValues({ kind: p.kind, pool: p.pool }, p.kind === "defeatReborn" && p.npc === true ? { npc: true } : {}) : null;
       case "occupyWild":
         return wildId(p.area) && isCoord(p.x) && isCoord(p.z) && Array.isArray(p.members) && p.members.length > 0 && p.members.length <= 64 && p.members.every(wildId) && new Set(p.members).size === p.members.length ? { kind: "occupyWild", area: p.area, x: p.x, z: p.z, members: [...p.members] } : null;
       case "restore":
@@ -6682,7 +7118,7 @@ var Rules = (() => {
           monster: p.monster
         }, p.npc === true ? { npc: true } : {}) : null;
       case "rescueInvader":
-        return validCity(p.city) && (p.wave === "raid" || p.wave === "tide") && isIndex(p.slot) ? { kind: p.kind, city: p.city, wave: p.wave, slot: p.slot } : null;
+        return validCity(p.city) && (p.wave === "raid" || p.wave === "tide") && isIndex(p.slot) ? __spreadValues({ kind: p.kind, city: p.city, wave: p.wave, slot: p.slot }, Number.isSafeInteger(p.waveStart) ? { waveStart: p.waveStart } : {}) : null;
       case "captureVillage":
         return validCity(p.city) && typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "captureVillage", city: p.city, person: p.person } : null;
       case "defeatAltarGuard":
@@ -6743,7 +7179,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 18;
+  var PROTOCOL = 21;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GROUNDED = 1;
@@ -6794,15 +7230,16 @@ var Rules = (() => {
     "overrun",
     "captureVillage",
     "rescueInvader",
+    "paintInkPool",
+    "defeatReborn",
     "collectStock",
     "complete"
   ]);
-  var finite = (v) => typeof v === "number" && Number.isFinite(v);
-  var MAX_COORD2 = 1e6;
+  var finite = (v2) => typeof v2 === "number" && Number.isFinite(v2);
   var MAX_SPEED = 500;
-  function vec3(v, limit) {
-    if (!Array.isArray(v) || v.length !== 3 || !v.every((x2) => finite(x2) && Math.abs(x2) <= limit)) return null;
-    const [x, y, z] = v;
+  function vec3(v2, limit) {
+    if (!Array.isArray(v2) || v2.length !== 3 || !v2.every((x2) => finite(x2) && Math.abs(x2) <= limit)) return null;
+    const [x, y, z] = v2;
     return [x, y, z];
   }
   function parseClientMessage(text) {
@@ -6850,10 +7287,10 @@ var Rules = (() => {
         return { t: "hello", v: m.v, token: m.token, name: cleanName(m.name), look, password };
       }
       case "move": {
-        const p = vec3(m.p, MAX_COORD2);
-        const v = vec3(m.v, MAX_SPEED);
+        const p = vec3(m.p, WORLD_COORD_LIMIT);
+        const v2 = vec3(m.v, MAX_SPEED);
         const s = validScene(m.scene);
-        if (!p || !v || !s || !finite(m.yaw) || !finite(m.pitch) || !finite(m.f)) return null;
+        if (!p || !v2 || !s || !finite(m.yaw) || !finite(m.pitch) || !finite(m.f)) return null;
         const h = m.h === void 0 || m.h === null ? void 0 : HELD_ITEMS.find((x) => x === m.h);
         if (h === void 0 && m.h !== void 0 && m.h !== null) return null;
         const town = validCity(m.town) ? m.town : null;
@@ -6863,7 +7300,7 @@ var Rules = (() => {
         const move = __spreadValues({
           t: "move",
           p,
-          v,
+          v: v2,
           yaw: m.yaw % (Math.PI * 2),
           pitch,
           f: m.f & CLIENT_FLAGS,
@@ -6875,7 +7312,7 @@ var Rules = (() => {
       case "inkTouch":
         return typeof m.target === "number" && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === "boolean" ? { t: "inkTouch", target: m.target, cure: m.cure } : null;
       case "inkReceipt":
-        return Number.isSafeInteger(m.serial) && m.serial > 0 && [m.amount, m.absorbed, m.hp].every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0) && m.hp <= 1 ? { t: "inkReceipt", serial: m.serial, amount: m.amount, absorbed: m.absorbed, hp: m.hp } : null;
+        return Number.isSafeInteger(m.serial) && m.serial > 0 && [m.amount, m.absorbed, m.hp].every((v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 >= 0) && m.hp <= 1 ? { t: "inkReceipt", serial: m.serial, amount: m.amount, absorbed: m.absorbed, hp: m.hp } : null;
       case "gesture":
         return m.g === "attack" || m.g === "skill" ? { t: "gesture", g: m.g } : null;
       case "patch": {
@@ -6889,7 +7326,7 @@ var Rules = (() => {
       }
       case "act": {
         const w = (_a2 = WEAPONS.find((x) => x.key === m.w)) == null ? void 0 : _a2.key;
-        const o = vec3(m.o, MAX_COORD2);
+        const o = vec3(m.o, WORLD_COORD_LIMIT);
         const d = vec3(m.d, 2);
         if (!w || !o || !d || !finite(m.at) || !WEAPON_ACTS[w].includes(m.k)) return null;
         const len = Math.hypot(d[0], d[1], d[2]);
@@ -6907,8 +7344,8 @@ var Rules = (() => {
   var EYE = 1.65;
   var FIELD_REACH = 42;
   var RATE_SLACK = 0.7;
-  var vec = (v) => ({ x: v[0], y: v[1], z: v[2] });
-  var arr = (v) => [v.x, v.y, v.z];
+  var vec = (v2) => ({ x: v2[0], y: v2[1], z: v2[2] });
+  var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
     constructor(wilderness, clock) {
       this.wilderness = wilderness;
@@ -7200,6 +7637,29 @@ var Rules = (() => {
   function worldPatchContext(wilderness, layoutOf, progressOf, occupied = () => false) {
     return {
       canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
+      springNear: (site, state) => {
+        const size = TUNING.world.chunkSize;
+        const cx = Math.floor(site.x / size), cz = Math.floor(site.z / size);
+        let nearest;
+        let distance = Infinity;
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+          const well = inkWellById(wilderness, "w" + (cx + dx) + "_" + (cz + dz));
+          if (!well || state.cleansed.has(well.id) || state.heldWells.has(well.id) || !wellSeeping(chunkSaturation(wilderness, well.cx, well.cz, progressOf))) continue;
+          const d = Math.hypot(site.x - well.x, site.z - well.z);
+          if (d < distance) {
+            nearest = well;
+            distance = d;
+          }
+        }
+        if (nearest) return { x: nearest.x, y: nearest.y, z: nearest.z, scene: { kind: "wild" } };
+        for (const radius of [24, 64, 120, 200]) for (let i = 0; i < 12; i++) {
+          const x = site.x + radius * Math.cos(i * Math.PI / 6);
+          const z = site.z + radius * Math.sin(i * Math.PI / 6);
+          const y = wilderness.heightAt(x, z);
+          if (y > 1 && !wilderness.townAt(x, z)) return { x, y, z, scene: { kind: "wild" } };
+        }
+        return site;
+      },
       villageNear: (x, z) => {
         var _a2, _b;
         return (_b = (_a2 = wilderness.entrancesNear(x, z, 1).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]) == null ? void 0 : _a2.cityId) != null ? _b : wilderness.entrancesNear(0, 0, 0)[0].cityId;
@@ -7251,6 +7711,7 @@ var Rules = (() => {
     "marks",
     "nextMark",
     "discovered",
+    "explored",
     "player"
   ];
   function takeSlice(state) {
@@ -7264,6 +7725,7 @@ var Rules = (() => {
       marks: state.marks,
       nextMark: state.nextMark,
       discovered: state.discovered,
+      explored: state.explored,
       player: state.player
     };
   }
@@ -7350,7 +7812,7 @@ var Rules = (() => {
       __publicField(this, "nextTravellerThink", 0);
       __publicField(this, "thinking", false);
       this.players = players;
-      const wilderness = createWilderness(state.seed, state.legacyTowns, state.terrainVersion);
+      const wilderness = createWilderness(state.seed, state.legacyTowns, state.terrainVersion, state.circumference);
       this.wilderness = wilderness;
       this.patchContext = worldPatchContext(
         wilderness,
@@ -7496,6 +7958,7 @@ var Rules = (() => {
       var _a2;
       const m = this.members.get(id);
       if (!m) return;
+      if (this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
       const inArena = this.arena.has(id);
       if (inArena) {
         const { x, z, radius } = this.arena.site;
@@ -7515,6 +7978,7 @@ var Rules = (() => {
         return;
       }
       m.slice.player = { scene, x: motion.p[0], y: motion.p[1], z: motion.p[2], yaw: motion.yaw };
+      if (this.wilderness.planet) recordFootprint(m.slice.explored, this.wilderness.planet, m.slice.player);
       this.dirty = true;
     }
     /** Whether a patch acts within reach of where this motion stands. */
@@ -7532,23 +7996,32 @@ var Rules = (() => {
     }
     /** The true state of whatever this patch touches in the shared world. */
     truth(patch) {
-      var _a2, _b, _c, _d, _e;
+      var _a2, _b, _c, _d, _e, _f, _g, _h;
       const city = "city" in patch ? this.state.cities.get(patch.city) : void 0;
       const fix = {};
-      if (patch.kind === "occupyWild") fix.wildOccupations = [[patch.area, (_a2 = this.state.wildOccupations.get(patch.area)) != null ? _a2 : null]];
+      const poolId = fallenId(patch);
+      if (poolId) {
+        fix.inkPool = [poolId, (_a2 = this.state.inkPools.get(poolId)) != null ? _a2 : null];
+        if (patch.kind === "paintInkPool") {
+          fix.rescueHome = [poolId, (_b = this.state.rescueHomes.get(poolId)) != null ? _b : null];
+          const resident = poolId.startsWith("resident:") ? poolId : "resident:rescued:" + poolId;
+          fix.infectedPerson = [resident, (_c = this.state.infectedPeople.get(resident)) != null ? _c : null];
+        }
+      }
+      if (patch.kind === "occupyWild") fix.wildOccupations = [[patch.area, (_d = this.state.wildOccupations.get(patch.area)) != null ? _d : null]];
       if (patch.kind === "hunt") {
         const well = wellOfGuard(patch.monster);
         if (well) fix.heldWell = [well, this.state.heldWells.has(well)];
       }
       if (patch.kind === "hunt") fix.wildOccupations = [...this.state.wildOccupations];
-      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_b = this.state.inkAreas.get(areaKey(patch.site))) != null ? _b : null];
+      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_e = this.state.inkAreas.get(areaKey(patch.site))) != null ? _e : null];
       if (patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "residentArrived")
-        fix.infectedPerson = [patch.person, (_c = this.state.infectedPeople.get(patch.person)) != null ? _c : null];
+        fix.infectedPerson = [patch.person, (_f = this.state.infectedPeople.get(patch.person)) != null ? _f : null];
       if (city && "city" in patch) fix.city = cityFix(patch.city, void 0, city);
       if (patch.kind === "harvest" && this.state.harvested.has(patch.source))
         fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
-      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_d = this.state.hunted.get(patch.monster)) != null ? _d : null]];
-      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_e = this.state.cleansed.get(patch.well)) != null ? _e : null]];
+      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_g = this.state.hunted.get(patch.monster)) != null ? _g : null]];
+      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_h = this.state.cleansed.get(patch.well)) != null ? _h : null]];
       return Object.keys(fix).length ? fix : null;
     }
     joinArena(id) {
@@ -7559,7 +8032,10 @@ var Rules = (() => {
       var _a2;
       const a = this.members.get(id), b = this.members.get(target);
       if (!(a == null ? void 0 : a.motion) || !(b == null ? void 0 : b.motion) || a === b || a.slice.observing || b.slice.observing || this.arena.has(id) || this.arena.has(target) || (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 || this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure || !!b.slice.infectedAt !== cure || cure && a.motion.h !== "brush") return [];
-      const dx = b.motion.p[0] - a.motion.p[0], dy = b.motion.p[1] - a.motion.p[1], dz = b.motion.p[2] - a.motion.p[2];
+      const [ax, ay, az] = a.motion.p, [bx, by, bz] = b.motion.p;
+      const planet = this.wilderness.planet;
+      const { x: dx, z: dz } = planet ? planet.offset({ x: ax, z: az }, { x: bx, z: bz }) : { x: bx - ax, z: bz - az };
+      const dy = by - ay;
       const d = Math.hypot(dx, dy, dz);
       const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch) + dy * Math.sin(a.motion.pitch);
       if (d > (cure ? 3.4 : 2.6) || forward < d * 0.5) return [];
@@ -7577,7 +8053,18 @@ var Rules = (() => {
       const damage = ENEMIES[inkForm((_a2 = a.slice.infectedAt) == null ? void 0 : _a2.kills)].attack.damage + inkStrength(a.slice.infectedAt) * INK_GROWTH.attack;
       for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
       b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
-      return [{ to: target, m: { t: "inkBlow", from: a.motion.p, damage, serial } }];
+      return [{ to: target, m: { t: "inkBlow", from: this.positionFor(a.motion.p, b.motion.p), damage, serial } }];
+    }
+    /** An effect on the other side of an ocean chart edge must use its viewer's coordinates. */
+    positionFor(position, viewer) {
+      const planet = this.wilderness.planet;
+      const [x, y, z] = position;
+      const face = chartAt(viewer[0], viewer[2]);
+      if (!planet || chartAt(x, z) === face) return position;
+      const delta = planet.offset({ x: viewer[0], z: viewer[2] }, { x, z });
+      if (Math.hypot(delta.x, delta.z) > VIEW_RANGE) return position;
+      const projected = planet.onChart({ x, z }, face);
+      return [projected.x, y, projected.z];
     }
     /** Outdoor health belongs to the victim client; accept only one bounded result for a real blow. */
     inkReceipt(id, serial, amount, absorbed, hp) {
@@ -7587,10 +8074,20 @@ var Rules = (() => {
       if (amount + absorbed <= 0) return [];
       const at = [receipt.position[0], receipt.position[1] + 1.1, receipt.position[2]];
       const viewers = /* @__PURE__ */ new Set([id, receipt.attacker, ...this.nearby(id).map((p) => p.id)]);
-      return [...viewers].filter((to) => this.members.has(to)).map((to) => ({
-        to,
-        m: { t: "inkResult", attacker: receipt.attacker, target: id, serial, amount, absorbed, hp, at }
-      }));
+      return [...viewers].filter((to) => this.members.has(to)).map((to) => {
+        var _a2;
+        const viewer = (_a2 = this.members.get(to)) == null ? void 0 : _a2.motion;
+        return { to, m: {
+          t: "inkResult",
+          attacker: receipt.attacker,
+          target: id,
+          serial,
+          amount,
+          absorbed,
+          hp,
+          at: viewer ? this.positionFor(at, viewer.p) : at
+        } };
+      });
     }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
@@ -7631,6 +8128,12 @@ var Rules = (() => {
         const site = (_c = (_b = this.patchContext).inkWellOf) == null ? void 0 : _c.call(_b, patch.well);
         if (!site || !inWellPool(site.well, ...m.motion.p)) return fail2("\u8BF7\u7AD9\u8FDB\u58A8\u6CC9");
       }
+      const target = patch.kind === "paintInkPool" ? this.state.inkPools.get(patch.pool) : patch.fall;
+      if (target && (!m.motion || Math.hypot(
+        target.x - m.motion.p[0],
+        target.z - m.motion.p[2],
+        target.y - m.motion.p[1]
+      ) > (patch.kind === "paintInkPool" ? 12 : 160))) return fail2("\u8DDD\u79BB\u58A8\u8FF9\u592A\u8FDC");
       if (!this.near(m.motion, patch)) return fail2("\u79BB\u90A3\u91CC\u592A\u8FDC\u4E86");
       if ("city" in patch && !this.townAllowed(m, patch.city)) return fail2("\u4E00\u4E0B\u5B50\u53BB\u4E86\u592A\u591A\u57CE");
       if (patch.kind === "baptize") {
@@ -7684,7 +8187,7 @@ var Rules = (() => {
       if (patch.kind === "harvest") fix.harvested = [[patch.source, this.state.harvested.get(patch.source)]];
       if (patch.kind === "hunt") fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)]];
       if (patch.kind === "cleanse") fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)]];
-      if (patch.kind === "residentArrived" || patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "occupyWild" || patch.kind === "hunt")
+      if (fallenId(patch) || patch.kind === "residentArrived" || patch.kind === "overrun" || patch.kind === "infectNpc" || patch.kind === "defeatInfected" || patch.kind === "occupyWild" || patch.kind === "hunt")
         Object.assign(fix, this.truth(patch));
       return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
     }
@@ -7698,7 +8201,8 @@ var Rules = (() => {
     /** Run a patch so that it either fully happens or leaves nothing behind (not even a half-paid
      * reward from one that threw partway). */
     attempt(m, patch) {
-      const slice = structuredClone(m.slice);
+      const _a2 = m.slice, { explored } = _a2, rest = __objRest(_a2, ["explored"]);
+      const slice = __spreadProps(__spreadValues({}, structuredClone(rest)), { explored });
       const city = "city" in patch ? patch.city : null;
       const citySave = city ? this.state.cities.get(city) : void 0;
       const cityBefore = citySave ? structuredClone(citySave) : void 0;
@@ -7724,9 +8228,10 @@ var Rules = (() => {
       return { result, cityBefore };
     }
     /** A player's own things as text (sent to them on joining, or to correct them). */
-    sliceOf(id) {
+    sliceOf(id, includeFootprints = true) {
       const m = this.members.get(id);
-      return m ? serializeSlice(m.slice) : null;
+      if (!m) return null;
+      return serializeSlice(includeFootprints ? m.slice : __spreadProps(__spreadValues({}, m.slice), { explored: /* @__PURE__ */ new Set() }));
     }
     /** The shared world as text, for a joining player. */
     world() {
@@ -7794,14 +8299,30 @@ var Rules = (() => {
       return { t: "visit", request, target: friend, reason: "" };
     }
     nearby(id) {
-      var _a2;
+      var _a2, _b;
       const me = (_a2 = this.members.get(id)) == null ? void 0 : _a2.motion;
       if (!me) return [];
       const out = [];
+      const planet = this.wilderness.planet;
+      const face = chartAt(me.p[0], me.p[2]);
+      const range = VIEW_RANGE * ((_b = planet == null ? void 0 : planet.scaleAt(me.p[0], me.p[2])) != null ? _b : 1);
       for (const m of this.members.values()) {
         if (m.id === id || !m.motion) continue;
-        const d = Math.hypot(m.motion.p[0] - me.p[0], m.motion.p[2] - me.p[2]);
-        if (d <= VIEW_RANGE) out.push(__spreadValues({ id: m.id }, m.motion));
+        const motion = m.motion, [x, y, z] = motion.p;
+        if (planet && face !== chartAt(x, z)) {
+          const delta = planet.offset({ x: me.p[0], z: me.p[2] }, { x, z });
+          if (Math.hypot(delta.x, delta.z) > VIEW_RANGE) continue;
+          const p = planet.onChart({ x, z }, face), c = Math.cos(p.turn), s = Math.sin(p.turn);
+          const [vx, vy, vz] = motion.v;
+          out.push(__spreadValues(__spreadProps(__spreadValues({}, motion), {
+            id: m.id,
+            p: [p.x, y, p.z],
+            yaw: motion.yaw + p.turn,
+            v: [c * vx + s * vz, vy, c * vz - s * vx]
+          }), motion.rest ? { rest: __spreadProps(__spreadValues({}, motion.rest), { yaw: motion.rest.yaw + p.turn }) } : {}));
+        } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
+          out.push(__spreadValues({ id: m.id }, motion));
+        }
       }
       return out;
     }
@@ -7848,8 +8369,8 @@ var Rules = (() => {
     if (Array.isArray(value)) return value.map(cloneState);
     if (ArrayBuffer.isView(value)) return value.slice();
     if (value instanceof Set) return new Set(Array.from(value, cloneState));
-    if (value instanceof Map) return new Map(Array.from(value, ([k, v]) => [k, cloneState(v)]));
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneState(v)]));
+    if (value instanceof Map) return new Map(Array.from(value, ([k, v2]) => [k, cloneState(v2)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v2]) => [k, cloneState(v2)]));
   }
   var _a;
   (_a = globalThis.structuredClone) != null ? _a : globalThis.structuredClone = cloneState;
@@ -7857,7 +8378,11 @@ var Rules = (() => {
   function init(id, seed, max, archive) {
     host = archive ? WorldHost.load(archive, max) : new WorldHost(createWorldState(id, seed, id), /* @__PURE__ */ new Map(), max);
   }
-  var validate = (text) => JSON.stringify(parseClientMessage(text));
+  function validate(text) {
+    const m = parseClientMessage(text);
+    if (((m == null ? void 0 : m.t) === "hello" || (m == null ? void 0 : m.t) === "listRooms") && m.v !== PROTOCOL) return "null";
+    return JSON.stringify(m);
+  }
   var checkpoint = () => host.save();
   function join(key, raw, room, ai = false) {
     const m = JSON.parse(raw);
@@ -7906,7 +8431,7 @@ var Rules = (() => {
         out.push({ ids: [id], message: host.visit(id, m.target, m.request) });
         break;
       case "patch": {
-        const r = host.patch(id, m.patch), you = host.sliceOf(id);
+        const r = host.patch(id, m.patch), you = host.sliceOf(id, false);
         out.push({
           ids: [id],
           message: r.ok ? { t: "ok", seq: m.seq, fix: r.fix, you } : { t: "rejected", seq: m.seq, kind: m.patch.kind, reason: r.reason, you, fix: r.fix }

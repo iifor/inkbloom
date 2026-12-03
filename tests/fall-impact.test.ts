@@ -24,6 +24,19 @@ function setup(ground: number) {
   return { ...h, camera, player, drop };
 }
 
+it('starts a ground spawn standing before the first update, with no landing impact', () => {
+  const { player, count } = setup(12.5);
+  const feet = new THREE.Vector3(268542, 12.5, 1523066);
+  player.teleport(feet, 0, true);
+  expect(player.grounded).toBe(true);
+  player.update(DT);
+  expect(player.position.y).toBe(feet.y);
+  expect(count('player:land')).toBe(0);
+  player.teleport(new THREE.Vector3(feet.x, 20, feet.z));
+  expect(player.grounded).toBe(false);
+  player.dispose();
+});
+
 it('accelerates when flight is released, uses both hands, and recovers after one damaging impact', () => {
   const { player, camera, combat, drop, count } = setup(0);
   drop(9);

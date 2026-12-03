@@ -112,7 +112,7 @@ func TestLivePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.CloseNow() })
-		m := object{"t": "hello", "v": 18, "token": token, "name": token, "look": object{"character": "courier", "skin": 0, "hair": 1, "accent": 5}}
+		m := object{"t": "hello", "v": 21, "token": token, "name": token, "look": object{"character": "courier", "skin": 0, "hair": 1, "accent": 5}}
 		for k, v := range extra {
 			m[k] = v
 		}
@@ -349,7 +349,8 @@ func TestHarvestWithBrowserRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.call("join", strings.Repeat("a", 64), string(hello), "")
+	// The archived resident can harvest immediately after loading the old terrain.
+	_, err = e.call("join", "fixture-one", string(hello), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,6 +360,6 @@ func TestHarvestWithBrowserRules(t *testing.T) {
 	}
 	out, err := e.call("command", 1, raw)
 	if err != nil || !strings.Contains(out, `"ok"`) {
-		t.Fail()
+		t.Fatalf("harvesting at the archived location: %s (%v)", out, err)
 	}
 }

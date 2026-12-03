@@ -36,6 +36,7 @@ export class CityRegistry implements CityApi {
       town: entrance,
       worldSeed: this.ctx.wilderness.seed,
       terrainVersion: this.ctx.wilderness.terrainVersion,
+      circumference: this.ctx.wilderness.planet?.circumference,
       legacyTowns: this.ctx.wilderness.legacyTowns,
     };
     worker.postMessage(job);

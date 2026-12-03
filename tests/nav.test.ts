@@ -48,6 +48,14 @@ describe('findPath', () => {
     expect(p[0]).toEqual(at(9, 0));
   });
 
+  it('finds the same local detour at distant continental coordinates', () => {
+    const from = at(0, 5), to = at(4, 4);
+    const path = findPath(map, from, to)!;
+    const shift = (p: Waypoint) => ({ x: p.x - 1_310_720, z: p.z + 1_310_720 });
+    const far: NavGrid = { cell: 1, walkable: (x, z) => map.walkable(x + 1_310_720, z - 1_310_720) };
+    expect(findPath(far, shift(from), shift(to))).toEqual(path.map(shift));
+  });
+
   it('walks around walls instead of through them', () => {
     const from = at(0, 5);
     const p = findPath(map, from, at(4, 4))!;

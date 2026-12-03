@@ -7,6 +7,38 @@ import { NpcFighter, npcBattles } from '@/systems/combat/npc-combat';
 import { NpcVoices } from '@/systems/audio/npc-voices';
 import type { Synth } from '@/engine/audio/synth';
 afterEach(() => vi.unstubAllGlobals());
+it('cancels speech and pending alarm audio on death and keeps revival quiet', async () => {
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const h = headless();
+  const cancel = vi.fn();
+  const dialogue = vi.fn<(...args: unknown[]) => (() => void) | null>(() => cancel);
+  let loaded!: () => void;
+  const ready = new Promise<void>(resolve => { loaded = resolve; });
+  const synth = { speechVolume: 1, load: () => ready, dialogue } as unknown as Synth;
+  const voices = new NpcVoices(h.ctx, synth);
+  h.ctx.events.emit('player:cheer', { village: 'test' });
+  expect(dialogue).toHaveBeenCalledTimes(1);
+  dialogue.mockReturnValue(null);
+  h.ctx.events.emit('npc:alarm', { at: { x: 0, y: 0, z: 0 }, voice: 0, radius: 90, stage: 'attack' });
+  h.combat.alive = false;
+  h.ctx.events.emit('player:died', { lostInk: 0 });
+  expect(cancel).toHaveBeenCalled();
+  loaded();
+  await ready;
+  await Promise.resolve();
+  await Promise.resolve();
+  h.ctx.events.emit('player:cheer', { village: 'test' });
+  expect(dialogue).toHaveBeenCalledTimes(2);
+  voices.update(1);
+  h.combat.alive = true;
+  h.ctx.events.emit('player:cheer', { village: 'test' });
+  expect(dialogue).toHaveBeenCalledTimes(2);
+  voices.update(4.1);
+  h.ctx.events.emit('player:cheer', { village: 'test' });
+  expect(dialogue).toHaveBeenCalledTimes(3);
+  voices.dispose();
+});
 it('greets once per visit, respects cooldown, combat and mute', () => {
   const speak = vi.fn(),
     cancel = vi.fn();

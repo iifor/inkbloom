@@ -2,12 +2,14 @@
 // never hitches), owns their colliders (and, while they stand, the towns'), registers each
 // pigment source as an interactable, and hosts the monsters that roam drained land (and guard
 // its ink wells) and the deer that graze the rest.
-import { pathsOf, type Trail } from '@/world/wilderness/paths';
-import { SPAWN_CENTER } from '@/world/wilderness/spawn-circle';
+import type { Trail } from '@/world/wilderness/paths';
+import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
+import { springsNear } from '@/world/wilderness/landmarks';
+import { inkWellsNear, WELL_POOL_RADIUS } from '@/world/wilderness/ink-wells';
 import * as THREE from 'three';
 import { SEASONS } from '@/content/seasons';
 import { TUNING } from '@/content/tuning';
-import { PhysicsWorld } from '@/engine/physics/world';
+import { makeBody, PhysicsWorld } from '@/engine/physics/world';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import { countrysideSites } from '@/world/wilderness/countryside';
@@ -109,10 +111,12 @@ export class WildScene implements GameScene {
   private readonly offStroke: () => void;
   private readonly offWaterLand: () => void;
   private readonly riverSpray: RiverSpray;
+  private birthplace?: ReturnType<typeof choosePlayerSpawn>;
 
   constructor(
     private readonly ctx: GameContext,
     private readonly homecomings: Homecomings,
+    private readonly spawnSeed: number,
   ) {
     this.root.name = 'wild';
     this.riverDrift = new RiverDrift(ctx.wilderness, this.root, this.material);
@@ -136,8 +140,8 @@ export class WildScene implements GameScene {
     this.ambientLife = new WildAmbientLife(ctx, this.root, this.material, this.physics);
     this.travellers = new WildTravellers(ctx, this.root, this.material, this.physics);
     this.wells = new WildInkWells(ctx, this.material, this.root);
-    this.offStroke = ctx.events.on('player:stroke', ({ hands }) => {
-      for (const h of hands) this.riverSpray.impact(h.x, h.z, 0.27);
+    this.offStroke = ctx.events.on('player:stroke', ({ hands, power }) => {
+      for (const h of hands) this.riverSpray.impact(h.x, h.z, 0.32 + 0.28 * power);
     });
     this.offWaterLand = ctx.events.on('player:land', ({ impact, water }) => {
       if (!water) return;
@@ -147,19 +151,23 @@ export class WildScene implements GameScene {
   }
 
   spawn(): { pos: THREE.Vector3; yaw: number } {
-    const id = this.ctx.net?.me;
-    const angle = ((id ?? 1) - 1) * Math.PI * (3 - Math.sqrt(5));
-    const x = SPAWN_CENTER + (id ? Math.cos(angle) * 2.9 : 0);
-    const z = SPAWN_CENTER + (id ? Math.sin(angle) * 2.9 : 0);
+    if (!this.birthplace) {
+      const w = this.ctx.wilderness;
+      const p = TUNING.player;
+      const body = makeBody(new THREE.Vector3(), p.halfWidth, p.height);
+      this.birthplace = choosePlayerSpawn(w, this.spawnSeed, (x, feet, z) => {
+        this.ensureAt(x, z);
+        body.pos.set(x, feet, z);
+        return (
+          !this.physics.overlapsBody(body) &&
+          !springsNear(w, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) <= s.r + 1) &&
+          !inkWellsNear(w, x, z, WELL_POOL_RADIUS + 1).length
+        );
+      });
+    }
+    const { x, y, z, yaw } = this.birthplace;
     this.ensureAt(x, z);
-    const w = this.ctx.wilderness;
-    const road = pathsOf(w)
-      .trailsNear(x, z, x + 8, z)
-      .find((trail) => trail.id === 'spawn');
-    const town = w.entranceInCell(0, 0);
-    const aheadX = road?.pts[4] ?? town?.x ?? x;
-    const aheadZ = road?.pts[5] ?? town?.z ?? z - 1;
-    return { pos: new THREE.Vector3(x, w.heightAt(x, z) + 0.16, z), yaw: Math.atan2(x - aheadX, z - aheadZ) };
+    return { pos: new THREE.Vector3(x, this.physics.ground?.(x, z) ?? y, z), yaw };
   }
 
   /**

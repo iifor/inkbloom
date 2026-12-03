@@ -16,7 +16,7 @@ import { BRUSH_TIERS } from '@/content/brush-tiers';
 import { ENEMIES } from '@/content/enemies';
 import { LEVEL_XP, MILESTONES, XP } from '@/content/progression';
 import { afterArmor, levelOf, stats } from '@/world/progression';
-import { KeyValueStore, MemoryKeyValue } from '@/world/store';
+import { KeyValueStore, LocalWorldStore, MemoryKeyValue } from '@/world/store';
 import type { CitySkeleton } from '@/world/city/features';
 import type { PigmentSource } from '@/world/wilderness/sources';
 import type { WildMonster } from '@/world/wilderness/wild-monsters';
@@ -140,6 +140,24 @@ describe('patches', () => {
 });
 
 describe('saves', () => {
+  it('continues the last legacy world and prevents stale tabs from restoring it after replacement', async () => {
+    const kv = new MemoryKeyValue();
+    const legacy = new KeyValueStore(kv);
+    await legacy.save(residentWorld('older', 7));
+    await legacy.save(residentWorld('played', 8));
+    kv.setItem('inkbloom:last', 'played');
+    const local = new LocalWorldStore(kv);
+    const old = await local.open(99, []);
+    expect(old.id).toBe('played');
+    await local.replace(old.id, 42);
+    await local.save(old);
+    await expect(local.replace(old.id, 100)).rejects.toThrow();
+    expect(await legacy.load(old.id)).toBeNull();
+    const next = await local.open(99, []);
+    expect(next.seed).toBe(42);
+    expect(next.id).not.toBe(old.id);
+    expect((await local.open(12, [])).id).toBe(next.id);
+  });
   it('round-trips through a store', async () => {
     const store = new KeyValueStore(new MemoryKeyValue());
     const s = residentWorld('w1', 123, '测试');

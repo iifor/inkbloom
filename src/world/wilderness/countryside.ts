@@ -34,6 +34,8 @@ export interface CountrySite {
 export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[] {
   const { cx, cz, x0, z0, n, cell, farmstead: farm } = chunk;
   const sites: CountrySite[] = [];
+  const half = n * cell / 2;
+  if (w.planet && w.planet.shore(x0 + half, z0 + half) < -4 * half) return sites;
   const rng = new Rng(hashAt(w.seed, 'countryside', cx, cz));
   const paths = pathsOf(w);
   const inside = (x: number, z: number, r: number) =>

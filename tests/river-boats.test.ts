@@ -7,6 +7,7 @@ import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { createWilderness } from '@/world/wilderness/generator';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { RIVER_ORIGIN } from '@/world/wilderness/river-corridors';
+import { chartAt } from '@/world/planet/surface';
 import { TUNING } from '@/content/tuning';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { headless } from './support/headless';
@@ -58,6 +59,39 @@ function river() {
   const boats = new RiverBoats(h.ctx, root, new THREE.MeshBasicMaterial(), h.physics);
   return { h, root, prompts, ripple, boats };
 }
+
+it('keeps river workers inland and lets a player sail across an ocean chart boundary', async () => {
+  const { h, root, boats, prompts } = river();
+  const world = createWilderness(4242);
+  const planet = world.planet!;
+  const start = planet.advance(0, 0, planet.circumference / 8 - 4, 0);
+  const size = TUNING.world.chunkSize;
+  const x0 = Math.floor(start.x / size) * size;
+  Object.assign(h.ctx, { wilderness: { ...world, riverAt: () => ({ x: x0 + size / 2, half: 8 }) } });
+  try {
+    boats.addChunk({ hasWater: true, x0, z0: 0, cz: 0, cell: size, n: 1 } as WildChunk, []);
+    await Promise.resolve();
+    expect(root.children).toHaveLength(0);
+
+    h.place(start.x, WATER_LEVEL + 0.29, start.z);
+    boats.addChunk({ hasWater: false } as WildChunk, [{
+      model: 'sea_rowboat_large', x: start.x, z: start.z, y: WATER_LEVEL - 0.18, yaw: Math.PI / 2, width: 4,
+    }]);
+    await Promise.resolve();
+    const boat = [...prompts][0]!;
+    boat.activate();
+    h.held.add('forward');
+    h.run(4, h.ctx.player.pilotBoat!);
+    const travel = planet.offset(start, boat.pos);
+    expect(chartAt(boat.pos.x, boat.pos.z)).not.toBe(chartAt(start.x, start.z));
+    expect(travel.x).toBeGreaterThan(15);
+    expect(travel.x).toBeLessThanOrEqual(20);
+    expect(travel.z).toBeCloseTo(0, 4);
+    expect(h.ctx.player.position.x).toBeCloseTo(boat.pos.x, 4);
+  } finally {
+    boats.dispose();
+  }
+});
 
 it('boards, steers, stops at shallow land and leaves the boat beside the player', async () => {
   const { h, boats, prompts, ripple } = river();

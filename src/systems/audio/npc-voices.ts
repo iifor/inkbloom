@@ -19,6 +19,8 @@ export class NpcVoices {
   private readonly alarmReady: Promise<unknown>;
   private readonly releaseAlarm: () => void;
   private readonly releaseCheer: () => void;
+  private readonly releaseDeath: () => void;
+  private silentUntil = 0;
 
   private stop: (() => void) | null = null;
   private readonly cancel = () => {
@@ -43,11 +45,15 @@ export class NpcVoices {
         if (line === 'alarm') alarmLoads.push(Promise.resolve(loaded));
       }
     this.alarmReady = Promise.all(alarmLoads);
+    this.releaseDeath = ctx.events.on('player:died', () => {
+      this.cancel();
+      this.silentUntil = this.time + 4;
+    });
     this.releaseAlarm = ctx.events.on('npc:alarm', (event) => this.alarm(event));
     synth.load('player-cheer', [import.meta.env.BASE_URL + 'sounds/voices/player-cheer.wav']);
     this.releaseCheer = ctx.events.on('player:cheer', () => {
       this.cancel();
-      if (document.hidden || !synth.speechVolume) return;
+      if (document.hidden || !synth.speechVolume || !ctx.combat.alive || this.time < this.silentUntil) return;
       this.next = this.time + 4;
       this.stop = synth.dialogue('player-cheer', ctx.player.eye);
     });
@@ -60,6 +66,8 @@ export class NpcVoices {
     if (event.stage === 'altar') return;
     if (
       document.hidden ||
+      !this.ctx.combat.alive ||
+      this.time < this.silentUntil ||
       this.synth.speechVolume === 0 ||
       this.ctx.arena?.inside ||
       Math.hypot(event.at.x - this.ctx.player.position.x, event.at.z - this.ctx.player.position.z) >
@@ -75,6 +83,8 @@ export class NpcVoices {
         serial !== this.alarmSerial ||
         this.time - started > 3 ||
         document.hidden ||
+        !this.ctx.combat.alive ||
+        this.time < this.silentUntil ||
         this.synth.speechVolume === 0
       )
         return false;
@@ -89,6 +99,12 @@ export class NpcVoices {
   }
   update(dt: number): void {
     this.time += dt;
+    if (!this.ctx.combat.alive) {
+      this.cancel();
+      this.silentUntil = this.time + 4;
+      return;
+    }
+    if (this.time < this.silentUntil) return;
     if (this.synth.speechVolume === 0) this.cancel();
     this.scan -= dt;
     if (this.scan > 0) return;
@@ -145,6 +161,7 @@ export class NpcVoices {
   dispose(): void {
     this.releaseAlarm();
     this.releaseCheer();
+    this.releaseDeath();
     this.cancel();
     window.removeEventListener('blur', this.cancel);
     document.removeEventListener('visibilitychange', this.visibility);

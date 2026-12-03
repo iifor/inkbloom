@@ -1,7 +1,7 @@
 // Plain-DOM heads-up display. Reads game state once per frame and only touches the DOM when a
 // value changed. Menus will move to a UI framework later; the HUD stays plain DOM.
 //
-// A quiet HUD: most of the time only the crosshair is on screen. Things appear when they have
+// A quiet HUD: the crosshair appears during local attacks. Things appear when they have
 // something to say and fade again: the objective when it changes (or on J), resources when
 // they change, block progress when it moves, what the tool in hand is doing when that changes
 // (or while aiming it at something), health when hurt, a title card on arriving somewhere.
@@ -63,6 +63,7 @@ export class Hud implements System {
     | 'hp'
     | 'hpFill'
     | 'hurt'
+    | 'cross'
     | 'lowhp'
     | 'tide'
     | 'slots'
@@ -87,6 +88,7 @@ export class Hud implements System {
   private progressUntil = 0;
   private slotsUntil = 0;
   private toolUntil = 0;
+  private attackUntil = 0;
   private fullSince = 0;
   private goalSeenAt = -Infinity;
   private lastParts: { level: string; ink: string; generic: string } | null = null;
@@ -108,7 +110,7 @@ export class Hud implements System {
       <div class="hud-friend" data-k="friend"></div>
       <div class="hud-lowhp" data-k="lowhp"></div>
       <div class="hud-hurt" data-k="hurt"></div>
-      <div class="hud-cross"></div>
+      <div class="hud-cross" data-k="cross" hidden></div>
       <div class="hud-hp" data-k="hp"><i data-k="hpFill"></i></div>
       <div class="hud-bar" data-k="bar"><i data-k="barFill"></i></div>
       <div class="hud-prompt" data-k="prompt"></div>
@@ -125,6 +127,7 @@ export class Hud implements System {
       hp: q('hp'),
       hpFill: q('hpFill'),
       hurt: q('hurt'),
+      cross: q('cross'),
       lowhp: q('lowhp'),
       tide: q('tide'),
       slots: q('slots'),
@@ -148,6 +151,9 @@ export class Hud implements System {
     );
     this.release.push(ctx.events.on('title', ({ text, sub }) => this.title(text, sub)));
     this.release.push(ctx.events.on('player:hurt', () => this.flash(this.el.hurt, 'on', 250)));
+    this.release.push(ctx.events.on('player:attack', ({ seconds }) => {
+      this.attackUntil = Math.max(this.attackUntil, now() + seconds);
+    }));
     this.release.push(ctx.events.on('growth:level', ({ level }) => this.toast(`升到 ${level} 级`, 4)));
     this.release.push(
       ctx.events.on('weapon:unlocked', ({ key }) => {
@@ -228,6 +234,8 @@ export class Hud implements System {
     this.set('friend', this.el.friend, friend);
     this.shown('friend', this.el.friend, !!friend);
     const t = now();
+    const hideCross = t >= this.attackUntil || !this.ctx.combat.alive;
+    if (this.el.cross.hidden !== hideCross) this.el.cross.hidden = hideCross;
     const scene = this.scenes.active;
     const brush = !this.ctx.combat.infected && this.belt.active?.id === 'brush';
     if (this.ctx.input.pressed('goal')) this.recallUntil = t + SHOW.recall;

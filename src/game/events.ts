@@ -4,6 +4,7 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
+  'player:attack': { readonly seconds: number };
   'ink:attack': { readonly at: Point3; readonly yaw: number; readonly color: number; readonly size: number; readonly stage: 'windup' | 'swing'; readonly remote?: boolean };
   /** Confirmed local NPC damage, never inferred from sending a multiplayer attack request. */
   'ink:impact': { readonly at: Point3; readonly result: 'hit' | 'blocked' | 'down'; readonly remote?: boolean };

@@ -18,6 +18,7 @@ export interface PlayerSlice {
   marks: WorldState['marks'];
   nextMark: WorldState['nextMark'];
   discovered: WorldState['discovered'];
+  explored: WorldState['explored'];
   player: WorldState['player'];
 }
 
@@ -31,6 +32,7 @@ const KEYS = [
   'marks',
   'nextMark',
   'discovered',
+  'explored',
   'player',
 ] as const;
 
@@ -46,6 +48,7 @@ export function takeSlice(state: WorldState): PlayerSlice {
     marks: state.marks,
     nextMark: state.nextMark,
     discovered: state.discovered,
+    explored: state.explored,
     player: state.player,
   };
 }

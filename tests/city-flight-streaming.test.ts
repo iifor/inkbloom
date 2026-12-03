@@ -28,7 +28,8 @@ it.each([42, 1337, 8128])(
 );
 
 it('allows the reported cold-town flight altitude without guessing a flat ground height', () => {
-  const land = createWilderness(4242);
+  // This town occupied the reported coordinates in the player's v6 world.
+  const land = createWilderness(4242, [], 6);
   const entrance = land.townAt(-6000, -6000)!;
   const layout = townLayout(entrance, land);
   expect(cityFlightClearance(layout)).toBeLessThan(land.terrainHeightAt(-6000, -6000) + 55);

@@ -1,1 +1,0 @@
-const task=await taskSpace(18);for(const l of ['p1','p2'])console.log(l,await task.page(l).evaluate(()=>({status:window.netQA.status(),pos:window.netQA.ctx.player.position.toArray(),remotes:[...window.netQA.ctx.net.remote.players.entries()].map(([id,r])=>({id,drawn:r.drawn,at:r.at,m:r.samples.at(-1)?.m,dying:r.dying})),target:window.netQA.ctx.net.remote.inkTarget(false,2.2)})));

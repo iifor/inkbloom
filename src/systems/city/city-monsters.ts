@@ -53,7 +53,7 @@ export class CityMonsters {
       this.group.spawn(m.type, new THREE.Vector3(m.x, groundAt(layout, m.x, m.z) + 0.05, m.z), {
         tag: 'stronghold',
         key: `stronghold:${i}`,
-        onDefeat: (byNpc) => this.defeat(i, byNpc),
+        onDefeat: (byNpc, at) => this.defeat(i, byNpc, at),
         colors: this.colorsOf(m.chunk),
       });
     });
@@ -72,10 +72,10 @@ export class CityMonsters {
     return c;
   }
 
-  private defeat(i: number, byNpc = false): void {
+  private defeat(i: number, byNpc: boolean, at: { x: number; y: number; z: number }): void {
     const m = this.layout.monsters[i]!;
     if (
-      !this.ctx.apply({ kind: 'defeat', city: this.layout.id, monster: i, ...(byNpc ? { npc: true } : {}) })
+      !this.ctx.apply({ kind: 'defeat', fall: { ...at, scene: this.ctx.scenes.active.ref }, city: this.layout.id, monster: i, ...(byNpc ? { npc: true } : {}) })
         .ok
     )
       return;
@@ -91,6 +91,7 @@ export class CityMonsters {
 
   /** Monsters that come in with a tide, on road cells near the edge it enters through. */
   spawnTide(chunk: number, from: number, onDefeat: () => void): void {
+    const waveStart = Math.floor(this.ctx.state.clock);
     const { n, cell, roads, ox, oz } = this.layout;
     const bounds = blockBounds(chunk, this.layout);
     const spots: THREE.Vector3[] = [];
@@ -120,8 +121,8 @@ export class CityMonsters {
       this.group.spawn(enemyIndex(type), spot, {
         tag: 'tide',
         key: `tide:${chunk * 16 + k}`,
-        onDefeat: () => {
-          this.ctx.apply({ kind: 'rescueInvader', city: this.layout.id, wave: 'tide', slot: chunk * 16 + k });
+        onDefeat: (_, at) => {
+          this.ctx.apply({ kind: 'rescueInvader', fall: { ...at, scene: this.ctx.scenes.active.ref }, city: this.layout.id, wave: 'tide', waveStart, slot: chunk * 16 + k });
           onDefeat();
         },
         colors: this.colorsOf(chunk),
@@ -154,7 +155,7 @@ export class CityMonsters {
       const pz = z + (gate.dir % 2 ? 0 : offset);
       this.group.spawn(enemyIndex(i === 1 ? 'weasel' : 'blot'),
         new THREE.Vector3(px, groundAt(layout, px, pz) + 0.05, pz),
-        { tag: 'raid', key: `raid:${i}`, onDefeat: () => this.ctx.apply({ kind: 'rescueInvader', city: layout.id, wave: 'raid', slot: i }),
+        { tag: 'raid', key: `raid:${i}`, onDefeat: (_, at) => this.ctx.apply({ kind: 'rescueInvader', fall: { ...at, scene: this.ctx.scenes.active.ref }, city: layout.id, wave: 'raid', waveStart: period, slot: i }),
           destination: { x: layout.square.x + 3.5, z: layout.square.z }, roamRadius: 24 });
     }
   }
@@ -183,9 +184,9 @@ export class CityMonsters {
           tag: 'altar',
           key: `altar:${i}`,
           colors: [0, 1, 3, 4, 7],
-          onDefeat: (npc) => {
+          onDefeat: (npc, at) => {
             const result = this.ctx.apply({
-              kind: 'defeatAltarGuard',
+              kind: 'defeatAltarGuard', fall: { ...at, scene: this.ctx.scenes.active.ref },
               city: this.layout.id,
               guard: i,
               ...(npc ? { npc: true } : {}),

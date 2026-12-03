@@ -141,7 +141,7 @@ export class RiverBoats {
       const z = chunk.z0 + size / 2;
       const lane = Math.round((chunk.x0 + size / 2 - RIVER_ORIGIN) / RIVER_LANE);
       const river = this.ctx.wilderness.riverAt(lane, z);
-      if (river.x >= chunk.x0 && river.x < chunk.x0 + size) {
+      if (river.x >= chunk.x0 && river.x < chunk.x0 + size && (this.ctx.wilderness.planet?.shore(river.x, z) ?? 0) >= 0) {
         const next = this.ctx.wilderness.riverAt(lane, z + 4);
         const yaw = Math.atan2(next.x - river.x, 4);
         const site: CountrySite = {
@@ -515,9 +515,11 @@ export class RiverBoats {
     b.speed = THREE.MathUtils.damp(b.speed, speed, 2, dt);
     const distance = b.speed * dt;
     if (Math.abs(distance) < 0.00001 && yaw === b.root.rotation.y) return true;
-    const x = p.x + Math.sin(yaw) * distance,
-      z = p.z + Math.cos(yaw) * distance;
-    if (!this.clear(x, z, yaw, b.group, b)) {
+    const dx = Math.sin(yaw) * distance, dz = Math.cos(yaw) * distance;
+    const next = this.ctx.wilderness.planet?.advance(p.x, p.z, dx, dz);
+    const x = next?.x ?? p.x + dx, z = next?.z ?? p.z + dz;
+    const heading = yaw + (next?.turn ?? 0);
+    if (!this.clear(x, z, heading, b.group, b)) {
       b.speed = 0;
       // Still allow steering away after the bow touches the bank.
       if (yaw !== b.root.rotation.y && this.clear(p.x, p.z, yaw, b.group, b)) {
@@ -528,12 +530,12 @@ export class RiverBoats {
     }
     p.x = x;
     p.z = z;
-    b.root.rotation.y = yaw;
+    b.root.rotation.y = heading;
     this.collider(b);
     b.wake -= Math.abs(distance);
     if (b.wake <= 0 && Math.abs(b.speed) > 0.4) {
       const stern = Math.sign(distance) * 1.6;
-      this.ctx.renderer.ripple(x - Math.sin(yaw) * stern, z - Math.cos(yaw) * stern, this.aboard === b);
+      this.ctx.renderer.ripple(x - Math.sin(heading) * stern, z - Math.cos(heading) * stern, this.aboard === b);
       b.wake = 1.4;
     }
     return true;

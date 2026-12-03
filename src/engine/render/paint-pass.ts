@@ -9,7 +9,7 @@ import { CURRENT_STEP } from '@/world/wilderness/water-current';
 import type { Daylight } from './daylight';
 import { shared } from './ink-material';
 import { LAMP_COUNT } from './lamps';
-import { NOISE_SIZE, postFrag, postVert } from './paint-shader';
+import { NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
 import { RIVER_SAMPLES } from './water-paint';
 
 /** The value-noise lattice: a random value per cell, read with bilinear filtering and wrapped,
@@ -77,6 +77,9 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uNear: { value: o.camera.near },
       uFar: { value: o.camera.far },
       uReversedDepth: shared.uReversedDepth,
+      uPlanetBend: shared.uPlanetBend,
+      uOpenSea: { value: 0 },
+      uSeaHorizon: { value: new Float32Array(SEA_DIRECTIONS) },
       uNoise: { value: o.noise },
       uRivers: { value: o.rivers },
       uRiverGrid: { value: new THREE.Vector4(1e9, 1e9, CURRENT_STEP, RIVER_SAMPLES) },
@@ -129,13 +132,13 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       },
       uYear: { value: o.year },
       uStagger: { value: TUNING.season.stagger },
-      uSeaTemp: { value: o.seaTemp },
+      uSeaTemp: shared.uSeaTemp,
       uLapse: { value: TUNING.season.lapse },
       uCloud: { value: 0 },
       uOvercast: { value: 0 },
       uFog: { value: 0 },
       uWet: { value: 0 },
-      uFreshSnow: { value: 0 },
+      uFreshSnow: shared.uFreshSnow,
       uDrift: { value: o.drift },
       uCloudShade: { value: 0 },
       uRainbow: { value: 0 },
@@ -143,7 +146,7 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uRainfall: { value: 0 },
       uSeas: { value: o.seas },
       uSeaLobes: { value: o.seaLobes },
-      uWarm: { value: new THREE.Vector4() },
+      uWarm: shared.uWarm,
       uSkySat: { value: 1 },
       uGloom: { value: 0 },
       uTime: { value: 0 },

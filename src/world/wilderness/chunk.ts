@@ -1,5 +1,5 @@
 // A wilderness chunk as plain data. The renderer and physics build from this; tests check it.
-import { BIOMES } from '@/content/biomes';
+import { BIOMES, BIOME_INDEX } from '@/content/biomes';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
@@ -80,6 +80,11 @@ export function* generateWildChunkSteps(
   const n = size / cell;
   const x0 = cx * size;
   const z0 = cz * size;
+  if (w.planet && w.planet.shore(x0+size/2,z0+size/2) < -5000) {
+    return { cx,cz,x0,z0,n,cell, heights:new Float32Array(n*n).fill(w.rawHeightAt(x0,z0)),
+      biomes:new Uint8Array(n*n).fill(BIOME_INDEX.get('water')!), hasWater:true,
+      trees:[],groundProps:[],sources:[],ruins:[],trails:[],bridges:[],springs:[],lookouts:[],farmstead:null };
+  }
   // Road earthworks query 64 m spatial buckets plus their shoulders. Prepare the
   // overlapping routes separately so the first height sample cannot build them all.
   yield* pathsOf(w).prepare(x0 - 96, z0 - 96, x0 + size + 96, z0 + size + 96);

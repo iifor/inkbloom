@@ -1,4 +1,10 @@
 import type { Rig } from './player-rig';
+import { TUNING } from '@/content/tuning';
+
+/** Set the hips just below the surface while the swimmer's head clears it. */
+export function swimPoseY(feetY: number, swimming: boolean): number {
+  return swimming ? feetY + TUNING.player.swimBodyDepth - 0.22 : feetY;
+}
 
 // Entry, catch, pull, push, bent-elbow recovery, and entry again. Shoulder angles
 // unwrap through a full revolution so recovery cannot reverse the underwater stroke.

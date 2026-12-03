@@ -1,3 +1,5 @@
+import { parseTraceJson, traceJson } from './trace-json';
+
 export interface TraceSummary {
   ID: string;
   Seq?: number;
@@ -81,7 +83,9 @@ export function renderTraceFacts(t: TraceDetail): HTMLElement {
     list.append(item);
   }
   const header = node('div', '', 'trace-call-id');
-  header.append(node('code', t.Seq ? callNumber(t) + ' · ' + t.ID : t.ID), traceBadge(t));
+  const id = node('code', t.Seq ? callNumber(t) + ' · ' + t.ID : t.ID);
+  id.title = t.ID;
+  header.append(id, traceBadge(t));
   const wrapper = node('div');
   wrapper.append(header, list);
   return wrapper;
@@ -142,8 +146,8 @@ function summary(t: TraceDetail): HTMLElement {
 function request(t: TraceDetail): HTMLElement {
   const container = node('div', '', 'trace-blocks');
   container.append(
+    t.Input ? traceJson('结构化输入', t.Input) : codeBlock('结构化输入', '无输入记录'),
     codeBlock('系统提示词', t.Prompt || '未保存系统提示词'),
-    codeBlock('结构化输入', t.Input ? JSON.stringify(t.Input, null, 2) : '无输入记录'),
   );
   return container;
 }
@@ -187,8 +191,12 @@ export function renderTraceContent(
       return summary(t);
     case 'request':
       return request(t);
-    case 'reply':
-      return codeBlock('模型回复原文', t.Reply || '无回复内容');
+    case 'reply': {
+      const value = parseTraceJson(t.Reply);
+      return value
+        ? traceJson('模型回复', value, t.Reply)
+        : codeBlock('模型回复原文', t.Reply || '无回复内容');
+    }
     case 'result':
       return result(t, open);
   }

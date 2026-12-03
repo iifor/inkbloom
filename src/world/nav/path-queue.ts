@@ -19,8 +19,9 @@ export class PathQueue {
   }
 
   cancel(job: PathJob): void {
-    this.jobs.delete(job);
+    const pending = this.jobs.delete(job);
     job.cancelled = true;
+    if (pending) job.steps.return(null);
   }
 
   remove(owner: object): void {

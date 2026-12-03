@@ -5,13 +5,14 @@ import type { Look } from '@/content/characters';
 import { WEAPONS, type WeaponKey } from '@/content/weapons';
 import type { ArenaMode, ArenaState } from '../arena/match';
 import type { Patch } from '../patch';
+import { WORLD_COORD_LIMIT as MAX_COORD } from '../planet/surface';
 import { cleanName, validLook } from '../profile';
 import type { SceneRef } from '../state';
 import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 18;
+export const PROTOCOL = 21;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -271,13 +272,14 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'overrun',
   'captureVillage',
   'rescueInvader',
+  'paintInkPool',
+  'defeatReborn',
   'collectStock',
   'complete',
 ]);
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** Positions and speeds beyond these are not anywhere a player can be. */
-const MAX_COORD = 1_000_000;
 const MAX_SPEED = 500;
 function vec3(v: unknown, limit: number): Vec3 | null {
   if (!Array.isArray(v) || v.length !== 3 || !v.every((x) => finite(x) && Math.abs(x) <= limit)) return null;
