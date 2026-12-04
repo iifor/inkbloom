@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { SEASONS } from '@/content/seasons';
 import { TUNING } from '@/content/tuning';
 import { makeBody, PhysicsWorld } from '@/engine/physics/world';
-import { GeometryBuilder } from '@/engine/render/geometry-builder';
+import { fromGeometryData, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { CountrysideProps } from './countryside';
@@ -47,8 +47,12 @@ import { farmActivities } from '@/world/city/resident-sites';
 import type { Homecomings } from '@/world/city/homecoming';
 import { peacefulVillage } from '@/world/state';
 import { mountFarmDoor } from './farm-door';
+import { WildernessWorkerClient } from './wilderness-worker-client';
+import type { PrebuiltChunk } from './wilderness-worker';
 
 interface Loaded {
+  readonly cx: number;
+  readonly cz: number;
   readonly fauna: readonly LifeSite[];
   readonly trails: readonly Trail[];
   readonly mesh: THREE.Mesh;
@@ -68,6 +72,8 @@ const LAWN_CLEAR = [
 ] as const;
 /** Milliseconds a frame spent building the next chunk. */
 const BUILD_MS = W.streaming.chunkMs;
+/** Total per-frame streaming budget shared across chunk, grass and distant-terrain work. */
+const STREAM_BUDGET_MS = 4;
 
 export class WildScene implements GameScene {
   readonly ref = { kind: 'wild' } as const;
@@ -78,6 +84,7 @@ export class WildScene implements GameScene {
   private readonly countryside = new CountrysideProps(this.root, this.material, this.physics);
   private readonly boats: RiverBoats;
   private readonly trees = new WildTrees(this.root);
+  private readonly worker: WildernessWorkerClient;
   private readonly landscape: DistantTerrain;
   private readonly households = new Set<Residents>();
   private readonly loaded = new Map<string, Loaded>();
@@ -111,6 +118,8 @@ export class WildScene implements GameScene {
   private readonly offStroke: () => void;
   private readonly offWaterLand: () => void;
   private readonly riverSpray: RiverSpray;
+  private readonly riverSurfaceAt: (x: number, z: number) => { x: number; z: number };
+  private readonly riverCurrentAt: (x: number, z: number) => { x: number; z: number };
   private birthplace?: ReturnType<typeof choosePlayerSpawn>;
 
   constructor(
@@ -119,9 +128,13 @@ export class WildScene implements GameScene {
     private readonly spawnSeed: number,
   ) {
     this.root.name = 'wild';
+    const currents = waterCurrentsOf(ctx.wilderness);
+    this.riverSurfaceAt = (x, z) => currents.surfaceAt(x, z);
+    this.riverCurrentAt = (x, z) => currents.at(x, z);
     this.riverDrift = new RiverDrift(ctx.wilderness, this.root, this.material);
     this.riverSpray = new RiverSpray(ctx);
-    this.landscape = new DistantTerrain(ctx.wilderness, this.root);
+    this.worker = new WildernessWorkerClient(ctx.wilderness);
+    this.landscape = new DistantTerrain(ctx.wilderness, this.root, this.worker);
     this.physics.ground = spawnWalkSurface(ctx.wilderness);
     this.grass = new GrassField(
       ctx.wilderness,
@@ -275,49 +288,95 @@ export class WildScene implements GameScene {
       this.building.steps.return();
       this.building = null;
     }
+    const streamUntil = performance.now() + STREAM_BUDGET_MS;
     // keep building the chunk under way, a couple of milliseconds a frame
     if (this.building) {
-      const until = performance.now() + BUILD_MS;
+      const until = Math.min(streamUntil, performance.now() + BUILD_MS);
       while (performance.now() < until)
         if (this.building.steps.next().done) {
           this.building = null;
           break;
         }
     }
-    // then start on the nearest missing chunk
-    let best: [number, number] | null = null;
-    let bestD = Infinity;
-    for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
-      for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++) {
-        const cx = pcx + dx;
-        const cz = pcz + dz;
-        const k = chunkKey(cx, cz);
-        if (this.loaded.has(k) || this.building?.key === k) continue;
-        // Keep the nearest ring first; within it, put detail in the direction of travel first.
-        const d = dx * dx + dz * dz - (moving ? (0.6 * (dx * vx + dz * vz)) / distance : 0);
-        if (d < bestD) {
-          bestD = d;
-          best = [cx, cz];
+    if (this.worker.available) {
+      this.worker.pruneChunks(
+        (cx, cz) => Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= W.unloadRadius,
+      );
+      const missing: { cx: number; cz: number; key: string; d: number }[] = [];
+      for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
+        for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++) {
+          const cx = pcx + dx;
+          const cz = pcz + dz;
+          const k = chunkKey(cx, cz);
+          if (this.loaded.has(k) || this.building?.key === k) continue;
+          const d = dx * dx + dz * dz - (moving ? (0.6 * (dx * vx + dz * vz)) / distance : 0);
+          missing.push({ cx, cz, key: k, d });
+        }
+      if (missing.length) {
+        missing.sort((a, b) => a.d - b.d);
+        if (!this.building) {
+          for (const m of missing) {
+            const prebuilt = this.worker.takeChunk(m.key);
+            if (prebuilt) {
+              this.building = {
+                key: m.key,
+                cx: m.cx,
+                cz: m.cz,
+                steps: this.commitPrebuiltSteps(prebuilt),
+              };
+              const until = performance.now() + BUILD_MS;
+              while (performance.now() < until)
+                if (this.building.steps.next().done) {
+                  this.building = null;
+                  break;
+                }
+              break;
+            }
+          }
+        }
+        const overrides = this.peacefulOverrides();
+        for (const m of missing) {
+          if (this.loaded.has(m.key) || this.building?.key === m.key) continue;
+          if (!this.worker.requestChunk(m.cx, m.cz, this.ctx.state.peacefulVillageChance, overrides)) break;
         }
       }
-    if (best && !this.building)
-      this.building = {
-        key: chunkKey(best[0], best[1]),
-        cx: best[0],
-        cz: best[1],
-        steps: this.loadSteps(best[0], best[1]),
-      };
+    } else {
+      // then start on the nearest missing chunk
+      let best: [number, number] | null = null;
+      let bestD = Infinity;
+      for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
+        for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++) {
+          const cx = pcx + dx;
+          const cz = pcz + dz;
+          const k = chunkKey(cx, cz);
+          if (this.loaded.has(k) || this.building?.key === k) continue;
+          // Keep the nearest ring first; within it, put detail in the direction of travel first.
+          const d = dx * dx + dz * dz - (moving ? (0.6 * (dx * vx + dz * vz)) / distance : 0);
+          if (d < bestD) {
+            bestD = d;
+            best = [cx, cz];
+          }
+        }
+      if (best && !this.building)
+        this.building = {
+          key: chunkKey(best[0], best[1]),
+          cx: best[0],
+          cz: best[1],
+          steps: this.loadSteps(best[0], best[1]),
+        };
+    }
     let removed = 0;
     for (const [key, item] of this.loaded) {
-      const [cx, cz] = key.split(',').map(Number) as [number, number];
-      if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > W.unloadRadius) {
+      if (Math.max(Math.abs(item.cx - pcx), Math.abs(item.cz - pcz)) > W.unloadRadius) {
         this.unload(key, item);
         if (++removed >= W.streaming.unloads) break;
       }
     }
-    this.landscape.update(p, this.loaded);
+    const grassBudget = Math.min(W.grassStreaming.buildMs, Math.max(0.25, streamUntil - performance.now()));
+    this.updateGrass(p, grassBudget);
+    const landscapeBudget = Math.min(1.5, Math.max(0.25, streamUntil - performance.now()));
+    this.landscape.update(p, this.loaded, landscapeBudget);
     this.trees.update(p);
-    this.updateGrass(p);
     const t = this.ctx.state.clock;
     this.weed.update(p);
     this.riverDrift.update(t, p);
@@ -368,13 +427,7 @@ export class WildScene implements GameScene {
   private updateRivers(p: THREE.Vector3): void {
     const x0 = Math.floor(p.x / RIVER_BAND) * RIVER_BAND - RIVER_BAND * 2;
     const z0 = Math.floor(p.z / RIVER_BAND) * RIVER_BAND - RIVER_BAND * 2;
-    const currents = waterCurrentsOf(this.ctx.wilderness);
-    this.ctx.renderer.setRivers(
-      x0,
-      z0,
-      (x, z) => currents.surfaceAt(x, z),
-      (x, z) => currents.at(x, z),
-    );
+    this.ctx.renderer.setRivers(x0, z0, this.riverSurfaceAt, this.riverCurrentAt);
   }
 
   /** Push nearby cities' progress into the shader so the wilderness greys around them. */
@@ -394,34 +447,77 @@ export class WildScene implements GameScene {
     shared.uSceneSat.value = 1;
   }
 
+  private peacefulOverrides(): (readonly [string, boolean])[] {
+    const out: (readonly [string, boolean])[] = [];
+    for (const [id, saved] of this.ctx.state.cities) {
+      if (saved.peaceful !== undefined) out.push([id, saved.peaceful]);
+    }
+    return out;
+  }
+
   /** Load a chunk now, all of it (the player is about to stand there). */
   private load(cx: number, cz: number): void {
     const key = chunkKey(cx, cz);
     if (this.loaded.has(key)) return;
     // already under way: finish that one rather than build the chunk twice
-    const steps = this.building?.key === key ? this.building.steps : this.loadSteps(cx, cz);
+    const prebuilt = this.building?.key === key ? undefined : this.worker.takeChunk(key);
+    const steps =
+      this.building?.key === key
+        ? this.building.steps
+        : prebuilt
+          ? this.commitPrebuiltSteps(prebuilt)
+          : this.loadSteps(cx, cz);
     if (this.building?.key === key) this.building = null;
     while (!steps.next().done);
   }
 
+  /** Commit a chunk whose data, terrain mesh, fauna and countryside sites were built in the worker. */
+  private *commitPrebuiltSteps(prebuilt: PrebuiltChunk): Generator<void, void, void> {
+    yield* this.commitChunkSteps(
+      prebuilt.cx,
+      prebuilt.cz,
+      prebuilt.chunk,
+      prebuilt.fauna,
+      prebuilt.sites,
+      fromGeometryData(prebuilt.terrain),
+      new GeometryBuilder(),
+    );
+  }
+
   /** Loading a chunk as a sequence of steps, each a millisecond or two. */
   private *loadSteps(cx: number, cz: number): Generator<void, void, void> {
-    const key = chunkKey(cx, cz);
     const chunk = yield* generateWildChunkSteps(this.ctx.wilderness, cx, cz, (id) =>
       peacefulVillage(this.ctx.state, id),
     );
     yield;
     const g = new GeometryBuilder();
     yield* buildTerrainSteps(chunk, this.ctx.wilderness, g);
-    if (this.loaded.has(key)) return;
+    const fauna = habitatAnimals(this.ctx.wilderness, chunk);
+    const sites = countrysideSites(this.ctx.wilderness, chunk);
+    yield* this.commitChunkSteps(cx, cz, chunk, fauna, sites, null, g);
+  }
+
+  private *commitChunkSteps(
+    cx: number,
+    cz: number,
+    chunk: PrebuiltChunk['chunk'],
+    fauna: PrebuiltChunk['fauna'],
+    sites: PrebuiltChunk['sites'],
+    prebuiltTerrain: THREE.BufferGeometry | null,
+    g: GeometryBuilder,
+  ): Generator<void, void, void> {
+    const key = chunkKey(cx, cz);
+    if (this.loaded.has(key)) {
+      prebuiltTerrain?.dispose();
+      return;
+    }
     const group = `chunk:${key}`;
     const release: (() => void)[] = [];
     let mesh: THREE.Mesh | undefined;
+    let extrasMesh: THREE.Mesh | undefined;
     let committed = false;
     try {
       addChunkColliders(chunk, this.ctx.wilderness, this.physics, group);
-      const fauna = habitatAnimals(this.ctx.wilderness, chunk);
-      const sites = countrysideSites(this.ctx.wilderness, chunk);
       const bareGround = (x: number, z: number, hw: number, hd: number) => {
         release.push(this.countryside.clearFootprint(x, z, hw, hd));
         this.grass.refreshFootprint(x, z, hw, hd);
@@ -491,11 +587,24 @@ export class WildScene implements GameScene {
       release.push(this.fish.add(chunk, this.ctx.wilderness));
       release.push(this.weed.add(chunk, this.ctx.wilderness));
       yield;
-      mesh = new THREE.Mesh(g.build(), this.material);
+      mesh = new THREE.Mesh(prebuiltTerrain ?? g.build(), this.material);
       release.push(this.ctx.renderer.lamps.add(mesh.geometry));
       mesh.name = group;
       this.root.add(mesh);
+      if (prebuiltTerrain && g.vertexCount > 0) {
+        extrasMesh = new THREE.Mesh(g.build(), this.material);
+        release.push(this.ctx.renderer.lamps.add(extrasMesh.geometry));
+        extrasMesh.name = `${group}:props`;
+        this.root.add(extrasMesh);
+        const owned = extrasMesh;
+        release.push(() => {
+          owned.geometry.dispose();
+          owned.removeFromParent();
+        });
+      }
       this.loaded.set(key, {
+        cx,
+        cz,
         mesh,
         release,
         trails: chunk.trails,
@@ -506,8 +615,16 @@ export class WildScene implements GameScene {
       if (!committed) {
         this.physics.removeGroup(group);
         for (const dispose of release) dispose();
-        mesh?.geometry.dispose();
-        mesh?.removeFromParent();
+        if (mesh) {
+          mesh.geometry.dispose();
+          mesh.removeFromParent();
+        } else {
+          prebuiltTerrain?.dispose();
+        }
+        if (extrasMesh) {
+          extrasMesh.geometry.dispose();
+          extrasMesh.removeFromParent();
+        }
       }
     }
   }
@@ -533,6 +650,7 @@ export class WildScene implements GameScene {
     // Closing the generator rolls back anything it registered before its last yield.
     this.building?.steps.return();
     this.building = null;
+    this.worker.dispose();
     this.offStroke();
     this.offWaterLand();
     for (const [key, item] of [...this.loaded]) this.unload(key, item);

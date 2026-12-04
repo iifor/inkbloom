@@ -64,21 +64,29 @@ export class GeometryBuilder {
     surface: number,
     kind: number,
   ): void {
-    const pts = [a, b, c, d];
     this.panes ??= new Array<number>(this.vertexCount * 2).fill(0);
     const o = this.vertexCount;
     this.quad(a, b, c, d, normal, color, surface);
     // across: along the pane's level direction; up: by height
     const tx = -normal.z,
       tz = normal.x;
-    const along = pts.map((p) => p.x * tx + p.z * tz);
-    const heights = pts.map((p) => p.y);
-    const [u0, u1] = [Math.min(...along), Math.max(...along)];
-    const [v0, v1] = [Math.min(...heights), Math.max(...heights)];
-    for (let k = 0; k < 4; k++) {
-      this.panes[(o + k) * 2] = 1.02 + (0.96 * (along[k]! - u0)) / Math.max(u1 - u0, 1e-6);
-      this.panes[(o + k) * 2 + 1] = kind + 0.02 + (0.96 * (heights[k]! - v0)) / Math.max(v1 - v0, 1e-6);
-    }
+    const a0 = a.x * tx + a.z * tz;
+    const a1 = b.x * tx + b.z * tz;
+    const a2 = c.x * tx + c.z * tz;
+    const a3 = d.x * tx + d.z * tz;
+    const u0 = Math.min(a0, a1, a2, a3);
+    const uSpan = Math.max(Math.max(a0, a1, a2, a3) - u0, 1e-6);
+    const v0 = Math.min(a.y, b.y, c.y, d.y);
+    const vSpan = Math.max(Math.max(a.y, b.y, c.y, d.y) - v0, 1e-6);
+    const base = o * 2;
+    this.panes[base] = 1.02 + (0.96 * (a0 - u0)) / uSpan;
+    this.panes[base + 1] = kind + 0.02 + (0.96 * (a.y - v0)) / vSpan;
+    this.panes[base + 2] = 1.02 + (0.96 * (a1 - u0)) / uSpan;
+    this.panes[base + 3] = kind + 0.02 + (0.96 * (b.y - v0)) / vSpan;
+    this.panes[base + 4] = 1.02 + (0.96 * (a2 - u0)) / uSpan;
+    this.panes[base + 5] = kind + 0.02 + (0.96 * (c.y - v0)) / vSpan;
+    this.panes[base + 6] = 1.02 + (0.96 * (a3 - u0)) / uSpan;
+    this.panes[base + 7] = kind + 0.02 + (0.96 * (d.y - v0)) / vSpan;
   }
 
   /** Mark the last four vertices added (a quad) as trodden path: `edge` is how far each lies
@@ -130,7 +138,11 @@ export class GeometryBuilder {
   ): void {
     this.indexLooseVertices();
     const o = this.vertexCount;
-    for (const p of [a, b, c, d]) this.vertex(p.x, p.y, p.z, normal.x, normal.y, normal.z, color, surface);
+    const { x: nx, y: ny, z: nz } = normal;
+    this.vertex(a.x, a.y, a.z, nx, ny, nz, color, surface);
+    this.vertex(b.x, b.y, b.z, nx, ny, nz, color, surface);
+    this.vertex(c.x, c.y, c.z, nx, ny, nz, color, surface);
+    this.vertex(d.x, d.y, d.z, nx, ny, nz, color, surface);
     this.quadIndices(o);
   }
 

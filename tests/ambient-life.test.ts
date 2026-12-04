@@ -13,7 +13,7 @@ import { InteractionSystem } from '@/systems/interaction/interaction';
 import { PhysicsWorld } from '@/engine/physics/world';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { InkAnimal } from '@/systems/combat/ink-animal';
 
 function headless() {
@@ -25,7 +25,7 @@ function headless() {
 describe('wilderness life', () => {
   it('flaps both wings and clears the rising slope for a full ridge patrol', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/flying/Dragon.glb'));
-    const dragon = await new GLTFLoader().parseAsync(bytes.buffer, '');
+    const dragon = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
     const world = createWilderness(173);
     const hill = generateWildChunk(world, 2, -1);
@@ -77,7 +77,7 @@ describe('wilderness life', () => {
 
   it('lowers the chicken beak to peck and returns it to its idle pose', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
-    const source = await new GLTFLoader().parseAsync(bytes.buffer, '');
+    const source = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const material = new THREE.MeshBasicMaterial();
     const bird = new InkAnimal('cute/Chicken', source, material);
     const pose = { x: 0, y: 0, z: 0, yaw: Math.PI, walk: 0, stride: 0, air: false,
@@ -104,7 +104,7 @@ describe('wilderness life', () => {
   });
   it('keeps a foraging bee above the surface when its flower borders deep water', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Bee.glb'));
-    const bee = await new GLTFLoader().parseAsync(bytes.buffer, '');
+    const bee = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
     const weather = { freshSnow: 0 };
     Object.assign(h.ctx, { renderer: { atmosphere: { weather } } });
@@ -137,7 +137,7 @@ describe('wilderness life', () => {
 
   it('leaves room between four chickens foraging at the same farm gate', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
-    const chicken = await new GLTFLoader().parseAsync(bytes.buffer, '');
+    const chicken = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
     Object.assign(h.ctx, { wilderness: { ...createWilderness(173), entrancesNear: () => [],
       heightAt: () => 2, townAt: () => null } });
@@ -183,7 +183,7 @@ describe('wilderness life', () => {
   it.each([['Cow', 1.45, 1.30], ['Horse', 1.83, 1.34], ['Donkey', 1.42, 1.13]] as const)(
     'keeps the animated %s muzzle over the feed', async (key, height, distance) => {
       const bytes = Uint8Array.from(readFileSync(`public/models/countryside/${key}.glb`));
-      const gltf = await new GLTFLoader().parseAsync(bytes.buffer, '');
+      const gltf = await sharedGltfLoader.parseAsync(bytes.buffer, '');
       let muzzleName = '';
       gltf.scene.traverse(node => {
         if (node instanceof THREE.Mesh && node.material.name === 'Muzzle') muzzleName = node.name;

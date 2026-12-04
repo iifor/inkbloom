@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
@@ -47,7 +47,7 @@ const pending = new Map<VillagerModel, Promise<GLTF>>();
 export function loadVillager(key: VillagerModel): Promise<GLTF> {
   let request = pending.get(key);
   if (!request) {
-    request = new GLTFLoader()
+    request = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}models/kaykit/${key}.glb`)
       .catch((error) => {
         pending.delete(key);

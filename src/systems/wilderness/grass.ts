@@ -166,7 +166,10 @@ export class GrassField {
   ): void {
     // the seas bloom on their own calendar, even where the meadow is still bare
     const b = this.seaBloom.value.set(
-      ...([0, 1, 2, 3].map((k) => bloomOf(k, yearPhase)) as [number, number, number, number]),
+      bloomOf(0, yearPhase),
+      bloomOf(1, yearPhase),
+      bloomOf(2, yearPhase),
+      bloomOf(3, yearPhase),
     );
     this.coverRoot.visible = grass > 0 || Math.max(b.x, b.y, b.z, b.w) > 0;
     if (!this.coverRoot.visible) return;
@@ -375,10 +378,9 @@ export class GrassField {
     );
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
       plant: for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
-        const r = (n: number) => unit(hashInts(seed, i, k, n));
         // tufts stray past their own cell, so the meadow never lines up into planted rows
-        const x = (i - 0.25 + r(0) * 1.5) * grid.step,
-          z = (k - 0.25 + r(1) * 1.5) * grid.step;
+        const x = (i - 0.25 + unit(hashInts(seed, i, k, 0)) * 1.5) * grid.step,
+          z = (k - 0.25 + unit(hashInts(seed, i, k, 1)) * 1.5) * grid.step;
         const y = w.heightAt(x, z);
         if (y <= WATER_LEVEL) continue;
         // towns have paving and bare yards of their own, but their lawns grow grass like any
@@ -386,7 +388,7 @@ export class GrassField {
         if (this.cultivated(x, z) || (w.townAt(x, z, 1) && !this.lawn(x, z))) continue;
         // the meadow creeps in over a path's edges, thinning out toward the trodden middle
         const onPath = -paths.edgeDistance(x, z);
-        if (onPath > 0.25 && r(11) < Math.min(1, (onPath - 0.25) / 0.7)) continue;
+        if (onPath > 0.25 && unit(hashInts(seed, i, k, 11)) < Math.min(1, (onPath - 0.25) / 0.7)) continue;
         // (a painted tuft or flower is a card half a stride wide: it keeps clear of the path)
         if (grid.kind !== 'grass' && onPath > -0.35) continue;
         // nor in a hot spring's pool
@@ -402,18 +404,18 @@ export class GrassField {
         const clump = THREE.MathUtils.smoothstep(this.drifts(x / CLUMP + 41, z / CLUMP + 17), 0.2, 0.75);
         const share =
           grid.kind === 'grass' ? 0.72 + 0.28 * clump : grid.kind === 'tuft' ? 0.5 + 0.5 * clump : 1;
-        if (r(2) >= cover.tuft * meadow * share) continue;
+        if (unit(hashInts(seed, i, k, 2)) >= cover.tuft * meadow * share) continue;
         const dx = (w.heightAt(x + 0.4, z) - y) / 0.4,
           dz = (w.heightAt(x, z + 0.4) - y) / 0.4;
         if (Math.max(Math.abs(dx), Math.abs(dz)) > ROCKY) continue;
-        const size = (0.7 + 0.5 * r(3)) * (0.45 + 0.55 * meadow) * (0.85 + 0.25 * clump);
-        const angle = r(4) * Math.PI * 2;
+        const size = (0.7 + 0.5 * unit(hashInts(seed, i, k, 3))) * (0.45 + 0.55 * meadow) * (0.85 + 0.25 * clump);
+        const angle = unit(hashInts(seed, i, k, 4)) * Math.PI * 2;
         if (grid.kind === 'flower') {
           const drift = THREE.MathUtils.smoothstep(this.drifts(x / DRIFT, z / DRIFT), 0.25, 0.6);
           const chance = Math.min(0.95, 4 * cover.flower * (0.25 + 4 * drift));
-          const roll = r(7);
+          const roll = unit(hashInts(seed, i, k, 7));
           if (roll >= chance) continue;
-          const fs = 0.8 + 0.5 * r(8);
+          const fs = 0.8 + 0.5 * unit(hashInts(seed, i, k, 8));
           // (a painted flower stands taller than its head is wide: the card is its whole height)
           put(
             matrices,
@@ -427,16 +429,16 @@ export class GrassField {
             0,
             0,
           );
-          colors[count * 3] = color(this.flowerColour(x, z, r(9)));
+          colors[count * 3] = color(this.flowerColour(x, z, unit(hashInts(seed, i, k, 9))));
           colors[count * 3 + 1] = roll / chance;
         } else if (grid.kind === 'tuft') {
           // as tall as the tallest blades round it, and its foot sunk a little into them
-          const tall = (0.3 + 0.22 * r(5)) * size;
+          const tall = (0.3 + 0.22 * unit(hashInts(seed, i, k, 5))) * size;
           put(matrices, count, x - originX, y - 0.04 * tall, z - originZ, angle, tall, tall, 0, 0);
-          colors[count * 3] = color(cover.blades[Math.floor(r(6) * cover.blades.length)]!);
-          colors[count * 3 + 1] = r(7);
+          colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          colors[count * 3 + 1] = unit(hashInts(seed, i, k, 7));
         } else {
-          const tall = r(5);
+          const tall = unit(hashInts(seed, i, k, 5));
           put(
             matrices,
             count,
@@ -449,11 +451,11 @@ export class GrassField {
             dx,
             dz,
           );
-          colors[count * 3] = color(cover.blades[Math.floor(r(6) * cover.blades.length)]!);
-          colors[count * 3 + 1] = r(7);
+          colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          colors[count * 3 + 1] = unit(hashInts(seed, i, k, 7));
         }
         // The blue channel holds a stable wind response, independent of density and streaming order.
-        colors[count * 3 + 2] = r(10);
+        colors[count * 3 + 2] = unit(hashInts(seed, i, k, 10));
         count++;
       }
       yield;

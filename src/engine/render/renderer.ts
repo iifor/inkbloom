@@ -278,10 +278,23 @@ export class InkRenderer {
     this.birds = new Birds(depthTexture);
     // the eye sees grass; the sun's shadow camera (default layer only) does not
     this.camera.layers.enable(NO_SHADOW_LAYER);
+    const fxaaFrag = FXAAShader.fragmentShader
+      .replace(
+        'uniform vec2 resolution;',
+        'uniform vec2 resolution;\nuniform sampler2D tGlow;\nuniform float uGlowStrength;',
+      )
+      .replace(
+        'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );',
+        'vec4 aa = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n\t\t\tgl_FragColor = vec4( aa.rgb + texture( tGlow, vUv ).rgb * uGlowStrength, aa.a );',
+      );
     this.fxaa = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
+      uniforms: {
+        ...THREE.UniformsUtils.clone(FXAAShader.uniforms),
+        tGlow: { value: this.glow.texture },
+        uGlowStrength: { value: this.glow.strength },
+      },
       vertexShader: FXAAShader.vertexShader,
-      fragmentShader: FXAAShader.fragmentShader,
+      fragmentShader: fxaaFrag,
       depthTest: false,
       depthWrite: false,
     });
@@ -314,12 +327,17 @@ export class InkRenderer {
       this.pickResolution(quality);
     // smaller patches on the faster setting (the filter cost does not change, the look does)
     this.brushSpread = quality === 'high' ? 2.1 : 1.6;
-    // and a lighter paint pass: half the contact shadow's taps, no dabs on the ground
+    // and a lighter paint & brush pass: half the contact shadow's taps, no dabs on the ground, 4 Kuwahara wedges
     const cheap = quality === 'low';
     if ('CHEAP' in this.post.defines !== cheap) {
       if (cheap) this.post.defines.CHEAP = '';
       else delete this.post.defines.CHEAP;
       this.post.needsUpdate = true;
+    }
+    if ('CHEAP' in this.brush.defines !== cheap) {
+      if (cheap) this.brush.defines.CHEAP = '';
+      else delete this.brush.defines.CHEAP;
+      this.brush.needsUpdate = true;
     }
     this.resize();
   }
@@ -565,6 +583,30 @@ export class InkRenderer {
     }
   }
 
+  /** Keep both brush programs ready: changing quality must not compile in a gameplay frame. */
+  private async prepareBrush(yieldFrame: () => Promise<void>): Promise<void> {
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    const cheap = 'CHEAP' in this.brush.defines;
+    const select = (value: boolean): void => {
+      if (value) this.brush.defines.CHEAP = '';
+      else delete this.brush.defines.CHEAP;
+      this.brush.needsUpdate = true;
+    };
+    try {
+      for (const value of [!cheap, cheap]) {
+        select(value);
+        r.setRenderTarget(this.brushRt);
+        await r.compileAsync(this.brushScene, this.postCam);
+        r.render(this.brushScene, this.postCam);
+        await this.waitForFrame(yieldFrame);
+      }
+    } finally {
+      select(cheap);
+      r.setRenderTarget(target);
+    }
+  }
+
   /** Compile off the main thread where supported, yielding between actual completed passes. */
   async prepareShaders(progress: WorkProgress, yieldFrame: () => Promise<void>): Promise<void> {
     const r = this.renderer;
@@ -577,7 +619,7 @@ export class InkRenderer {
       () => compile(this.scene, this.camera, this.rt),
       () => this.shadows.prepare(r, this.scene),
       () => this.preparePaint(yieldFrame),
-      () => compile(this.brushScene, this.postCam, this.brushRt),
+      () => this.prepareBrush(yieldFrame),
       () => compile(this.fxaaScene, this.postCam, null),
       () => this.glow.prepare(r, this.postCam),
       async () => {
@@ -724,7 +766,13 @@ export class InkRenderer {
     shared.uFreshSnow.value = w.freshSnow;
     shared.uWarm.value.copy(this.warmSpot);
     this.pass('shadows');
-    this.shadows.update(r, this.scene, camera, this.day.dir);
+    // At night or under a completely unbroken overcast deck there is no directional sunlight:
+    // skip the 2048x2048 shadow map draw and its PCF reads in the G-buffer shader.
+    if (this.day.night < 0.98 && this.day.dir.y > 0.02 && w.cloud < 0.98) {
+      this.shadows.update(r, this.scene, camera, this.day.dir);
+    } else {
+      shared.uShadowOn.value = 0;
+    }
     this.pass('scene');
     r.setRenderTarget(this.rt);
     r.setClearColor(this.clearColor, 0);
@@ -781,17 +829,17 @@ export class InkRenderer {
     this.birds.render(r, camera, this.day.night);
     this.brushSpray.render(r, camera, this.day.night);
     renderLandmarkBeacons(r, camera, this.rt.depthTexture!);
+    this.pass('glow');
+    this.glow.blur(r, this.paintRt.texture, this.postCam);
     this.pass('fxaa');
     r.setRenderTarget(null);
     r.render(this.fxaaScene, this.postCam);
-    this.pass('glow');
-    this.renderGlow();
     this.pass(null);
   }
 
   /** Pick the bright parts, blur them across then down at quarter size, add them to the screen. */
   private renderGlow(): void {
-    this.glow.render(this.renderer, this.paintRt.texture, this.postCam);
+    this.glow.blur(this.renderer, this.paintRt.texture, this.postCam);
   }
 
   dispose(): void {

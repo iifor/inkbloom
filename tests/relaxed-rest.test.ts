@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { expect, it } from 'vitest';
 import { CHARACTERS, characterModelPath, defaultLook } from '@/content/characters';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -39,7 +39,7 @@ it('supports a reclining seat with low palms and relaxed supine arms across char
     if (!path) continue;
     const bytes = await readFile(new URL(`../public/${path}`, import.meta.url));
     const source = (
-      await new GLTFLoader().parseAsync(
+      await sharedGltfLoader.parseAsync(
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
         '',
       )

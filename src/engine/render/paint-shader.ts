@@ -308,6 +308,8 @@ void main() {
   vec3 col;
   float paintAlpha = 1.0;
   if (sky) {
+    // The sky is already soft gradients and painted clouds: skip the heavy Kuwahara filter in brush-pass.
+    paintAlpha = 0.90;
     // the page here (see drainedOf): the sky is hatched only lightly, by where one looks
     vec2 skyAt = rd.xz / (abs(rd.y) + 0.4) * 1.3;
     pageHatch = tileOf(${surfaceLayer('hatching')}, skyAt) + 0.5;

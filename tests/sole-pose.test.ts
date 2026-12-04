@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { expect, it, vi } from 'vitest';
 import { canReuseSolePose, sampleSolePose } from '@/systems/figures/sole-pose';
@@ -9,7 +9,7 @@ import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 
 const load = async (path: string) => {
   const b = await readFile(new URL('../public/models/' + path + '.glb', import.meta.url));
-  return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+  return sharedGltfLoader.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
 };
 
 /** Original selection, independently measured after fitting; later poses use native skinning. */

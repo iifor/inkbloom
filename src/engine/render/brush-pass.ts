@@ -67,16 +67,23 @@ void main() {
     vec3 behind = (left.rgb * weights.x + right.rgb * weights.y + up.rgb * weights.z + down.rgb * weights.w) / dot(weights, vec4(1.0));
     col = mix(behind, centre.rgb, 0.90 * clamp(centre.a / 0.75, 0.0, 1.0));
   } else if (centre.a < 0.95) {
-    // Fish already carry painted, mip-filtered marks. A broad brush kernel
-    // would erase an entire eye or fin ray as the school turns away.
+    // Fish already carry painted, mip-filtered marks, and the sky is already soft gradients
+    // and painted clouds; skip the 36-tap Kuwahara kernel on both while keeping colour grading.
     col = centre.rgb;
   } else {
     vec3 acc = vec3(0.0);
     float total = 0.0;
-    for (int k = 0; k < 6; k++) {
+    #ifdef CHEAP
+    const int WEDGES = 4;
+    const float WEDGE_STEP = PI / 2.0;
+    #else
+    const int WEDGES = 6;
+    const float WEDGE_STEP = PI / 3.0;
+    #endif
+    for (int k = 0; k < WEDGES; k++) {
       vec3 mean;
       float variance;
-      float ang = float(k) * (PI / 3.0);
+      float ang = float(k) * WEDGE_STEP;
       wedge(vec2(cos(ang), sin(ang)), centre.rgb, mean, variance);
       float w = 1.0 / (variance * 400.0 + 1e-3);
       w *= w;

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { expect, it, vi } from 'vitest';
 import { shareResidentSkeletons } from '@/systems/figures/resident-skeletons';
@@ -36,7 +36,7 @@ it.each(VILLAGER_MODELS)(
   '%s shares one palette across all parts without changing any animated bone matrix',
   async (key) => {
     const bytes = await readFile(new URL(`../public/models/kaykit/${key}.glb`, import.meta.url));
-    const source = await new GLTFLoader().parseAsync(
+    const source = await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     );

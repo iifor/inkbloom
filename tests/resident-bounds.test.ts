@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { beforeAll, expect, it } from 'vitest';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 import { RESIDENT_MODELS, isKayKit, residentMotions } from '@/systems/figures/resident-models';
 
 async function load(key: string, folder = 'quaternius') {
   const bytes = await readFile(new URL(`../public/models/${folder}/${key}.glb`, import.meta.url));
-  return new GLTFLoader().parseAsync(
+  return sharedGltfLoader.parseAsync(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     '',
   );

@@ -75,6 +75,13 @@ export class GlowPass {
     this.glowScene.add(this.glowQuad);
   }
 
+  /** Quarter-resolution blurred glow texture, ready to composite in the final FXAA pass. */
+  get texture(): THREE.Texture {
+    return this.glowA.texture;
+  }
+
+  readonly strength = GLOW_STRENGTH;
+
   /** Quarter of the frame's own size. */
   setSize(rw: number, rh: number): void {
     this.glowA.setSize(Math.max(2, rw >> 2), Math.max(2, rh >> 2));
@@ -97,9 +104,8 @@ export class GlowPass {
     }
   }
 
-  /** Pick the bright parts of `src`, blur them across then down at quarter size, add them to
-   * the screen. */
-  render(r: THREE.WebGLRenderer, src: THREE.Texture, cam: THREE.Camera): void {
+  /** Pick the bright parts of `src` and blur them across then down at quarter size into `texture`. */
+  blur(r: THREE.WebGLRenderer, src: THREE.Texture, cam: THREE.Camera): void {
     const b = this.glowBlur.uniforms;
     const w = this.glowA.width;
     const h = this.glowA.height;
@@ -114,6 +120,12 @@ export class GlowPass {
     b.uStep!.value.set(0, 1 / h);
     r.setRenderTarget(this.glowA);
     r.render(this.glowScene, cam);
+  }
+
+  /** Pick the bright parts of `src`, blur them across then down at quarter size, add them to
+   * the screen. */
+  render(r: THREE.WebGLRenderer, src: THREE.Texture, cam: THREE.Camera): void {
+    this.blur(r, src, cam);
     this.glowQuad.material = this.glowAdd;
     r.setRenderTarget(null);
     r.render(this.glowScene, cam);

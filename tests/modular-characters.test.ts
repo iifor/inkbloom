@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CHARACTERS, characterModel, characterModelPath, defaultLook } from '@/content/characters';
 import { color } from '@/content/palette';
@@ -68,7 +68,7 @@ describe.each(outfits)('$key original model', (def) => {
   beforeAll(async () => {
     const bytes = await readFile(new URL(`../public/${characterModelPath(def.key)}`, import.meta.url));
     source = (
-      await new GLTFLoader().parseAsync(
+      await sharedGltfLoader.parseAsync(
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
         '',
       )

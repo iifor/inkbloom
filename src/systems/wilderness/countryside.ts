@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { WheelWater } from '../effects/wheel-water';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { color, PALETTE, type ColorKey } from '@/content/palette';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GeometryBuilder } from '@/engine/render/geometry-builder';
@@ -50,13 +49,12 @@ function pigment(r: number, g: number, b: number) {
   }
   return index;
 }
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** Immutable templates share painted geometry. Scene-specific material is applied on cloning. */
 const templates = new Map<CountryProp, Promise<THREE.Group>>();
 export function countryTemplate(key: CountryProp) {
   let loaded = templates.get(key);
   if (!loaded) {
-    loaded = loader
+    loaded = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}models/countryside/${key}.glb`)
       .then(({ scene }) => {
         const pixel = new THREE.Color();

@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { it, expect } from 'vitest';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 
 it('measures 44 real villager skeletons with full and distant animation cadence', async () => {
   const bytes = await readFile(new URL('../public/models/kaykit/rogue.glb', import.meta.url));
-  const source = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  const source = await sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const actors = Array.from({ length: 44 }, (_, i) => new ResidentFigure(source, i / 44, undefined, i));
   const results: { distance: number; meanMs: number }[] = [];
   try {

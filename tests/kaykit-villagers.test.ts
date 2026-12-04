@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PALETTE } from '@/content/palette';
 import {
@@ -19,7 +19,7 @@ describe.each(VILLAGER_MODELS)('KayKit %s resident', (key) => {
   let source: GLTF;
   beforeAll(async () => {
     const bytes = await readFile(new URL(`../public/models/kaykit/${key}.glb`, import.meta.url));
-    source = await new GLTFLoader().parseAsync(
+    source = await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     );

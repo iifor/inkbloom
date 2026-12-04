@@ -121,7 +121,7 @@ export function createWilderness(
   const bends = n('river-bends');
   const spawn = W.chunkSize / 2;
   const landforms = createLandforms(seed);
-  const drainage = createDrainage(seed, (x, z) => landforms(x, z).height, terrainVersion >= 3, terrainVersion >= 6);
+  const drainage = createDrainage(seed, landforms.heightAt, terrainVersion >= 3, terrainVersion >= 6);
   // Preserve the introductory valley, then gradually reveal the larger regions.
   const regional = (x: number, z: number) =>
     terrainVersion === 1 ? 0 : smoothstep(700, 1100, Math.hypot(x - spawn, z - spawn));
@@ -163,7 +163,7 @@ export function createWilderness(
       ...s,
       ...(beachCover ? { beachCover } : {}),
       ...(aridity ? { aridity } : {}),
-      relief: lerp(s.relief, landforms(x, z).mountain * 0.9 * (region?.relief ?? 1), blend),
+      relief: lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * (region?.relief ?? 1), blend),
       moisture: s.moisture + (region?.moisture ?? 0) * blend,
       // Wet ground is defined by the carved channel, not unrelated noise contours.
       water: lerp(s.water, Math.max(0.12, s.water), blend),
@@ -177,16 +177,16 @@ export function createWilderness(
 
   const inlandHeight = (x: number, z: number): number => {
     const blend = regional(x, z);
-    if (blend === 1) return landforms(x, z).height * (planet?.region(x,z)?.relief ?? 1);
+    if (blend === 1) return landforms.heightAt(x, z) * (planet?.region(x,z)?.relief ?? 1);
     const s = legacyClimate(x, z);
     const wild = s.wildness;
     let h = 2.5 * fbm(baseN, x / 300, z / 300, 3) + 1.5;
     h += 6 * fbm(hillN, x / 140, z / 140, 3) * (0.25 + 0.75 * wild);
     const mountain = smoothstep(0.2, 0.7, s.relief) * smoothstep(0.4, 0.8, wild);
-    h += mountain * 26 * (0.65 + 0.35 * fbm(peakN, x / 60, z / 60, 2));
+    if (mountain > 0) h += mountain * 26 * (0.65 + 0.35 * fbm(peakN, x / 60, z / 60, 2));
     const river = smoothstep(0.09, 0.025, s.water) * smoothstep(0.25, 0.5, wild);
     h = lerp(h, -2, river);
-    return blend ? lerp(h, landforms(x, z).height, blend) : h;
+    return blend ? lerp(h, landforms.heightAt(x, z), blend) : h;
   };
 
   const rawHeightAt = (x:number,z:number):number => {
@@ -213,7 +213,7 @@ export function createWilderness(
       const region = planet.region(x,z);
       if (!region || planet.shore(x,z) < -cell || (Math.hypot(x,z) > 4000 &&
           unit(hashAt(seed,'planet-settlements',gx,gz)) >
-          region.population * (1 - .8*landforms(x,z).mountain))) {
+          region.population * (1 - .8*landforms.mountainAt(x,z)))) {
         cache.set(key,null);
         return null;
       }
@@ -327,7 +327,7 @@ export function createWilderness(
     return entrance;
   };
 
-  const entrancesNear = (x: number, z: number, cells = 1): Entrance[] => {
+  const collectEntrancesNear = (x: number, z: number, cells: number): Entrance[] => {
     const gx = cityCellOf(Math.floor(x / W.chunkSize));
     const gz = cityCellOf(Math.floor(z / W.chunkSize));
     const out: Entrance[] = [];
@@ -348,11 +348,13 @@ export function createWilderness(
     let near = nearCache.get(key);
     if (!near) {
       if (nearCache.size >= 4096) nearCache.clear();
-      near = entrancesNear(x, z, 1);
+      near = collectEntrancesNear(x, z, 1);
       nearCache.set(key, near);
     }
     return near;
   };
+  const entrancesNear = (x: number, z: number, cells = 1): Entrance[] =>
+    cells === 1 ? townsNear(x, z).slice() : collectEntrancesNear(x, z, cells);
   const townAt = (x: number, z: number, margin = 0): Entrance | null => {
     for (const e of townsNear(x, z))
       if (x > e.ox - margin && z > e.oz - margin && x < e.ox + e.size + margin && z < e.oz + e.size + margin)
@@ -445,26 +447,37 @@ export function createWilderness(
   };
 
   // Cache corner samples in bounded tiles. Streaming, raycasts, and placement all share them.
-  const tiles = new Map<string, Float32Array>();
+  const tileKey = (cx: number, cz: number): number => (cx + 0x200000) * 0x400000 + (cz + 0x200000);
+  const tiles = new FifoCache<number, Float32Array>(128);
+  let cornerTileX = NaN,
+    cornerTileZ = NaN;
+  let cornerTile: Float32Array | undefined;
   const nSide = W.chunkSize / W.cellSize;
   const corner = (ix: number, iz: number): number => {
     const cx = Math.floor(ix / nSide),
       cz = Math.floor(iz / nSide);
-    const key = `${cx},${cz}`;
-    let tile = tiles.get(key);
+    let tile = cx === cornerTileX && cz === cornerTileZ ? cornerTile : undefined;
     if (!tile) {
-      if (tiles.size >= 128) tiles.delete(tiles.keys().next().value!);
-      tiles.set(key, (tile = new Float32Array(nSide * nSide).fill(NaN)));
+      const key = tileKey(cx, cz);
+      tile = tiles.get(key);
+      if (!tile) {
+        tile = new Float32Array(nSide * nSide).fill(NaN);
+        tiles.set(key, tile);
+      }
+      cornerTileX = cx;
+      cornerTileZ = cz;
+      cornerTile = tile;
     }
     const i = (iz - cz * nSide) * nSide + ix - cx * nSide;
     if (Number.isNaN(tile[i])) tile[i] = ground(ix * W.cellSize, iz * W.cellSize);
     return tile[i]!;
   };
   const terrainHeightAt = heightInterpolator(W.cellSize, corner);
-  const roadTiles = new Map<string, Float32Array>();
+  const roadTiles = new FifoCache<number, Float32Array>(128);
   // Feet sample several points in the same tile, often thousands per frame in a crowd.
-  // Keep the hot tile directly: avoid rebuilding its string key and looking it up each time.
-  let roadTileX = NaN, roadTileZ = NaN;
+  // Keep the hot tile directly: avoid rebuilding its key and looking it up each time.
+  let roadTileX = NaN,
+    roadTileZ = NaN;
   let roadTile: Float32Array | undefined;
   const earthworkAt = (ix: number, iz: number, h: number): number => {
     // Water and town surfaces never use road earthwork. Do not prepare roads there.
@@ -480,11 +493,11 @@ export function createWilderness(
       cz = Math.floor(iz / nSide);
     let tile = cx === roadTileX && cz === roadTileZ ? roadTile : undefined;
     if (!tile) {
-      const key = `${cx},${cz}`;
+      const key = tileKey(cx, cz);
       tile = roadTiles.get(key);
       if (!tile) {
-        if (roadTiles.size >= 128) roadTiles.delete(roadTiles.keys().next().value!);
-        roadTiles.set(key, (tile = new Float32Array(nSide * nSide).fill(NaN)));
+        tile = new Float32Array(nSide * nSide).fill(NaN);
+        roadTiles.set(key, tile);
       }
       roadTileX = cx;
       roadTileZ = cz;
@@ -497,23 +510,24 @@ export function createWilderness(
         h = corner(ix, iz);
       const earthwork = earthworkAt(ix, iz, h);
       // Keep towns, gates, water channels and fords exactly where they were surveyed.
-      tile[i] =
-        !earthwork
-          ? h
-          : lerp(h, pathsOf(world).groundAt(x, z, h), earthwork);
+      tile[i] = !earthwork ? h : lerp(h, pathsOf(world).groundAt(x, z, h), earthwork);
     }
     return tile[i]!;
   };
   const heightAt = heightInterpolator(W.cellSize, roadCorner);
   function* prepareRoad(ix: number, iz: number): Generator<void, void> {
-    const x = ix * W.cellSize, z = iz * W.cellSize, paths = pathsOf(world);
-    do { yield* paths.prepareGround(x, z, x, z); }
-    while (!paths.groundReady(x, z, x, z));
+    const x = ix * W.cellSize,
+      z = iz * W.cellSize,
+      paths = pathsOf(world);
+    do {
+      yield* paths.prepareGround(x, z, x, z);
+    } while (!paths.groundReady(x, z, x, z));
     roadCorner(ix, iz);
   }
   const prepareCorner = (ix: number, iz: number): Generator<void, void> | undefined => {
-    const cx = Math.floor(ix / nSide), cz = Math.floor(iz / nSide);
-    const tile = cx === roadTileX && cz === roadTileZ ? roadTile : roadTiles.get(cx + ',' + cz);
+    const cx = Math.floor(ix / nSide),
+      cz = Math.floor(iz / nSide);
+    const tile = cx === roadTileX && cz === roadTileZ ? roadTile : roadTiles.get(tileKey(cx, cz));
     const i = (iz - cz * nSide) * nSide + ix - cx * nSide;
     if (tile && !Number.isNaN(tile[i])) return;
     if (earthworkAt(ix, iz, corner(ix, iz))) {

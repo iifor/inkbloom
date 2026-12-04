@@ -30,8 +30,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: { game: 'index.html', admin: 'admin/index.html' },
-      // three.js is most of the bundle and changes far less often than the game
-      output: { manualChunks: { three: ['three'] } },
+      // three.js (including examples/jsm loaders, decoders and shaders) is most of the bundle and changes far less often than the game
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/') || id.includes('\\node_modules\\three\\')) return 'three';
+        },
+      },
     },
   },
   test: {

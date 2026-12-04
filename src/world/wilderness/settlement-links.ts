@@ -1,5 +1,5 @@
 import { TUNING } from '@/content/tuning';
-import type { Entrance, Wilderness } from './generator';
+import { cityCellOf, type Entrance, type Wilderness } from './generator';
 
 export interface SettlementLink {
   readonly id: string;
@@ -7,18 +7,20 @@ export interface SettlementLink {
   readonly b: Entrance;
 }
 
+export interface SettlementLinks {
+  (a: Entrance): readonly SettlementLink[];
+  prepare(a: Entrance): Generator<void, readonly SettlementLink[], void>;
+}
+
 /** A bounded relative-neighbourhood graph: nearby villages connect unless a third
  * village provides a shorter route on both sides. Includes diagonals and skips empty cells. */
-export function createSettlementLinks(w: Wilderness) {
+export function createSettlementLinks(w: Wilderness): SettlementLinks {
   const cache = new Map<string, readonly SettlementLink[]>();
-  const reach = TUNING.structures.cityGrid * TUNING.world.chunkSize * 1.8;
+  const chunkSize = TUNING.world.chunkSize;
+  const reach = TUNING.structures.cityGrid * chunkSize * 1.8;
   const distance = (a: Entrance, b: Entrance) => Math.hypot(a.x - b.x, a.z - b.z);
-  return (a: Entrance): readonly SettlementLink[] => {
-    const known = cache.get(a.cityId);
-    if (known) return known;
-    const nearby = w
-      .entrancesNear(a.x, a.z, 2)
-      .filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
+  const buildFrom = (a: Entrance, candidates: readonly Entrance[]): readonly SettlementLink[] => {
+    const nearby = candidates.filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
     const links = nearby
       .filter((b) => {
         const ab = distance(a, b);
@@ -32,4 +34,24 @@ export function createSettlementLinks(w: Wilderness) {
     cache.set(a.cityId, links);
     return links;
   };
+  const fn = ((a: Entrance): readonly SettlementLink[] => {
+    const known = cache.get(a.cityId);
+    if (known) return known;
+    return buildFrom(a, w.entrancesNear(a.x, a.z, 2));
+  }) as SettlementLinks;
+  fn.prepare = function* (a: Entrance): Generator<void, readonly SettlementLink[], void> {
+    const known = cache.get(a.cityId);
+    if (known) return known;
+    const gx = cityCellOf(Math.floor(a.x / chunkSize));
+    const gz = cityCellOf(Math.floor(a.z / chunkSize));
+    const candidates: Entrance[] = [];
+    for (let dx = -2; dx <= 2; dx++)
+      for (let dz = -2; dz <= 2; dz++) {
+        const e = w.entranceInCell(gx + dx, gz + dz);
+        if (e) candidates.push(e);
+        yield;
+      }
+    return buildFrom(a, candidates);
+  };
+  return fn;
 }

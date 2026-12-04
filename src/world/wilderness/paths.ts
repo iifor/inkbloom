@@ -155,6 +155,7 @@ function createNetwork(w: Wilderness): PathNetwork {
     const pz = (i: number): number => z0 + Math.floor(i / nx) * GRID;
     const heights = new Float32Array(n).fill(Number.NaN);
     const relief = new Float32Array(n).fill(Number.NaN);
+    const easeCache = new Float64Array(n);
     /** 0 not looked at, 1 open, 2 inside a town's room. */
     const state = new Uint8Array(n);
     const height = (i: number): number => {
@@ -228,7 +229,8 @@ function createNetwork(w: Wilderness): PathNetwork {
           if (inDeep && (dz || Math.round(pz(i) / GRID) % CROSSING_ROWS !== 0)) continue;
           const run = GRID * (dx && dz ? Math.SQRT2 : 1);
           const slope = Math.abs(hj - hi) / run;
-          const ease = 1 + 0.4 * (fbm(wobble, px(j) / 220, pz(j) / 220, 2) + 1);
+          let ease = easeCache[j]!;
+          if (ease === 0) easeCache[j] = ease = 1 + 0.4 * (fbm(wobble, px(j) / 220, pz(j) / 220, 2) + 1);
           // Contour walking can have zero ascent but still cling to a cliff. Price the
           // bank's steepness too: a shallow cut/fill bench is preferable to a tall embankment.
           const bank = inWater || inDeep ? 0 : Math.max(0, Math.max(steepness(i), steepness(j)) - 0.18);
@@ -459,7 +461,7 @@ function createNetwork(w: Wilderness): PathNetwork {
         for (let gz = cityCell(z0) - 3; gz <= cityCell(z1) + 3; gz++) {
           const town = w.entranceInCell(gx, gz);
           if (town)
-            for (const { id, a, b } of linksOf(town)) {
+            for (const { id, a, b } of yield* linksOf.prepare(town)) {
               if (seen.has(id)) continue;
               seen.add(id);
               // Do not run A* for roads which cannot possibly enter this query.

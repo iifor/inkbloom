@@ -13,6 +13,8 @@ import { AtmosphereSystem } from '@/systems/atmosphere/atmosphere';
 import { AudioSystem } from '@/systems/audio/audio-system';
 import { EffectsSystem } from '@/systems/effects/effects';
 import { loadCourier } from '@/systems/figures/quaternius-courier';
+import { loadVillager, VILLAGER_MODELS } from '@/systems/figures/kaykit-villager';
+import { preloadAnimal, type InkAnimalKey } from '@/systems/combat/ink-animal';
 import { CombatOverlay } from '@/shell/combat-overlay';
 import { PlaytestSystem } from '@/systems/playtest/playtest-system';
 import { CityRegistry } from '@/systems/city/city-registry';
@@ -283,10 +285,25 @@ export async function startOpenWorld(opts: {
       loading.report('sounds', 1);
     }),
   ]);
+  // Preload core starter village and nearby wilderness GLB models in parallel during loading
+  // so first encounters avoid mid-frame fetches and GLB parse hitches.
+  const starterAnimals: readonly InkAnimalKey[] = ['frog', 'rat', 'snake', 'spider', 'wasp'];
+  const warmupModels = Promise.allSettled([
+    ...VILLAGER_MODELS.map((key) => loadVillager(key)),
+    ...starterAnimals.map((key) => preloadAnimal(key)),
+  ]);
   loading.report('world', 1);
   loading.focus('terrain');
   await nextFrame();
   scenes.restore(opts.state.player);
+  // Warm the nearest town(s) in the background city-worker while the main thread builds terrain/grass.
+  {
+    const p = ctx.player.position;
+    const nearbyTowns = [...ctx.wilderness.entrancesNear(p.x, p.z, 1)].sort(
+      (a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z),
+    );
+    for (const town of nearbyTowns.slice(0, 2)) cities.prefetch(town);
+  }
   let terrainReady = false;
   await wild.prepareStartup(nextFrame, (stage, done, total) => {
     if (stage === 'terrain') terrainReady = done === total;
@@ -299,6 +316,14 @@ export async function startOpenWorld(opts: {
   await nextFrame();
   // Compile the variants a city or effect will need before they are drawn.
   await warmShaders(ctx.renderer, loading.track('shaders'), loadingFrame);
+  // Allow fast/cached model preloads to settle before entering the world, without blocking slow links.
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 1200);
+    void warmupModels.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 
   const resize = (): void => ctx.renderer.resize();
   window.addEventListener('resize', resize, { signal: lifetime.signal });

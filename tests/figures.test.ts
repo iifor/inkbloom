@@ -1,7 +1,7 @@
 import { WILD_MODELS } from '@/content/wild-models';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { describe, expect, it } from 'vitest';
 import { CHARACTERS, defaultLook } from '@/content/characters';
 import { ENEMIES, type EnemyDef, enemyIndex } from '@/content/enemies';
@@ -140,7 +140,7 @@ describe('player figures: what they hold', () => {
 describe('monster figures', () => {
   it('poses the imported frog at its collision height, jumps, attacks and melts in place', async () => {
     const bytes = await readFile(new URL('../public/models/quaternius/ink-frog.glb', import.meta.url));
-    const gltf = await new GLTFLoader().parseAsync(
+    const gltf = await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     );
@@ -179,7 +179,7 @@ describe('monster figures', () => {
   ] as const)('fits and animates the imported %s through combat', async (key) => {
     const file = key.includes('/') ? `wild/${key}` : `quaternius/ink-${key}`;
     const bytes = await readFile(new URL(`../public/models/${file}.glb`, import.meta.url));
-    const gltf = await new GLTFLoader().parseAsync(
+    const gltf = await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     );

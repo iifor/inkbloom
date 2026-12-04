@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   characterModel,
@@ -42,7 +42,7 @@ export function loadCourier(
   if (!file) return Promise.reject(new Error(`No imported model for ${character}`));
   let request = pending.get(character);
   if (!request) {
-    request = new GLTFLoader()
+    request = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}${file}`, (event) => {
         // Reserve the last part for GLTF parsing, skinning data and embedded textures.
         if (event.total > 0) progress?.(0.9 * Math.min(1, event.loaded / event.total));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
@@ -29,24 +29,44 @@ export function isInkAnimal(key: string): key is InkAnimalKey {
   return imported.has(key) || animalKeys.some((k) => k === key);
 }
 const templates = new Map<InkAnimalKey, GLTF>();
+const pending = new Map<InkAnimalKey, Promise<GLTF | undefined>>();
 const mouth = new THREE.Vector3(), pivot = new THREE.Vector3(), pitchAxis = new THREE.Vector3();
 const parentRotation = new THREE.Quaternion(), pitchCorrection = new THREE.Quaternion();
 const retryAt = new Map<InkAnimalKey, number>();
 
+export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
+  const source = templates.get(key);
+  if (source) return Promise.resolve(source);
+  if (typeof window === 'undefined') return Promise.resolve(undefined);
+  const inFlight = pending.get(key);
+  if (inFlight) return inFlight;
+  if (performance.now() < (retryAt.get(key) ?? 0)) return Promise.resolve(undefined);
+  const file = countryKeys.has(key)
+    ? `countryside/${key}.glb`
+    : imported.has(key)
+      ? `wild/${key}.glb`
+      : `quaternius/ink-${key}.glb`;
+  const request = sharedGltfLoader
+    .loadAsync(`${import.meta.env.BASE_URL}models/${file}`)
+    .then(
+      (gltf) => {
+        templates.set(key, gltf);
+        pending.delete(key);
+        return gltf;
+      },
+      () => {
+        pending.delete(key);
+        retryAt.set(key, performance.now() + 15000);
+        return undefined;
+      },
+    );
+  pending.set(key, request);
+  return request;
+}
+
 export function animalTemplate(key: InkAnimalKey): GLTF | undefined {
   const source = templates.get(key);
-  if (!source && typeof window !== 'undefined' && performance.now() >= (retryAt.get(key) ?? 0)) {
-    retryAt.set(key, Infinity);
-    const file = countryKeys.has(key)
-      ? `countryside/${key}.glb`
-      : imported.has(key)
-        ? `wild/${key}.glb`
-        : `quaternius/ink-${key}.glb`;
-    void new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${file}`).then(
-      (gltf) => templates.set(key, gltf),
-      () => retryAt.set(key, performance.now() + 15000),
-    );
-  }
+  if (!source) void preloadAnimal(key);
   return source;
 }
 

@@ -99,7 +99,10 @@ export class PlanetGeography extends PlanetSurface {
   private readonly lobes;
   private lastX = NaN;
   private lastZ = NaN;
-  private last = [0, 0, 0, 0];
+  private lastA = 0;
+  private lastB = 0;
+  private lastC = 0;
+  private lastD = 0;
   private corners = new Map<number, number>();
   constructor(seed: number, circumference?: number) {
     super(circumference);
@@ -139,6 +142,16 @@ export class PlanetGeography extends PlanetSurface {
     }
     return Math.max(-50_000, shore);
   }
+  private shoreCorner(i: number, j: number): number {
+    const key = (i + 8192) * 16384 + j + 8192;
+    let value = this.corners.get(key);
+    if (value === undefined) {
+      value = this.coast(i * GRID, j * GRID);
+      if (this.corners.size >= 8192) this.corners.clear();
+      this.corners.set(key, value);
+    }
+    return value;
+  }
   /** Adjacent terrain samples share four macro samples, including either side of a chunk edge. */
   shore(x: number, z: number): number {
     if (!CONTINENTS[chartAt(x, z)]) return -50_000;
@@ -147,22 +160,15 @@ export class PlanetGeography extends PlanetSurface {
       ix = Math.floor(gx),
       iz = Math.floor(gz);
     if (ix !== this.lastX || iz !== this.lastZ) {
-      const corner = (i: number, j: number) => {
-        const key = (i + 8192) * 16384 + j + 8192;
-        let value = this.corners.get(key);
-        if (value === undefined) {
-          value = this.coast(i * GRID, j * GRID);
-          if (this.corners.size >= 8192) this.corners.clear();
-          this.corners.set(key, value);
-        }
-        return value;
-      };
-      this.last = [corner(ix, iz), corner(ix + 1, iz), corner(ix, iz + 1), corner(ix + 1, iz + 1)];
+      this.lastA = this.shoreCorner(ix, iz);
+      this.lastB = this.shoreCorner(ix + 1, iz);
+      this.lastC = this.shoreCorner(ix, iz + 1);
+      this.lastD = this.shoreCorner(ix + 1, iz + 1);
       this.lastX = ix;
       this.lastZ = iz;
     }
-    const [a, b, c, d] = this.last;
-    return lerp(lerp(a!, b!, gx - ix), lerp(c!, d!, gx - ix), gz - iz);
+    const ux = gx - ix;
+    return lerp(lerp(this.lastA, this.lastB, ux), lerp(this.lastC, this.lastD, ux), gz - iz);
   }
   region(x: number, z: number) {
     return CONTINENTS[chartAt(x, z)];

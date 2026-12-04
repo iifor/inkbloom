@@ -1,4 +1,4 @@
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import {
   loadVillager,
   VILLAGER_MODELS,
@@ -211,7 +211,7 @@ const pending = new Map<ResidentModel, Promise<GLTF>>();
 function packedFile(key: ResidentModel): Promise<GLTF> {
   let request = pending.get(key);
   if (!request) {
-    request = new GLTFLoader()
+    request = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}models/quaternius/${key}.glb`)
       .catch((error) => {
         pending.delete(key);

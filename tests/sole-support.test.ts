@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { expect, it } from 'vitest';
 import { characterModelPath, defaultLook } from '@/content/characters';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -11,7 +11,7 @@ import { PavingHeight } from '@/world/city/paving-height';
 
 const load = async (file: string) => {
   const b = await readFile(new URL('../public/' + file, import.meta.url));
-  return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+  return sharedGltfLoader.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
 };
 const floor = (root: THREE.Object3D) => {
   root.updateMatrixWorld(true);

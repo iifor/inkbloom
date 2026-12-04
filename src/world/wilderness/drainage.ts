@@ -1,6 +1,7 @@
 // Terrain-guided lowland drainage, not a hydraulic erosion simulation. River reaches are
 // searched on the uncarved terrain, independently of generation order. Shared endpoint
 // anchors join reaches. Elevated tributaries are dry gullies until they reach water level.
+import { FifoCache } from '../fifo-cache';
 import { hashAt, unit } from '../math/hash';
 import { lerp, smoothstep } from '../math/noise';
 import { WATER_LEVEL } from './water-level';
@@ -91,12 +92,19 @@ export function createDrainage(
   connected = false,
   shapedBed = false,
 ): Drainage {
-  const reaches = new Map<string, Reach>();
-  const anchors = new Map<string, number>();
-  const crossChannels = new Map<string, Channel<Point> | null>();
+  const pairKey = (lane: number, row: number): number => (lane + 0x200000) * 0x400000 + (row + 0x200000);
+  const reaches = new FifoCache<number, Reach>(256);
+  const anchors = new Map<number, number>();
+  const crossChannels = new FifoCache<number, Channel<Point> | null>(256);
+  let lastReachLane = NaN,
+    lastReachRow = NaN;
+  let lastReach: Reach | undefined;
+  let lastCrossLane = NaN,
+    lastCrossRow = NaN;
+  let lastCross: Channel<Point> | null = null;
   const xpos = (lane: number, column: number) => ORIGIN + lane * LANE + (column - HALF) * SPACING;
   const anchor = (lane: number, row: number): number => {
-    const key = `${lane},${row}`;
+    const key = pairKey(lane, row);
     const known = anchors.get(key);
     if (known !== undefined) return known;
     let best = HALF,
@@ -114,9 +122,15 @@ export function createDrainage(
     return best;
   };
   const reach = (lane: number, row: number): Reach => {
-    const key = `${lane},${row}`;
+    if (lane === lastReachLane && row === lastReachRow && lastReach) return lastReach;
+    const key = pairKey(lane, row);
     const known = reaches.get(key);
-    if (known) return known;
+    if (known) {
+      lastReachLane = lane;
+      lastReachRow = row;
+      lastReach = known;
+      return known;
+    }
     const rows = DRAINAGE_REACH / STEP;
     const start = anchor(lane, row),
       end = anchor(lane, row + 1);
@@ -197,21 +211,24 @@ export function createDrainage(
         maxZ: Math.max(...points.map((p) => p.z)) + 44,
       },
     };
-    if (reaches.size >= 256) reaches.delete(reaches.keys().next().value!);
     reaches.set(key, built);
+    lastReachLane = lane;
+    lastReachRow = row;
+    lastReach = built;
     return built;
   };
-  const riverAt = (lane: number, z: number) => {
+  const riverXAt = (lane: number, z: number): number => {
     const row = Math.floor(z / DRAINAGE_REACH),
       local = (z - row * DRAINAGE_REACH) / STEP;
     const xs = reach(lane, row).xs,
       i = Math.floor(local),
       t = local - i;
     // Smooth interpolation never overshoots the surveyed corridor; zero tangents join reaches.
-    const x = lerp(xs[i]!, xs[i + 1]!, smoothstep(0, 1, t));
-    const half = 12 + 6 * (0.5 + 0.5 * Math.sin(z / 280 + lane * 1.7));
-    return { x, half };
+    return lerp(xs[i]!, xs[i + 1]!, smoothstep(0, 1, t));
   };
+  const riverHalfAt = (lane: number, z: number): number =>
+    12 + 6 * (0.5 + 0.5 * Math.sin(z / 280 + lane * 1.7));
+  const riverAt = (lane: number, z: number) => ({ x: riverXAt(lane, z), half: riverHalfAt(lane, z) });
   const surveyCrossChannel = (lane: number, row: number, roll: number): Channel<Point> | null => {
     const baseZ = row * DRAINAGE_REACH;
     const midZ = baseZ + 330 + 360 * unit(hashAt(roll, 'position'));
@@ -268,20 +285,28 @@ export function createDrainage(
     };
   };
   const crossChannel = (lane: number, row: number): Channel<Point> | null => {
-    const key = `${lane},${row}`;
+    if (lane === lastCrossLane && row === lastCrossRow) return lastCross;
+    const key = pairKey(lane, row);
     const cached = crossChannels.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      lastCrossLane = lane;
+      lastCrossRow = row;
+      lastCross = cached;
+      return cached;
+    }
     const roll = hashAt(seed, 'cross-channel', lane, row);
     const channel = unit(roll) < 0.68 ? surveyCrossChannel(lane, row, roll) : null;
-    if (crossChannels.size >= 256) crossChannels.delete(crossChannels.keys().next().value!);
     crossChannels.set(key, channel);
+    lastCrossLane = lane;
+    lastCrossRow = row;
+    lastCross = channel;
     return channel;
   };
   const crossChannelGround = (h: number, x: number, z: number): number => {
     if (!connected) return h;
     const nearest = Math.round((x - ORIGIN) / LANE);
     const row = Math.floor(z / DRAINAGE_REACH);
-    for (const lane of [nearest - 1, nearest]) {
+    for (let lane = nearest - 1; lane <= nearest; lane++) {
       const channel = crossChannel(lane, row);
       if (!channel || x < channel.minX || x > channel.maxX || z < channel.minZ || z > channel.maxZ) continue;
       let distance = CROSS_BANK;
@@ -312,7 +337,7 @@ export function createDrainage(
           branch = guide;
       };
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
-        if (Math.abs(x - xpos(lane, HALF)) > 450) continue;
+        if (Math.abs(x - (ORIGIN + lane * LANE)) > 450) continue;
         const { lake, tributary } = reach(lane, row);
         if (lake) {
           const d = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz);
@@ -321,7 +346,7 @@ export function createDrainage(
         consider(projectChannel(tributary, x, z, 12));
       }
       if (connected) {
-        for (const lane of [nearest - 1, nearest]) {
+        for (let lane = nearest - 1; lane <= nearest; lane++) {
           const channel = crossChannel(lane, row);
           if (channel) consider(projectChannel(channel, x, z, 10));
         }
@@ -330,20 +355,29 @@ export function createDrainage(
     },
     riverGround(h, x, z, course = riverAt, valleyStrength = 1) {
       const nearest = Math.round((x - ORIGIN) / LANE);
+      const useDefault = course === riverAt;
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
-        if (Math.abs(x - xpos(lane, HALF)) > 400) continue;
-        const river = course(lane, z);
-        const offset = x - river.x;
+        if (Math.abs(x - (ORIGIN + lane * LANE)) > 400) continue;
+        let riverX: number, riverHalf: number;
+        if (useDefault) {
+          riverX = riverXAt(lane, z);
+          riverHalf = riverHalfAt(lane, z);
+        } else {
+          const river = course(lane, z);
+          riverX = river.x;
+          riverHalf = river.half;
+        }
+        const offset = x - riverX;
         const distance = Math.abs(offset);
         // A broad floodplain/valley leads to a shelf, then the deep channel. No sheer cut at its edge.
-        const valley = WATER_LEVEL + 1.2 + Math.max(0, distance - river.half) * 0.025;
+        const valley = WATER_LEVEL + 1.2 + Math.max(0, distance - riverHalf) * 0.025;
         h = lerp(
           h,
           Math.min(h, valley),
-          valleyStrength * (1 - smoothstep(river.half + 20, river.half + 180, distance)),
+          valleyStrength * (1 - smoothstep(riverHalf + 20, riverHalf + 180, distance)),
         );
-        if (shapedBed && distance > river.half * 1.4 + 17) continue;
-        const half = shapedBed ? riverBankWidth(river.half, lane, z, Math.sign(offset)) : river.half;
+        if (shapedBed && distance > riverHalf * 1.4 + 17) continue;
+        const half = shapedBed ? riverBankWidth(riverHalf, lane, z, Math.sign(offset)) : riverHalf;
         let channel = lerp(WATER_LEVEL - 2.8, WATER_LEVEL, smoothstep(0, half, distance));
         if (shapedBed && distance < half) {
           const pool = riverPool(lane, z);
@@ -364,7 +398,7 @@ export function createDrainage(
       const nearest = Math.round((x - ORIGIN) / LANE),
         row = Math.floor(z / DRAINAGE_REACH);
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
-        if (Math.abs(x - xpos(lane, HALF)) > 450) continue;
+        if (Math.abs(x - (ORIGIN + lane * LANE)) > 450) continue;
         // Lakes are centred at rows 4/8/12 with <=180 m influence. Feeders occupy
         // rows 4..12 plus <=44 m shoulders: both stay strictly inside this reach.
         const { lake, tributary } = reach(lane, row);

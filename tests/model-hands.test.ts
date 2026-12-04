@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { beforeAll, expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { WEAPONS, type WeaponKey, type WeaponDef } from '@/content/weapons';
@@ -17,7 +17,7 @@ beforeAll(async () => {
     new URL('../public/models/quaternius/modular-adventurer.glb', import.meta.url),
   );
   source = (
-    await new GLTFLoader().parseAsync(
+    await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     )

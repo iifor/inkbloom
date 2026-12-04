@@ -2,10 +2,12 @@
 // Only height/soil are sampled: no towns, actors, physics or grass are instantiated here.
 import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
+import { fromGeometryData } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { riverbedMeadow, type Wilderness } from '@/world/wilderness/generator';
 import { landscapeTiles, type LandscapeTile } from '@/world/wilderness/landscape';
 import { MAX_EARTHWORK } from '@/world/wilderness/paths';
+import type { WildernessWorkerClient } from './wilderness-worker-client';
 
 /** Tile boundaries sample the same 4 m edge as detailed terrain, including between LODs.
  * Interior cells use triangle fans, joining those fine edges without cracks or skirts. */
@@ -21,11 +23,11 @@ export function* landscapeGeometry(
     normals: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
-  const vertices = new Map<string, number>();
+  const vertices = new Map<number, number>();
   const normal = new THREE.Vector3();
   let sampled = 0;
   const vertex = (px: number, pz: number): number => {
-    const key = `${px},${pz}`;
+    const key = (px - x) * 2 * 65536 + (pz - z) * 2;
     const cached = vertices.get(key);
     if (cached !== undefined) return cached;
     const i = positions.length / 3;
@@ -217,6 +219,7 @@ export class DistantTerrain {
   constructor(
     private readonly w: Wilderness,
     private readonly root: THREE.Group,
+    private readonly worker?: WildernessWorkerClient,
   ) {}
 
   /** The nearest visual tiles cover the edge of the first detailed chunks. */
@@ -273,11 +276,21 @@ export class DistantTerrain {
           this.batches.delete(key);
         }
       const keep = new Set(this.wanted.map((t) => t.key));
+      this.worker?.pruneLandscape(keep);
       if (this.initial) for (const key of this.visible) if (!keep.has(key)) this.visible.delete(key);
       if (this.pending && !keep.has(this.pending.tile.key)) this.pending = null;
       for (const [key, item] of this.built)
         if (!keep.has(key) && !this.visible.has(key)) this.remove(key, item);
     }
+    const installTile = (tile: LandscapeTile, geometry: THREE.BufferGeometry): void => {
+      const mesh = new THREE.Mesh(geometry, this.material);
+      mesh.name = `landscape:${tile.key}`;
+      mesh.layers.set(NO_SHADOW_LAYER);
+      mesh.visible = false;
+      if (this.initial) this.root.add(mesh);
+      this.built.set(tile.key, { tile, mesh });
+      if (this.initial) this.visible.add(tile.key);
+    };
     const until = performance.now() + budgetMs;
     while (performance.now() < until) {
       if (this.pendingBatch) {
@@ -290,6 +303,34 @@ export class DistantTerrain {
           this.pendingBatch = null;
         }
         continue;
+      }
+      if (this.worker?.available) {
+        let progressed = false;
+        let missing = false;
+        for (const tile of this.wanted) {
+          if (this.built.has(tile.key)) continue;
+          const ready = this.worker.takeLandscape(tile.key);
+          if (ready) {
+            installTile(tile, fromGeometryData(ready));
+            progressed = true;
+            if (performance.now() >= until) break;
+            continue;
+          }
+          missing = true;
+          this.worker.requestLandscape(tile);
+        }
+        if (progressed) continue;
+        if (!missing) {
+          const group = [...this.groups].find(([key]) => !this.batches.has(key));
+          if (!group) break;
+          this.pendingBatch = {
+            key: group[0],
+            tiles: group[1],
+            steps: mergeLandscapeSteps(group[1].map((t) => this.built.get(t.key)!.mesh.geometry)),
+          };
+          continue;
+        }
+        break;
       }
       if (!this.pending) {
         const tile = this.wanted.find((t) => !this.built.has(t.key));
@@ -308,14 +349,7 @@ export class DistantTerrain {
       }
       const next = this.pending.steps.next();
       if (next.done) {
-        const { tile } = this.pending;
-        const mesh = new THREE.Mesh(next.value, this.material);
-        mesh.name = `landscape:${tile.key}`;
-        mesh.layers.set(NO_SHADOW_LAYER);
-        mesh.visible = false;
-        if (this.initial) this.root.add(mesh);
-        this.built.set(tile.key, { tile, mesh });
-        if (this.initial) this.visible.add(tile.key);
+        installTile(this.pending.tile, next.value);
         this.pending = null;
       }
     }

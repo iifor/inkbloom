@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Vector3 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { expect, it } from 'vitest';
 import { combatJobForModel } from '@/content/npc-jobs';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
@@ -10,7 +10,7 @@ import { headless } from './support/headless';
 
 async function asset(file: string) {
   const b = await readFile(new URL('../public/models/' + file + '.glb', import.meta.url));
-  return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+  return sharedGltfLoader.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
 }
 it.each([
   ['rpg/Ranger', 'Bow_Shoot'],

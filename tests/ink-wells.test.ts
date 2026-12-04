@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { Group, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { WellGarrison } from '@/systems/wilderness/well-garrison';
 import { headless } from './support/headless';
@@ -60,7 +61,7 @@ describe('ink wells', () => {
 describe('ink spring occupation', () => {
   it('posts visible guards, intercepts both intruders and returns to station', async () => {
     const bytes = await readFile('public/models/kaykit/knight.glb');
-    const source = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const source = await sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
     const loader = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockResolvedValue(source);
     const h = headless(), root = new Group();
     Object.assign(h.ctx, { wilderness: { heightAt: () => 0 } });

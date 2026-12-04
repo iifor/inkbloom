@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { expect, it } from 'vitest';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -49,7 +49,7 @@ function multiply(m: ArrayLike<number>, v: number[]): number[] {
 it('preserves sub-millimetre character motion at distant coordinates', async () => {
   const bytes = await readFile(new URL(`../public/${characterModelPath('casual')}`, import.meta.url));
   const source = (
-    await new GLTFLoader().parseAsync(
+    await sharedGltfLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       '',
     )

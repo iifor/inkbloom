@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { characterModelPath, defaultLook } from '@/content/characters';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -32,7 +32,7 @@ beforeAll(async () => {
     new URL('../public/models/quaternius/modular-adventurer.glb', import.meta.url),
   );
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  source = (await new GLTFLoader().parseAsync(buffer, '')).scene;
+  source = (await sharedGltfLoader.parseAsync(buffer, '')).scene;
 });
 
 describe('imported Quaternius courier', () => {
@@ -40,7 +40,7 @@ describe('imported Quaternius courier', () => {
     '%s holds the moving oars with its imported hands',
     async key => {
       const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
-      const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+      const model = await sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
       const material = makeInkMaterial({ cloth: true });
       const actor = new CourierActor(model.scene, material);
       for (let i = 0; i < 24; i++) {
@@ -64,7 +64,7 @@ describe('imported Quaternius courier', () => {
     '%s reaches both glider handles with its own limb proportions',
     async (key) => {
       const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
-      const model = await new GLTFLoader().parseAsync(
+      const model = await sharedGltfLoader.parseAsync(
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
         '',
       );
@@ -157,7 +157,7 @@ describe('imported Quaternius courier', () => {
     async (key) => {
       const material = makeInkMaterial({ cloth: true, viewModel: true });
       const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
-      const model = await new GLTFLoader().parseAsync(
+      const model = await sharedGltfLoader.parseAsync(
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
         '',
       );
