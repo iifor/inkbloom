@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { makeInkMaterial } from '@/engine/render/ink-material';
+import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
 import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
@@ -110,6 +111,7 @@ export class ResidentFigure {
     shareResidentSkeletons(this.model);
     this.root.name = this.motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
     this.root.add(this.model);
+    useLocalSkinning(this.model, this.root);
     this.model.traverse((object) => {
       if (object instanceof THREE.Bone && /^head$/i.test(object.name)) this.head = object;
       if (!(object instanceof THREE.Mesh)) return;

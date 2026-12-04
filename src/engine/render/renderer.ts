@@ -12,15 +12,17 @@
 // The passes live beside it: paint-shader.ts / paint-pass.ts (the paint pass, with its sky and
 // water chunks in sky-paint.ts and water-paint.ts), brush-pass.ts, glow.ts and sun-shadows.ts.
 import * as THREE from 'three';
+import { LandmarkBeacon, renderLandmarkBeacons } from '@/systems/landmark-beacon';
 import type { WorkProgress } from '@/game/loading';
 import type { PlanetGeography } from '@/world/planet/geography';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { waitForGpuFrame } from './frame-ready';
 import { GpuFrameQueue } from './frame-queue';
+import { CRUISE_SAMPLES, CRUISE_SPAN, CruiseCoastSurvey } from './cruise-coast';
 import { TUNING } from '@/content/tuning';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { type Daylight, daylightAt } from './daylight';
-import { ResolutionGovernor } from './resolution';
+import { ResolutionGovernor, budgetedPixelRatio } from './resolution';
 import { ResumeResolution } from './resume-resolution';
 import { Critters } from './critters';
 import { SMOKE_CHIMNEYS, Steam } from './steam';
@@ -34,7 +36,7 @@ import { GlowPass } from './glow';
 import { Lamps } from './lamps';
 import { makeNoise, makePaintMaterial } from './paint-pass';
 import { PaintedTextures } from './painted-textures';
-import { SEA_DIRECTIONS, SEA_SLOTS } from './paint-shader';
+import { COAST_SAMPLES, COAST_STEP, SEA_DIRECTIONS, SEA_SLOTS } from './paint-shader';
 import { PassTimer } from './pass-timer';
 import { SunShadows } from './sun-shadows';
 import { RiverTable } from './water-paint';
@@ -58,6 +60,12 @@ const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 export class InkRenderer {
   planet?: PlanetGeography;
   private readonly lastSeaView = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private localCoastPlanet?: PlanetGeography;
+  cruiseHeightAt?: (x: number, z: number) => number;
+  private readonly cruiseCoast = new THREE.DataTexture(
+    new Uint8Array(CRUISE_SAMPLES ** 2 * 2), CRUISE_SAMPLES, CRUISE_SAMPLES, THREE.RGFormat,
+  );
+  private readonly cruiseSurvey = new CruiseCoastSurvey();
   readonly renderer: THREE.WebGLRenderer;
   /** Cumulative submitted output, independent of simulation updates and render passes. */
   readonly frameStats = { frames: 0, calls: 0, triangles: 0 };
@@ -338,19 +346,19 @@ export class InkRenderer {
     const el = this.renderer.domElement;
     const w = Math.max(2, el.clientWidth);
     const h = Math.max(2, el.clientHeight);
-    // a big window draws no more pixels than the budget (never under one per CSS pixel): every
+    // A big window draws no more pixels than the budget, including below one per CSS pixel: every
     // pass after the scene runs once a pixel, and the brush filter softens the detail anyway
     // (the budget grows as the governor steps up from where it started, so it starts where it
     // always did and only a GPU that keeps up draws more)
     const budget = this.pixelBudget * (this.governor.scale / this.startScale) ** 2;
-    const requested = Math.min(this.pixelRatio, Math.max(1, Math.sqrt(budget / (w * h))));
+    const requested = budgetedPixelRatio(w, h, this.pixelRatio, budget);
     const ratio = Math.min(requested, Math.sqrt(this.resumeResolution.pixelBudget / (w * h)));
     this.resumeScale = ratio / requested;
     // Keep presentation at the quality setting's maximum while the expensive scene
     // passes adapt below it. Resizing the canvas during play can stall the browser's
     // drawing buffer even when the GPU queue has room for another frame.
     const outputBudget = this.pixelBudget / this.startScale ** 2;
-    const outputRatio = Math.min(this.maxPixelRatio, Math.max(1, Math.sqrt(outputBudget / (w * h))));
+    const outputRatio = budgetedPixelRatio(w, h, this.maxPixelRatio, outputBudget);
     this.renderer.getSize(_size);
     if (_size.x !== w || _size.y !== h || this.renderer.getPixelRatio() !== outputRatio)
       this.renderer.setDrawingBufferSize(w, h, outputRatio);
@@ -581,6 +589,7 @@ export class InkRenderer {
         await this.brushSpray.prepare(r, this.camera);
         await this.steam.prepare(r, this.camera);
         await this.smoke.prepare(r, this.camera);
+        await LandmarkBeacon.prepare(r, this.camera, this.rt.depthTexture!);
       },
       () => this.wakes.prepare(r),
       () => {
@@ -630,12 +639,38 @@ export class InkRenderer {
     const planet = this.planet, u = this.post.uniforms;
     if (!planet) {
       shared.uPlanetBend.value = 0;
+      shared.uDryClimate.value = 0;
       u.uOpenSea!.value = 0;
       return;
     }
     const scale = planet.scaleAt(eye.x, eye.z);
+    if (eye.y > 300) {
+      // A camera-centred survey of the actual coastline, anchored to whole cells so it
+      // stays still as the player flies. Start below the altitude where it becomes
+      // visible, and retain the previous complete survey while building its replacement.
+      const survey = this.cruiseSurvey.update(planet, eye.x, eye.z, this.cruiseHeightAt);
+      if (survey) {
+        this.cruiseCoast.image.data = survey.data;
+        this.cruiseCoast.magFilter = this.cruiseCoast.minFilter = THREE.LinearFilter;
+        this.cruiseCoast.needsUpdate = true;
+        u.uCruiseCoast!.value = this.cruiseCoast;
+        (u.uCruiseGrid!.value as THREE.Vector3).set(survey.x, survey.z, CRUISE_SPAN);
+      }
+    }
     shared.uPlanetBend.value = 1 / (2 * planet.radius * scale ** 2);
     const shore = planet.shore(eye.x, eye.z);
+    shared.uDryClimate.value = planet.dryClimate(eye.x, eye.z, shore);
+    const centre = u.uCoastCentre!.value as THREE.Vector2;
+    const cx = Math.round(eye.x / COAST_STEP) * COAST_STEP, cz = Math.round(eye.z / COAST_STEP) * COAST_STEP;
+    if (this.localCoastPlanet !== planet || centre.x !== cx || centre.y !== cz) {
+      const samples = u.uLocalShore!.value as Float32Array;
+      const half = (COAST_SAMPLES - 1) / 2;
+      for (let z = 0; z < COAST_SAMPLES; z++)
+        for (let x = 0; x < COAST_SAMPLES; x++)
+          samples[z * COAST_SAMPLES + x] = planet.shore(cx + (x-half) * COAST_STEP, cz + (z-half) * COAST_STEP);
+      centre.set(cx, cz);
+      this.localCoastPlanet = planet;
+    }
     u.uOpenSea!.value = 1 - THREE.MathUtils.smoothstep(shore, 0, 5000);
     if (!u.uOpenSea!.value) return;
     const altitude = Math.max(0, eye.y - WATER_LEVEL);
@@ -667,12 +702,15 @@ export class InkRenderer {
       this.pixelRatio = this.maxPixelRatio * this.governor.scale;
     }
     if (adjusted || resumed) this.resize();
-    if (camera.aspect !== this.camera.aspect) {
-      camera.aspect = this.camera.aspect;
-      camera.updateProjectionMatrix();
-    }
     camera.updateMatrixWorld();
     const eye = camera.getWorldPosition(_eye);
+    // Extend the frustum in flight without sacrificing ground-level depth precision.
+    const far = TUNING.world.landscape.far + (this.planet ? Math.max(0, eye.y - 500) * 2 : 0);
+    if (camera.aspect !== this.camera.aspect || camera.far !== far) {
+      camera.aspect = this.camera.aspect;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
     this.updatePlanetView(eye);
     daylightAt(this.atmosphere.hour, this.atmosphere.declination, this.day);
     this.applyWeather();
@@ -742,6 +780,7 @@ export class InkRenderer {
     this.smoke.render(r, camera, u.uTime!.value, this.day.night);
     this.birds.render(r, camera, this.day.night);
     this.brushSpray.render(r, camera, this.day.night);
+    renderLandmarkBeacons(r, camera, this.rt.depthTexture!);
     this.pass('fxaa');
     r.setRenderTarget(null);
     r.render(this.fxaaScene, this.postCam);
@@ -756,6 +795,7 @@ export class InkRenderer {
   }
 
   dispose(): void {
+    this.cruiseCoast.dispose();
     this.frameQueue.dispose();
     this.timer.dispose();
     this.canopyBrush.dispose();

@@ -36,6 +36,8 @@ const PUNCH_RETURN = 14;
 /** Ease discrete stair corrections without delaying horizontal movement or jump velocity. */
 const STEP_RETURN = 18;
 const LAND_RECOVERY = 0.28;
+const LIFT_START_SPEED = 12;
+const LIFT_RAMP_SECONDS = 3;
 const GRASS = color('grass');
 const REST_VIEW = {
   sitting: { height: 0.8, ahead: -0.35, pitch: 0.02, minPitch: -0.65, maxPitch: 0.9, yawLimit: 1.2 },
@@ -54,6 +56,7 @@ export class PlayerSystem implements System, PlayerApi {
   walkYaw = 0;
   pitch = 0;
   private inFlight = false;
+  private liftSpeed = 0;
   private flightDrop = false;
   private landRecovery = 0;
   private waitForGliderRelease = false;
@@ -116,6 +119,7 @@ export class PlayerSystem implements System, PlayerApi {
     if (value && this.ctx.arena?.inside) return;
     if (this.inFlight === value) return;
     this.inFlight = value;
+    this.liftSpeed = 0;
     this.flightDrop = !value;
     this.waitForGliderRelease = !value && this.ctx.input.held('jump');
     this.landRecovery = 0;
@@ -199,6 +203,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.rowing = undefined;
     this.pilotBoat = undefined;
     this.body.pos.copy(pos);
+    this.liftSpeed = 0;
     this.body.vel.set(0, 0, 0);
     this.body.onGround = onGround;
     this.body.landVel = 0;
@@ -621,22 +626,36 @@ export class PlayerSystem implements System, PlayerApi {
     if (dt <= 0) return;
     const { input } = this.ctx;
     const b = this.body;
-    const speed = P.flySpeed * (input.held('sprint') ? 3 : 1) * (this.slowT > 0 ? this.slowFactor : 1);
+    const surface = Math.max(this.ctx.wilderness.heightAt(b.pos.x, b.pos.z), WATER_LEVEL);
+    const cruise = this.ctx.wilderness.planet ? THREE.MathUtils.smoothstep(b.pos.y - surface, 150, 1500) : 0;
+    const multiplier = (input.held('sprint') ? 3 : 1) * (this.slowT > 0 ? this.slowFactor : 1);
+    const speed = THREE.MathUtils.lerp(P.flySpeed, P.flyCruiseSpeed, cruise) * multiplier;
     const pushed = this.knockT > 0;
     if (!pushed) b.vel.set(this.wish.x * speed, 0, this.wish.z * speed);
     const up = Number(input.held('jump')) - Number(input.held('crouch'));
+    const verticalSpeed = up ? this.advanceLift(up, dt) * multiplier : speed;
+    if (!up) this.liftSpeed = 0;
     // Flight steers without gravity. Use the same swept body as walking and gliding so fast
     // travel and vertical steering are both stopped by solid scenery.
-    const surface = Math.max(this.ctx.wilderness.heightAt(b.pos.x, b.pos.z), WATER_LEVEL);
     const floor = surface + 0.2;
     const ceiling = this.ctx.wilderness.planet ? surface + P.planetFlightHeight : Math.max(floor, P.flyCeiling);
-    const targetY = THREE.MathUtils.clamp(b.pos.y + up * speed * dt, floor, ceiling);
-    const descent = this.ctx.wilderness.planet && b.pos.y > ceiling && up >= 0 ? Math.min(speed, 5) : speed;
-    b.vel.y = THREE.MathUtils.clamp((targetY - b.pos.y) / dt, -descent, speed);
+    const targetY = THREE.MathUtils.clamp(b.pos.y + up * verticalSpeed * dt, floor, ceiling);
+    const descent = this.ctx.wilderness.planet && b.pos.y > ceiling && up >= 0 ? Math.min(verticalSpeed, 5) : verticalSpeed;
+    b.vel.y = THREE.MathUtils.clamp((targetY - b.pos.y) / dt, -descent, verticalSpeed);
     this.moveBody(dt);
     b.onGround = false;
     if (!pushed) b.vel.set(0, 0, 0);
     else b.vel.y = 0;
+  }
+
+  /** Mean speed over this tick, including any time spent at cruise speed. */
+  private advanceLift(direction: number, dt: number): number {
+    const start = Math.sign(this.liftSpeed) === direction ? Math.abs(this.liftSpeed) : LIFT_START_SPEED;
+    const acceleration = (P.flyCruiseSpeed - LIFT_START_SPEED) / LIFT_RAMP_SECONDS;
+    const acceleratingTime = Math.min(dt, (P.flyCruiseSpeed - start) / acceleration);
+    const end = Math.min(P.flyCruiseSpeed, start + acceleration * acceleratingTime);
+    this.liftSpeed = direction * end;
+    return end - 0.5 * (end - start) * (acceleratingTime / dt);
   }
 
   private moveBody(dt: number): void {

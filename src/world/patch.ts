@@ -22,7 +22,10 @@ import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
 import { INK_POOL_SECONDS, INK_BRUSH_SECONDS, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
-import type { AltarSite } from './city/travel-altar';
+import { atTravelAltar, type AltarSite } from './city/travel-altar';
+
+export type Faction = 'villager' | 'ink';
+export type FactionPatch = { readonly kind: 'chooseFaction'; readonly faction: Faction; readonly altar?: string };
 
 export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'paintInkPool'; readonly pool: string }
@@ -37,6 +40,7 @@ export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'rescueInvader'; readonly city: string; readonly wave: 'raid' | 'tide'; readonly slot: number; readonly waveStart?: number }
   | { readonly kind: 'captureVillage'; readonly city: string; readonly person: string }
   | { readonly kind: 'baptize'; readonly city: string }
+  | FactionPatch
   | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
   | { readonly kind: 'residentArrived'; readonly person: string; readonly returnedAt: number }
   | { readonly kind: 'overrun'; readonly person: string; readonly site: InkSite }
@@ -99,6 +103,7 @@ export type Patch = { readonly fall?: InkSite } & (
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface PatchContext {
+  playerSite?(): InkSite;
   springNear?(site: InkSite, state: WorldState): InkSite;
   villageNear?(x: number, z: number): string;
   canOccupyWild?(x: number, z: number, radius: number): boolean;
@@ -188,7 +193,7 @@ function release(
 
 function observerAction(patch: Patch): boolean {
   switch (patch.kind) {
-    case 'baptize': case 'enterInkWell':
+    case 'baptize': case 'enterInkWell': case 'chooseFaction':
     case 'occupyWild': case 'drain': case 'overrun': case 'residentArrived':
     case 'captureVillage': case 'rescueInvader':
       return true;
@@ -250,6 +255,28 @@ export function unlockWeapons(state: WorldState): string[] {
 function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchResult {
   const inv = state.inventory;
   switch (patch.kind) {
+    case 'chooseFaction': {
+      if (patch.altar === undefined && !state.observing) return fail('请到村庄祭坛变更身份');
+      const site = ctx.playerSite?.() ?? state.player;
+      if (!site) return fail('出生位置还未就绪，请再试一次');
+      if (patch.altar !== undefined) {
+        const altar = ctx.altarOf?.(patch.altar);
+        if (!altar || site.scene.kind !== 'city' || site.scene.id !== patch.altar || !atTravelAltar(altar, site))
+          return fail('请站到祭坛上变更身份');
+        const layout = ctx.cityOf(patch.altar);
+        if (!layout) return fail('村庄不存在');
+        cityStates(state, patch.altar, layout);
+        const village = state.cities.get(patch.altar)!;
+        const faction = village.peaceful || village.completed ? 'villager' : 'ink';
+        if (patch.faction !== faction)
+          return fail(faction === 'ink' ? '这里是墨池，只能洗礼为墨怪' : '这里是祭坛，只能洗礼为村民');
+      }
+      state.observing = false;
+      state.infectedAt = patch.faction === 'ink' ? (state.infectedAt ?? {
+        scene: site.scene, x: site.x, y: site.y, z: site.z,
+      }) : null;
+      return OK;
+    }
     case 'occupyWild': {
       const rule = TUNING.occupation;
       if (!rule.enabled) return fail('野外抽色已关闭');
@@ -307,10 +334,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       return OK;
     }
     case 'defeatReborn': {
-      const pool = state.inkPools.get(patch.pool);
-      if (!pool || !patch.fall || state.clock - pool.since < INK_POOL_SECONDS) return fail('墨怪尚未重生');
-      if (!patch.npc) { inv.ink += ENEMIES[pool.type]?.ink ?? 0; state.growth.xp += XP.monster; }
-      return OK;
+      return fail('墨迹不再生成怪物，请刷新游戏');
     }
     case 'paintInkPool': {
       const pool = state.inkPools.get(patch.pool);
@@ -426,7 +450,6 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     case 'death': {
       if (state.infectedAt) state.infectedAt = loseInkGrowth(state.infectedAt);
       else loseHumanGrowth(state.growth);
-      if (patch.inkMonster && !state.infectedAt) state.infectedAt = {scene:patch.scene, x:patch.x, y:patch.y, z:patch.z};
       const lost = Math.floor(inv.ink * TUNING.combat.deathInkShare);
       inv.ink -= lost;
       state.drop = { scene: patch.scene, x: patch.x, y: patch.y, z: patch.z, ink: lost };

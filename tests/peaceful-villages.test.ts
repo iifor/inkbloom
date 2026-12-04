@@ -33,6 +33,30 @@ function context(state: ReturnType<typeof makeWorld>) {
 }
 
 describe('naturally peaceful villages', () => {
+  it('draws a stable 40–60% chance per new world and keeps the old chance after migration', () => {
+    const chances = Array.from({ length: 64 }, (_, seed) => residentWorld('sample', seed).peacefulVillageChance);
+    expect(Math.min(...chances)).toBeGreaterThanOrEqual(0.4);
+    expect(Math.min(...chances)).toBeLessThan(0.45);
+    expect(Math.max(...chances)).toBeGreaterThan(0.55);
+    expect(Math.max(...chances)).toBeLessThanOrEqual(0.6);
+
+    const state = makeWorld();
+    const chance = state.peacefulVillageChance;
+    expect(makeWorld().peacefulVillageChance).toBe(chance);
+    expect(deserializeWorld(new WorldHost(state).world()).peacefulVillageChance).toBe(chance);
+    const town = wilderness.entrancesNear(0, 0, 4).find(({ cityId }) =>
+      startsPeaceful(SEED, cityId) && !startsPeaceful(SEED, cityId, TUNING.city.legacyPeacefulChance),
+    )!;
+    expect(peacefulVillage(state, town.cityId)).toBe(true);
+    const { peacefulVillageChance: _, ...before } = JSON.parse(serializeWorld(state));
+    const legacy = deserializeWorld(JSON.stringify({ ...before, version: 18 }));
+    const reloaded = deserializeWorld(serializeWorld(legacy));
+    expect(reloaded.peacefulVillageChance).toBe(0.2);
+    expect(peacefulVillage(reloaded, town.cityId)).toBe(false);
+    cityStates(reloaded, town.cityId, townLayout(town, wilderness));
+    expect(reloaded.cities.get(town.cityId)?.peaceful).toBe(false);
+  });
+
   it('keeps the first village peaceful for every seed, and mixes other origins deterministically', () => {
     for (const seed of [1, 7, 42, 20261118]) expect(startsPeaceful(seed, first.cityId)).toBe(true);
     const ids = wilderness.entrancesNear(0, 0, 4).map((e) => e.cityId);

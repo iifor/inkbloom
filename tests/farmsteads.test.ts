@@ -103,7 +103,7 @@ it('streams an isolated farmstead with a clear yard, a solid fence and an open g
 
 it('lays a continuous approach from a generated farm gate onto a nearby trail', () => {
   const w = createWilderness(173);
-    const chunk = generateWildChunk(w, 0, -17), yard = chunk.farmstead;
+    const chunk = generateWildChunk(w, 3, -12), yard = chunk.farmstead;
     if (!yard || yard.approachZ === undefined) throw new Error('Missing road approach');
     const gate = yard.z + yard.front * yard.hd;
     expect(pathsOf(w).edgeDistance(yard.x, yard.approachZ)).toBeLessThan(0);

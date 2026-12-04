@@ -2,10 +2,10 @@ import { Residents } from '@/systems/city/residents';
 import { expect, it, vi } from 'vitest';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
-import { Group, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { InfectionSystem } from '@/systems/combat/infection';
 import { inkFighter, npcBattles } from '@/systems/combat/npc-combat';
-import { shared } from '@/engine/render/ink-material';
+import { shared, SHADOW_ONLY_LAYER } from '@/engine/render/ink-material';
 import { deserializeWorld, serializeWorld, SAVE_VERSION } from '@/world/state';
 import { areaKey, inkLevel, inkStrength } from '@/world/infection';
 import { levelOf } from '@/world/progression';
@@ -13,7 +13,53 @@ import { localInk } from '@/systems/figures/ink-transition';
 import { headless } from './support/headless';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { Brush } from '@/systems/tools/brush';
+import { INK_FOREARM_LENGTH } from '@/systems/tools/viewmodels';
 import { npcInfected } from '@/world/infection';
+
+it('shows both first-person paws after choosing ink at birth and moves the striking paw', () => {
+  const h = headless();
+  const camera = new PerspectiveCamera(65, 16 / 9, 0.05, 100);
+  Object.assign(h.ctx, { renderer: { camera } });
+  h.ctx.state.observing = true;
+  h.ctx.state.player = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, yaw: 0 };
+  const system = new InfectionSystem(h.ctx);
+  expect(h.ctx.apply({ kind: 'chooseFaction', faction: 'ink' }).ok).toBe(true);
+  h.run(3, dt => system.update(dt));
+  const paws = camera.getObjectByName('first-person-ink-paws')!;
+  expect(paws.visible).toBe(true);
+  expect(paws.children).toHaveLength(2);
+  const idle = paws.children[1]!.position.z;
+  h.held.add('use');
+  h.run(0.15, dt => system.update(dt));
+  expect(paws.children[1]!.position.z).toBeLessThan(idle);
+  Object.assign(h.ctx.player, { flying: true, grounded: false });
+  h.place(0, 20, 0);
+  system.update(1 / 60);
+  const caster = h.ctx.scenes.active.root.getObjectByName('ink-body-shadow')!;
+  expect(caster.children.length).toBeGreaterThan(0);
+  for (const mesh of caster.children) {
+    expect(mesh.layers.isEnabled(SHADOW_ONLY_LAYER)).toBe(true);
+    expect(camera.layers.test(mesh.layers)).toBe(false);
+  }
+  Object.assign(h.ctx.player, { flying: false, grounded: true });
+  for (const fov of [65, 90]) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    system.update(0);
+    const attachment = (index: number) =>
+      paws.children[index]!.localToWorld(new Vector3(0, 0, INK_FOREARM_LENGTH)).project(camera);
+    const anchors = [attachment(0), attachment(1)];
+    for (let frame = 0; frame < 60; frame++) {
+      system.update(1 / 60);
+      for (const [index, anchor] of anchors.entries()) {
+        expect(anchor.y).toBeLessThan(-1);
+        expect(attachment(index).distanceTo(anchor)).toBeLessThan(0.00001);
+      }
+    }
+  }
+  system.dispose();
+  expect(paws.parent).toBeNull();
+});
 
 it('requires an uninterrupted brush stroke to recover a fallen resident from ink', () => {
   const h = headless();
@@ -39,7 +85,7 @@ it('requires an uninterrupted brush stroke to recover a fallen resident from ink
   expect(npcInfected(h.ctx.state.infectedPeople, person)).toBe(false);
 });
 
-it('lets an untouched pool respawn a roaming monster only after its ten seconds', () => {
+it('lets untouched ink fade without respawning a monster, including old saved pools', () => {
   const h = headless();
   const id = 'wild:1,2:3';
   const fall = { scene: { kind: 'wild' as const }, x: 0, y: 2, z: -1 };
@@ -48,10 +94,33 @@ it('lets an untouched pool respawn a roaming monster only after its ten seconds'
   h.run(9.5, dt => sys.update(dt));
   expect(npcBattles(h.ctx).enemies.size).toBe(0);
   h.run(1, dt => sys.update(dt));
-  expect(npcBattles(h.ctx).enemies.size).toBe(1);
+  expect(npcBattles(h.ctx).enemies.size).toBe(0);
+  h.ctx.state.clock += 3600;
+  h.run(1, dt => sys.update(dt));
+  expect(npcBattles(h.ctx).enemies.size).toBe(0);
   expect(h.ctx.apply({ kind: 'paintInkPool', pool: id }).ok).toBe(false);
   expect(h.ctx.state.rescueHomes.size).toBe(0);
   sys.dispose();
+});
+
+it.each(['flying', 'gliding', 'airborne'])('blocks attacks and skills while %s and restores them on landing', mode => {
+  const h = headless();
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills: 5 };
+  const target = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:air-target');
+  const sys = new InfectionSystem(h.ctx);
+  Object.assign(h.ctx.player, { grounded: mode !== 'airborne', flying: mode === 'flying', gliding: mode === 'gliding' });
+  h.held.add('use');
+  h.ctx.input.pressed = key => key === 'skill';
+  h.ctx.input.consume = () => true;
+  h.run(1, dt => sys.update(dt));
+  expect(target.hp).toBe(target.maxHp);
+  expect(h.count('player:attack')).toBe(0);
+  expect(localInk.get(h.ctx)!.skillCooldown).toBe(0);
+  Object.assign(h.ctx.player, { grounded: true, flying: false, gliding: false });
+  h.run(1, dt => sys.update(dt));
+  expect(h.count('player:attack')).toBeGreaterThan(0);
+  expect(target.hp).toBeLessThan(target.maxHp);
+  sys.dispose(); target.dispose();
 });
 
 it.each([0, 2, 5])('uses the current ink skill once per cooldown at %i kills', kills => {
@@ -156,7 +225,7 @@ it('loses human interaction focus and harvest access on infection, then regains 
   interactions.dispose();
 });
 
-it('only a lethal monster hit converts the player, who rises where they fell', () => {
+it('keeps a human human after a lethal monster hit and revives where they fell', () => {
   const h = headless();
   h.place(10, 0, 0);
   h.combat.damagePlayer(1, undefined, { inkMonster: true });
@@ -168,7 +237,8 @@ it('only a lethal monster hit converts the player, who rises where they fell', (
   h.combat.damagePlayer(1000, undefined, { inkMonster: true });
   h.run(2, (dt) => h.combat.update(dt));
   expect(h.ctx.player.position.x).toBe(12);
-  expect(h.combat.infected && h.combat.alive).toBe(true);
+  expect(h.combat.infected).toBe(false);
+  expect(h.combat.alive).toBe(true);
   h.combat.damagePlayer(1000, undefined, { inkMonster: true });
   expect(h.combat.hp).toBe(h.combat.maxHp);
 });
@@ -188,14 +258,14 @@ it.each([false, true])('revives where the player fell with their current form (i
   if (infected) expect(inkLevel(h.ctx.state.infectedAt?.kills)).toBe(1);
 });
 
-it('charges human death before conversion and only once through respawn', () => {
+it('charges human death only once through respawn without changing faction', () => {
   const h = headless();
   const g = h.ctx.state.growth;
   g.xp = 450;
   g.attrs.armor = 3;
   g.points = 1;
   h.combat.damagePlayer(999, undefined, { inkMonster: true });
-  expect(h.combat.infected).toBe(true);
+  expect(h.combat.infected).toBe(false);
   expect(g.xp).toBe(200);
   expect(g.attrs.armor).toBe(2);
   h.combat.damagePlayer(999);
@@ -275,7 +345,7 @@ it('draws the human first, overlaps the growing monster, and reverses the handof
   const monster = vi.spyOn(MonsterFigures.prototype, 'draw');
   const frame = (dt: number) => { human.mockClear(); monster.mockClear(); sys.update(dt); };
   try {
-    h.combat.damagePlayer(1000, undefined, { inkMonster: true });
+    h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
     frame(0.4);
     expect(human.mock.lastCall![1].dying).toBeGreaterThan(0);
     expect(monster).not.toHaveBeenCalled();
@@ -411,13 +481,13 @@ it('waits for the last healthy resident then saves the local ink area and both i
   const h = headless();
   const sys = new InfectionSystem(h.ctx);
   const npc = inkFighter(h.ctx, h.physics, new Vector3(5, 0, 0), 'resident:7');
-  h.combat.damagePlayer(1000, undefined, { inkMonster: true });
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
   h.run(1, (dt) => sys.update(dt));
   expect(h.ctx.state.inkAreas.size).toBe(0);
   npc.damage(1000);
   h.run(1, (dt) => sys.update(dt));
   expect(h.ctx.state.inkAreas.size).toBe(1);
-  expect(npcBattles(h.ctx).enemies.size).toBe(1);
+  expect(npcBattles(h.ctx).enemies.size).toBe(2); // Living ink player and the infected resident.
   expect(shared.uInkAreaCount.value).toBe(1);
   const partial = shared.uInkAreaStrength.value[0]!;
   expect(partial).toBeGreaterThan(0);

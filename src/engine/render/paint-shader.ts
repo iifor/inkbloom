@@ -11,6 +11,7 @@ import { surfaceLayer } from './painted-textures';
 import { skyGLSL } from './sky-paint';
 import {
   OWN_ARMS,
+  oceanGLSL,
   mirrorGLSL,
   rainRingsGLSL,
   riverGLSL,
@@ -22,6 +23,8 @@ import {
 export const SEA_SLOTS = 6;
 /** Azimuth samples of the real shoreline around a coastal observer. */
 export const SEA_DIRECTIONS = 16;
+export const COAST_SAMPLES = 9;
+export const COAST_STEP = 512;
 
 /** Cells on a side of the value-noise lattice (see makeNoise); the pattern repeats this often. */
 export const NOISE_SIZE = 256;
@@ -53,6 +56,10 @@ uniform mat4 uInvProj;
 uniform mat4 uInvView;
 uniform float uPlanetBend;
 uniform float uOpenSea;
+uniform vec2 uCoastCentre;
+uniform float uLocalShore[${COAST_SAMPLES ** 2}];
+uniform sampler2D uCruiseCoast;
+uniform vec3 uCruiseGrid;
 uniform float uSeaHorizon[${SEA_DIRECTIONS}];
 /** World to clip space, for finding where a reflected ray lands on the screen. */
 uniform mat4 uViewProj;
@@ -95,6 +102,7 @@ uniform float uOvercast;
 uniform float uFog;
 uniform float uWet;
 uniform float uFreshSnow;
+uniform float uDryClimate;
 uniform vec2 uDrift;
 uniform float uCloudShade;
 /** How bright a rainbow is (0 none), and how much hoar frost lies on the ground. */
@@ -233,6 +241,20 @@ ${mirrorGLSL}
 
 ${rainRingsGLSL}
 
+float localShore(vec2 surface, float fallback) {
+  vec2 grid = (surface - uCoastCentre) / ${COAST_STEP.toFixed(1)} + ${((COAST_SAMPLES-1)/2).toFixed(1)};
+  vec2 cell = clamp(grid, 0.0, ${(COAST_SAMPLES - 1.001).toFixed(3)});
+  ivec2 index = ivec2(cell);
+  int i = index.y * ${COAST_SAMPLES} + index.x;
+  vec2 f = fract(cell);
+  float shore = mix(mix(uLocalShore[i], uLocalShore[i+1], f.x),
+                    mix(uLocalShore[i+${COAST_SAMPLES}], uLocalShore[i+${COAST_SAMPLES+1}], f.x), f.y);
+  float edge = max(abs(grid.x - 4.0), abs(grid.y - 4.0));
+  return mix(shore, fallback, smoothstep(3.5, 4.0, edge));
+}
+
+${oceanGLSL}
+
 void main() {
   vec2 px = 1.0 / uRes;
   vec4 s = texture2D(tScene, vUv);
@@ -240,7 +262,7 @@ void main() {
   // (what the G-buffer held, before it is read apart below: the pen's outlines compare it)
   vec4 held = s;
   float d = linDepth(raw);
-  bool sky = uReversedDepth > 0.5 ? raw <= 0.0 : raw >= 0.99999;
+  bool sky = uReversedDepth > 0.5 ? raw <= 0.0 : raw >= 1.0;
   vec2 pp = gl_FragCoord.xy;
   // the view ray through this pixel, then out along it to the linear depth: unprojecting the
   // stored depth instead would round far off, and the brushwork keyed to world positions
@@ -250,6 +272,39 @@ void main() {
   vec3 vpos = sky ? ray : ray * (d / -ray.z);
   vec3 rd = normalize(mat3(uInvView) * normalize(vpos));
   float skySat = uSkySat * (1.0 - uGloom);
+  float altitude = uInvView[3].y - (${WATER_LEVEL});
+  float cruise = uPlanetBend > 0.0 ? smoothstep(550.0, 1800.0, altitude) : 0.0;
+  vec3 aerial = horizonOf(rd);
+  float seaDistance = 0.0;
+  float seaVisibility = 0.0;
+  float distantShore = 2000.0;
+  float seaward = 0.0;
+  if (uOpenSea > 0.0 && rd.y < 0.22) {
+    float angle = fract(atan(rd.z, rd.x) / 6.2831853 + 1.0) * ${SEA_DIRECTIONS.toFixed(1)};
+    int slot = int(angle);
+    seaward = mix(uSeaHorizon[slot], uSeaHorizon[(slot + 1) % ${SEA_DIRECTIONS}], fract(angle))
+            * smoothstep(0.0, 0.12, uOpenSea);
+    distantShore = mix(2000.0, -2000.0, seaward);
+  }
+  if (uPlanetBend > 0.0 && altitude > 0.0 && rd.y < 0.0) {
+    float disc = rd.y * rd.y - 4.0 * uPlanetBend * dot(rd.xz, rd.xz) * altitude;
+    if (disc > 0.0) seaDistance = 2.0 * altitude / (-rd.y + sqrt(disc));
+  }
+  if (cruise > 0.0 && seaDistance > 0.0 && uCruiseGrid.z > 0.0) {
+    vec2 offset = rd.xz * seaDistance;
+    vec2 uv = 0.5 + (uInvView[3].xz - uCruiseGrid.xy + offset) / uCruiseGrid.z;
+    vec2 survey = texture2D(uCruiseCoast, uv).rg;
+    float shore = survey.r;
+    distantShore = mix(distantShore, (shore - 0.5) * 16384.0, cruise);
+    vec3 sea = mix(vec3(0.17,0.39,0.51), vec3(0.38,0.57,0.60), shore);
+    vec3 land = mix(vec3(0.27,0.46,0.21), vec3(0.60,0.57,0.38), smoothstep(0.25,0.76,survey.g));
+    land = mix(land, mix(vec3(0.70,0.52,0.32), vec3(0.48,0.33,0.23), smoothstep(0.30,0.85,survey.g)), uDryClimate);
+    land = mix(land, vec3(0.83,0.86,0.81), uFreshSnow);
+    float dry = smoothstep(0.47,0.53,shore) * smoothstep(0.23,0.26,survey.g);
+    vec3 surface = mix(sea, land, dry) * mix(uShade,uSunColor,0.65);
+    float reach = 1.0 - smoothstep(20000.0,60000.0,length(offset));
+    aerial = mix(aerial,surface,reach * (0.8 - 0.6 * uFog));
+  }
   vec3 col;
   float paintAlpha = 1.0;
   if (sky) {
@@ -260,13 +315,6 @@ void main() {
     pageWeight = 0.8;
     vec3 painted = skyPaint(rd);
     vec4 ranges = farRanges(rd);
-    float seaward = 0.0;
-    if (uOpenSea > 0.0 && rd.y < 0.22) {
-      float angle = fract(atan(rd.z, rd.x) / 6.2831853 + 1.0) * ${SEA_DIRECTIONS.toFixed(1)};
-      int slot = int(angle);
-      seaward = mix(uSeaHorizon[slot], uSeaHorizon[(slot + 1) % ${SEA_DIRECTIONS}], fract(angle))
-              * smoothstep(0.0, 0.12, uOpenSea);
-    }
     painted = mix(painted, ranges.rgb, ranges.w * (1.0 - uNight * 0.5) * (1.0 - seaward));
     if (seaward > 0.0) {
       float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
@@ -276,9 +324,11 @@ void main() {
                                 smoothstep(horizon - 0.08,horizon,rd.y));
       painted = mix(painted, mix(sea, horizonOf(rd), uFog * 0.8), ocean * seaward);
     }
+    if (rd.y < 0.0) painted = mix(painted, aerial, cruise * smoothstep(0.0,0.12,-rd.y));
     if (uRainbow > 0.0) painted = withRainbow(painted, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow));
     // drained: an overcast grey version of the same sky
     col = mix(drainedAt(painted), painted, skySat);
+    seaVisibility = max(seaward, cruise);
   } else {
     vec3 wpos = (uInvView * vec4(vpos, 1.0)).xyz;
     vec2 radial = (mat3(uInvView) * vpos).xz;
@@ -503,6 +553,9 @@ void main() {
         float bank = wpos.y - (${WATER_LEVEL}) + (big - 0.5) * 0.38 + (leaf - 0.5) * 0.13;
         meadow *= smoothstep(0.0, ${BANK_HEIGHT}, bank);
         vec3 sand = paletteColor(float(uSand)) * mix(0.78, 1.0, smoothstep(-0.15, 0.45, bank));
+        float drySoil = uDryClimate * smoothstep(0.25, 2.0, bank);
+        sand *= mix(vec3(1.0), mix(vec3(0.96,0.77,0.61), vec3(1.04,0.91,0.77), big), drySoil);
+        sand = mix(sand, paletteColor(float(uRock)) * vec3(1.05,0.88,0.74), steep * drySoil);
         base = mix(sand, base, meadow);
         tex = mix(textureOf(float(uSand)), tex, meadow);
       }
@@ -809,19 +862,33 @@ ${waterGLSL}
     }
     // aerial perspective: far things melt into blue-white haze
     vec3 haze = horizonOf(rd);
+    haze = mix(haze, aerial, cruise);
     if (submerged && ground && uOpenSea > 0.0) {
       float marine = uOpenSea * smoothstep(0.6, 5.0, waterDepth) * (1.0 - uFog * 0.8);
       haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
     }
     haze = mix(drainedAt(haze), haze, skySat);
     // mist and rain thicken it and pull it close
-    float airDistance = length(vpos);
+    float airDistance = mix(length(vpos), length(radial) + 0.045 * length(vpos), cruise);
     float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00065 + uFog * 0.012));
     // Beyond the landscape's readable layers, blend its outer edge into the sky.
     air = max(air, smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, airDistance));
     col = mix(col, haze, air);
+    if (submerged && ground && !fish && !figure) {
+      seaVisibility = smoothstep(0.0, 0.48, waterDepth);
+    }
     // a rainbow stands in the rain between here and far hills, not on what is close by
     if (uRainbow > 0.0) col = withRainbow(col, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow * smoothstep(60.0, 300.0, d) * skySat));
+  }
+  if (seaVisibility > 0.0 && seaDistance > 0.0 && seaDistance < 30000.0) {
+    vec2 at = uInvView[3].xz + rd.xz * seaDistance;
+    float shore = localShore(at, distantShore);
+    float exposure = (1.0 - smoothstep(-18.0, 1.0, shore)) * seaVisibility;
+    if (exposure > 0.0) {
+      float footprint = seaDistance / (uRes.y * max(0.04, -rd.y));
+      col = mix(col, oceanPaint(col, at, rd, footprint, shore),
+                exposure * (1.0 - 0.85 * uFog) * (1.0 - smoothstep(14000.0, 30000.0, seaDistance)));
+    }
   }
   // a faint canvas grain so flat colour reads as paint
   col *= 0.985 + 0.03 * vnoise(pp * 0.7);

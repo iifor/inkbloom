@@ -19,14 +19,14 @@ export function planetMapPage(preview: boolean): string {
   const name = preview ? '星球预览' : '星球地图';
   const locate = preview ? '回到初始视角' : '定位到我';
   return `<section class="planet-map" aria-label="${name}">
-    <button type="button" class="planet-close" data-a="back" aria-label="关闭地图" title="关闭地图">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-    </button>
     <div class="planet-stage"><div class="planet-sphere">
       <canvas tabindex="0" aria-label="${name}" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Enter"></canvas>
       <div class="planet-labels"></div>
     </div></div>
     <div class="planet-actions">
+      <button type="button" class="planet-close" data-a="back" aria-label="关闭地图" title="关闭地图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
       <button type="button" data-locate aria-label="${locate}" title="${locate}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
       </button>

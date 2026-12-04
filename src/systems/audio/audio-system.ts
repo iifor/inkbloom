@@ -513,8 +513,9 @@ export class AudioSystem implements System {
     // footsteps (a swimmer's strokes sound on 'player:stroke' instead)
     const water = player.waterMode === 'wading';
     const swimming = player.waterMode === 'swimming';
+    // Keep the remaining cadence across brief blocked/airborne frames on rough slopes.
+    this.stepT = Math.max(0, this.stepT - dt);
     if ((player.grounded || water) && !swimming && player.speed > 1.5 && !player.flying) {
-      this.stepT -= dt;
       if (this.stepT <= 0) {
         this.stepT = water ? 0.63 : player.speed > 8 ? 0.3 : 0.44;
         this.stepSide ^= 1;
@@ -525,7 +526,7 @@ export class AudioSystem implements System {
           for (const layer of rec.extra) this.synth.noise(layer);
         else for (const layer of stepLayers(ground, this.stepSide)) this.synth.noise(layer);
       }
-    } else this.stepT = 0;
+    }
     this.music.update(dt);
     this.ambience.update(dt);
   }

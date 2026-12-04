@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
@@ -83,6 +84,7 @@ export class InkAnimal {
     if (key === 'cute/Chicken') this.chickHead = model.getObjectByName('Head');
     this.root.name = `ink-${key}`;
     this.root.add(model);
+    useLocalSkinning(model, this.root);
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
       const divider = countryKeys.has(key) ? '|' : '_';

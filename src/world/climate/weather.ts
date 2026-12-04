@@ -41,7 +41,7 @@ export interface Weather {
 
 /** The parts of the land the weather reads. */
 export type WeatherLand = Pick<Wilderness, 'seed' | 'climate' | 'heightAt'> &
-  Partial<Pick<Wilderness, 'terrainHeightAt'>>;
+  Partial<Pick<Wilderness, 'terrainHeightAt' | 'planet'>>;
 
 export type WeatherAt = (clock: number, x: number, z: number) => Weather;
 
@@ -131,12 +131,14 @@ export function createWeather(land: WeatherLand): WeatherAt {
 
   return (clock, x, z) => {
     const c = land.climate(x, z);
+    const dry = land.planet?.dryClimate(x, z) ?? 0;
+    const precipitationShare = 1 - 0.7 * dry;
     // Local road excavation does not change regional weather or trigger road surveys.
     const height = Math.max(0, (land.terrainHeightAt ?? land.heightAt)(x, z));
     const cal = calendarAt(clock);
     const h = humidity(clock, x, z, c.moisture);
     const cloud = smoothstep(W.cloudFrom, W.cloudFull, h);
-    const precip = precipOf(h);
+    const precip = precipOf(h) * precipitationShare;
     const temp = temperature(clock, height);
     const snow = smoothstep(2, -1, temp);
 
@@ -145,16 +147,16 @@ export function createWeather(land: WeatherLand): WeatherAt {
     let shower = 0;
     for (let k = 0; k < LOOKBACK; k++) {
       const tw = clock - k * WET_STEP;
-      const fell = precipOf(humidity(tw, x, z, c.moisture));
+      const fell = precipOf(humidity(tw, x, z, c.moisture)) * precipitationShare;
       wetness = Math.max(wetness, fell * 0.8 ** k);
       // rain in the last few minutes (not now): what a rainbow is made of
       if (k > 0 && k <= RAINBOW_STEPS) shower = Math.max(shower, fell);
       const ts = clock - k * SNOW_STEP;
       const fall = precipOf(humidity(ts, x, z, c.moisture)) * smoothstep(2, -1, temperature(ts, height));
-      fresh = Math.max(fresh, fall * 0.9 ** k);
+      fresh = Math.max(fresh, fall * precipitationShare * 0.9 ** k);
     }
     // a fresh fall melts off once it is above freezing; settled snow follows the day's mean
-    const settled = snowCover(meanTemperature(cal.yearPhase, height));
+    const settled = snowCover(meanTemperature(cal.yearPhase, height), dry);
     const cover = Math.max(settled, fresh * smoothstep(5, 1, temp));
     // rain on snow is slush, not wet grass
     wetness *= 1 - cover;

@@ -13,12 +13,15 @@ import { hashInts, unit } from '@/world/math/hash';
 import { createNoise2D, smoothstep, type Noise2D } from '@/world/math/noise';
 import { BANK_HEIGHT, riverbedMeadow, WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
 import { bloomOf, type FlowerSea, patchMask, SEA_FLOWERS, seasNearSteps } from '@/world/wilderness/groves';
-import { springsNear, springsNearSteps } from '@/world/wilderness/landmarks';
+import { springsNearSteps } from '@/world/wilderness/landmarks';
 import { pathsOf } from '@/world/wilderness/paths';
 import { makeBladeClump, makePlantCard } from './grass-card';
 import { meadowFlower } from './meadow-flower';
 
 const RADIUS = 48;
+// Neighbouring patches share a render origin, so their model/view matrices can be reused
+// between draws. Local float precision stays below 0.13 mm; no live buffer rebasing is needed.
+const ORIGIN_SPAN = 1024;
 const ROCKY = 0.95;
 const FLOWER_LIFT = 0.5;
 const DRIFT = 22;
@@ -38,6 +41,7 @@ interface Patch {
   i: number;
   k: number;
   mesh: THREE.InstancedMesh;
+  bounds: THREE.Box3;
 }
 
 interface Planting {
@@ -177,13 +181,11 @@ export class GrassField {
     this.plant(budgetMs);
     for (const grid of this.grids) {
       const width = grid.step * grid.cells;
-      for (const { i, k, mesh } of grid.patches.values()) {
+      for (const { i, k, mesh, bounds } of grid.patches.values()) {
         const dx = Math.max(i * width - at.x, at.x - (i + 1) * width, 0);
         const dz = Math.max(k * width - at.z, at.z - (k + 1) * width, 0);
         mesh.visible =
-          mesh.count > 0 &&
-          dx * dx + dz * dz < RADIUS * RADIUS &&
-          this.frustum.intersectsBox(mesh.boundingBox!);
+          mesh.count > 0 && dx * dx + dz * dz < RADIUS * RADIUS && this.frustum.intersectsBox(bounds);
       }
     }
   }
@@ -334,10 +336,11 @@ export class GrassField {
       THREE.DynamicDrawUsage,
     );
     this.coverRoot.add(mesh);
-    return { i: 0, k: 0, mesh };
+    return { i: 0, k: 0, mesh, bounds: new THREE.Box3() };
   }
 
-  private *fill(grid: Grid, { mesh, i: pi, k: pk }: Patch): Generator<void, void> {
+  private *fill(grid: Grid, patch: Patch): Generator<void, void> {
+    const { mesh, i: pi, k: pk } = patch;
     const matrices = mesh.instanceMatrix.array as Float32Array;
     const colors = mesh.instanceColor!.array as Float32Array;
     const seed =
@@ -345,6 +348,10 @@ export class GrassField {
     const w = this.wilderness;
     const paths = pathsOf(w);
     const width = grid.cells * grid.step;
+    // Keep centimetre-sized blades in patch-local floats, even millions of metres away.
+    const originX = Math.floor((pi * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
+    const originZ = Math.floor((pk * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
+    mesh.position.set(originX, 0, originZ);
     // A height query also shapes the road beneath it. Prepare every terrain corner
     // the jittered plants and their slope samples can touch before sampling them;
     // otherwise a cold path search drains synchronously inside one planting step.
@@ -359,13 +366,15 @@ export class GrassField {
     if (grid.kind === 'sea') {
       const seas = yield* seasNearSteps(w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71);
       if (seas.length) count = yield* this.fillSea(grid, pi, pk, seas, matrices, colors);
-      return this.finish(mesh, count);
+      return this.finish(patch, count);
     }
-    // A spring survey may sample far outside this patch. Its shared preparation
-    // must also yield before the per-plant exclusion queries consume the result.
-    yield* springsNearSteps(w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71 + grid.step + 8);
+    // This survey already covers every jittered plant's 8 m neighbourhood.
+    // Reuse it instead of allocating a generator and query result for every blade.
+    const springs = yield* springsNearSteps(
+      w, (pi + 0.5) * width, (pk + 0.5) * width, width * 0.71 + grid.step + 8,
+    );
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
-      for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
+      plant: for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
         const r = (n: number) => unit(hashInts(seed, i, k, n));
         // tufts stray past their own cell, so the meadow never lines up into planted rows
         const x = (i - 0.25 + r(0) * 1.5) * grid.step,
@@ -381,7 +390,10 @@ export class GrassField {
         // (a painted tuft or flower is a card half a stride wide: it keeps clear of the path)
         if (grid.kind !== 'grass' && onPath > -0.35) continue;
         // nor in a hot spring's pool
-        if (springsNear(w, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 0.3)) continue;
+        for (const spring of springs) {
+          const distance = Math.hypot(spring.x - x, spring.z - z);
+          if (distance <= 8 && distance < spring.r + 0.3) continue plant;
+        }
         const climate = w.climate(x, z);
         const biome = climateBiome(climate);
         const cover = COVER[biome === 'water' ? 'grassland' : biome];
@@ -403,13 +415,24 @@ export class GrassField {
           if (roll >= chance) continue;
           const fs = 0.8 + 0.5 * r(8);
           // (a painted flower stands taller than its head is wide: the card is its whole height)
-          put(matrices, count, x, y - 0.01, z, angle, fs, 0.52 * (FLOWER_LIFT * size + 0.04) * fs, 0, 0);
+          put(
+            matrices,
+            count,
+            x - originX,
+            y - 0.01,
+            z - originZ,
+            angle,
+            fs,
+            0.52 * (FLOWER_LIFT * size + 0.04) * fs,
+            0,
+            0,
+          );
           colors[count * 3] = color(this.flowerColour(x, z, r(9)));
           colors[count * 3 + 1] = roll / chance;
         } else if (grid.kind === 'tuft') {
           // as tall as the tallest blades round it, and its foot sunk a little into them
           const tall = (0.3 + 0.22 * r(5)) * size;
-          put(matrices, count, x, y - 0.04 * tall, z, angle, tall, tall, 0, 0);
+          put(matrices, count, x - originX, y - 0.04 * tall, z - originZ, angle, tall, tall, 0, 0);
           colors[count * 3] = color(cover.blades[Math.floor(r(6) * cover.blades.length)]!);
           colors[count * 3 + 1] = r(7);
         } else {
@@ -417,9 +440,9 @@ export class GrassField {
           put(
             matrices,
             count,
-            x,
+            x - originX,
             y - 0.035 * size,
-            z,
+            z - originZ,
             angle,
             size,
             size * (0.65 + 0.7 * tall * tall),
@@ -435,7 +458,7 @@ export class GrassField {
       }
       yield;
     }
-    this.finish(mesh, count);
+    this.finish(patch, count);
   }
 
   /** A flower sea's share of a patch: packed close where the sea is thick, each flower with its
@@ -451,6 +474,9 @@ export class GrassField {
     const w = this.wilderness;
     const paths = pathsOf(w);
     const seed = w.seed ^ 0x3c71;
+    const width = grid.cells * grid.step;
+    const originX = Math.floor((pi * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
+    const originZ = Math.floor((pk * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
     let count = 0;
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
       for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
@@ -466,6 +492,7 @@ export class GrassField {
         // thinning out raggedly toward the edge
         const limit = thick * (0.75 + 0.25 * this.drifts(x / 7 + 13, z / 7 + 5));
         if (!sea || r(2) >= limit) continue;
+        if (w.planet && r(9) < w.planet.beachCover(x, z)) continue;
         const y = w.heightAt(x, z);
         if (
           y <= WATER_LEVEL + 0.2 ||
@@ -482,9 +509,9 @@ export class GrassField {
         put(
           matrices,
           count,
-          x,
+          x - originX,
           y,
-          z,
+          z - originZ,
           r(4) * Math.PI * 2,
           size,
           FLOWER_LIFT * size + 0.05 + 0.15 * r(5),
@@ -502,7 +529,7 @@ export class GrassField {
     return count;
   }
 
-  private finish(mesh: THREE.InstancedMesh, count: number): void {
+  private finish({ mesh, bounds }: Patch, count: number): void {
     mesh.visible = count > 0;
     mesh.count = count;
     if (!count) return;
@@ -513,6 +540,8 @@ export class GrassField {
     }
     mesh.computeBoundingBox();
     mesh.boundingBox!.expandByScalar(0.65); // Includes the tallest tip at maximum wind bend.
+    mesh.updateWorldMatrix(true, false);
+    bounds.copy(mesh.boundingBox!).applyMatrix4(mesh.matrixWorld);
   }
 
   private flowerColour(x: number, z: number, roll: number): ColorKey {

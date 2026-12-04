@@ -124,6 +124,8 @@ export class WindFlags {
   private readonly flags = new Set<FlagCloth>();
   private readonly windMap: THREE.DataTexture;
   private readonly ownsMap: boolean;
+  private readonly pending = new Map<FlagCloth, number>();
+  private readonly location = new THREE.Vector3();
 
   constructor(
     private readonly root: THREE.Object3D,
@@ -138,20 +140,38 @@ export class WindFlags {
     const flag = new FlagCloth(spec, this.material);
     this.root.add(flag.mesh);
     this.flags.add(flag);
+    // Spread distant cloth updates across frames, rather than creating periodic spikes.
+    this.pending.set(flag, (Math.abs(spec.phase) % 1) * 0.2);
     flag.update(0, this.windMap);
     return () => {
       flag.dispose();
       this.flags.delete(flag);
+      this.pending.delete(flag);
     };
   }
 
-  update(dt: number): void {
-    for (const flag of this.flags) flag.update(dt, this.windMap);
+  update(dt: number, viewer?: THREE.Vector3): void {
+    for (const flag of this.flags) {
+      let interval = 0;
+      if (viewer) {
+        flag.mesh.getWorldPosition(this.location);
+        const distance = this.location.distanceToSquared(viewer);
+        interval = distance > 80 ** 2 ? 0.2 : distance > 30 ** 2 ? 0.05 : 0;
+      }
+      const elapsed = (this.pending.get(flag) ?? 0) + dt;
+      if (elapsed + 1e-8 < interval) {
+        this.pending.set(flag, elapsed);
+        continue;
+      }
+      this.pending.set(flag, 0);
+      flag.update(elapsed, this.windMap);
+    }
   }
 
   dispose(): void {
     for (const flag of this.flags) flag.dispose();
     this.flags.clear();
+    this.pending.clear();
     this.material.dispose();
     if (this.ownsMap) this.windMap.dispose();
   }

@@ -83,6 +83,22 @@ describe('physics', () => {
 });
 
 describe('smooth ground', () => {
+    it('blocks steep ground consistently even at tiny movement increments', () => {
+      for (const dt of [1 / 144, 1 / 60, 1 / 20]) {
+        const w = new PhysicsWorld();
+        w.ground = x => x * 1.3;
+        const b = makeBody(new THREE.Vector3(0, 0, 0), 0.4, 1.8);
+        b.onGround = true;
+        for (let i = 0; i < 60; i++) {
+          b.vel.set(0.5, -22 * dt, 0);
+          w.moveBody(b, dt);
+          expect(b.landVel).toBe(0);
+        }
+        expect(b.pos.x).toBeCloseTo(0);
+        expect(b.onGround).toBe(true);
+      }
+    });
+
   /** A ramp rising along +x at `slope`, flat below x = 0. */
   const ramp =
     (slope: number) =>

@@ -91,6 +91,10 @@ export function validPatch(raw: unknown): Patch | null {
 }
 function parsePatch(p: Record<string, unknown>): Patch | null {
   switch (p.kind) {
+    case 'chooseFaction':
+      return (p.faction === 'villager' || p.faction === 'ink') && (p.altar === undefined || validCity(p.altar))
+        ? { kind: 'chooseFaction', faction: p.faction, ...(p.altar === undefined ? {} : { altar: p.altar }) }
+        : null;
     case 'defeatReborn': case 'paintInkPool':
       return typeof p.pool === 'string' && /^[\w,:.-]{1,120}$/.test(p.pool) ? { kind: p.kind, pool: p.pool, ...(p.kind === 'defeatReborn' && p.npc === true ? { npc: true as const } : {}) } : null;
     case 'occupyWild':

@@ -230,7 +230,7 @@ export class CombatSystem implements System, CombatApi {
     this.ctx.apply({ kind: 'death', ...(inkBlow ? { inkBlow } : {}), ...(inkMonster ? {inkMonster: true as const} : {}), scene: this.ctx.scenes.active.ref, x: p.x, y: p.y, z: p.z });
     const lost = before - this.ctx.state.inventory.ink;
     this.ctx.events.emit('player:died', { lostInk: lost });
-    const cause = inkMonster ? '你被感染了，化成了墨怪' : fall ? '摔倒了' : '被墨吞没了';
+    const cause = fall ? '摔倒了' : '你被击败了';
     const losses = [];
     const currentLevel = infectedAt ? inkLevel(this.ctx.state.infectedAt?.kills) : levelOf(growth.xp);
     if (currentLevel < oldLevel) losses.push(`等级 ${oldLevel} → ${currentLevel}`);

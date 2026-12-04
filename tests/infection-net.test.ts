@@ -1,9 +1,10 @@
 import { useResidentPlayers } from './support/identified-player';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as slices from '@/world/net/slices';
 import { defaultLook } from '@/content/characters';
 import { WorldHost } from '@/world/net/host';
 import { applyFix } from '@/world/net/fix';
-import { GROUNDED, type Motion } from '@/world/net/protocol';
+import { GROUNDED, FLYING, GLIDING, type Motion } from '@/world/net/protocol';
 import { validPatch } from '@/world/net/validate';
 import { createWorldState } from '@/world/state';
 
@@ -16,21 +17,29 @@ const motion = (x: number): Motion => ({ p: [x, 0, 0], v: [0, 0, 0], yaw: 0, pit
 const site = { scene: wild, x: 0, y: 0, z: 0 };
 const defeat = { kind: 'defeatInfected', person: 'resident:7' } as const;
 
-it('credits only lethal peer blows, persists evolution, and requires another player with a brush to cure', () => {
+it('credits lethal blows without converting victims and rejects brush faction changes', () => {
   const host = new WorldHost(createWorldState('ink-evolution', 7));
   const join = (key: string) => {
     const result = host.join(key, key, defaultLook('courier'));
     if (!result.ok) throw new Error(result.reason);
     return result.id;
   };
+  const fresh = slices.newSlice();
+  vi.mocked(slices.newSlice).mockReturnValueOnce({ ...fresh, infectedAt: { ...site } });
   const monster = join('monster-token'), friend = join('friend-token');
   const death = { ...site, kind: 'death', inkMonster: true } as const;
   const move = (id: number, z: number, yaw: number, brush = false) =>
     host.move(id, { ...motion(0), p: [0, 0, z], yaw, ...(brush ? { h: 'brush' as const } : {}) }, wild, null);
   move(monster, 0, 0);
-  expect(host.patch(monster, death).ok).toBe(true);
   const conversion = { kind: 'infectNpc', byPlayer: true, thrown: true, person: 'resident:17', site: { ...site, z: -8 } } as const;
   expect(validPatch(conversion)).toEqual(conversion);
+  move(friend, -2, Math.PI);
+  for (const f of [0, FLYING | GROUNDED, GLIDING | GROUNDED]) {
+    host.move(monster, { ...motion(0), f }, wild, null);
+    expect(host.inkTouch(monster, friend, false)).toEqual([]);
+    expect(host.patch(monster, conversion).ok).toBe(false);
+  }
+  move(monster, 0, 0);
   expect(host.patch(monster, conversion).ok).toBe(true);
   expect(host.patch(monster, conversion).ok).toBe(true);
   expect(deserializeSlice(host.sliceOf(monster)!).infectedAt?.infections).toBe(1);
@@ -54,7 +63,9 @@ it('credits only lethal peer blows, persists evolution, and requires another pla
     expect(host.inkTouch(helper, friend, true)).toEqual([]);
     move(helper, -4, Math.PI, true);
     expect(host.inkTouch(helper, helper, true)).toEqual([]);
-    expect(host.inkTouch(helper, friend, true)[0]?.m).toEqual({ t: 'inkStatus', kills: null });
+    expect(host.inkTouch(helper, friend, true)).toEqual([]);
+    expect(host.inkTouch(helper, monster, true)).toEqual([]);
+    expect(deserializeSlice(host.sliceOf(monster)!).infectedAt).not.toBeNull();
     expect(deserializeSlice(host.sliceOf(friend)!).infectedAt).toBeNull();
     host.leave(helper);
   }

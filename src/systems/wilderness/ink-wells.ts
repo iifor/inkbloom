@@ -25,6 +25,7 @@ import {
 import { chunkSaturation } from '@/world/wilderness/wild-monsters';
 import { WellGarrison } from './well-garrison';
 import { BOULDER } from './stone-shape';
+import { LandmarkBeacon } from '@/systems/landmark-beacon';
 
 type Look = 'seeping' | 'clear' | 'dry';
 
@@ -112,6 +113,7 @@ function buildWell(
 }
 
 interface Shown {
+  readonly beacon: LandmarkBeacon;
   readonly well: InkWell;
   readonly mesh: THREE.Mesh;
   look: Look;
@@ -166,8 +168,13 @@ export class WildInkWells {
     const look = this.lookOf(well);
     const mesh = new THREE.Mesh(buildWell(well, look, this.ctx.wilderness.heightAt), this.material);
     mesh.name = `ink-well:${well.id}`;
+    const beacon = new LandmarkBeacon();
+    beacon.root.position.set(well.x, well.y, well.z);
+    beacon.setInk(true);
+    beacon.root.visible = look === 'seeping';
+    this.root.add(beacon.root);
     this.root.add(mesh);
-    this.shown.set(well.id, { well, mesh, look });
+    this.shown.set(well.id, { well, mesh, look, beacon });
     const off = this.ctx.interactions.add({
       availableToObserver: true,
       scene: 'wild',
@@ -179,6 +186,7 @@ export class WildInkWells {
     this.updateShader();
     return () => {
       off();
+      beacon.dispose();
       this.shown.get(well.id)?.garrison?.dispose();
       mesh.geometry.dispose();
       mesh.removeFromParent();
@@ -189,6 +197,7 @@ export class WildInkWells {
 
   private label(well: InkWell): string {
     const look = this.lookOf(well);
+    if (look === 'seeping' && this.ctx.state.infectedAt) return '守护墨泉，防止人类入侵';
     if (this.ctx.state.heldWells.has(well.id)) return '驻防墨泉 · 禁止靠近';
     if (look === 'clear') return '清泉：颜色回来了';
     if (look === 'dry') return '干涸的墨泉';
@@ -201,6 +210,7 @@ export class WildInkWells {
   }
 
   private cleanse(well: InkWell): void {
+    if (this.ctx.state.infectedAt) return;
     if (this.lookOf(well) !== 'seeping') return;
     if (this.ctx.player.flying || !this.ctx.combat.alive || this.ctx.arena?.inside) return;
     const p = this.ctx.player.position;
@@ -231,6 +241,7 @@ export class WildInkWells {
       const look = this.lookOf(s.well);
       if (look === s.look) continue;
       s.look = look;
+      s.beacon.root.visible = look === 'seeping';
       s.mesh.geometry.dispose();
       s.mesh.geometry = buildWell(s.well, look, this.ctx.wilderness.heightAt);
     }
@@ -286,6 +297,7 @@ export class WildInkWells {
     const player = this.ctx.player.position;
     for (const s of this.shown.values()) {
       const nearby = Math.hypot(player.x - s.well.x, player.z - s.well.z) < 100;
+      s.beacon.root.visible = s.look === 'seeping';
       if (nearby && this.ctx.state.heldWells.has(s.well.id)) {
         s.garrison ??= new WellGarrison(this.ctx, this.root, s.well);
         s.garrison.update(dt);
@@ -303,9 +315,9 @@ export class WildInkWells {
     for (const s of this.shown.values())
       if (!this.ctx.state.heldWells.has(s.well.id) && s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
         this.ctx.events.emit('toast', {
-          text: '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
+          text: this.ctx.state.infectedAt ? '守护墨泉，防止人类入侵。' : '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
           seconds: 7,
-          once: 'ink-well',
+          once: this.ctx.state.infectedAt ? 'ink-well:defend' : 'ink-well:visitor',
         });
   }
 
@@ -317,6 +329,7 @@ export class WildInkWells {
     for (const s of this.shown.values()) {
       s.mesh.geometry.dispose();
       s.garrison?.dispose();
+      s.beacon.dispose();
       s.mesh.removeFromParent();
     }
     this.shown.clear();

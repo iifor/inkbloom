@@ -5,6 +5,32 @@ import { createDrainage, riverPool } from '@/world/wilderness/drainage';
 import { currentSound, WaterCurrents } from '@/world/wilderness/water-current';
 
 describe('water current', () => {
+  it('opens the starter river into a deep, fast seaward channel across the beach', () => {
+    const world = createWilderness(4242);
+    const field = new WaterCurrents(world);
+    const section = (z: number) => world.riverAt(0, z);
+    let mouth = -5000;
+    while (mouth > -12000 && world.planet!.shore(section(mouth).x, mouth) > 0) mouth -= 4;
+    expect(mouth).toBeGreaterThan(-12000);
+    const { x, half } = section(mouth);
+    expect(half).toBeGreaterThan(2.5 * section(mouth + 1200).half);
+    for (const dz of [-12, 0, 12]) {
+      const z = mouth + dz;
+      expect(world.terrainHeightAt(section(z).x, z)).toBeLessThan(WATER_LEVEL - 2);
+      for (const side of [-1, 1]) {
+        expect(world.terrainHeightAt(section(z).x + side * half * 0.6, z)).toBeLessThan(WATER_LEVEL - 0.25);
+      }
+      expect(field.surfaceAt(section(z).x, z).z).toBeLessThan(-2);
+      expect(field.at(section(z).x, z).z).toBeLessThan(-2);
+    }
+    const speed = (offset: number) => {
+      const v = field.at(x + offset, mouth);
+      return Math.hypot(v.x, v.z);
+    };
+    expect(speed(0)).toBeGreaterThan(speed(half * 0.85));
+    expect(field.at(section(mouth - 2400).x, mouth - 2400)).toEqual({ x: 0, z: 0 });
+  });
+
   const ratedChannel = (slope: number, basin = 0) =>
     new WaterCurrents({
       ...createWilderness(7),

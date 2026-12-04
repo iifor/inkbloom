@@ -167,16 +167,28 @@ export class PlanetGeography extends PlanetSurface {
   region(x: number, z: number) {
     return CONTINENTS[chartAt(x, z)];
   }
+  /** The dry province extends through its river oases and fades out offshore. */
+  dryClimate(x: number, z: number, shore?: number): number {
+    if ((this.region(x, z)?.moisture ?? 0) >= -0.25) return 0;
+    return smoothstep(-2400, 0, shore ?? this.shore(x, z));
+  }
   ocean(x: number, z: number): string {
     const n = this.direction(x, z);
     if (n.y < -0.45) return OCEANS.south.name;
     return n.x > 0 ? OCEANS.east.name : OCEANS.west.name;
   }
+  /** Sand cover at the back of the beach, with a locally varying transition into meadow. */
+  beachCover(x: number, z: number, shore = this.shore(x, z)): number {
+    if (shore <= 90) return 1;
+    if (shore >= 240) return 0;
+    const width = 165 + 45 * this.warp(x / 960, z / 960);
+    return 1 - smoothstep(width - 30, width + 30, shore);
+  }
   /** Level surf at the shoreline, then a continental shelf and deep water. */
   coastalHeight(shore: number, inland: number, sea: number): number {
     if (shore >= 450) return inland;
     if (shore <= -2400) return sea - 48;
-    if (shore < 0) return sea - 5 * smoothstep(0, 110, -shore) - 43 * smoothstep(65, 2400, -shore);
-    return lerp(sea + Math.min(shore * 0.032, 2.3), inland, smoothstep(0, 450, shore));
+    if (shore < 0) return sea - 5 * smoothstep(0, 390, -shore) - 43 * smoothstep(260, 2400, -shore);
+    return lerp(sea + Math.min(shore * 0.014, 2.3), inland, smoothstep(110, 450, shore));
   }
 }

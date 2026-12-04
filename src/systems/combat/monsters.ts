@@ -657,6 +657,7 @@ export class MonsterGroup implements TargetSource {
     for (let i = 0; i < steps; i++) {
       // Revisit contacts because one correction can point into a second neighbour.
       for (let pass = 0; pass < 8; pass++) {
+          const vx = b.vel.x, vz = b.vel.z;
         for (const other of this.nearby) {
           const at = other.body.pos;
           avoidPerson(
@@ -670,6 +671,7 @@ export class MonsterGroup implements TargetSource {
             b.halfW + other.body.halfW,
           );
         }
+          if (b.vel.x === vx && b.vel.z === vz) break;
       }
       // In a tight crowd the contact planes may conflict. Waiting is safer than
       // accepting the last projection and stepping through a different neighbour.

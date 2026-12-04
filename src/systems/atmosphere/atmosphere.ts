@@ -123,7 +123,7 @@ export class AtmosphereSystem implements System {
     const clock = calendarClock(this.ctx.state, !!this.ctx.net);
     const w = this.weather(clock, x, z);
     // the shader lays settled snow by height itself; it only needs the fresh fall on top
-    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground));
+    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground), this.ctx.wilderness.planet?.dryClimate(x, z));
     const t = this.weatherTarget;
     t.cloud = w.cloud;
     t.rain = w.precip * (1 - w.snow);

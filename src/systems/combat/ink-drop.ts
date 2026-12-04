@@ -55,7 +55,7 @@ export class InkDropSystem implements System {
     this.marker.visible = !!here;
     if (!here || !drop) return;
     this.marker.position.set(drop.x, drop.y, drop.z);
-    this.flags.update(dt);
+    this.flags.update(dt, this.ctx.player.position);
     const p = this.ctx.player.position;
     if (Math.hypot(p.x - drop.x, p.z - drop.z) > TUNING.combat.dropPickupRadius || Math.abs(p.y - drop.y) > 3)
       return;

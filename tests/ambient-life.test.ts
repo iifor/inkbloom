@@ -8,12 +8,19 @@ import { springLevel } from '@/world/wilderness/landmarks';
 import { livestockFits, WildAmbientLife } from '@/systems/wilderness/ambient-life';
 import * as fauna from '@/systems/combat/ink-animal';
 import * as habitats from '@/world/wilderness/ambient-life';
-import { headless } from './support/headless';
+import { headless as makeHeadless } from './support/headless';
+import { InteractionSystem } from '@/systems/interaction/interaction';
 import { PhysicsWorld } from '@/engine/physics/world';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { InkAnimal } from '@/systems/combat/ink-animal';
+
+function headless() {
+  const h = makeHeadless();
+  Object.assign(h.ctx, { interactions: new InteractionSystem(h.ctx) });
+  return h;
+}
 
 describe('wilderness life', () => {
   it('flaps both wings and clears the rising slope for a full ridge patrol', async () => {

@@ -105,20 +105,27 @@ export async function startOpenWorld(opts: {
   ctx.input = new Input(opts.canvas, lifetime.signal, !opts.spectate);
   ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion, opts.state.circumference);
   ctx.renderer.planet = ctx.wilderness.planet;
+  ctx.renderer.cruiseHeightAt = ctx.wilderness.rawHeightAt;
   const cities = new CityRegistry(ctx);
   ctx.cities = cities;
   // a town nobody here has walked to yet still has a layout: work it out when a patch needs it
-  const patchContext = worldPatchContext(
-    ctx.wilderness,
-    (id) => {
-      const known = ctx.cities.byId(id);
-      if (known) return known;
-      const e = ctx.cities.entranceOf(id);
-      return e ? ctx.cities.layout(e) : null;
+  const patchContext = {
+    ...worldPatchContext(
+      ctx.wilderness,
+      (id) => {
+        const known = ctx.cities.byId(id);
+        if (known) return known;
+        const e = ctx.cities.entranceOf(id);
+        return e ? ctx.cities.layout(e) : null;
+      },
+      (id) => ctx.cities.progress(id),
+      (id) => [...ctx.state.wildOccupations.values()].some(a => a.members.includes(id)),
+    ),
+    playerSite: () => {
+      const { x, y, z } = ctx.player.position;
+      return { scene: ctx.scenes.active.ref, x, y, z };
     },
-    (id) => ctx.cities.progress(id),
-    (id) => [...ctx.state.wildOccupations.values()].some(a => a.members.includes(id)),
-  );
+  };
   ctx.apply = (patch) => {
     // Only the host can see every nearby player, including spectators outside the render budget.
     if (patch.kind === 'overrun' && ctx.net) {

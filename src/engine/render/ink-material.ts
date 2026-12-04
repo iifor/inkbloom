@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { color, MAX_COLORS } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
+import { DRY_SNOWLINE_RISE, DRY_SNOW_LOSS } from '@/world/climate/temperature';
 import { PLANT_COLUMNS } from './painted-textures';
 
 /** Cleansed ink wells the drain shader knows about at once (the nearest). */
@@ -28,6 +29,7 @@ export const MAX_WELLS = 4;
 export const shared = {
   uSeaTemp: new THREE.Uniform<number>(TUNING.season.meanTemp),
   uFreshSnow: { value: 0 },
+  uDryClimate: { value: 0 },
   uWarm: { value: new THREE.Vector4() },
   uPlanetBend: { value: 0 },
   uCanopyBrush: { value: null as THREE.Texture | null },
@@ -37,7 +39,7 @@ export const shared = {
   /** xy = town centre, z = progress (0..1), w = half the town's side. */
   uCities: { value: Array.from({ length: TUNING.drain.maxCities }, () => new THREE.Vector4()) },
   uCityCount: { value: 0 },
-  uInkAreas: { value: Array.from({length: 12}, () => new THREE.Vector2()) },
+  uInkAreas: { value: Array.from({ length: 12 }, () => new THREE.Vector2()) },
   uInkAreaStrength: { value: new Float32Array(12) },
   uInkAreaCount: { value: 0 },
   /** Wilderness occupation: centre x/z, radius, drained fraction. */
@@ -73,6 +75,8 @@ export const shared = {
 
 /** Layer for things drawn but never shadow-casting (grass: it would speckle the ground). */
 export const NO_SHADOW_LAYER = 2;
+/** The local body casts a silhouette while the first-person camera sees only its hands. */
+export const SHADOW_ONLY_LAYER = 3;
 
 export const wildernessDrainGLSL = /* glsl */ `
 uniform vec4 uCities[${TUNING.drain.maxCities}];
@@ -105,7 +109,9 @@ float derivedSat(vec3 wp) {
 
 export const snowHabitatGLSL = /* glsl */ `
 float groundSnow(vec3 root) {
-  float cover = max(1.0 - smoothstep(-3.0, 1.0, uSeaTemp - uLapse * root.y), uFreshSnow);
+  float elevation = root.y - ${DRY_SNOWLINE_RISE.toFixed(1)} * uDryClimate;
+  float settled = (1.0 - smoothstep(-3.0, 1.0, uSeaTemp - uLapse * elevation)) * (1.0 - ${DRY_SNOW_LOSS} * uDryClimate);
+  float cover = max(settled, uFreshSnow);
   if (uWarm.z > 0.0) cover *= smoothstep(uWarm.z + 0.5, uWarm.z + 14.0, distance(root.xz, uWarm.xy));
   return cover;
 }
@@ -164,12 +170,14 @@ uniform float uViewScale;
 varying float vPlantCell;
 #endif
 #ifdef FIELD
-uniform vec3 uField;
-uniform vec4 uRestArea;
+uniform vec3 uFieldCameraOffset;
+uniform vec2 uFieldWindAtCamera;
+uniform mat4 uFieldViewShadowMatrix;
+uniform vec4 uFieldRestOffset;
 uniform vec2 uRestDirection;
 uniform vec2 uFieldFade;
 uniform float uDensity;
-uniform float uSeaTemp, uFreshSnow;
+uniform float uSeaTemp, uFreshSnow, uDryClimate;
 uniform vec4 uWarm;
 const float uLapse = ${TUNING.season.lapse};
 ${snowHabitatGLSL}
@@ -182,6 +190,13 @@ varying vec2 vPlantMark;
 void main() {
   vec3 transformed = position;
   vec3 objectNormal = normal;
+  #ifdef FIELD
+    // Translated patches have a rigid model-view matrix. Its small translation was
+    // composed on the CPU; recover the camera locally without subtracting huge floats.
+    vec3 fieldCamera = -transpose(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz;
+    vec3 fieldLocal = fieldCamera + uFieldCameraOffset;
+    vec3 fieldRest = fieldCamera + uFieldRestOffset.xyz;
+  #endif
   #ifdef CHARACTER_PAINT
     vCharacterMaterial = aCharacterMaterial;
     vPaintNormal = normal;
@@ -215,7 +230,7 @@ void main() {
   #endif
   #ifdef USE_INSTANCING
     #ifdef FIELD
-      vec2 offset = instanceMatrix[3].xz - uField.xz;
+      vec2 offset = instanceMatrix[3].xz - fieldLocal.xz;
       float range = length(offset);
       bool hidden = range >= uFieldFade.y;
       #ifdef USE_INSTANCING_COLOR
@@ -243,7 +258,11 @@ void main() {
       // turned about the root to face the eye. Which of the row's pictures it is comes from
       // its wind seed, so it never changes.
       vec3 foot = instanceMatrix[3].xyz;
-      vec2 toEye = cameraPosition.xz - (modelMatrix * vec4(foot, 1.0)).xz;
+      #ifdef FIELD
+        vec2 toEye = fieldCamera.xz - foot.xz;
+      #else
+        vec2 toEye = cameraPosition.xz - (modelMatrix * vec4(foot, 1.0)).xz;
+      #endif
       vec2 facing = normalize(vec2(toEye.y, -toEye.x) + 1e-5);
       float tall = instanceMatrix[1].y;
       transformed = foot + vec3(facing.x * position.x, position.y, facing.y * position.x) * tall;
@@ -299,11 +318,18 @@ void main() {
       root = (modelMatrix * instanceMatrix[3]).xz;
       height *= instanceMatrix[1].y;
     #endif
+    #if defined(FIELD) && defined(USE_INSTANCING)
+      root = instanceMatrix[3].xz;
+    #endif
     vGust = 0.0;
-    // Uniform branch: still air skips the wind texture fetch and flutter maths for every plant.
+    // Still air skips the wind texture fetch and flutter maths.
     if (dot(uWind, uWind) > 0.0) {
       // Every vertex on a plant feels the same travelling gust at its root.
-      vec2 air = texture2D(uWindMap, (root - uWindDrift) / 96.0).rg;
+      #ifdef FIELD
+        vec2 air = texture2D(uWindMap, (root - fieldCamera.xz + uFieldWindAtCamera) / 96.0).rg;
+      #else
+        vec2 air = texture2D(uWindMap, (root - uWindDrift) / 96.0).rg;
+      #endif
       float gust = smoothstep(0.22, 0.80, air.r);
       float side = 2.0 * air.g - 1.0;
       #ifdef USE_INSTANCING_COLOR
@@ -321,8 +347,13 @@ void main() {
       float speed = length(uWind);
       vec2 along = uWind / (4.0 + speed);
       vec2 across = vec2(-along.y, along.x);
-      world.xz += flex * (along * (0.06 + 0.39 * gust + 0.095 * flutter)
-                        + across * (0.25 * side + 0.075 * flutter));
+      vec2 bend = flex * (along * (0.06 + 0.39 * gust + 0.095 * flutter)
+                                   + across * (0.25 * side + 0.075 * flutter));
+      #ifdef FIELD
+        transformed.xz += bend;
+      #else
+        world.xz += bend;
+      #endif
       vGust = gust * speed / (3.0 + speed);
     }
     #ifdef REEDS
@@ -337,28 +368,29 @@ void main() {
     vGust = 0.0;
   #endif
   #if defined(FIELD) && defined(USE_INSTANCING)
-    vec3 plantRoot = (modelMatrix * instanceMatrix[3]).xyz;
-    vec2 fromFeet = plantRoot.xz - uField.xz;
+    vec3 plantRoot = instanceMatrix[3].xyz;
+    vec2 fromFeet = plantRoot.xz - fieldLocal.xz;
     float feetDistanceSq = dot(fromFeet, fromFeet);
     // Walking contact is independent of wind. Only nearby, grounded plants need bending;
     // the distance falloff releases them smoothly as the player leaves, keeping roots fixed.
-    if (feetDistanceSq < 1.21 && abs(plantRoot.y - uField.y) < 0.65) {
+    if (feetDistanceSq < 1.21 && abs(plantRoot.y - fieldLocal.y) < 0.65) {
       float feetDistance = sqrt(feetDistanceSq);
       float touch = (1.0 - smoothstep(0.25, 1.1, feetDistance))
-                  * (1.0 - smoothstep(0.25, 0.65, abs(plantRoot.y - uField.y)));
-      float stemHeight = max(world.y - plantRoot.y, 0.0);
-      world.xz += fromFeet / max(feetDistance, 0.15) * stemHeight * touch * 0.55;
-      world.y -= stemHeight * touch * 0.3;
+                  * (1.0 - smoothstep(0.25, 0.65, abs(plantRoot.y - fieldLocal.y)));
+      float stemHeight = max(transformed.y - plantRoot.y, 0.0);
+      transformed.xz += fromFeet / max(feetDistance, 0.15) * stemHeight * touch * 0.55;
+      transformed.y -= stemHeight * touch * 0.3;
     }
-    if (uRestArea.w > 0.0) {
+    if (uFieldRestOffset.w > 0.0) {
       // Resting-body compression also sleeps until there is an actual resting body.
-      vec2 fromBody = plantRoot.xz - uRestArea.xz;
+      vec2 fromBody = plantRoot.xz - fieldRest.xz;
       float alongBody = clamp(dot(fromBody, uRestDirection), -0.85, 0.75);
       float bodyDistance = length(fromBody - uRestDirection * alongBody);
-      float press = uRestArea.w * (1.0 - smoothstep(0.40, 0.72, bodyDistance));
-      press *= 1.0 - smoothstep(0.35, 0.65, abs(plantRoot.y - uRestArea.y));
-      world.y = mix(world.y, plantRoot.y + (world.y - plantRoot.y) * 0.025, press);
+      float press = uFieldRestOffset.w * (1.0 - smoothstep(0.40, 0.72, bodyDistance));
+      press *= 1.0 - smoothstep(0.35, 0.65, abs(plantRoot.y - fieldRest.y));
+      transformed.y = mix(transformed.y, plantRoot.y + (transformed.y - plantRoot.y) * 0.025, press);
     }
+    world = modelMatrix * vec4(transformed, 1.0);
   #endif
   #ifdef CHARACTER_PAINT
     vInkHeight = world.y;
@@ -401,10 +433,28 @@ void main() {
   #endif
   // pushed out along the normal a little, so surfaces do not shadow themselves
   vec3 wn = normalize(mat3(modelMatrix) * objectNormal);
-  vShadow = uShadowMatrix * vec4(world.xyz + wn * 0.12, 1.0);
+  #ifdef FIELD
+    vec4 fieldEye = modelViewMatrix * vec4(transformed, 1.0);
+    vShadow = uFieldViewShadowMatrix * vec4(fieldEye.xyz + vNormalV * 0.12, 1.0);
+  #else
+    vShadow = uShadowMatrix * vec4(world.xyz + wn * 0.12, 1.0);
+  #endif
   #ifdef VIEW_MODEL
     gl_Position = projectionMatrix * eye;
     gl_Position.xy *= uViewScale;
+  #elif defined(FIELD)
+    // CPU-composed modelViewMatrix cancels the large patch/camera translations before
+    // conversion to floats. Never add the small animated vertex to a huge world position.
+    vec2 radial = transformed.xz - fieldCamera.xz;
+    transformed.y -= dot(radial, radial) * uPlanetBend;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
+  #elif defined(USE_SKINNING)
+    // Local bone palettes retain the pose's small motion; keep it local through
+    // projection too. CPU matrix composition cancels the distant camera origin.
+    vec4 skinEye = modelViewMatrix * vec4(transformed, 1.0);
+    vec3 skinOffset = transpose(mat3(viewMatrix)) * skinEye.xyz;
+    skinEye.xyz -= viewMatrix[1].xyz * dot(skinOffset.xz, skinOffset.xz) * uPlanetBend;
+    gl_Position = projectionMatrix * skinEye;
   #else
     vec2 radial = world.xz - cameraPosition.xz;
     world.y -= dot(radial, radial) * uPlanetBend;
@@ -720,7 +770,15 @@ export interface FieldUniforms {
 }
 
 export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const fieldCoordinates = opts.field
+    ? {
+        uFieldCameraOffset: { value: new THREE.Vector3() },
+        uFieldWindAtCamera: { value: new THREE.Vector2() },
+        uFieldRestOffset: { value: new THREE.Vector4() },
+        uFieldViewShadowMatrix: { value: new THREE.Matrix4() },
+      }
+    : undefined;
+  const material = new THREE.ShaderMaterial({
     uniforms: {
       uLightDir: shared.uLightDir,
       uRestArea: shared.uRestArea,
@@ -751,7 +809,10 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uShadeBias: { value: opts.shadeBias ?? 0 },
       ...(opts.viewModel ? { uViewScale: { value: 1 } } : {}),
       ...(opts.fishPaint ? { uFishPaint: { value: opts.fishPaint } } : {}),
-      ...(opts.field ? { ...opts.field, uSeaTemp: shared.uSeaTemp, uFreshSnow: shared.uFreshSnow, uWarm: shared.uWarm } : {}),
+      ...(opts.field
+        ? { ...opts.field, uSeaTemp: shared.uSeaTemp, uFreshSnow: shared.uFreshSnow, uDryClimate: shared.uDryClimate, uWarm: shared.uWarm }
+        : {}),
+      ...fieldCoordinates,
     },
     vertexShader: vert,
     fragmentShader: frag,
@@ -771,6 +832,35 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
     },
     side: opts.side ?? THREE.FrontSide,
   });
+  if (fieldCoordinates && opts.field) {
+    const field = opts.field;
+    const eye = new THREE.Vector3();
+    let lastFrame = -1;
+    let lastCamera: THREE.Camera | undefined;
+    // All patches share camera-relative values. Upload once per render, rather than
+    // forcing all material uniforms (including city arrays) to upload for every patch.
+    material.onBeforeRender = (renderer, _scene, camera) => {
+      if (lastFrame === renderer.info.render.frame && lastCamera === camera) return;
+      lastFrame = renderer.info.render.frame;
+      lastCamera = camera;
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      fieldCoordinates.uFieldCameraOffset.value.copy(field.uField.value).sub(eye);
+      fieldCoordinates.uFieldWindAtCamera.value.set(
+        (eye.x - shared.uWindDrift.value.x) % 96,
+        (eye.z - shared.uWindDrift.value.y) % 96,
+      );
+      const rest = fieldCoordinates.uFieldRestOffset.value.copy(shared.uRestArea.value);
+      rest.x -= eye.x;
+      rest.y -= eye.y;
+      rest.z -= eye.z;
+      fieldCoordinates.uFieldViewShadowMatrix.value.multiplyMatrices(
+        shared.uShadowMatrix.value,
+        camera.matrixWorld,
+      );
+      material.uniformsNeedUpdate = true;
+    };
+  }
+  return material;
 }
 
 /**
@@ -794,13 +884,7 @@ export class SurfaceStateTexture {
       this.data[2 * i] = state;
       this.data[2 * i + 1] = state ? 255 : 0;
     });
-    this.texture = new THREE.DataTexture(
-      this.data,
-      this.width,
-      rows,
-      THREE.RGFormat,
-      THREE.UnsignedByteType,
-    );
+    this.texture = new THREE.DataTexture(this.data, this.width, rows, THREE.RGFormat, THREE.UnsignedByteType);
     this.texture.needsUpdate = true;
   }
 

@@ -75,6 +75,7 @@ it('keeps the same visible grass on an approach, a retreat and a revisit after s
       const mesh = obj as THREE.InstancedMesh;
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, matrix);
+        matrix.premultiply(mesh.matrixWorld);
         const x = matrix.elements[12],
           z = matrix.elements[14];
         if (Math.abs(x + 2) > 0.95 || Math.abs(z + 3) > 0.95) continue;
@@ -142,6 +143,7 @@ it('leaves the meadow bare all winter and brings back the same tufts in spring',
       for (let i = 0; i < mesh.count; i++) {
         if (mesh.instanceColor!.getY(i) >= density) continue;
         mesh.getMatrixAt(i, matrix);
+        matrix.premultiply(mesh.matrixWorld);
         positions.add(`${matrix.elements[12]},${matrix.elements[14]}`);
       }
     });
@@ -209,6 +211,7 @@ it('spreads planting across frames, discards obsolete work and releases partly b
       if (!(obj instanceof THREE.InstancedMesh) || !obj.count) return;
       const matrix = new THREE.Matrix4();
       obj.getMatrixAt(0, matrix);
+      matrix.premultiply(obj.matrixWorld);
       expect(Math.abs(matrix.elements[12]! - player.x)).toBeLessThan(80);
       expect(Math.abs(matrix.elements[14]! - player.z)).toBeLessThan(80);
     });
@@ -250,5 +253,42 @@ it('yields a cold road survey before grass samples can synchronously consume it'
   } finally {
     field.dispose();
     height.mockRestore();
+  }
+});
+
+it('stores million-metre grass patches locally and keeps their world bounds visible', () => {
+  const land = {
+    ...createWilderness(42),
+    heightAt: () => 1,
+    climate: () => ({ relief: 0, moisture: 0, water: 1, wildness: 0 }),
+  };
+  const root = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera(65, 1.5, 0.1, 200);
+  const player = new THREE.Vector3(1460970.1, 1, 6577.5);
+  camera.position.copy(player).y += 1.6;
+  camera.lookAt(player.x, 1, player.z - 5);
+  const field = new GrassField(land, root, camera);
+  try {
+    settle(field, player);
+    let visible = 0;
+    const matrix = new THREE.Matrix4();
+    root.traverseVisible((object) => {
+      if (!(object instanceof THREE.InstancedMesh) || !object.count) return;
+      visible++;
+      expect(object.position.x).toBeGreaterThan(1460000);
+      for (let i = 0; i < object.count; i++) {
+        object.getMatrixAt(i, matrix);
+        expect(Math.abs(matrix.elements[12]!)).toBeLessThan(1040);
+        expect(Math.abs(matrix.elements[14]!)).toBeLessThan(1040);
+        // A millimetre of local motion must survive the same float storage used by the GPU.
+        const x = matrix.elements[12]!;
+        expect(Math.abs(Math.fround(x + 0.001) - x - 0.001)).toBeLessThan(0.0001);
+        matrix.premultiply(object.matrixWorld);
+        expect(Math.abs(matrix.elements[12]! - player.x)).toBeLessThan(80);
+      }
+    });
+    expect(visible).toBeGreaterThan(0);
+  } finally {
+    field.dispose();
   }
 });

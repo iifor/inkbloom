@@ -12,7 +12,7 @@ import { validTravelLeg } from '@/world/wilderness/travellers';
 import type { Fix } from '@/world/net/fix';
 import type { Visitor } from '@/world/npc-attention';
 import type { Profile } from '@/world/profile';
-import type { Patch } from '@/world/patch';
+import type { FactionPatch, Patch, PatchResult } from '@/world/patch';
 import {
   AIMING,
   type ClientMessage,
@@ -45,6 +45,7 @@ export class NetSystem implements System, NetApi {
   private sendT = 0;
   private brushRetry = 0;
   touchInkPeer(cure: boolean, range: number): boolean {
+    if (cure) return false;
     if (this.down || this.ctx.arena?.inside) return false;
     const target = this.remote.inkTarget(cure, range);
     if (target === null) return false;
@@ -54,6 +55,7 @@ export class NetSystem implements System, NetApi {
   private seq = 0;
   /** This player's patches the server has not answered yet. */
   private readonly pending = new Set<number>();
+  private factionReply: { seq: number; finish: (result: PatchResult) => void } | null = null;
   private keeping = new Set<string>();
   private readonly last = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
@@ -108,6 +110,14 @@ export class NetSystem implements System, NetApi {
 
   npcVisitors(out: Visitor[]): void {
     if (!this.ctx.arena?.inside) this.remote.npcVisitors(out);
+  }
+
+  spawnAreaClear(x: number, z: number, radius: number): boolean {
+    if (this.down || performance.now() - this.directoryAt > 5000) return false;
+    return this.players.every(peer => {
+      const p = this.directory.get(peer.id);
+      return !!p?.p && Math.hypot(p.p[0] - x, p.p[2] - z) >= radius;
+    });
   }
 
   avoidPlayers(body: Body, dt: number): void {
@@ -237,6 +247,28 @@ export class NetSystem implements System, NetApi {
     this.conn.send({ t: 'patch', seq: this.seq, patch });
   }
 
+  chooseFaction(patch: FactionPatch): Promise<PatchResult> {
+    if (this.down) return Promise.resolve({ ok: false, reason: '联机已断开，请重新加入房间' });
+    if (this.factionReply) return Promise.resolve({ ok: false, reason: '身份正在确认，请稍候' });
+    this.sendT = 0;
+    this.sendMotion(0);
+    this.sendPatch(patch);
+    const seq = this.seq;
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        this.pending.delete(seq);
+        finish({ ok: false, reason: '服务器未确认身份，请重试' });
+      }, 5000);
+      const finish = (result: PatchResult) => {
+        window.clearTimeout(timer);
+        this.factionReply = null;
+        if (result.ok) this.ctx.events.emit('patch:applied', { patch });
+        resolve(result);
+      };
+      this.factionReply = { seq, finish };
+    });
+  }
+
   leave(): void {
     this.conn.close();
   }
@@ -347,9 +379,14 @@ export class NetSystem implements System, NetApi {
       }
       case 'ok':
         this.answered(m.seq, m.fix, m.you);
+        if (this.factionReply?.seq === m.seq) this.factionReply.finish({ ok: true });
         break;
       case 'rejected':
         this.answered(m.seq, m.fix, m.you);
+        if (this.factionReply?.seq === m.seq) {
+          this.factionReply.finish({ ok: false, reason: m.reason });
+          break;
+        }
         // the tide and erosion are the game's doing, not the player's: no message for those
         if (m.kind !== 'drain' && m.kind !== 'tideHeld')
           this.ctx.events.emit('toast', {
@@ -379,8 +416,13 @@ export class NetSystem implements System, NetApi {
   private answered(seq: number, fix: Fix | null, you: string): void {
     this.pending.delete(seq);
     this.remotePatches.correct(fix);
-    if (!this.pending.size) {
+    if (!this.pending.size || this.factionReply?.seq === seq) {
       const slice = deserializeSlice(you);
+      if (this.pending.size) {
+        this.ctx.state.observing = slice.observing;
+        this.ctx.state.infectedAt = slice.infectedAt;
+        return;
+      }
       // A reply may precede a more recent move. Visits only accumulate.
       const visited = this.ctx.state.explored;
       for (const id of slice.explored) visited.add(id);

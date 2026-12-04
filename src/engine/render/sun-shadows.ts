@@ -3,7 +3,7 @@
 // lets the sun through the gaps between its leaf clusters, so its shade is dappled.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
-import { shared } from './ink-material';
+import { shared, SHADOW_ONLY_LAYER } from './ink-material';
 
 /** Everything as the sun sees it: depth only. Posed like the ink material's meshes (instanced,
  * skinned), without what never throws a shadow (grass sways on its own layer). */
@@ -21,10 +21,9 @@ void main() {
   #ifdef USE_INSTANCING
     world = instanceMatrix * world;
   #endif
-  world = modelMatrix * world;
-  vWorld = world.xyz;
+  vWorld = (modelMatrix * world).xyz;
   vPigment = aColor;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  gl_Position = projectionMatrix * modelViewMatrix * world;
 }`;
 const shadowFrag = /* glsl */ `
 precision highp float;
@@ -80,6 +79,7 @@ export class SunShadows {
   });
 
   constructor() {
+    this.cam.layers.enable(SHADOW_ONLY_LAYER);
     const depth = new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE);
     depth.format = THREE.DepthFormat;
     depth.type = THREE.FloatType;
@@ -154,6 +154,8 @@ export class SunShadows {
     cam.visible = false;
     scene.overrideMaterial = this.material;
     gl.setRenderTarget(this.rt);
+    // A preceding post-process can leave depth writes disabled, including for clears.
+    gl.state.buffers.depth.setMask(true);
     gl.clear(false, true, false);
     gl.render(scene, this.cam);
     scene.overrideMaterial = null;

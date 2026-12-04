@@ -9,7 +9,7 @@ import { CURRENT_STEP } from '@/world/wilderness/water-current';
 import type { Daylight } from './daylight';
 import { shared } from './ink-material';
 import { LAMP_COUNT } from './lamps';
-import { NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
+import { COAST_SAMPLES, NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
 import { RIVER_SAMPLES } from './water-paint';
 
 /** The value-noise lattice: a random value per cell, read with bilinear filtering and wrapped,
@@ -79,6 +79,10 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uReversedDepth: shared.uReversedDepth,
       uPlanetBend: shared.uPlanetBend,
       uOpenSea: { value: 0 },
+      uCoastCentre: { value: new THREE.Vector2() },
+      uLocalShore: { value: new Float32Array(COAST_SAMPLES ** 2) },
+      uCruiseCoast: { value: null },
+      uCruiseGrid: { value: new THREE.Vector3() },
       uSeaHorizon: { value: new Float32Array(SEA_DIRECTIONS) },
       uNoise: { value: o.noise },
       uRivers: { value: o.rivers },
@@ -139,6 +143,7 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uFog: { value: 0 },
       uWet: { value: 0 },
       uFreshSnow: shared.uFreshSnow,
+      uDryClimate: shared.uDryClimate,
       uDrift: { value: o.drift },
       uCloudShade: { value: 0 },
       uRainbow: { value: 0 },

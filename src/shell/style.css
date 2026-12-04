@@ -22,6 +22,60 @@
   --hand: 'ZCOOL XiaoWei', 'Songti SC', 'STSong', serif;
 }
 
+.world-reset {
+  width: min(26rem, calc(100vw - 2rem));
+  padding: clamp(1.25rem, 4vw, 2rem);
+  color: var(--ink);
+  background: linear-gradient(145deg, #fffaf0, var(--paper));
+  border: 2px solid var(--wood);
+  border-radius: 16px;
+  box-shadow: 0 16px 52px #281c2340;
+  font-family: var(--hand);
+}
+.world-reset::backdrop {
+  background: rgb(32 34 29 / 60%);
+}
+.world-reset h2 {
+  margin: 0;
+  color: var(--wood-dark);
+  font: 2rem/1.25 var(--title);
+}
+.world-reset p {
+  margin: 1rem 0 1.5rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.world-reset footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+.world-reset button {
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--wood);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--wood-dark);
+  font: inherit;
+  cursor: pointer;
+}
+.world-reset button[value="reset"] {
+  background: #98402f;
+  color: #fffaf0;
+  border-color: #793322;
+}
+.world-reset button:focus-visible {
+  outline: 2px solid var(--leaf-dark);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .world-reset[open] { animation: world-reset-enter 160ms ease-out; }
+  @keyframes world-reset-enter {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+}
+
 .friend-row {
   padding: 14px 16px;
   margin: 12px 0;

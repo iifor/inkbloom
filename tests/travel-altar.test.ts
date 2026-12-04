@@ -9,6 +9,7 @@ import type { WildScene } from '@/systems/wilderness/wild-scene';
 import { WildMarks } from '@/systems/wilderness/marks';
 import { TravelAltar } from '@/systems/city/travel-altar';
 import { headless } from './support/headless';
+import { cityStates } from '@/world/state';
 
 const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => hasTravelAltar(i, 3))!;
 const city = generateCity('altar-city', seed, 3, 'nz', () => 3);
@@ -168,6 +169,32 @@ it('preserves instant interactions and supports held secondary actions at ink ma
   interactions.dispose();
 });
 
+it('shows faction-specific defence, attack and baptism prompts', () => {
+  const h = headless();
+  const interactions = new InteractionSystem(h.ctx);
+  Object.assign(h.ctx, { interactions });
+  const add = vi.spyOn(interactions, 'add');
+  cityStates(h.ctx.state, city.id, city);
+  const village = h.ctx.state.cities.get(city.id)!;
+  village.peaceful = false;
+  village.completed = false;
+  const altar = new TravelAltar(h.ctx, city, h.physics, new THREE.Group());
+  const baptism = add.mock.calls[0]![0];
+  const primary = add.mock.calls[1]![0];
+  expect(primary.label()).toContain('清剿');
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
+  expect(primary.label()).toBe('守护墨池，防止人类入侵');
+  expect(primary.alt!.label()).toBeNull();
+  expect(primary.canHold!()).toBe(false);
+  village.completed = true;
+  expect(baptism.label()).toContain('人类祭坛');
+  h.ctx.state.infectedAt = null;
+  expect(primary.label()).toContain('守护祭坛，防止墨怪入侵');
+  expect(primary.alt!.label()).toBeNull();
+  altar.dispose();
+  interactions.dispose();
+});
+
 it('builds a walkable altar and releases its interaction and effects', () => {
   const h = headless();
   const interactions = new InteractionSystem(h.ctx);
@@ -179,6 +206,14 @@ it('builds a walkable altar and releases its interaction and effects', () => {
   h.ctx.events.emit('travel:charge', { from: city.id, progress: 0.5 });
   altar.update(0.1);
   expect(root.getObjectByName('altar:charging-motes')!.visible).toBe(true);
+    h.ctx.state.cities.set(city.id, { completed: false, peaceful: false } as never);
+    altar.update(0);
+    expect(root.getObjectByName('altar:ink-pool')!.visible).toBe(true);
+    expect(root.getObjectByName('altar:ink-stronghold')!.visible).toBe(true);
+    h.ctx.state.cities.get(city.id)!.completed = true;
+    altar.update(0);
+    expect(root.getObjectByName('altar:ink-pool')!.visible).toBe(false);
+    expect(root.getObjectByName('altar:ink-stronghold')!.visible).toBe(false);
   altar.dispose();
   expect(root.children).toHaveLength(0);
   interactions.dispose();

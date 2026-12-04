@@ -282,6 +282,8 @@ export interface NetApi {
   readonly me?: number;
   /** Visible, living peers who can attract nearby NPCs' attention. */
   npcVisitors?(out: Visitor[]): void;
+  /** Fail closed if peer positions are unavailable; includes flying and ink-form players. */
+  spawnAreaClear?(x: number, z: number, radius: number): boolean;
   requestTravellerPlan(trail: string): void;
   readonly friends: readonly FriendStatus[];
   readonly friendGuide: string;

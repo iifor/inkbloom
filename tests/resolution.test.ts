@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ResolutionGovernor } from '@/engine/render/resolution';
+import { ResolutionGovernor, budgetedPixelRatio } from '@/engine/render/resolution';
+
+it('caps 4K and ultrawide buffers while retaining ordinary viewport resolution', () => {
+  for (const [w, h] of [[3840, 2160], [5120, 1440]]) {
+    const ratio = budgetedPixelRatio(w!, h!, 1, 3.2e6);
+    expect(ratio).toBeLessThan(1);
+    expect(w! * h! * ratio ** 2).toBeCloseTo(3.2e6, 4);
+  }
+  expect(budgetedPixelRatio(1280, 720, 1, 3.2e6)).toBe(1);
+});
 
 /** Feed frames `ms` apart for `seconds`, starting at `t`; returns the time reached. */
 function run(g: ResolutionGovernor, t: number, ms: number, seconds: number): number {

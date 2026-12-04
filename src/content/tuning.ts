@@ -88,7 +88,8 @@ export const TUNING = {
     /** The peaceful village next to spawn is smaller than other towns. */
     firstCityChunks: 2,
     /** Naturally peaceful share of other villages; the first village is always peaceful. */
-    peacefulChance: 0.2,
+    legacyPeacefulChance: 0.2,
+    peacefulChanceRange: [0.4, 0.6] as const,
     settlements: {
       /** Relative frequency of small villages, medium villages and larger towns. */
       smallShare: 0.45,
@@ -170,12 +171,13 @@ export const TUNING = {
     glideFall: 2.6,
     glideSpeed: 11,
     mouseSensitivity: 0.0022,
-    flySpeed: 18,
+    flySpeed: 30,
+    flyCruiseSpeed: 120,
     /** Free flight (F2) goes no higher than this, metres: the land seen as a map, still within
      * the camera's reach. */
     flyCeiling: 300,
     /** New spherical worlds measure free flight above land or the sea surface. */
-    planetFlightHeight: 10,
+    planetFlightHeight: 10_000,
   },
   combat: {
     playerHp: 100,
@@ -218,7 +220,7 @@ export const TUNING = {
     /** Ink wells (墨泉) in grey land: the chance a chunk near an unrestored town has one, its
      * guards ([min, max]), what cleansing it pays, metres round it the colour comes back
      * (`bloom`), and how close a player must stand to cleanse it (`reach`). */
-    wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4 },
+    wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4, spawnSafeRadius: 60 },
     /** How hits feel. design: docs/game-design.md section 8 */
     feel: {
       /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */

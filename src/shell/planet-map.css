@@ -67,20 +67,11 @@
   stroke-linecap: round;
   pointer-events: none;
 }
-.planet-close {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-}
 .planet-actions {
   justify-self: center;
-  position: relative;
-}
-.planet-actions [data-resume] {
-  position: absolute;
-  left: calc(100% + 8px);
-  top: 0;
+  display: grid;
+  grid-template-columns: repeat(3, var(--map-button));
+  gap: 8px;
 }
 .planet-stage {
   min-height: 0;

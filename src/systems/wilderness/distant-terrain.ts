@@ -22,6 +22,8 @@ export function* landscapeGeometry(
     colors: number[] = [],
     indices: number[] = [];
   const vertices = new Map<string, number>();
+  const normal = new THREE.Vector3();
+  let sampled = 0;
   const vertex = (px: number, pz: number): number => {
     const key = `${px},${pz}`;
     const cached = vertices.get(key);
@@ -30,14 +32,17 @@ export function* landscapeGeometry(
     // Road benches are a near-ground detail. Surveying remote road networks here
     // would stall streaming; perimeter skirts join this approximation to graded chunks.
     positions.push(px, w.terrainHeightAt(px, pz), pz);
-    const normal = new THREE.Vector3(
-      w.terrainHeightAt(px - edge, pz) - w.terrainHeightAt(px + edge, pz),
-      edge * 2,
-      w.terrainHeightAt(px, pz - edge) - w.terrainHeightAt(px, pz + edge),
-    ).normalize();
+    normal
+      .set(
+        w.terrainHeightAt(px - edge, pz) - w.terrainHeightAt(px + edge, pz),
+        edge * 2,
+        w.terrainHeightAt(px, pz - edge) - w.terrainHeightAt(px, pz + edge),
+      )
+      .normalize();
     normals.push(normal.x, normal.y, normal.z);
     colors.push(-1 - riverbedMeadow(w.climate(px, pz)));
     vertices.set(key, i);
+    sampled++;
     return i;
   };
   for (let iz = 0; iz < n; iz++)
@@ -46,15 +51,30 @@ export function* landscapeGeometry(
         az = z + iz * step;
       const center = vertex(ax + step / 2, az + step / 2),
         ring: number[] = [];
-      const side = (sx: number, sz: number, dx: number, dz: number, fine: boolean): void => {
+      const side = function* (
+        sx: number,
+        sz: number,
+        dx: number,
+        dz: number,
+        fine: boolean,
+      ): Generator<void> {
         const count = fine ? step / edge : 1;
-        for (let k = 0; k < count; k++) ring.push(vertex(sx + (dx * k) / count, sz + (dz * k) / count));
+        for (let k = 0; k < count; k++) {
+          ring.push(vertex(sx + (dx * k) / count, sz + (dz * k) / count));
+          // A remote tile's fine edge can contain hundreds of height queries. Let
+          // the frame budget interrupt that edge, not just the completed cell.
+          if (sampled >= 4) {
+            sampled = 0;
+            yield;
+          }
+        }
       };
-      side(ax, az, 0, step, ix === 0);
-      side(ax, az + step, step, 0, iz === n - 1);
-      side(ax + step, az + step, 0, -step, ix === n - 1);
-      side(ax + step, az, -step, 0, iz === 0);
+      yield* side(ax, az, 0, step, ix === 0);
+      yield* side(ax, az + step, step, 0, iz === n - 1);
+      yield* side(ax + step, az + step, 0, -step, ix === n - 1);
+      yield* side(ax + step, az, -step, 0, iz === 0);
       for (let i = 0; i < ring.length; i++) indices.push(center, ring[i]!, ring[(i + 1) % ring.length]!);
+      sampled = 0;
       yield;
     }
   // Only the smallest tiles meet playable chunks. Hide their bounded cut/fill
@@ -213,7 +233,9 @@ export class DistantTerrain {
   update(
     p: THREE.Vector3Like,
     detailed: ReadonlyMap<string, unknown>,
-    budgetMs = this.initial ? 4 : 1.5,
+    // Startup passes an explicit larger budget. In play, rapid travel may keep
+    // changing the requested coverage before it completes; that is still play.
+    budgetMs = 1.5,
   ): void {
     const size = TUNING.world.chunkSize;
     const cell = `${Math.floor(p.x / size)},${Math.floor(p.z / size)}`;

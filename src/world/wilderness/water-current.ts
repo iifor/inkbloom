@@ -57,10 +57,14 @@ export class WaterCurrents {
 
   private compute(x: number, z: number, surface: boolean): Velocity {
     const { world } = this;
-    if (world.planet && world.planet.shore(x,z) < 0) return STILL;
+    const shore = world.planet?.shore(x, z) ?? Infinity;
+    if (shore <= -180) return STILL;
     const lane = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
     const river = world.riverAt(lane, z);
-    const { basin, branch } = world.waterGuidesAt(x, z);
+    if (shore < 0 && !river.outlet) return STILL;
+    const guides = world.waterGuidesAt(x, z);
+    const basin = guides.basin * (1 - Math.abs(river.outlet ?? 0));
+    const branch = guides.branch;
     if ((!surface && basin >= 1) || (!branch && Math.abs(x - river.x) > river.half * 2.5 + 6)) return STILL;
     const tangent = (at: number) => {
       const dx = world.riverAt(lane, at + 8).x - world.riverAt(lane, at - 8).x;
@@ -114,7 +118,12 @@ export class WaterCurrents {
         const reachSpeed = channelSpeed(depth, grade) * (1.38 - 0.99 * riverPool(lane, centerZ)) *
           (surface ? 1 - basin * 0.8 : 1);
         const minimum = surface ? (0.48 - basin * 0.12) * smoothstep(0.035, 0.38, depth) : 0;
-        speed = direction * Math.min(3.6, Math.max(minimum, reachSpeed)) * weight;
+        speed = direction * Math.min(3.6, Math.max(minimum, reachSpeed)) * weight * smoothstep(-60, 0, shore);
+        if (center.outlet) {
+          const jet = Math.sign(center.outlet) * 4.8 * smoothstep(0.025, 1.2, depth) * weight;
+          speed += (jet - speed) * Math.abs(center.outlet);
+        }
+        if (shore < 0) speed *= smoothstep(-180, 0, shore);
       } else {
         const minimum = surface ? 0.37 * smoothstep(0.035, 0.22, depth) : 0;
         speed = (Math.sign(slope) || (surface ? 1 : 0)) * Math.max(minimum, channelSpeed(depth, Math.abs(slope))) * weight;

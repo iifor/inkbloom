@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import { createWilderness, riverbedMeadow, WATER_LEVEL } from '@/world/wilderness/generator';
+import { CHARTS } from '@/world/planet/surface';
+import { meanTemperature, snowCover } from '@/world/climate/temperature';
 import { createDrainage, DRAINAGE_REACH } from '@/world/wilderness/drainage';
 import { createLandforms } from '@/world/wilderness/landforms';
 import { RIVER_LANE, RIVER_ORIGIN } from '@/world/wilderness/river-corridors';
@@ -8,6 +10,20 @@ import { townLayout } from '@/world/city/layout';
 import { findArenaSite } from '@/world/arena/site';
 
 describe('regional terrain and saved worlds', () => {
+  it('keeps a narrow green strip along Zhequan rivers and snow only on its high summits in spring', () => {
+    const world = createWilderness(4242);
+    const z = CHARTS[3].z;
+    const river = world.riverAt(0, z);
+    const bank = river.x + river.half;
+    expect(riverbedMeadow(world.climate(bank + 2, z))).toBeGreaterThan(0.6);
+    expect(riverbedMeadow(world.climate(bank + 50, z))).toBeLessThan(0.08);
+    const dry = world.planet!.dryClimate(bank, z);
+    expect(dry).toBe(1);
+    const hill = meanTemperature(0.125, 50);
+    expect(snowCover(hill, dry)).toBe(0);
+    expect(snowCover(hill, world.planet!.dryClimate(64, 64))).toBe(1);
+    expect(snowCover(meanTemperature(0.125, 110), dry)).toBeCloseTo(0.4);
+  });
   it('keeps exact landform samples after cache eviction and never snaps fractional coordinates', () => {
     const land = createLandforms(4242);
     const expected = land(-1200, -600);

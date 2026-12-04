@@ -332,7 +332,7 @@ export class WildScene implements GameScene {
     this.countryside.update(this.ctx.state.clock, p);
     this.boats.update(dt);
     this.fish.update(t, p, dt, this.boats.movingHulls);
-    this.flags.update(dt);
+    this.flags.update(dt, p);
     this.monsters.update(dt);
     this.ruins.update(dt);
     this.deer.update(dt);

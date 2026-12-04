@@ -11,6 +11,33 @@ import { BANK_CREST_PHASE, BANK_LAP_RATE } from '@/world/wilderness/water-waves'
 export const RIVER_SAMPLES = 129;
 const FLOW_CYCLE = 3.2;
 
+/** Travelling swells shared by the streamed seabed and the ocean painted beyond it. */
+export const oceanGLSL = /* glsl */ `
+vec3 oceanPaint(vec3 water, vec2 p, vec3 view, float footprint, float shore) {
+  float chop = 1.0 - smoothstep(0.9, 4.5, footprint);
+  float swell = 1.0 - smoothstep(6.0, 27.0, footprint);
+  float groups = vnoise(p * 0.008 - vec2(uTime * 0.016, 0.0));
+  float spread = vnoise(p * 0.021 + vec2(7.3, -uTime * 0.045));
+  float crossing = dot(p, vec2(0.043, 0.069)) - uTime * 0.87 + 4.6 * spread;
+  float phase = dot(p, vec2(0.098, 0.044)) - uTime * 1.04 + 8.5 * groups + 0.65 * sin(crossing);
+  // Shift the apparent crest along the view ray to give the steep face depth at grazing angles.
+  phase += dot(view.xz, vec2(0.098, 0.044)) * sin(phase) * 2.4 / min(-0.16, view.y);
+  float height = 0.70 * sin(phase) + 0.30 * sin(crossing);
+  float face = (0.56 * cos(phase) + 0.24 * cos(crossing)) * swell * mix(0.48, 1.12, groups);
+  float small = sin(dot(p, vec2(0.34, -0.16)) - uTime * 1.9 + 2.0 * sin(phase));
+  float crest = height + (groups - 0.5) * 0.45 + 0.13 * small * chop;
+  float foam = smoothstep(0.56, 0.93, crest) * swell;
+  // Breakers turn parallel to the beach. Increasing signed shore distance moves them landward.
+  float surf = 1.0 - smoothstep(2.0, 55.0, -shore);
+  float breaker = cos(shore * 0.34 - uTime * 1.65 + groups * 2.5);
+  foam = max(foam, surf * smoothstep(0.57, 0.95, breaker) * chop);
+  float flecks = vnoise(p * 0.46 - vec2(uTime * 0.63, uTime * 0.27));
+  foam *= mix(0.78, smoothstep(0.13, 0.74, flecks), chop);
+  float light = 0.60 * face + (groups - 0.5) * 0.18 * swell + 0.085 * small * chop;
+  vec3 whitecap = mix(vec3(0.78, 0.89, 0.88), vec3(0.26, 0.40, 0.50), uNight);
+  return mix(water * (1.0 + light), whitecap, foam * mix(0.72, 0.91, uOvercast));
+}`;
+
 /** The current's functions: riverFlow and currentRipple. */
 export const riverGLSL = /* glsl */ `
 /** The surface velocity in xy, and the blend between still and flowing ripples in z. */

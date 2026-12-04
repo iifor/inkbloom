@@ -5,7 +5,7 @@ import './character-picker.css';
 import './multiplayer-menu.css';
 import { inkKit } from '@/content/ink-player';
 import { ENEMIES } from '@/content/enemies';
-import { inkForm, inkLevel } from '@/world/infection';
+import { infectionCount, inkForm, inkLevel } from '@/world/infection';
 import {
   CHARACTERS,
   HAIR_COLORS,
@@ -29,6 +29,7 @@ import {
 } from '@/world/settings';
 import { yearDuration } from '@/world/climate/calendar';
 import type { WorldState } from '@/world/state';
+import type { Faction, PatchResult } from '@/world/patch';
 import type { FriendStatus } from '@/game/types';
 import { mountRooms, type WatchRooms } from './rooms-panel';
 import { mountFriends } from './friends-panel';
@@ -38,7 +39,7 @@ import type { SurfacePoint } from '@/world/planet/surface';
 import { RESIDENT_MODELS, residentInfo, type ResidentModel } from '@/systems/figures/resident-models';
 
 export type Screen =
-  'main' | 'pause' | 'character' | 'join' | 'settings' | 'planet' | 'controls' | 'arena' | 'friends' | 'ai';
+  'main' | 'pause' | 'character' | 'faction' | 'join' | 'settings' | 'planet' | 'controls' | 'arena' | 'friends' | 'ai';
 
 /** The arena as the menu shows it. */
 export interface ArenaInfo {
@@ -71,6 +72,7 @@ export interface MenuActions {
     elevation: (x: number, z: number) => number;
   };
   play(): void;
+  chooseFaction(faction: Faction, altar?: string): Promise<PatchResult>;
   newWorld(seed?: number): void;
   settings(): Settings;
   applySettings(s: Settings): void;
@@ -113,6 +115,7 @@ const CONTROLS = [
   ['Shift', '陆地冲刺，深水加快划水'],
   ['X / Z', '平坦草地上坐下 / 躺下，按移动键起身'],
   ['E / F', '交互 / 第二个动作（画室升级笔刷、祭坛长按 E、墨迹标记长按 F 传送）'],
+  ['F', '站在村庄祭坛上变更身份'],
   ['1 / 2 / 3', '笔刷 / 武器 / 墨迹标记'],
   ['左键', '还色、攻击、放标记'],
   ['右键', '切换修复/涂鸦、装弹、狙击瞄准、收回标记'],
@@ -139,6 +142,9 @@ export class Menu {
   private villagerPreview: ResidentModel | null = null;
   private residentPack = '';
   private characterPack = '';
+  private factionAltar: string | undefined;
+  private factionPending = false;
+  private factionError = '';
 
   constructor(
     private readonly root: HTMLElement,
@@ -163,6 +169,28 @@ export class Menu {
     this.root.hidden = true;
     this.root.classList.remove('side');
     this.actions.preview(null);
+  }
+
+  selectFaction(altar?: string): void {
+    this.factionAltar = altar;
+    this.factionError = '';
+    this.show('faction');
+    this.root.querySelector<HTMLHeadingElement>('#faction-title')?.focus();
+  }
+
+  private async confirmFaction(faction: Faction): Promise<void> {
+    if (this.factionPending) return;
+    this.factionPending = true;
+    this.factionError = '';
+    void this.render();
+    const result = await this.actions.chooseFaction(faction, this.factionAltar);
+    this.factionPending = false;
+    if (result.ok) this.actions.play();
+    else {
+      this.factionError = result.reason;
+      void this.render();
+      this.root.querySelector<HTMLButtonElement>(`[data-a="faction-${faction}"]:enabled`)?.focus();
+    }
   }
 
   /** Open the character screen on the current character (or a default one). */
@@ -240,6 +268,23 @@ export class Menu {
           <button data-a="report">导出试玩报告</button>
           <button data-a="main">回到主菜单</button>`;
         break;
+      case 'faction': {
+        const current = w.observing ? null : w.infectedAt ? 'ink' : 'villager';
+        const village = this.factionAltar ? w.cities.get(this.factionAltar) : undefined;
+        const target = this.factionAltar ? (village?.peaceful || village?.completed ? 'villager' : 'ink') : null;
+        const disable = (faction: Faction) => this.factionPending || (this.factionAltar && current === faction)
+          ? 'disabled' : '';
+        body = `<h2 id="faction-title" tabindex="-1">${target === 'ink' ? '墨池洗礼' : target === 'villager' ? '祭坛洗礼' : '选择出生身份'}</h2>
+          <p>${target === 'ink' ? '村庄被墨怪占据，接受墨池洗礼后成为墨怪。' : target === 'villager' ? '村民守护着这里，接受祭坛洗礼后成为村民。' : '祭坛洗礼为村民，墨池洗礼为墨怪。死亡不会改变阵营。'}</p>
+          ${this.factionAltar && w.infectedAt && ((w.infectedAt.kills ?? 0) > 0 || infectionCount(w.infectedAt) > 0)
+            ? '<p>切回村民会清除当前墨怪的进化和感染进度。</p>' : ''}
+          ${target !== 'ink' ? `<button data-a="faction-villager" ${disable('villager')}>${target ? '接受洗礼 · 成为村民' : '村民 · 用画笔恢复世界'}</button>` : ''}
+          ${target !== 'villager' ? `<button data-a="faction-ink" ${disable('ink')}>${target ? '接受洗礼 · 成为墨怪' : '墨怪 · 以墨怪形态战斗'}</button>` : ''}
+          <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '返回主菜单'}</button>
+          ${this.factionPending ? '<p role="status">正在确认身份…</p>' : ''}
+          ${this.factionError ? `<p role="alert">${esc(this.factionError)}</p>` : ''}`;
+        break;
+      }
       case 'planet': {
         atlas = this.actions.planetMap();
         body = planetMapPage(atlas.position === null);
@@ -397,7 +442,8 @@ export class Menu {
         const controls = ink ? [
           ['WASD / Shift', '移动 / 加速'], ['空格', '跃起'], ['左键', kit.attack],
           ['G', `${kit.skill} · ${kit.help}（冷却 ${kit.cooldown} 秒）`],
-          ['Tab', '查看墨怪属性和技能'], ...(!online ? [['E', '在已恢复的祭坛长按洗礼']] : []),
+          ['Tab', '查看墨怪属性和技能'], ['F', '站在村庄祭坛上变更身份'],
+          ...(!online ? [['E', '在已恢复的祭坛长按洗礼']] : []),
           ...CONTROLS.filter(([key]) => ['J', 'U', 'Esc / P', 'F3'].includes(key!)),
         ] : CONTROLS;
         body = `<h2>${ink ? '墨怪操作' : '操作说明'}</h2><table class="controls">${controls.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
@@ -536,8 +582,37 @@ export class Menu {
     });
   }
 
+  private confirmWorldReset(keepSeed: boolean): void {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'world-reset';
+    dialog.setAttribute('aria-labelledby', 'world-reset-title');
+    dialog.setAttribute('aria-describedby', 'world-reset-message');
+    dialog.innerHTML = `<form method="dialog">
+      <h2 id="world-reset-title">${keepSeed ? '按原种子重建星球？' : '清除并新建世界？'}</h2>
+      <p id="world-reset-message">「<strong>${esc(this.world.name)}</strong>」的全部游戏进度将被永久清除。</p>
+      <footer><button value="cancel" autofocus>保留世界</button>
+        <button value="reset">${keepSeed ? '清除并重建' : '清除并新建'}</button></footer>
+    </form>`;
+    dialog.onkeydown = event => event.stopPropagation();
+    dialog.onclose = () => {
+      dialog.remove();
+      if (dialog.returnValue === 'reset' && !this.actions.online())
+        this.actions.newWorld(keepSeed ? this.world.seed : undefined);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   private act(a: string): void {
     switch (a) {
+      case 'faction-villager':
+      case 'faction-ink':
+        void this.confirmFaction(a === 'faction-ink' ? 'ink' : 'villager');
+        break;
+      case 'faction-cancel':
+        if (this.factionAltar) this.actions.play();
+        else this.show('main');
+        break;
       case 'villager-preview':
         this.residentPack = '';
         this.villagerPreview = 'rogue';
@@ -569,8 +644,7 @@ export class Menu {
         break;
       case 'new':
       case 'new-planet':
-        if (!this.actions.online() && window.confirm(`清除「${this.world.name}」的全部游戏进度并创建新世界？此操作无法撤销。`))
-          this.actions.newWorld(a === 'new-planet' ? this.world.seed : undefined);
+        if (!this.actions.online()) this.confirmWorldReset(a === 'new-planet');
         break;
       case 'planet':
       case 'settings':

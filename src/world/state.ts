@@ -4,10 +4,11 @@
 import { validTravelLeg, type TravelLeg } from './wilderness/travellers';
 import { PALETTE, PAINTABLE, color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
+import { wellOfGuard } from './wilderness/ink-wells';
 import { BRUSH_TIERS } from '@/content/brush-tiers';
 import { WEAPONS } from '@/content/weapons';
 import { ORIGINAL, surfaceFingerprint } from './paint/surfaces';
-import { startsPeaceful } from './city/origin';
+import { peacefulChanceForSeed, startsPeaceful } from './city/origin';
 import { type Growth, createGrowth, validGrowth } from './progression';
 import { type CitySkeleton, monsterFingerprint, stainFingerprint } from './city/features';
 
@@ -19,7 +20,7 @@ import { type PlayerInfection, type InkSite, type InfectedPerson, validInkSite }
 import { type WildOccupation, validOccupation, wildId, occupationAmount } from './wilderness/occupation';
 
 import { validInkPool, type InkPool } from './infection';
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 export interface RescueHome { city: string; since: number }
 
 export type SceneRef = { readonly kind: 'wild' } | { readonly kind: 'city'; readonly id: string };
@@ -58,6 +59,8 @@ export interface WorldState {
   readonly version: typeof SAVE_VERSION;
   readonly id: string;
   readonly seed: number;
+  /** The chance that an ordinary village begins peaceful in this world. */
+  readonly peacefulVillageChance: number;
   readonly terrainVersion: TerrainVersion;
   readonly circumference?: number;
   name: string;
@@ -192,6 +195,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     circumference: PLANET_CIRCUMFERENCE,
     id,
     seed,
+    peacefulVillageChance: peacefulChanceForSeed(seed),
     name,
     inventory: {
       generic: TUNING.brush.startingGeneric,
@@ -268,7 +272,7 @@ export function cityStates(
       reset = true;
     }
   } else {
-    const peaceful = startsPeaceful(state.seed, cityId);
+    const peaceful = peacefulVillage(state, cityId);
     saved = {
       fingerprint,
       states: new Uint8Array(skel.surfaces.length).fill(peaceful ? ORIGINAL : 0),
@@ -332,9 +336,9 @@ export function cityStates(
 
 /** Whether a defeated wilderness monster has come back. */
 export function wildMonsterBack(state: WorldState, id: string): boolean {
-  if (state.inkPools.has('wild:' + id) || state.rescueHomes.has('wild:' + id)) return false;
+  if (state.rescueHomes.has('wild:' + id)) return false;
   const t = state.hunted.get(id);
-  return t === undefined || state.clock - t >= TUNING.combat.wildRespawnSeconds;
+  return t === undefined || (!!wellOfGuard(id) && state.clock - t >= TUNING.combat.wildRespawnSeconds);
 }
 
 /** Whether a wilderness source can be harvested now. */
@@ -345,7 +349,7 @@ export function sourceReady(state: WorldState, id: string): boolean {
 
 /** A saved origin takes precedence, including an old village's explicit non-peaceful origin. */
 export function peacefulVillage(state: WorldState, cityId: string): boolean {
-  return state.cities.get(cityId)?.peaceful ?? startsPeaceful(state.seed, cityId);
+  return state.cities.get(cityId)?.peaceful ?? startsPeaceful(state.seed, cityId, state.peacefulVillageChance);
 }
 
 /** Share of coloured surfaces; peaceful villages have no pollution even before their first visit. */
@@ -367,6 +371,7 @@ interface WorldJson {
   version: number;
   id: string;
   seed: number;
+  peacefulVillageChance?: number;
   name: string;
   /** `colored` (pigment per colour) only in saves from before pigment was one paint. */
   inventory: Inventory & { colored?: number[] };
@@ -435,6 +440,7 @@ export function serializeWorld(state: WorldState): string {
     circumference: state.circumference,
     id: state.id,
     seed: state.seed,
+    peacefulVillageChance: state.peacefulVillageChance,
     name: state.name,
     inventory: state.inventory,
     unlocked: state.unlocked,
@@ -530,6 +536,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== 15 &&
     json.version !== 16 &&
     json.version !== 17 &&
+    json.version !== 18 &&
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
@@ -545,6 +552,12 @@ export function deserializeWorld(text: string): WorldState {
     0,
   );
   const clock = Number.isFinite(json.clock) ? Math.max(0, json.clock!) : 0;
+  const chance = json.peacefulVillageChance;
+  const peacefulVillageChance = json.version < 19
+    ? TUNING.city.legacyPeacefulChance
+    : typeof chance === 'number' && chance >= 0 && chance <= 1
+      ? chance
+      : peacefulChanceForSeed(json.seed);
   const explored = new Set(Array.isArray(json.explored) ? json.explored.filter(validFootprint) : []);
   const marks = (json.marks ?? []).filter(
     (m) => typeof m?.id === 'string' && [m.x, m.y, m.z].every(Number.isFinite),
@@ -565,6 +578,7 @@ export function deserializeWorld(text: string): WorldState {
         ? Object.keys(json.cities ?? {})
         : (json.legacyTowns ?? []).filter((id) => typeof id === 'string'),
     seed: json.seed,
+    peacefulVillageChance,
     name: String(json.name ?? '世界'),
     inventory: {
       generic: Math.max(0, Math.floor(json.inventory?.generic ?? 0)) + colored,

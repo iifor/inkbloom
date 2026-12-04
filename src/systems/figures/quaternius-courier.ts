@@ -16,6 +16,7 @@ import { alignGrips, heldIn } from './player-hold';
 import type { Rig } from './player-rig';
 import { SoleSupport } from './sole-support';
 import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
+import { useLocalSkinning } from '@/engine/render/local-skinning';
 
 const FIXED: Record<string, ColorKey> = {
   coat: 'limewash',
@@ -200,6 +201,7 @@ export class CourierActor {
 
   constructor(source: THREE.Object3D, material: THREE.ShaderMaterial) {
     this.model = clone(source);
+    useLocalSkinning(this.model, this.model);
     this.soles = new SoleSupport(this.model);
     this.brushSocket = this.model.getObjectByName('grip_r');
     this.rig = courierRig(this.model);
@@ -434,8 +436,13 @@ export class CourierActor {
   applyRig(look: Look, rightGrip: number, leftGrip: number): void {
     this.rig.root.updateWorldMatrix(true, true);
     this.model.visible = true;
-    // The model's parent is the scene group. Bone positions below are world positions, including
-    // the game's root squash; the model itself stays identity to avoid applying motion twice.
+    // Keep the rendered mesh near its rig, so the local bone palette and model-view
+    // matrix never round small joint movements at continent-sized world coordinates.
+    this.position.setFromMatrixPosition(this.rig.root.matrixWorld);
+    this.model.parent?.worldToLocal(this.position);
+    this.model.position.copy(this.position);
+    this.model.updateWorldMatrix(true, false);
+    // Bone targets remain world positions; worldToLocal below removes the mesh anchor.
     for (const j of this.joints) {
       j.source.getWorldPosition(this.position);
       j.source.getWorldQuaternion(this.q);

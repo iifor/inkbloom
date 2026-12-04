@@ -43,6 +43,7 @@ import {
   OBSERVING,
   FLYING,
   GROUNDED,
+  SWIMMING,
   GLIDING,
   type FriendLocation,
   type ServerMessage,
@@ -404,7 +405,9 @@ export class WorldHost {
   }
 
   inkTouch(id: number, target: number, cure: boolean): Outgoing[] {
+    if (cure) return [];
     const a = this.members.get(id), b = this.members.get(target);
+    if (!a?.motion || !(a.motion.f & GROUNDED) || (a.motion.f & (FLYING | GLIDING))) return [];
     if (!a?.motion || !b?.motion || a === b || a.slice.observing || b.slice.observing || this.arena.has(id) || this.arena.has(target) ||
         (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 ||
         this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure ||
@@ -418,12 +421,6 @@ export class WorldHost {
       + dy * Math.sin(a.motion.pitch);
     if (d > (cure ? 3.4 : 2.6) || forward < d * 0.5) return [];
     a.inkTouchAt = this.uptime;
-    if (cure) {
-      b.slice.infectedAt = null;
-      b.blows.clear();
-      this.dirty = true;
-      return [{ to: target, m: { t: 'inkStatus', kills: null } }];
-    }
     for (const [key, blow] of b.blows)
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
@@ -474,6 +471,14 @@ export class WorldHost {
     });
     const m = this.members.get(id);
     if (!m) return fail('不在这个世界里');
+    if (patch.kind === 'chooseFaction') {
+      if (this.arena.has(id) || !m.motion || (m.motion.f & DOWNED))
+        return fail('当前无法选择身份');
+      if (patch.altar !== undefined &&
+          (!(m.motion.f & GROUNDED) || (m.motion.f & (FLYING | GLIDING | SWIMMING)) || m.motion.rest ||
+            !this.near(m.motion, { kind: 'baptize', city: patch.altar })))
+        return fail('请站到祭坛上变更身份');
+    }
     if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
         Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
       return fail('竞技场不受野外抽色影响');
@@ -483,7 +488,6 @@ export class WorldHost {
         !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
         return fail('附近还有未感染的玩家');
     }
-    if (patch.kind === 'baptize' && !m.slice.observing) return fail('联机时需要伙伴用画笔恢复');
     if (
       patch.kind === 'infectNpc' || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
       (patch.kind === 'death' && patch.inkMonster)
@@ -501,6 +505,7 @@ export class WorldHost {
       if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player &&
           inInfectionArea(site,p.slice.player))) return fail('附近还有未感染的玩家');
       if (patch.kind === 'infectNpc' && patch.byPlayer) {
+        if (!(m.motion.f & GROUNDED) || (m.motion.f & (FLYING | GLIDING))) return fail('空中无法攻击');
         const form = m.slice.infectedAt;
         if (!form || (patch.thrown && (form.kills ?? 0) < INK_MOVES[0].kills))
           return fail('无法使用这次感染攻击');

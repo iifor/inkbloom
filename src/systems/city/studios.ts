@@ -147,7 +147,7 @@ export class Studios {
   }
 
   update(dt: number): void {
-    this.flags.update(dt);
+    this.flags.update(dt, this.ctx.player.position);
   }
 
   private label(i: number): string {

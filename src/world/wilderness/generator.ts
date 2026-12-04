@@ -23,10 +23,17 @@ export { RIVER_LANE, RIVER_X } from './river-corridors';
 /** Height above the water where the sandy bank gives way to a full meadow. */
 export const BANK_HEIGHT = 0.9;
 
+interface RiverSection {
+  x: number;
+  half: number;
+  /** Signed outlet strength along the river's z axis. Absent on inland reaches. */
+  outlet?: number;
+}
+
 /** Exposed sand also follows the old riverbeds in the climate map, including on dry ground. */
 export function riverbedMeadow(s: ClimateSample): number {
   const meadow = 1 - smoothstep(0.24, 0.4, s.wildness) * (1 - smoothstep(0.025, 0.065, s.water));
-  return meadow * (1 - (s.aridity ?? 0));
+  return meadow * (1 - (s.aridity ?? 0)) * (1 - (s.beachCover ?? 0));
 }
 
 /** A town: where it stands in the world. The name is historical (towns used to be entered
@@ -81,7 +88,7 @@ export interface Wilderness {
   townAt(x: number, z: number, margin?: number): Entrance | null;
   /** River `lane` (rivers run north–south, `RIVER_LANE` metres apart) at z: the x of its middle
    * and its half-width there. */
-  riverAt(lane: number, z: number): { x: number; half: number };
+  riverAt(lane: number, z: number): RiverSection;
   waterGuidesAt: Drainage['waterGuidesAt'];
 }
 
@@ -138,19 +145,23 @@ export function createWilderness(
     };
   };
   const climate = (x: number, z: number): ClimateSample => {
-    if (planet && planet.shore(x, z) < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
+    const shore = planet?.shore(x, z) ?? Infinity;
+    if (shore < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
     const s = legacyClimate(x, z),
       blend = regional(x, z);
-    if (!blend) return s;
+    const beachCover = planet?.beachCover(x, z, shore) ?? 0;
+    if (!blend) return beachCover ? { ...s, beachCover } : s;
     const region = planet?.region(x, z);
     let aridity = 0;
     if (region && region.moisture < -0.25) {
       const river = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
       const bank = Math.abs(x - river.x) - river.half;
-      aridity = smoothstep(18, 110, bank) * (0.68 - s.moisture * 0.22);
+      const dampReach = 32 + 12 * s.moisture;
+      aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
     }
     return {
       ...s,
+      ...(beachCover ? { beachCover } : {}),
       ...(aridity ? { aridity } : {}),
       relief: lerp(s.relief, landforms(x, z).mountain * 0.9 * (region?.relief ?? 1), blend),
       moisture: s.moisture + (region?.moisture ?? 0) * blend,
@@ -365,9 +376,24 @@ export function createWilderness(
     const lakeZ = spawn - 166 + reach * 960 + 11 * variation;
     return Math.hypot((x - lakeX) / (152 + 14 * variation), (z - lakeZ) / (107 + 10 * variation));
   };
+  // Cut through the beach as well as the first shallow shelf, so the estuary
+  // still has a submerged channel where the coastal height crosses sea level.
+  const outletBed = (h: number, x: number, z: number, shore: number): number => {
+    const section = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
+    if (!section.outlet) return h;
+    const across = Math.abs(x - section.x) / section.half;
+    const depth = 4.2 * Math.abs(section.outlet) * (1 - smoothstep(0.18, 1, across));
+    if (!depth) return h;
+    const bed = WATER_LEVEL - depth;
+    return lerp(h, Math.min(h, bed), smoothstep(-180, -80, shore) * (1 - smoothstep(100, 300, shore))
+      * (1 - smoothstep(0.78, 1, across)));
+  };
   const ground = (x: number, z: number): number => {
     const shore = planet?.shore(x,z) ?? Infinity;
-    if (planet && shore <= 0) return planet.coastalHeight(shore,0,WATER_LEVEL);
+    if (planet && shore <= 0) {
+      const shelf = planet.coastalHeight(shore, 0, WATER_LEVEL);
+      return shore <= -180 ? shelf : outletBed(shelf, x, z, shore);
+    }
     let h = inlandHeight(x, z);
     if (planet && shore < 450) h = planet.coastalHeight(shore, h, WATER_LEVEL);
     if (h < WATER_LEVEL - 0.45) {
@@ -413,7 +439,9 @@ export function createWilderness(
       if (dx === 0 && dz === 0) return town;
       h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
     }
-    return shore < 100 ? lerp(WATER_LEVEL+shore*.032,h,smoothstep(0,100,shore)) : h;
+    if (shore >= 300) return h;
+    const beach = lerp(WATER_LEVEL + shore * 0.014, h, smoothstep(0, 100, shore));
+    return outletBed(beach, x, z, shore);
   };
 
   // Cache corner samples in bounded tiles. Streaming, raycasts, and placement all share them.
@@ -512,16 +540,32 @@ export function createWilderness(
       }
   };
 
-  const sampleRiver = (lane: number, z: number) => {
+  const inlandSection = (lane: number, z: number) => {
     const old = { x: riverMiddle(lane, z), half: riverHalf(z) };
     const blend = regional(spawn + RIVER_X + lane * RIVER_LANE, z);
     if (!blend) return old;
     const next = drainage.riverAt(lane, z);
     return { x: lerp(old.x, next.x, blend), half: lerp(old.half, next.half, blend) };
   };
+  const sampleRiver = (lane: number, z: number): RiverSection => {
+    const section = inlandSection(lane, z);
+    if (!planet) return section;
+    const shore = planet.shore(section.x, z);
+    if (shore >= 360 || shore <= -180) return section;
+    // Follow the actual meander in both directions. A channel skirting the
+    // coast only opens out when one end reaches the sea and the other is inland.
+    const reach = 480;
+    const north = planet.shore(inlandSection(lane, z - reach).x, z - reach);
+    const south = planet.shore(inlandSection(lane, z + reach).x, z + reach);
+    const crossing = smoothstep(0, 55, -Math.min(north, south)) * smoothstep(0, 55, Math.max(north, south));
+    const strength = crossing * (1 - smoothstep(0, 360, shore)) * smoothstep(-180, -20, shore);
+    if (!strength) return section;
+    return { x: section.x, half: section.half + strength * (40 + 1.2 * section.half),
+      outlet: Math.sign(north - south) * strength };
+  };
   // Terrain rows share the same river section across hundreds of x samples. Cache
   // exact coordinates (including fractional z), with a fixed memory ceiling.
-  const riverSections = new FifoCache<string, { x: number; half: number }>(8192);
+  const riverSections = new FifoCache<string, RiverSection>(8192);
   const riverAt = (lane: number, z: number) => {
     const key = `${lane},${z}`;
     let river = riverSections.get(key);

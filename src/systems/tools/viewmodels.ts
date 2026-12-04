@@ -428,6 +428,25 @@ export function heldModel(
   return { geometry, off: pts.off ? place(pts.off) : null, tip: place(pts.tip) };
 }
 
+/** Wrist at the origin; the forearm runs along +Z to its camera-side attachment. */
+export const INK_FOREARM_LENGTH = 0.43;
+export function inkPaw(body: number): THREE.BufferGeometry {
+  const p = new Parts();
+  p.curve([[0, 0, INK_FOREARM_LENGTH], [0, -0.008, 0.24], [0, 0, 0.08], [0, 0, -0.035]],
+    [0.068, 0.059, 0.034, 0.042], body);
+  p.blob([0, 0, -0.034], [0.056, 0.032, 0.074], body);
+  const tip = 0x50465b;
+  for (const finger of [-1, 0, 1]) {
+    const x = finger * 0.032;
+    const end = -0.16 + Math.abs(finger) * 0.018;
+    p.curve([[x, 0, -0.066], [x * 1.2, 0.01, -0.096], [x * 1.45, 0.016, end]],
+      [0.022, 0.017, 0.009], body);
+    p.curve([[x * 1.4, 0.016, end + 0.019], [x * 1.48, 0.014, end], [x * 1.5, -0.004, end - 0.028]],
+      [0.012, 0.01, 0.0015], tip);
+  }
+  return p.g.build();
+}
+
 export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry {
   const p = new Parts();
   const [main, accent] = def.look;

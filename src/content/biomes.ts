@@ -66,6 +66,7 @@ export interface ClimateSample {
   readonly moisture: number;
   /** Exposed soil in the dry continental interior, with greener riverbanks. */
   readonly aridity?: number;
+  readonly beachCover?: number;
   readonly water: number;
   /** 0 at spawn, 1 far from it. */
   readonly wildness: number;

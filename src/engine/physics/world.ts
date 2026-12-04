@@ -515,7 +515,10 @@ export class PhysicsWorld {
     if (run < 1e-6) return;
     const to = g(p.x, p.z);
     // only climbing counts, and only when the body is down at the ground
-    if (to - p.y <= 0.05 || to - g(ox, oz) <= MAX_SLOPE * run) return;
+    // Test clearance at the START of the move. A per-frame rise allowance lets slow
+    // frames block and fast frames climb the same cliff, causing stop/start chatter.
+    const from = g(ox, oz);
+    if (p.y - from > 0.05 || to - from <= MAX_SLOPE * run + EPS) return;
     const nx = (ox - p.x) / run;
     const nz = (oz - p.z) / run;
     p.x = ox;
@@ -584,7 +587,7 @@ export class PhysicsWorld {
     body.onGround = false;
     if (r > 0) {
       body.onGround = true;
-      body.landVel = v.y;
+      if (!wasGround) body.landVel = v.y;
       if (v.y < 0) v.y = 0;
     } else if (r < 0) {
       body.hitCeiling = true;
@@ -605,7 +608,7 @@ export class PhysicsWorld {
       const gy = g(p.x, p.z);
       if (p.y <= gy) {
         // landed on (or walked into rising) ground
-        if (!body.onGround && v.y < 0) body.landVel = v.y;
+        if (!wasGround && !body.onGround && v.y < 0) body.landVel = v.y;
         p.y = gy;
         body.onGround = true;
         if (v.y < 0) v.y = 0;

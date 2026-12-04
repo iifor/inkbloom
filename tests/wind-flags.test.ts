@@ -11,6 +11,26 @@ const spec: FlagSpec = { x: 0, y: 4, z: 0, width: 0.9, height: 0.5, color: 2, ph
 const oldWind = shared.uWind.value.clone();
 const oldTime = shared.uTime.value;
 const oldDrift = shared.uWindDrift.value.clone();
+
+it('reduces distant cloth uploads and resumes full motion when approached', () => {
+  shared.uWind.value.set(6, 0);
+  const root = new THREE.Group();
+  const flags = new WindFlags(root, 123);
+  flags.add({ ...spec, phase: 0 });
+  const mesh = root.children[0] as THREE.Mesh;
+  const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const initial = position.version;
+  for (let i = 0; i < 60; i++) {
+    shared.uTime.value += 1 / 60;
+    flags.update(1 / 60, new THREE.Vector3(200, 0, 0));
+  }
+  expect(position.version - initial).toBe(5);
+  const distant = position.version;
+  flags.update(1 / 60, new THREE.Vector3());
+  flags.update(1 / 60, new THREE.Vector3());
+  expect(position.version - distant).toBe(2);
+  flags.dispose();
+});
 afterEach(() => {
   shared.uWind.value.copy(oldWind);
   shared.uWindDrift.value.copy(oldDrift);

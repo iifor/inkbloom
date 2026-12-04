@@ -107,7 +107,7 @@ function* groveSteps(w: Wilderness, gx: number, gz: number): Generator<void, Gro
     const x = gx * span + 40 + unit(h) * (span - 80);
     const z = gz * span + 40 + roll(h, 1) * (span - 80);
     const c = w.climate(x, z);
-    if (c.moisture < 0.12 || c.relief > 0.3) continue;
+    if (c.moisture < 0.12 || c.relief > 0.3 || (c.aridity ?? 0) > 0.5) continue;
     const r = 20 + roll(h, 2) * 16;
     if (!(yield* open(w, x, z, r, 9))) continue;
     return { id: `b${gx}_${gz}`, x, z, r, lobes: lobesOf(h), seed: h };
@@ -129,7 +129,7 @@ function* seaSteps(w: Wilderness, gx: number, gz: number): Generator<void, Flowe
     const x = gx * span + 40 + unit(h) * (span - 80);
     const z = gz * span + 40 + roll(h, 1) * (span - 80);
     const c = w.climate(x, z);
-    if (c.moisture > 0.15 || c.relief > 0.25) continue;
+    if (c.moisture > 0.15 || c.relief > 0.25 || (c.aridity ?? 0) > 0.5) continue;
     const r = 22 + roll(h, 2) * 20;
     if (!(yield* open(w, x, z, r, 5))) continue;
     const kind = Math.floor(roll(h0, 3) * SEA_FLOWERS.length);

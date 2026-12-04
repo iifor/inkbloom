@@ -136,6 +136,8 @@ export function* generateWildChunkSteps(
       const x = x0 + (ix + 0.2 + 0.6 * unit(bamboo ? hashInts(h, 3) : h >>> 3)) * cell;
       const z = z0 + (iz + 0.2 + 0.6 * unit(bamboo ? hashInts(h, 4) : h >>> 11)) * cell;
       if (Math.hypot(x, z) < 14) continue;
+      if (w.planet && unit(hashInts(h, 17)) < w.planet.beachCover(x, z)) continue;
+      if (w.planet?.dryClimate(x, z) && unit(hashInts(h, 18)) < (w.climate(x, z).aridity ?? 0)) continue;
       if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
       if (bamboo) {
         trees.push({

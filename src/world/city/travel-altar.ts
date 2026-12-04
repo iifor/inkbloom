@@ -3,6 +3,7 @@ import { WATER_LEVEL } from '../wilderness/water-level';
 import { type CityLayout, groundAt } from './layout';
 
 export const ALTAR_RADIUS = 2.3;
+export const ALTAR_SURFACE = 0.21;
 export interface AltarSite {
   readonly x: number;
   readonly y: number;
@@ -10,6 +11,10 @@ export interface AltarSite {
   readonly yaw: number;
 }
 const cache = new WeakMap<CityLayout, AltarSite | null>();
+
+export function atTravelAltar(altar: AltarSite, point: { x: number; y: number; z: number }): boolean {
+  return Math.hypot(point.x - altar.x, point.y - (altar.y + ALTAR_SURFACE), point.z - altar.z) <= ALTAR_RADIUS;
+}
 
 /** Every village can have a liberation altar; placement still requires safe, dry land. */
 export function hasTravelAltar(_seed: number, chunks: number): boolean {

@@ -47,7 +47,7 @@ const ANIMALS: Record<string, { key: InkAnimalKey; height: number; speed: number
   grassSnake: { key: 'snake', height: 0.28, speed: 1.45 },
   oreSpirit: { key: 'flying/Goleling', height: 0.58, speed: 0 },
   elderSpirit: { key: 'cute/Tree', height: 0.91, speed: 0 },
-  silkSpider: { key: 'spider', height: 0.14, speed: 0 },
+  silkSpider: { key: 'spider', height: 0.03, speed: 0 },
   ruinGhost: { key: 'cute/Ghost', height: 0.78, speed: 0 },
 };
 const stockCoat = {
@@ -60,6 +60,14 @@ const stockCoat = {
   Eye_Black: color('ink'),
   Eye_Dark: color('ink'),
   Eye_White: color('cream'),
+};
+const ANIMAL_NAMES: Record<string, string> = {
+  fox: '狐狸', cow: '奶牛', donkey: '驴', horse: '马', rabbit: '兔子', bird: '鸽子',
+  boar: '野猪', chick: '小鸡', cat: '猫', bee: '蜜蜂', frog: '青蛙', dog: '狗',
+  crab: '螃蟹', bat: '蝙蝠', panda: '熊猫', mushroom: '蘑菇精灵', penguin: '企鹅',
+  berrybird: '浆果鸟', springSpirit: '泉灵', ridgeDragon: '山脊飞龙',
+  fieldMouse: '田鼠', grassSnake: '草蛇', oreSpirit: '矿石精灵', elderSpirit: '树灵',
+  silkSpider: '织网蜘蛛', ruinGhost: '遗迹幽灵',
 };
 const feedReach = { cow: 1.30, horse: 1.34, donkey: 1.13 } as const;
 const isLivestock = (kind: string) => kind === 'cow' || kind === 'horse' || kind === 'donkey';
@@ -323,7 +331,10 @@ export class WildAmbientLife {
         !dog &&
         !stock &&
         !panda &&
-        distance < (crab || penguin ? 3 : player.speed > 5 ? 13 : 7) &&
+        distance < (crab || penguin ? 3 :
+          ['fieldMouse', 'rabbit', 'frog', 'bird', 'berrybird'].includes(a.site.kind)
+            ? player.speed > 5 ? 5 : 2.5
+            : player.speed > 5 ? 13 : 7) &&
         !player.flying &&
         !player.gliding;
       let speed = 0;
@@ -477,7 +488,7 @@ export class WildAmbientLife {
         a.yaw = attentionYaw(a.yaw, Math.atan2(player.position.x - at.x, player.position.z - at.z), dt);
     } else if (site.kind === 'silkSpider') {
       if (a.web) a.web.material.opacity = 0.28 + 0.45 * this.ctx.renderer.atmosphere.weather.wet;
-      lift = 0.06 + 0.035 * Math.sin(phase);
+      lift = 0.015 + 0.008 * Math.sin(phase);
     } else if (site.kind === 'ruinGhost') {
       const angle = phase * 0.55;
       const x = site.x + 2.3 * Math.sin(angle),
@@ -689,6 +700,26 @@ export class WildAmbientLife {
       this.root.add(a.web);
     }
     this.actors.set(id, a);
+    if (a.animal) {
+      const name = ANIMAL_NAMES[site.kind] ?? '野生生物';
+      a.off = this.ctx.interactions.add({
+        observationName: name,
+        scene: sceneKey(this.ctx.scenes.active.ref),
+        pos: a.at,
+        radius: 6,
+        label: () => {
+          // Only identify the animal being looked at, never one behind a hill or the player.
+          this.direction.copy(a.at).sub(this.ctx.player.eye);
+          const distance = this.direction.length();
+          this.ctx.renderer.camera.getWorldDirection(this.ray);
+          this.direction.normalize();
+          if (distance > 6 || this.ray.dot(this.direction) < 0.92) return null;
+          const hit = this.physics.raycast(this.ctx.player.eye, this.direction, Math.max(0, distance - 0.35));
+          return hit ? null : `E 观察${name}`;
+        },
+        activate: () => this.ctx.events.emit('toast', { text: name, seconds: 2 }),
+      });
+    }
     if (person)
       a.off = this.ctx.interactions.add({
         requiresHuman: true,

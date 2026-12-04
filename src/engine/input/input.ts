@@ -16,6 +16,7 @@ export class Input {
   private awaitingCanvas = false;
   private releasingLock = false;
   pointerLocked = false;
+  suspended = false;
   sensitivity = 0.0022;
   onLockChange: ((locked: boolean) => void) | null = null;
   onPause: (() => void) | null = null;
@@ -36,7 +37,7 @@ export class Input {
       t instanceof Element && !!t.closest('input, select, textarea, button, [contenteditable]');
 
     on(window, 'keydown', (e) => {
-      if (isControl(e.target)) return;
+      if (this.suspended || isControl(e.target)) return;
       if (e.code === 'KeyU' && this.pointerLocked) {
         e.preventDefault();
         this.exitLock();
@@ -62,6 +63,7 @@ export class Input {
       this.exitLock();
     });
     on(canvas, 'mousedown', (e) => {
+      if (this.suspended) return;
       if (this.awaitingCanvas) {
         if (e.button === 0) {
           this.awaitingCanvas = false;
@@ -89,7 +91,7 @@ export class Input {
       canvas,
       'wheel',
       (e) => {
-        if (this.awaitingCanvas) return;
+        if (this.suspended || this.awaitingCanvas) return;
         this.wheelSteps += Math.sign(e.deltaY);
         e.preventDefault();
       },

@@ -29,6 +29,9 @@ import { cleanName, DEFAULT_NAME, loadProfile, saveProfile } from './world/profi
 import { loadSettings, saveSettings, type Settings } from './world/settings';
 import { deserializeWorld, type WorldState } from './world/state';
 import { type KeyValue, LocalWorldStore, type WorldStore, browserKeyValue } from './world/store';
+import { canChangeFactionAtAltar } from './systems/city/travel-altar';
+import { travelAltar } from './world/city/travel-altar';
+import type { FactionPatch } from './world/patch';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const hudRoot = document.querySelector<HTMLElement>('#hud')!;
@@ -295,6 +298,12 @@ async function boot(): Promise<void> {
   const world = state;
   let previewPlanet: PlanetGeography | undefined;
   const input = game.ctx.input;
+  const openFaction = (altar?: string): void => {
+    input.suspended = true;
+    input.clear();
+    input.exitLock();
+    menu.selectFaction(altar);
+  };
   // Reloading into a room loses the browser's click activation. Enter immediately;
   // the first click on the world starts audio and captures the mouse, without firing.
   const activateOnlineControls = (event: MouseEvent): void => {
@@ -315,6 +324,12 @@ async function boot(): Promise<void> {
       };
     },
     async play() {
+      if (!aiName && state.observing) {
+        openFaction();
+        return;
+      }
+      input.suspended = false;
+      input.clear();
       game.save.beginExploring();
       canvas.removeEventListener('mousedown', activateOnlineControls, true);
       errorText.textContent = '';
@@ -329,6 +344,24 @@ async function boot(): Promise<void> {
           seconds: 5,
           once: 'pointer-lock',
         });
+    },
+    async chooseFaction(faction, altar) {
+      if (altar !== undefined) {
+        const layout = game.ctx.cities.byId(altar);
+        const site = layout && travelAltar(layout);
+        if (!site || !canChangeFactionAtAltar(game.ctx, altar, site))
+          return { ok: false, reason: '请站到祭坛上变更身份' };
+      } else if (!state.observing && faction === (state.infectedAt ? 'ink' : 'villager')) {
+        // A delayed server reply may have confirmed the first choice after the menu timed out.
+        return { ok: true };
+      }
+      const patch: FactionPatch = { kind: 'chooseFaction', faction, ...(altar === undefined ? {} : { altar }) };
+      const result = game.net ? await game.net.chooseFaction(patch) : game.ctx.apply(patch);
+      if (result.ok) {
+        if (!game.net) void game.save.flush();
+        game.ctx.events.emit('toast', { text: faction === 'ink' ? '你已加入墨怪阵营' : '你已加入村民阵营' });
+      }
+      return result;
     },
     async newWorld(seed) {
       if (net) return;
@@ -467,6 +500,9 @@ async function boot(): Promise<void> {
     arenaLeave: () => game.arena?.leave(),
     arenaVote: (mode) => game.arena?.vote(mode),
   });
+  game.ctx.events.on('faction:altar', ({ city }) => {
+    if (!aiName && !menu.visible) openFaction(city);
+  });
   const previewKey = CHARACTER_KEYS.find((key) => key === params.get('preview'));
   if (aiRun) {
     menu.hide();
@@ -474,8 +510,11 @@ async function boot(): Promise<void> {
   } else if (aiPage) menu.show('ai');
   else if (previewKey) menu.editCharacter(previewKey);
   else if (net) {
-    menu.hide();
-    canvas.addEventListener('mousedown', activateOnlineControls, true);
+    if (!aiName && state.observing) openFaction();
+    else {
+      menu.hide();
+      canvas.addEventListener('mousedown', activateOnlineControls, true);
+    }
   } else menu.show('main');
   input.onLockChange = (locked) => {
     if (!locked) void game.save.flush();
@@ -492,7 +531,7 @@ async function boot(): Promise<void> {
   if (!loading.ready) throw new Error('启动内容尚未准备完成，请重新加载');
   await startupScreen.finish();
   canvas.inert = false;
-  if (net && !previewKey) canvas.focus();
+  if (net && !previewKey && !menu.visible) canvas.focus();
   game.loop.start();
   if (aiName && net) {
     const { playerControls, watchAiPlayer } = await import('./shell/ai-player');

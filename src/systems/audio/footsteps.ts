@@ -37,7 +37,7 @@ export function groundUnder(ctx: GameContext): Ground {
   const { x, y, z } = player.position;
   const wild = scenes.active.ref.kind === 'wild';
   // the same snow line the renderer paints: colder higher up, plus any fresh fall
-  const snow = Math.max(snowCover(a.seaTemp - TUNING.season.lapse * y), w.freshSnow);
+  const snow = Math.max(snowCover(a.seaTemp - TUNING.season.lapse * y, wilderness.planet?.dryClimate(x, z)), w.freshSnow);
   if (player.waterMode === 'wading') return { footing: 'shallows', snow: 0, wet: 0, leaves: 0 };
   // in a hot spring's pool
   if (wild && springsNear(wilderness, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) < s.r))

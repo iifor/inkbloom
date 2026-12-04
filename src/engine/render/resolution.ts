@@ -19,6 +19,11 @@ const STEP = 0.1;
 /** The lowest it goes, as a share of where it started. */
 const MIN = 0.5;
 
+/** A pixel budget also applies to large CSS viewports, not only high-DPI displays. */
+export function budgetedPixelRatio(width: number, height: number, ratio: number, budget: number): number {
+  return Math.min(ratio, Math.sqrt(budget / Math.max(1, width * height)));
+}
+
 export class ResolutionGovernor {
   /** Share of the quality setting's resolution to draw at, from half where it started to 1. */
   scale = 1;

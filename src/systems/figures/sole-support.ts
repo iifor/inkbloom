@@ -10,9 +10,12 @@ export class SoleSupport {
   private readonly palettes = new Map<THREE.Skeleton, Map<number, THREE.Matrix4>>();
   private readonly point = new THREE.Vector3();
   private readonly base = new THREE.Vector3();
-  private readonly weighted = new THREE.Vector3();
+  private readonly skinToWorld = new THREE.Matrix4();
 
-  constructor(private readonly model: THREE.Object3D, pose: SolePose = sampleSolePose(model)) {
+  constructor(
+    private readonly model: THREE.Object3D,
+    pose: SolePose = sampleSolePose(model),
+  ) {
     const { bounds } = pose;
     const ankle = bounds.min.y + (bounds.max.y - bounds.min.y) * 0.15;
     for (const { mesh, heights } of pose.meshes) {
@@ -81,18 +84,30 @@ export class SoleSupport {
     let lift = -Infinity;
     for (const { mesh, vertices } of this.samples) {
       if (!mesh.visible) continue;
+      const skinned = mesh instanceof THREE.SkinnedMesh;
+      // The inverse bind and mesh-to-world transforms are identical for every boot
+      // vertex. Compose them once, keeping the same world-space contact samples.
+      if (skinned) this.skinToWorld.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse);
       for (const { index, influences } of vertices) {
-        if (mesh instanceof THREE.SkinnedMesh) {
+        if (skinned) {
           // Keep Three's morph-target calculation, then apply the same skinning
           // formula using the shared offsets. Do not mutate the renderer's palette.
           THREE.Mesh.prototype.getVertexPosition.call(mesh, index, this.point);
           this.base.copy(this.point).applyMatrix4(mesh.bindMatrix);
-          this.point.set(0, 0, 0);
-          for (const { weight, matrix } of influences)
-            this.point.addScaledVector(this.weighted.copy(this.base).applyMatrix4(matrix), weight);
-          this.point.applyMatrix4(mesh.bindMatrixInverse);
-        } else mesh.getVertexPosition(index, this.point);
-        this.point.applyMatrix4(mesh.matrixWorld);
+          const { x, y, z } = this.base;
+          let px = 0,
+            py = 0,
+            pz = 0;
+          for (const { weight, matrix } of influences) {
+            const e = matrix.elements;
+            // Bone transforms are affine. Skin the point directly without copying
+            // scratch vectors and dividing by the same homogeneous 1 per influence.
+            px += weight * (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!);
+            py += weight * (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!);
+            pz += weight * (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!);
+          }
+          this.point.set(px, py, pz).applyMatrix4(this.skinToWorld);
+        } else mesh.getVertexPosition(index, this.point).applyMatrix4(mesh.matrixWorld);
         const terrain = ground?.(this.point.x, this.point.z) ?? floor;
         // A cliff or tall object beyond stepping reach must not hoist the character onto it.
         const support = terrain <= floor + 0.55 ? Math.max(floor, terrain) : floor;

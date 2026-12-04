@@ -125,6 +125,12 @@ export class WildMonsterCamps {
   }
 
   private spawn(m: WildMonster, key: string): void {
+    if (wellOfGuard(m.id)) {
+      const radius = TUNING.combat.wells.spawnSafeRadius;
+      const p = this.ctx.player.position;
+      if (Math.hypot(p.x - m.x, p.z - m.z) < radius ||
+          (this.ctx.net && !this.ctx.net.spawnAreaClear?.(m.x, m.z, radius))) return;
+    }
     // none in or right by the arena: it is for players fighting each other
     const arena = this.ctx.arena?.site;
     if (arena && Math.hypot(m.x - arena.x, m.z - arena.z) < arena.radius + 25) return;

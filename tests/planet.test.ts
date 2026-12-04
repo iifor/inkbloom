@@ -7,7 +7,7 @@ import { defaultLook } from '@/content/characters';
 import { CHARTS, chartAt, PlanetSurface, PLANET_CIRCUMFERENCE } from '@/world/planet/surface';
 import { planetLabels, PlanetGeography } from '@/world/planet/geography';
 import { createWorldState, deserializeWorld, serializeWorld } from '@/world/state';
-import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import { createWilderness, riverbedMeadow, WATER_LEVEL } from '@/world/wilderness/generator';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { WorldHost } from '@/world/net/host';
 import { parseClientMessage, type Motion } from '@/world/net/protocol';
@@ -73,12 +73,41 @@ describe('the 4,000 km planet', () => {
     h.held.add('sprint');
     h.held.add('jump');
     try {
-      for (let i = 0; i < 90; i++) player.update(1 / 60);
+      for (let i = 0; i < 60; i++) player.update(1 / 60);
       const travelled = globe.offset(start, player.position);
       expect(chartAt(player.position.x, player.position.z)).not.toBe(chartAt(start.x, start.z));
-      expect(travelled.x).toBeCloseTo(TUNING.player.flySpeed * 3 * 1.5, 4);
+      expect(travelled.x).toBeCloseTo(TUNING.player.flySpeed * 3, 4);
       expect(travelled.z).toBeCloseTo(0, 4);
-      expect(player.position.y - WATER_LEVEL).toBeCloseTo(10, 5);
+      expect(player.position.y).toBeCloseTo(2 + 90, 5);
+      h.held.delete('forward');
+      h.run(15, (dt) => player.update(dt));
+      const cruiseY = player.position.y;
+      h.run(1, (dt) => player.update(dt));
+      expect(player.position.y - cruiseY).toBeCloseTo(360, 5);
+      h.run(20, (dt) => player.update(dt));
+      expect(player.position.y - WATER_LEVEL).toBeCloseTo(10_000, 5);
+      const ground = world.heightAt(64, 64);
+      player.teleport(new THREE.Vector3(64, ground + 9990, 64));
+      player.flying = true;
+      h.run(1, (dt) => player.update(dt));
+      expect(player.position.y - ground).toBeCloseTo(10_000, 5);
+      h.held.delete('jump');
+      h.held.delete('sprint');
+      h.held.add('crouch');
+      const drop = () => {
+        const before = player.position.y;
+        h.run(1, (dt) => player.update(dt));
+        return before - player.position.y;
+      };
+      for (const distance of [30, 66, 102, 120]) expect(drop()).toBeCloseTo(distance, 5);
+      h.held.add('jump');
+      expect(drop()).toBeCloseTo(0, 5);
+      h.held.delete('crouch');
+      expect(drop()).toBeCloseTo(-30, 5);
+      h.held.delete('jump');
+      expect(drop()).toBeCloseTo(0, 5);
+      h.held.add('jump');
+      expect(drop()).toBeCloseTo(-30, 5);
     } finally {
       player.dispose();
     }
@@ -108,6 +137,24 @@ describe('the 4,000 km planet', () => {
     expect(w.heightAt(64, 64)).toBeGreaterThan(WATER_LEVEL);
     expect(w.entranceInCell(0, 0)).toBeTruthy();
     expect(w.heightAt(160, -8000)).toBeLessThan(WATER_LEVEL);
+  });
+  it('grades the inlet from shallow water across exposed sand into inland vegetation', () => {
+    const w = createWilderness(4242);
+    const z = -9100;
+    const shore = (x: number) => w.planet!.shore(x, z);
+    let edge = 0;
+    while (edge > -2000 && shore(edge) < 0) edge -= 2;
+    expect(shore(edge)).toBeGreaterThanOrEqual(0);
+    const sand = w.climate(edge - 80, z);
+    expect(sand.beachCover).toBe(1);
+    expect(riverbedMeadow(sand)).toBe(0);
+    expect(w.heightAt(edge - 80, z)).toBeGreaterThan(WATER_LEVEL);
+    const transition = Array.from({ length: 40 }, (_, i) => w.climate(edge - 80 - 5 * i, z).beachCover ?? 0);
+    expect(transition.some((cover) => cover > 0 && cover < 1)).toBe(true);
+    expect(transition.at(-1)).toBe(0);
+    const shelf = w.heightAt(edge + 200, z);
+    expect(shelf).toBeGreaterThan(WATER_LEVEL - 3);
+    expect(shelf).toBeLessThan(WATER_LEVEL);
   });
   it.each([42, 701, 4242])('places every atlas label in the named land or ocean for seed %i', (seed) => {
     const planet = new PlanetGeography(seed);

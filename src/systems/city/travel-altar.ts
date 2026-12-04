@@ -4,19 +4,30 @@ import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder'
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { disposeTree } from '@/engine/resources';
 import type { GameContext } from '@/game/types';
-import { ALTAR_RADIUS, travelAltar } from '@/world/city/travel-altar';
+import { ALTAR_RADIUS, ALTAR_SURFACE, atTravelAltar, travelAltar, type AltarSite } from '@/world/city/travel-altar';
 import type { CityLayout } from '@/world/city/layout';
 import { cityGroup } from './build-city';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
 import { inkLevel } from '@/world/infection';
+import { LandmarkBeacon } from '@/systems/landmark-beacon';
+
+export function canChangeFactionAtAltar(ctx: GameContext, city: string, altar: AltarSite): boolean {
+  const { player, combat, scenes, arena } = ctx;
+  const ref = scenes.active.ref;
+  return ref.kind === 'city' && ref.id === city && combat.alive && !arena?.inside && !arena?.leaving &&
+    player.grounded && !player.flying && !player.gliding && !player.resting && !player.gettingUp &&
+    player.waterMode !== 'swimming' && atTravelAltar(altar, player.position);
+}
 
 /** A low, walkable stone seal with three weathered tablets and a painted blossom compass. */
 export class TravelAltar {
   readonly root = new THREE.Group();
+  private readonly beacon = new LandmarkBeacon();
   private readonly release: (() => void)[] = [];
   private readonly glyph: THREE.Mesh;
   private readonly motes: THREE.Mesh;
+  private readonly inkPool: THREE.Mesh;
   private charge = 0;
   private time = 0;
   private repair = 0;
@@ -34,6 +45,7 @@ export class TravelAltar {
     const at = travelAltar(layout)!;
     this.root.name = 'travel-altar';
     this.root.position.set(at.x, at.y, at.z);
+    this.root.add(this.beacon.root);
     const material = makeInkMaterial();
     const g = new GeometryBuilder();
     const m = new THREE.Matrix4();
@@ -82,6 +94,13 @@ export class TravelAltar {
       );
     }
     this.root.add(new THREE.Mesh(g.build(), material));
+    const pool = new GeometryBuilder();
+    const surface = new THREE.CircleGeometry(2.05, 48).rotateX(-Math.PI / 2);
+    pool.mesh(surface, new THREE.Matrix4().makeTranslation(0, 0.225, 0), color('ink'), ALWAYS_COLOR);
+    surface.dispose();
+    this.inkPool = new THREE.Mesh(pool.build(), makeInkMaterial());
+    this.inkPool.name = 'altar:ink-pool';
+    this.root.add(this.inkPool);
     const seal = new GeometryBuilder();
     const ring = (r: number, tube: number, x = 0, z = 0, sx = 1, sz = 1, angle = 0) => {
       const geo = new THREE.TorusGeometry(r, tube, 4, 48).rotateX(-Math.PI / 2);
@@ -151,20 +170,30 @@ export class TravelAltar {
       const saved = ctx.state.cities.get(layout.id);
       return saved ? liberation(layout, saved) : null;
     };
-    const offersBaptism = () => (ctx.state.observing || (!ctx.net && ctx.combat.infected === true)) && recovered();
+    const offersBaptism = () => (ctx.state.observing || ctx.combat.infected === true) && recovered();
     const baptismSeconds = () => 3 * inkLevel(ctx.state.infectedAt?.kills);
     const canBaptize = () => offersBaptism() && ctx.combat.alive && ctx.player.grounded &&
       !ctx.player.flying && !ctx.player.gliding && !ctx.player.resting && !ctx.player.gettingUp &&
       ctx.player.waterMode !== 'swimming';
+    const altarPosition = new THREE.Vector3(at.x, at.y + ALTAR_SURFACE, at.z);
+    const needsBaptism = () => ctx.state.observing || !!ctx.state.infectedAt === recovered();
+    const changeFaction = {
+      label: () => needsBaptism() && canChangeFactionAtAltar(ctx, layout.id, at)
+        ? recovered() ? 'F · 祭坛洗礼为村民' : 'F · 墨池洗礼为墨怪' : null,
+      activate: () => {
+        if (needsBaptism() && canChangeFactionAtAltar(ctx, layout.id, at)) ctx.events.emit('faction:altar', { city: layout.id });
+      },
+    };
     this.release.push(
       ctx.interactions.add({
         scene: `city:${layout.id}`,
-        pos: new THREE.Vector3(at.x, at.y + 0.21, at.z),
+        pos: altarPosition,
         radius: ALTAR_RADIUS,
         availableToObserver: true,
+        alt: changeFaction,
         get holdSeconds() { return baptismSeconds(); },
         label: () => offersBaptism()
-          ? `长按 E 洗礼（${baptismSeconds()} 秒）${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}`
+          ? `${ctx.state.infectedAt ? '人类祭坛 · 村民守护着这里；' : ''}长按 E 洗礼为村民（${baptismSeconds()} 秒）${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}`
           : null,
         canHold: canBaptize,
         onHold: (value) => { this.baptism = value; },
@@ -175,14 +204,18 @@ export class TravelAltar {
       }),
       ctx.interactions.add({
         scene: `city:${layout.id}`,
-        pos: new THREE.Vector3(at.x, at.y + 0.21, at.z),
+        pos: altarPosition,
         radius: 2.7,
+        availableToObserver: true,
+        alt: changeFaction,
         get holdSeconds() {
           return recovered() ? (action.holdSeconds ?? 2) : ALTAR_REPAIR_SECONDS;
         },
         label: () => {
           if (offersBaptism()) return null;
-          if (recovered()) return action.label() ?? '传送祭坛 · 尚未发现其他可用祭坛或墨迹标记';
+          if (ctx.state.observing) return recovered() ? '村庄祭坛' : '村庄墨池';
+          if (recovered()) return `守护祭坛，防止墨怪入侵${action.label() ? ` · ${action.label()}` : ''}`;
+          if (ctx.state.infectedAt) return '守护墨池，防止人类入侵';
           const p = progress();
           if (!p?.unlocked)
             return `墨怪大本营 · 先清剿全村 50% 墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
@@ -190,7 +223,7 @@ export class TravelAltar {
           return `长按 E 修复祭坛 · 全村恢复${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
         },
         canHold: () =>
-          recovered()
+          !ctx.state.observing && (recovered()
             ? (action.canHold?.() ?? true)
             : !!(
                 progress()?.captured &&
@@ -203,7 +236,7 @@ export class TravelAltar {
                 !ctx.player.resting &&
                 !ctx.player.gettingUp &&
                 ctx.player.waterMode !== 'swimming'
-              ),
+              )),
         onHold: (value) => {
           if (recovered()) {
             this.repair = 0;
@@ -232,13 +265,15 @@ export class TravelAltar {
     this.time += dt;
     const saved = this.ctx.state.cities.get(this.layout.id);
     const occupied = !!saved && !saved.completed && !saved.peaceful;
+    this.beacon.setInk(occupied);
     if (occupied !== this.occupied) {
       this.occupied = occupied;
       const colors = this.glyph.geometry.getAttribute('aColor') as THREE.BufferAttribute;
-      colors.copyArray(occupied ? new Float32Array(colors.count).fill(color('ink')) : this.sealColors);
+      colors.copyArray(occupied ? new Float32Array(colors.count).fill(color('purple')) : this.sealColors);
       colors.needsUpdate = true;
     }
-    this.corruption.visible = occupied && !liberation(this.layout, saved!).captured;
+    this.inkPool.visible = occupied;
+    this.corruption.visible = occupied;
     this.corruption.rotation.y = this.time * 0.18;
     this.corruption.position.y = Math.sin(this.time * 2) * 0.08;
     const charge = Math.max(this.charge, this.repair, this.baptism);
@@ -251,6 +286,7 @@ export class TravelAltar {
   }
 
   dispose(): void {
+    this.beacon.dispose();
     for (const off of this.release) off();
     disposeTree(this.root);
   }
