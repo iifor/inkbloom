@@ -54,6 +54,8 @@ uniform float uSolid[${MAX_COLORS}];
 uniform float uTexture[${MAX_COLORS}];
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
+uniform mat4 uInvViewLocal;
+uniform vec2 uOrigin;
 uniform float uPlanetBend;
 uniform float uOpenSea;
 uniform vec2 uCoastCentre;
@@ -100,6 +102,7 @@ uniform float uLapse;
 uniform float uCloud;
 uniform float uOvercast;
 uniform float uFog;
+uniform float uFlightMist;
 uniform float uWet;
 uniform float uFreshSnow;
 uniform float uDryClimate;
@@ -141,6 +144,12 @@ float fbm(vec2 p) {
   float v = 0.0, a = 0.5;
   for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.48; }
   return v;
+}
+float fbm3(vec2 p) {
+  return 0.5 * vnoise(p)
+       + 0.24 * vnoise(p * 2.03 + 17.1)
+       + 0.1152 * vnoise(p * 4.1209 + 51.813)
+       + 0.0276;
 }
 /** Two octaves: enough for broad shapes (cloud warping, far ridges, fields of colour). The
  * constant stands in for the dropped octaves' average, so it centres where fbm does. */
@@ -253,6 +262,13 @@ float localShore(vec2 surface, float fallback) {
   return mix(shore, fallback, smoothstep(3.5, 4.0, edge));
 }
 
+vec3 deepSeaBase(vec3 rd, float altitude) {
+  float horizon = -sqrt(4.0 * max(0.0, altitude) * uPlanetBend);
+  vec3 sea = uHorizon * mix(vec3(0.28, 0.54, 0.68), vec3(0.62, 0.80, 0.88),
+                            smoothstep(horizon - 0.14, horizon, rd.y));
+  return mix(sea, horizonOf(rd), uFog * 0.8);
+}
+
 ${oceanGLSL}
 
 void main() {
@@ -302,8 +318,9 @@ void main() {
     land = mix(land, vec3(0.83,0.86,0.81), uFreshSnow);
     float dry = smoothstep(0.47,0.53,shore) * smoothstep(0.23,0.26,survey.g);
     vec3 surface = mix(sea, land, dry) * mix(uShade,uSunColor,0.65);
-    float reach = 1.0 - smoothstep(20000.0,60000.0,length(offset));
-    aerial = mix(aerial,surface,reach * (0.8 - 0.6 * uFog));
+    float reach = 1.0 - smoothstep(14000.0, 42000.0, length(offset));
+    // In high flight, keep distant continents as a soft misty silhouette instead of muddy blocks.
+    aerial = mix(aerial, surface, reach * mix(0.45, 0.28, uFlightMist) * (1.0 - 0.7 * uFog));
   }
   vec3 col;
   float paintAlpha = 1.0;
@@ -322,9 +339,7 @@ void main() {
       float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
       float horizon = -sqrt(4.0 * altitude * uPlanetBend);
       float ocean = 1.0 - smoothstep(horizon - 0.001, horizon + 0.001, rd.y);
-      vec3 sea = uHorizon * mix(vec3(0.40,0.66,0.78), vec3(0.65,0.83,0.89),
-                                smoothstep(horizon - 0.08,horizon,rd.y));
-      painted = mix(painted, mix(sea, horizonOf(rd), uFog * 0.8), ocean * seaward);
+      painted = mix(painted, deepSeaBase(rd, altitude), ocean * seaward);
     }
     if (rd.y < 0.0) painted = mix(painted, aerial, cruise * smoothstep(0.0,0.12,-rd.y));
     if (uRainbow > 0.0) painted = withRainbow(painted, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow));
@@ -332,9 +347,10 @@ void main() {
     col = mix(drainedAt(painted), painted, skySat);
     seaVisibility = max(seaward, cruise);
   } else {
-    vec3 wpos = (uInvView * vec4(vpos, 1.0)).xyz;
+    vec3 lpos = (uInvViewLocal * vec4(vpos, 1.0)).xyz;
     vec2 radial = (mat3(uInvView) * vpos).xz;
-    wpos.y += dot(radial,radial) * uPlanetBend;
+    lpos.y += dot(radial, radial) * uPlanetBend;
+    vec3 wpos = lpos + vec3(uOrigin.x, 0.0, uOrigin.y);
     // the swimmer's own arms under the surface waver as the water moves over them: read the
     // frame a little to one side, where that is still the arm (not the lake behind it)
     if (uWildWater && d < ${OWN_ARMS.toFixed(1)} && wpos.y < ${WATER_LEVEL}) {
@@ -387,7 +403,7 @@ void main() {
     if (ground) s.g = float(uGrass);
     float tex = fish ? 0.0 : textureOf(s.g);
     float seasonKind = seasonKindOf(s.g);
-    vec3 base = seasonal(paletteColor(s.g), seasonKind, wpos.xz);
+    vec3 base = seasonal(paletteColor(s.g), seasonKind, lpos.xz);
     int pigment = indexOf(s.g);
     bool skinPigment = pigment == ${color('skinLight')} || pigment == ${color('skinWarm')} || pigment == ${color('skinDeep')};
     if (figure && skinPigment) tex = 0.0;
@@ -407,20 +423,20 @@ void main() {
 
     // brush texture, anchored to the world (held tools ride with the camera: keep them clean)
     vec3 an = abs(wn);
-    vec2 bp = an.y > max(an.x, an.z) ? wpos.xz : (an.x > an.z ? wpos.zy : wpos.xy);
+    vec2 bp = an.y > max(an.x, an.z) ? lpos.xz : (an.x > an.z ? lpos.zy : lpos.xy);
     // A continuous oblique projection keeps brush marks intact across rounded boughs.
-    if (crown) bp = vec2(wpos.x + 0.51 * wpos.z, wpos.y - 0.63 * wpos.z);
+    if (crown) bp = vec2(lpos.x + 0.51 * lpos.z, lpos.y - 0.63 * lpos.z);
     if (boat) bp = boatAt;
     float near = (ground || grassBlade || crown) ? 1.0 : smoothstep(1.5, 3.0, d);
-    float big = fbm(bp * 0.18);
-    float leaf = fbm(bp * 1.3 + 7.0);
+    float big = fbm2(bp * 0.18);
+    float leaf = fbm3(bp * 1.3 + 7.0);
     float stroke = vnoise(vec2(bp.x * 2.5, bp.y * 0.6));
     // The painted tiles. Every surface takes the dry brush; built things also wear the tile of
     // what they are made of, laid along the surface: roofs in rows up the slope, walls and
     // doors upright, paving and decks flat. Both are read here, once for every pixel and
     // outside any branch, so the GPU can tell how far apart its samples lie.
     bool built = !figure && !petal && !ground && !grassBlade && !fish;
-    float across = an.x > an.z ? wpos.z : wpos.x;
+    float across = an.x > an.z ? lpos.z : lpos.x;
     bool roof = built && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
     bool wall = built && (pigment < ${PAINTABLE_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
     bool paving = built && pigment == ${color('stone')} && wn.y > 0.8;
@@ -433,14 +449,14 @@ void main() {
     if (roof) {
       tile = pigment == ${color('clayTile')} ? ${surfaceLayer('roof_clay')} : ${surfaceLayer('roof_slate')};
       // rows climb the slope (a flat roof is laid like a floor)
-      tileAt = wn.y > 0.93 ? wpos.xz / 3.0 : vec2(across, -wpos.y / max(sqrt(1.0 - wn.y * wn.y), 0.35)) / 3.0;
-    } else if (wall) { tile = ${surfaceLayer('plaster')}; tileAt = vec2(across, -wpos.y) / 3.2; }
-    else if (paving) { tile = ${surfaceLayer('paving')}; tileAt = wpos.xz / 3.4; }
+      tileAt = wn.y > 0.93 ? lpos.xz / 3.0 : vec2(across, -lpos.y / max(sqrt(1.0 - wn.y * wn.y), 0.35)) / 3.0;
+    } else if (wall) { tile = ${surfaceLayer('plaster')}; tileAt = vec2(across, -lpos.y) / 3.2; }
+    else if (paving) { tile = ${surfaceLayer('paving')}; tileAt = lpos.xz / 3.4; }
     // (bridges run east and west, so their planks lie along z)
-    else if (deck) { tile = ${surfaceLayer('timber')}; tileAt = wpos.xz / 2.4; }
-    else if (joinery) { tile = ${surfaceLayer('timber')}; tileAt = vec2(across, -wpos.y) / 2.4; }
+    else if (deck) { tile = ${surfaceLayer('timber')}; tileAt = lpos.xz / 2.4; }
+    else if (joinery) { tile = ${surfaceLayer('timber')}; tileAt = vec2(across, -lpos.y) / 2.4; }
     else if (boulder) { tile = ${surfaceLayer('stone')}; tileAt = bp / 2.8; }
-    else if (tilled) { tile = ${surfaceLayer('tilled')}; tileAt = wpos.xz / 3.7; }
+    else if (tilled) { tile = ${surfaceLayer('tilled')}; tileAt = lpos.xz / 3.7; }
     else tileOn = 0.0;
     if (boat) tileAt = boatAt / 2.4;
     float laid = tileOf(tile, tileAt) * tileOn;
@@ -459,11 +475,11 @@ void main() {
       float joint = smoothstep(-0.1, -0.28, laid);
       base *= 1.0 + laid * 1.5;
       // patches of faded and darker tiles that still read from across the street
-      float patchy = fbm2(wpos.xz * 0.6 + across * 0.3);
+      float patchy = fbm2(lpos.xz * 0.6 + across * 0.3);
       base *= 0.86 + 0.28 * patchy;
       base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(1.05, 1.0, 0.93), 0.22);
       // old roofs carry moss in patches, thickest where the tiles lap
-      float moss = smoothstep(0.55, 0.72, fbm2(wpos.xz * 0.4 + 7.0) + laid * 0.6);
+      float moss = smoothstep(0.55, 0.72, fbm2(lpos.xz * 0.4 + 7.0) + laid * 0.6);
       base = mix(base, base * vec3(0.66, 0.92, 0.46) + vec3(0.03, 0.06, 0.0), moss * (0.5 + 0.35 * joint));
     }
     // A coloured wall is a wash over plaster, not a flat block: long strokes run down it,
@@ -504,8 +520,10 @@ void main() {
     }
     // Trodden earth (footpaths, yards): gritty, with small stones pressed into it, darker in
     // damp patches; the stones go into the grit where they would be under a pixel.
+    vec3 dryEarth = mix(vec3(0.96,0.77,0.61), vec3(1.04,0.91,0.77), big);
     if (!figure && !petal && !ground && pigment == ${color('sand')} && wn.y > 0.75) {
-      vec2 q = wpos.xz * 3.4;
+      base *= mix(vec3(1.0), dryEarth, uDryClimate * smoothstep(0.25, 2.0, wpos.y - (${WATER_LEVEL})));
+      vec2 q = lpos.xz * 3.4;
       vec2 cell = floor(q);
       vec2 at = fract(q) - 0.5 - (hash22(cell) - 0.5) * 0.45;
       float size = 0.13 + 0.17 * hash21(cell + 9.1);
@@ -516,7 +534,7 @@ void main() {
       vec3 pebble = mix(paletteColor(${color('rock')}.0), base, 0.55) * mix(0.9, 1.12, hash21(cell + 5.5));
       pebble *= 1.0 - 0.18 * dot(normalize(at + 1e-4), normalize(uSun.xz + 1e-4));
       base = mix(base, pebble, stone * 0.7);
-      float grit = vnoise(wpos.xz * 11.0) * 0.6 + vnoise(wpos.xz * 27.0) * 0.4;
+      float grit = vnoise(lpos.xz * 11.0) * 0.6 + vnoise(lpos.xz * 27.0) * 0.4;
       base *= 1.0 + ((grit - 0.5) * 0.16 * (1.0 - smoothstep(4.0, 25.0, d)) + (big - 0.5) * 0.22) * near;
       base = mix(base, base * vec3(0.8, 0.76, 0.7), smoothstep(0.58, 0.75, big + (leaf - 0.5) * 0.5) * 0.45);
     }
@@ -556,7 +574,7 @@ void main() {
         meadow *= smoothstep(0.0, ${BANK_HEIGHT}, bank);
         vec3 sand = paletteColor(float(uSand)) * mix(0.78, 1.0, smoothstep(-0.15, 0.45, bank));
         float drySoil = uDryClimate * smoothstep(0.25, 2.0, bank);
-        sand *= mix(vec3(1.0), mix(vec3(0.96,0.77,0.61), vec3(1.04,0.91,0.77), big), drySoil);
+        sand *= mix(vec3(1.0), dryEarth, drySoil);
         sand = mix(sand, paletteColor(float(uRock)) * vec3(1.05,0.88,0.74), steep * drySoil);
         base = mix(sand, base, meadow);
         tex = mix(textureOf(float(uSand)), tex, meadow);
@@ -612,20 +630,22 @@ void main() {
       float bare = ground ? 1.0 - meadow : (seasonKindOf(s.g) < 0.5 ? 1.0 : 0.0);
       if (!petal) puddle = bare * soaked * smoothstep(0.96, 0.99, wn.y) * smoothstep(0.55, 0.65, big + (leaf - 0.5) * 0.15) * near;
     }
-    float mott = ((big - 0.5) * 0.3 + (leaf - 0.5) * 0.35) * tex + (stroke - 0.5) * 0.06;
+    float grazing = smoothstep(0.08, 0.36, abs(dot(wn, rd)));
+    float mott = ((big - 0.5) * 0.26 + (leaf - 0.5) * (ground ? 0.22 * grazing : 0.35)) * tex + (stroke - 0.5) * 0.05;
     // and the dry brush over everything: strongest in leaves and grass, faint on cloth
-    mott += brush * (figure ? 0.04 : mix(0.22, 0.5, tex));
+    mott += brush * (figure ? 0.04 : ground ? mix(0.16, 0.34, tex) * mix(0.45, 1.0, grazing) : mix(0.22, 0.5, tex));
     // Open ground is laid in with a broad brush: big strokes a stride or two across, each a
     // little lighter or darker and leaning warm or cool, so a meadow or a path is worked paint
     // like the sky and the trees round it and never one flat field of colour.
     float broadBrush = fish || figure ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 9.5 + 0.31);
     float open = (ground || grassBlade || pigment == ${color('sand')}) ? 1.0 : 0.35 * tex;
-    mott += broadBrush * 1.2 * open;
-    base = mix(base, base * (broadBrush > 0.0 ? vec3(1.1, 1.05, 0.84) : vec3(0.9, 0.98, 1.06)), min(abs(broadBrush) * 5.0, 1.0) * 0.5 * open * near);
+    mott += broadBrush * (ground ? 0.55 : 1.0) * open;
+    if (ground) mott = clamp(mott, -0.26, 0.20);
+    base = mix(base, base * (broadBrush > 0.0 ? vec3(1.06, 1.03, 0.88) : vec3(0.92, 0.98, 1.05)), min(abs(broadBrush) * 4.0, 1.0) * (ground ? 0.32 : 0.45) * open * near);
     base *= 1.0 + mott * near;
     // leaves and grass are painted in dabs: each clump its own stroke, blending into the next;
     // they blur into plain mottling far away where single dabs would only flicker
-    float dabFade = near * (1.0 - smoothstep(35.0, 90.0, d)) * (crown ? 1.0 : smoothstep(0.35, 0.8, tex));
+    float dabFade = near * (crown ? (1.0 - smoothstep(35.0, 90.0, d)) : (1.0 - smoothstep(14.0, 34.0, d)) * smoothstep(0.35, 0.8, tex) * grazing);
     // strongest on leafy crowns, gentle on flat ground
     if (!crown) dabFade *= mix(1.0, 0.4, smoothstep(0.85, 0.98, wn.y));
     // only where it shows (leafy, near): walls, roads and the distance skip the work
@@ -637,8 +657,8 @@ void main() {
         // faces: a single projection drags the leaves into streaks where it lies along the
         // surface (over the top of the crown, and round one flank).
         vec3 brush = texture2D(uCanopyBrush, bp * 0.41 + big * 0.12).rgb;
-        vec3 sideBrush = texture2D(uCanopyBrush, vec2(wpos.z - 0.45 * wpos.x, wpos.y + 0.65 * wpos.x) * 0.41).rgb;
-        vec3 topBrush = texture2D(uCanopyBrush, vec2(wpos.x + 0.3 * wpos.y, wpos.z + 0.2 * wpos.y) * 0.41).rgb;
+        vec3 sideBrush = texture2D(uCanopyBrush, vec2(lpos.z - 0.45 * lpos.x, lpos.y + 0.65 * lpos.x) * 0.41).rgb;
+        vec3 topBrush = texture2D(uCanopyBrush, vec2(lpos.x + 0.3 * lpos.y, lpos.z + 0.2 * lpos.y) * 0.41).rgb;
         vec3 facing = abs(vec3(dot(wn, vec3(-0.39, 0.48, 0.78)), dot(wn, vec3(0.78, -0.51, 0.35)), dot(wn, vec3(-0.28, 0.94, -0.19))));
         facing = pow(facing, vec3(6.0));
         brush = (brush * facing.x + sideBrush * facing.y + topBrush * facing.z) / (facing.x + facing.y + facing.z + 1e-4);
@@ -652,25 +672,45 @@ void main() {
     }
     base *= 1.0 + dab * 0.16 * dabFade;
     // big fields of colour across meadows and hills: warm yellow-green here, cool blue-green there
-    float field = fbm2(wpos.xz * 0.011 + 3.0);
+    float field = fbm2(lpos.xz * 0.011 + 3.0);
     vec3 warm = base * vec3(1.12, 1.07, 0.8);
     // (in grass and leaves the cool fields are also deeper: emerald against the sunny yellow-green)
     vec3 cool = base * mix(vec3(0.88, 0.99, 1.06), vec3(0.78, 0.93, 0.92), smoothstep(0.5, 1.0, tex));
     // (on smooth things too, a little: no surface in a painting is one flat colour)
     float fieldAmt = figure ? tex : max(tex, 0.4);
     base = mix(base, mix(cool, warm, smoothstep(0.32, 0.68, field)), fieldAmt * near);
-    // sunlit dapples in foliage turn yellow-green
-    base = mix(base, base * vec3(1.18, 1.14, 0.78), tex * smoothstep(0.55, 0.75, leaf) * 0.55 * near);
+    // sunlit dapples in foliage turn yellow-green (gentler on open ground to avoid blown-out hotspots)
+    base = mix(base, base * vec3(1.14, 1.11, 0.82), tex * smoothstep(0.58, 0.78, leaf) * (ground ? 0.28 : 0.55) * near);
+
+    // Close-range tactile micro-detail & sun-directional relief on ground and boulders (10-30 cm scale):
+    // fades smoothly at grazing angles so forward-looking ground stays silky and noise-free.
+    float microRelief = 0.0;
+    if ((ground || boulder) && d < 24.0) {
+      float medFade = (1.0 - smoothstep(8.0, 24.0, d)) * (ground ? grazing : 1.0);
+      float fineFade = (1.0 - smoothstep(3.5, 16.0, d)) * (ground ? grazing : 1.0);
+      float hMed = vnoise(bp * 4.8 + vec2(big * 1.2));
+      float hFine = vnoise(bp * 12.5 + 3.1);
+      float microGrain = (hMed - 0.5) * 0.08 * medFade + (hFine - 0.5) * 0.06 * fineFade;
+      base *= 1.0 + microGrain;
+      // World-space directional derivative along the sun: view-independent micro-normal relief.
+      vec2 sunStep = normalize(uSun.xz + vec2(1e-4, 0.0)) * 0.075;
+      float hSun = vnoise((bp + sunStep) * 4.8 + vec2(big * 1.2)) * 0.65
+                 + vnoise((bp + sunStep) * 12.5 + 3.1) * 0.35;
+      float hHere = hMed * 0.65 + hFine * 0.35;
+      microRelief = clamp((hHere - hSun) * 2.0, -0.3, 0.3) * medFade;
+    }
 
     // Light, in the steps of a painted cel: shade, the thing's own colour in the light, and
     // full sun on what faces it squarely. The edge between shade and light is firm, and broken
     // by the brush, as a painter leaves it.
     float ndl = s.r * 2.0 - 1.0;
     // each dab catches the light a little differently, so a crown reads as many clumps
-    float turned = ndl + (leaf - 0.5) * 0.25 * tex + dab * 0.55 * dabFade + brush * (figure ? 0.08 : 0.45);
+    float turned = ndl + (leaf - 0.5) * (ground ? 0.16 * grazing : 0.25) * tex + dab * 0.55 * dabFade
+                 + brush * (figure ? 0.08 : ground ? 0.28 * mix(0.45, 1.0, grazing) : 0.45)
+                 + microRelief * (boulder ? 0.48 : 0.22);
     // (meadows keep a soft turn: a blade from its shaded foot to its lit tip, and the ground
     // under it over the roll of a hill, so the two stay in step when the sun is low)
-    float lit = (grassBlade || ground) ? smoothstep(-0.12, 0.38, turned) : smoothstep(0.0, 0.15, turned);
+    float lit = ground ? smoothstep(-0.18, 0.45, turned) : (grassBlade ? smoothstep(-0.12, 0.38, turned) : smoothstep(0.0, 0.15, turned));
     // (a person's shade keeps a slightly softer edge: the shadow of an arm across a chest is
     // only a few of the shadow map's steps wide, and a hard edge would show them)
     if (figure || boat) lit = smoothstep(-0.12, 0.36, turned);
@@ -698,41 +738,45 @@ void main() {
     if (timber) shadowTint = shadowTint * 1.3 + vec3(0.09, 0.06, 0.03) * byDay;
     if (nearSkin) shadowTint = mix(shadowTint, uSunColor * vec3(0.65, 0.46, 0.34), 0.72 * (1.0 - uNight));
     else if (figure) shadowTint = mix(shadowTint, uShade * vec3(1.12, 1.04, 0.96), 0.22);
-    vec3 light = mix(shadowTint, uSunColor * (0.96 + 0.08 * full), lit);
+    vec3 light = mix(shadowTint, uSunColor * (0.96 + (ground ? 0.025 : 0.08) * full), lit);
     if (nearSkin) light *= 0.82;
     else if (figure && skinPigment) light *= 0.88;
     // on a broken-cloud day the clouds' shadows sail across the land with the wind
     if (uCloudShade > 0.0) {
-      float cs = fbm2((wpos.xz - uDrift) * 0.006 + 11.0);
+      float cs = fbm2((lpos.xz - uDrift) * 0.006 + 11.0);
       float cthr = mix(0.6, 0.36, uCloud);
       light = mix(light, shadowTint, smoothstep(cthr, cthr + 0.06, cs) * uCloudShade * 0.7);
     }
 
     // soft contact shadow where surfaces meet (a few depth taps around the pixel)
-    float rpx = clamp(14.0 / max(d, 0.5), 1.5, 26.0) * uRes.y / 900.0;
-    float occ = 0.0;
-    // (the low quality setting, CHEAP, takes half the taps: one ring of four, half-way out)
-    #ifdef CHEAP
-    const int AO_TAPS = 4;
-    #else
-    const int AO_TAPS = 8;
-    #endif
-    float spin = hash21(pp) * 0.785;
-    for (int k = 0; k < AO_TAPS; k++) {
+    float ao = 1.0;
+    if (d < 75.0) {
+      float rpx = clamp(18.0 / max(d, 0.5), 1.5, 32.0) * uRes.y / 900.0;
+      float occ = 0.0;
+      // (the low quality setting, CHEAP, takes fewer taps: one ring of four, half-way out)
       #ifdef CHEAP
-      float a = float(k) * 1.571 + spin * 2.0;
-      vec2 o = vec2(cos(a), sin(a)) * rpx * 0.75;
+      const int AO_TAPS = 4;
       #else
-      float a = float(k) * 0.785 + spin;
-      vec2 o = vec2(cos(a), sin(a)) * rpx * (0.5 + 0.5 * float(k / 4));
+      const int AO_TAPS = 6;
       #endif
-      float dk = linDepth(texture2D(tDepth, vUv + o * px).x);
-      float diff = d - dk;
-      occ += smoothstep(0.03, 0.4, diff) * (1.0 - smoothstep(0.8, 2.5, diff));
+      float spin = fract(52.9829189 * fract(dot(pp, vec2(0.06711056, 0.00583715)))) * 1.0472;
+      for (int k = 0; k < AO_TAPS; k++) {
+        #ifdef CHEAP
+        float a = float(k) * 1.571 + spin * 1.5;
+        vec2 o = vec2(cos(a), sin(a)) * rpx * 0.75;
+        #else
+        float a = float(k) * 1.0472 + spin;
+        vec2 o = vec2(cos(a), sin(a)) * rpx * (0.52 + 0.48 * float(k / 3));
+        #endif
+        float dk = linDepth(texture2D(tDepth, vUv + o * px).x);
+        float diff = d - dk;
+        occ += smoothstep(0.025, 0.38, diff) * (1.0 - smoothstep(0.85, 2.6, diff));
+      }
+      ao = 1.0 - (occ / float(AO_TAPS)) * 0.52 * (1.0 - smoothstep(55.0, 75.0, d));
     }
-    float ao = 1.0 - (occ / float(AO_TAPS)) * 0.45;
 
-    vec3 painted = base * light * ao;
+    vec3 aoTint = mix(vec3(0.88, 0.91, 1.0), vec3(1.0), ao);
+    vec3 painted = base * light * ao * aoTint;
     // at night the lit windows shine on the walls and the street round them: warm lamplight,
     // falling off within a few strides, and only where the street has its colour back
     if (uNight > 0.01 && sat > 0.01) {
@@ -757,7 +801,7 @@ void main() {
     if (petal) {
       // Dense colour at the throat, a thin irregular wash at the lip. Let skylight fill
       // the folds so turning over a petal doesn't produce a solid black underside.
-      vec2 paper = vec2(wpos.x + 0.43 * wpos.z, wpos.y - 0.73 * wpos.z);
+      vec2 paper = vec2(lpos.x + 0.43 * lpos.z, lpos.y - 0.73 * lpos.z);
       float bleed = (vnoise(paper * 52.0) - 0.5) * (1.0 - smoothstep(2.0, 6.0, d));
       float wash = clamp(petalWash + 0.10 * bleed, 0.0, 1.0);
       vec3 pigment = mix(base * vec3(0.52, 0.42, 0.59), base, smoothstep(0.05, 0.61, wash));
@@ -846,14 +890,14 @@ ${waterGLSL}
       for (int i = 0; i < 12; i++) {
         if (i >= uWildOccupationCount) break;
         vec4 a = uWildOccupations[i];
-        float edge = length(wpos.xz - a.xy) + (vnoise(wpos.xz * 0.27) - 0.5) * min(3.0, a.z * 0.12);
+        float edge = length(wpos.xz - a.xy) + (vnoise(lpos.xz * 0.27) - 0.5) * min(3.0, a.z * 0.12);
         occupation = max(occupation, (1.0 - smoothstep(a.z * 0.78, a.z, edge)) * a.w);
       }
       col = mix(col, greyOf(col) * vec3(0.88, 0.88, 0.92), occupation);
     }
     if (!figure && !fish && pigment != ${color('ink')} && uInkAreaCount > 0) {
       float ink = 0.0;
-      float fringe = (vnoise(wpos.xz*0.27)-0.5)*3.0;
+      float fringe = (vnoise(lpos.xz*0.27)-0.5)*3.0;
       for (int i=0;i<12;i++) {
         if (i>=uInkAreaCount) break;
         float strength = uInkAreaStrength[i];
@@ -870,25 +914,43 @@ ${waterGLSL}
       haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
     }
     haze = mix(drainedAt(haze), haze, skySat);
-    // mist and rain thicken it and pull it close
+    // mist and rain thicken it and pull it close; high flight adds a soft drifting cloud veil
+    // that keeps broad terrain shapes readable while gently hiding distant chunk edges
     float airDistance = mix(length(vpos), length(radial) + 0.045 * length(vpos), cruise);
-    float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00065 + uFog * 0.012));
+    float flightFog = uFlightMist * 0.0022;
+    float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00065 + uFog * 0.012 + flightFog));
+    if (uFlightMist > 0.01) {
+      float veilNoise = fbm2(lpos.xz * 0.0024 - uDrift * 0.0018 + 5.3);
+      float veilBand = smoothstep(110.0, 520.0, length(radial)) * smoothstep(0.28, 0.78, veilNoise);
+      // Soft cloud-sea wisps + graceful fade before loaded landscape edges.
+      air = max(air, uFlightMist * max(veilBand * 0.68, smoothstep(320.0, 920.0, length(radial)) * 0.92));
+      haze = mix(haze, mix(haze, uHorizon * vec3(1.03, 1.02, 1.0), 0.45), uFlightMist * veilBand * 0.6);
+    }
     // Beyond the landscape's readable layers, blend its outer edge into the sky.
     air = max(air, smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, airDistance));
-    col = mix(col, haze, air);
+    col = mix(col, haze, clamp(air, 0.0, 1.0));
     if (submerged && ground && !fish && !figure) {
       seaVisibility = smoothstep(0.0, 0.48, waterDepth);
+      // Seamlessly merge streamed seabed water into the analytic open-sea base color well
+      // before the loaded chunk boundary so no rectangular edge ever appears on the ocean.
+      if (uOpenSea > 0.0) {
+        float deepBlend = max(smoothstep(3.0, 26.0, waterDepth), smoothstep(70.0, 240.0, d))
+                        * smoothstep(0.3, 2.5, waterDepth) * uOpenSea;
+        vec3 openBase = mix(drainedAt(deepSeaBase(rd, altitude)), deepSeaBase(rd, altitude), skySat);
+        col = mix(col, openBase, deepBlend);
+      }
     }
     // a rainbow stands in the rain between here and far hills, not on what is close by
     if (uRainbow > 0.0) col = withRainbow(col, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow * smoothstep(60.0, 300.0, d) * skySat));
   }
   if (seaVisibility > 0.0 && seaDistance > 0.0 && seaDistance < 30000.0) {
     vec2 at = uInvView[3].xz + rd.xz * seaDistance;
+    vec2 lat = uInvViewLocal[3].xz + rd.xz * seaDistance;
     float shore = localShore(at, distantShore);
     float exposure = (1.0 - smoothstep(-18.0, 1.0, shore)) * seaVisibility;
     if (exposure > 0.0) {
       float footprint = seaDistance / (uRes.y * max(0.04, -rd.y));
-      col = mix(col, oceanPaint(col, at, rd, footprint, shore),
+      col = mix(col, oceanPaint(col, lat, rd, footprint, shore),
                 exposure * (1.0 - 0.85 * uFog) * (1.0 - smoothstep(14000.0, 30000.0, seaDistance)));
     }
   }

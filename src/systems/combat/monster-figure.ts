@@ -370,12 +370,20 @@ function pose(r: Rig, p: Pose, fit = r.fit): void {
 }
 
 const INK = color('ink');
+/** Spread synchronous SkeletonUtils clones across frames so large hordes never hitch on arrival. */
+const MAX_ANIMAL_CLONES_PER_FRAME = 1;
+/** Cap simultaneous skinned InkAnimal draw calls; distant/excess monsters fall back to instanced blobs. */
+const MAX_ANIMALS_DRAWN = 18;
+const ANIMAL_DETAIL_DIST_SQ = 75 * 75;
+const ANIMAL_SHADOW_DIST_SQ = 38 * 38;
 
 /** Every monster of a group, drawn as two instanced meshes. */
 export class MonsterFigures {
   private readonly rigs = new Map<string, Rig>();
   private readonly figures: FigureRenderer;
   private readonly animals = new Map<InkAnimalKey, { instances: InkAnimal[]; used: number }>();
+  private animalClones = 0;
+  private animalsUsed = 0;
 
   constructor(
     private readonly parent: THREE.Object3D,
@@ -394,12 +402,14 @@ export class MonsterFigures {
   }
 
   begin(): void {
+    this.animalClones = 0;
+    this.animalsUsed = 0;
     for (const pool of this.animals.values()) pool.used = 0;
     this.figures.begin();
   }
 
-  draw(def: EnemyDef, p: Pose): void {
-    if (isInkAnimal(def.key)) {
+  draw(def: EnemyDef, p: Pose, distanceSquared = 0): void {
+    if (isInkAnimal(def.key) && distanceSquared <= ANIMAL_DETAIL_DIST_SQ && this.animalsUsed < MAX_ANIMALS_DRAWN) {
       const source = animalTemplate(def.key);
       if (source) {
         let pool = this.animals.get(def.key);
@@ -407,14 +417,20 @@ export class MonsterFigures {
           pool = { instances: [], used: 0 };
           this.animals.set(def.key, pool);
         }
-        let animal = pool.instances[pool.used++];
-        if (!animal) {
+        let animal = pool.instances[pool.used];
+        if (!animal && this.animalClones < MAX_ANIMAL_CLONES_PER_FRAME) {
+          this.animalClones++;
           animal = new InkAnimal(def.key, source, this.material);
           pool.instances.push(animal);
           this.parent.add(animal.root);
         }
-        animal.pose(p, def.height * (p.emergence ?? 1));
-        return;
+        if (animal) {
+          pool.used++;
+          this.animalsUsed++;
+          animal.setShadow(distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
+          animal.pose(p, def.height * (p.emergence ?? 1), undefined, distanceSquared);
+          return;
+        }
       }
     }
     const r = this.rig(def);

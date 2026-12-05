@@ -395,16 +395,25 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 120px 30px rgba(196, 72, 59, 0);
-  transition: box-shadow 0.25s;
+  background: rgba(21, 20, 28, 0);
+  transition: background 0.6s;
 }
-.hud-hurt.on {
+.hud-hurt::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   box-shadow: inset 0 0 120px 30px rgba(196, 72, 59, 0.5);
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 0.25s;
+}
+.hud-hurt.on::before {
+  opacity: 1;
   transition: none;
 }
 .hud-hurt.dead {
   background: rgba(21, 20, 28, 0.6);
-  transition: background 0.6s;
 }
 .hud-bar {
   position: absolute;
@@ -467,6 +476,166 @@ body {
   vertical-align: middle;
   margin: 4px 0;
   box-shadow: 0 2px 0 rgba(59, 47, 39, 0.3);
+}
+.hud-observer {
+  position: absolute;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(580px, calc(100vw - 24px));
+  padding: 12px 16px 10px;
+  background: var(--paper-a);
+  border: 2px solid var(--wood);
+  border-radius: 14px;
+  box-shadow:
+    0 2px 0 var(--paper-2) inset,
+    0 8px 24px rgba(59, 47, 39, 0.28);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hud-observer[hidden] {
+  display: none;
+}
+.hud-observer-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.hud-observer-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(154, 102, 64, 0.16);
+  color: var(--wood-dark);
+  font-weight: 600;
+  font-size: 12px;
+}
+.hud-observer-reason {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.hud-observer-actions {
+  display: flex;
+  gap: 10px;
+}
+.hud-observer-btn {
+  flex: 1 1 0;
+  min-width: 170px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1.5px solid var(--wood-light);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffaf0, var(--paper-2));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.hud-observer-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(59, 47, 39, 0.18);
+}
+.hud-observer-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.hud-observer-btn kbd {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1.5px solid var(--wood);
+  background: var(--paper);
+  color: var(--wood-dark);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(95, 61, 38, 0.22);
+}
+.hud-observer-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.hud-observer-label b {
+  font-size: 15px;
+  font-weight: 700;
+}
+.hud-observer-label small {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.hud-observer-rec {
+  display: none;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hud-observer-btn.recommended .hud-observer-rec {
+  display: inline-block;
+}
+.hud-observer-btn.villager.recommended {
+  border-color: var(--leaf-dark);
+  background: linear-gradient(180deg, #f3faec, #e1f0d3);
+  box-shadow: 0 0 0 2px rgba(95, 154, 82, 0.22);
+}
+.hud-observer-btn.villager.recommended kbd {
+  border-color: var(--leaf-dark);
+  background: var(--leaf);
+  color: #fffdf6;
+}
+.hud-observer-btn.villager.recommended .hud-observer-rec {
+  background: var(--leaf);
+  color: #fffdf6;
+}
+.hud-observer-btn.ink {
+  background: linear-gradient(180deg, #f5efe7, #e5dce6);
+}
+.hud-observer-btn.ink.recommended {
+  border-color: #46325b;
+  background: linear-gradient(180deg, #32263f, #211a2c);
+  color: var(--paper);
+  box-shadow: 0 0 0 2px rgba(70, 50, 91, 0.28);
+}
+.hud-observer-btn.ink.recommended .hud-observer-label small {
+  color: rgba(248, 241, 222, 0.78);
+}
+.hud-observer-btn.ink.recommended kbd {
+  border-color: #9e82c4;
+  background: #4e3969;
+  color: var(--paper);
+}
+.hud-observer-btn.ink.recommended .hud-observer-rec {
+  background: #7c58a8;
+  color: #fffdf6;
+}
+.hud-observer-foot {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+@media (max-width: 520px) {
+  .hud-observer-actions {
+    flex-direction: column;
+  }
+  .hud-observer-btn {
+    min-width: 0;
+  }
 }
 /* notices at the upper right, out of the way of the crosshair and what it is on */
 .hud-toasts {

@@ -117,6 +117,7 @@ const INK = color('ink');
 export class FigureRenderer {
   private readonly meshes: Record<Shape, THREE.InstancedMesh>;
   private readonly used: Record<Shape, number> = { blob: 0, limb: 0 };
+  private readonly prev: Record<Shape, number> = { blob: 0, limb: 0 };
   private readonly c = new THREE.Color();
 
   constructor(
@@ -169,9 +170,13 @@ export class FigureRenderer {
   end(): void {
     for (const shape of ['blob', 'limb'] as const) {
       const m = this.meshes[shape];
-      m.count = this.used[shape];
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      const count = this.used[shape];
+      m.count = count;
+      if (count > 0 || this.prev[shape] > 0) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+      this.prev[shape] = count;
     }
   }
 

@@ -35,13 +35,23 @@ export const MAX_ROAM = Math.ceil(1.6 * Math.max(...Object.values(jobs).map((j) 
 const SHIFT = 360;
 type Activity = 'day' | 'meal' | 'sleep' | 'patrol';
 
-export function residentSchedule(seed: number, day: number, hour: number, daylight: number, patrol: boolean) {
+export function residentSchedule(
+  seed: number,
+  day: number,
+  hour: number,
+  daylight: number,
+  patrol: boolean,
+  sheltering = false,
+) {
   const dawn = 12 - daylight / 2, dusk = 12 + daylight / 2;
   let start = dawn, end = dusk, activity: Activity = 'day';
   if (hour < dawn || hour >= dusk) {
     activity = patrol ? 'patrol' : 'sleep';
     if (hour < dawn) { hour += 24; day--; }
     start = dusk; end = dawn + 24;
+  } else if (sheltering && !patrol) {
+    // Villagers shelter indoors during rainstorms, thunderstorms and heavy snow.
+    activity = 'sleep';
   } else if (seed % 5 !== 0) {
     for (const [a, b] of MEALTIMES) {
       if (hour < a) { end = Math.min(end, a); break; }
@@ -53,7 +63,11 @@ export function residentSchedule(seed: number, day: number, hour: number, daylig
   const span = (end - start) * seconds;
   const duration = span / Math.max(1, Math.ceil(span / (activity === 'day' && seed % 5 === 0 ? 600 : SHIFT)));
   const elapsed = (hour - start) * seconds;
-  const shift = hashInts(day, Math.round(start * 60), Math.floor(elapsed / duration));
+  const slot = Math.floor(elapsed / duration);
+  const shift =
+    sheltering && !patrol
+      ? hashInts(day, Math.round(start * 60), slot, 1)
+      : hashInts(day, Math.round(start * 60), slot);
   return { activity, shift, duration, phase: elapsed % duration };
 }
 

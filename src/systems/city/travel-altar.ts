@@ -11,6 +11,7 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
 import { inkLevel } from '@/world/infection';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
+import { isGrandHubCity } from '@/world/planet/continent-gates';
 
 export function canChangeFactionAtAltar(ctx: GameContext, city: string, altar: AltarSite): boolean {
   const { player, combat, scenes, arena } = ctx;
@@ -160,6 +161,28 @@ export class TravelAltar {
     this.motes.name = 'altar:charging-motes';
     this.motes.visible = false;
     this.root.add(this.glyph, this.motes);
+    if (isGrandHubCity(layout.chunks)) {
+      // Grand cities house an inter-continent teleport gate with 4 standing monolith pillars & a taller beacon.
+      this.beacon.root.scale.set(1.35, 1.5, 1.35);
+      const monoliths = new GeometryBuilder();
+      const shaft = new THREE.BoxGeometry(0.62, 3.6, 0.62);
+      const cap = new THREE.BoxGeometry(0.76, 0.32, 0.76);
+      const slate = color('charcoal');
+      const gold = color('yellow');
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const px = Math.cos(a) * 3.15;
+        const pz = Math.sin(a) * 3.15;
+        monoliths.mesh(shaft, new THREE.Matrix4().makeRotationY(-a).setPosition(px, 1.8, pz), slate);
+        monoliths.mesh(cap, new THREE.Matrix4().makeRotationY(-a).setPosition(px, 3.72, pz), gold);
+      }
+      shaft.dispose();
+      cap.dispose();
+      const pillarsMesh = new THREE.Mesh(monoliths.build(), material);
+      pillarsMesh.castShadow = true;
+      pillarsMesh.receiveShadow = true;
+      this.root.add(pillarsMesh);
+    }
     parent.add(this.root);
     const action = ctx.scenes.travelAction(layout.id, 'E');
     const recovered = () => {
@@ -209,21 +232,21 @@ export class TravelAltar {
         availableToObserver: true,
         alt: changeFaction,
         get holdSeconds() {
-          return recovered() ? (action.holdSeconds ?? 2) : ALTAR_REPAIR_SECONDS;
+          return recovered() || ctx.state.infectedAt ? (action.holdSeconds ?? 2) : ALTAR_REPAIR_SECONDS;
         },
         label: () => {
           if (offersBaptism()) return null;
           if (ctx.state.observing) return recovered() ? '村庄祭坛' : '村庄墨池';
-          if (recovered()) return `守护祭坛，防止墨怪入侵${action.label() ? ` · ${action.label()}` : ''}`;
-          if (ctx.state.infectedAt) return '守护墨池，防止人类入侵';
+          if (recovered()) return `守护祭坛，防止玄墨入侵${action.label() ? ` · ${action.label()}` : ''}`;
+          if (ctx.state.infectedAt) return `守护墨池，防止明澜入侵${action.label() ? ` · ${action.label()}` : ''}`;
           const p = progress();
           if (!p?.unlocked)
-            return `墨怪大本营 · 先清剿全村 50% 墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
-          if (!p.captured) return `墨怪大本营 · 击败驻守墨巨和护卫（剩 ${p.remaining} 只）`;
+            return `玄墨大本营 · 先清剿全村 50% 墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
+          if (!p.captured) return `玄墨大本营 · 击败驻守墨巨和护卫（剩 ${p.remaining} 只）`;
           return `长按 E 修复祭坛 · 全村恢复${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
         },
         canHold: () =>
-          !ctx.state.observing && (recovered()
+          !ctx.state.observing && (recovered() || !!ctx.state.infectedAt
             ? (action.canHold?.() ?? true)
             : !!(
                 progress()?.captured &&
@@ -238,13 +261,13 @@ export class TravelAltar {
                 ctx.player.waterMode !== 'swimming'
               )),
         onHold: (value) => {
-          if (recovered()) {
+          if (recovered() || ctx.state.infectedAt) {
             this.repair = 0;
             action.onHold?.(value);
           } else this.repair = value;
         },
         activate: () => {
-          if (recovered()) action.activate();
+          if (recovered() || ctx.state.infectedAt) action.activate();
           else {
             const result = ctx.apply({ kind: 'restoreAltar', city: layout.id });
             if (!result.ok) ctx.events.emit('toast', { text: result.reason });

@@ -63,7 +63,7 @@ describe('wilderness-worker', () => {
     const g = new GeometryBuilder();
     const steps = buildTerrainSteps(chunkMain, wMain, g);
     while (!steps.next().done);
-    const geoMain = g.build();
+    const geoMain = g.build({ x: chunkMain.x0, z: chunkMain.z0 });
     const faunaMain = habitatAnimals(wMain, chunkMain);
     const sitesMain = countrysideSites(wMain, chunkMain);
 

@@ -5,6 +5,8 @@ import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
+import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
+import { AnimationCadence } from '@/systems/figures/animation-cadence';
 import type { Pose } from './monster-figure';
 
 const INK = color('ink');
@@ -33,6 +35,7 @@ const pending = new Map<InkAnimalKey, Promise<GLTF | undefined>>();
 const mouth = new THREE.Vector3(), pivot = new THREE.Vector3(), pitchAxis = new THREE.Vector3();
 const parentRotation = new THREE.Quaternion(), pitchCorrection = new THREE.Quaternion();
 const retryAt = new Map<InkAnimalKey, number>();
+let nextAnimalSeed = 1;
 
 export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   const source = templates.get(key);
@@ -77,10 +80,12 @@ export class InkAnimal {
   private readonly airborne: boolean;
   private readonly idle: string;
   readonly root = new THREE.Group();
+  private readonly cadence = new AnimationCadence(nextAnimalSeed++);
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
   private lastPoseTime?: number;
+  private shadowCast = true;
   private readonly chickHead?: THREE.Object3D;
   private chickHeadPitch = 0;
   private feedRig?: { neck: THREE.Object3D; head: THREE.Object3D; lip: THREE.Vector3 };
@@ -185,12 +190,22 @@ export class InkAnimal {
     this.chickHeadPitch = pitch;
   }
 
-  pose(p: Pose, height: number, foodY?: number): void {
+  setShadow(cast: boolean): void {
+    if (this.shadowCast === cast) return;
+    this.shadowCast = cast;
+    const layer = cast ? 0 : NO_SHADOW_LAYER;
+    for (const { mesh } of this.surfaces) mesh.layers.set(layer);
+  }
+
+  pose(p: Pose, height: number, foodY?: number, distanceSquared = 0): void {
     if (this.chickHeadPitch) this.peck(0);
     if (this.adjustedNeck && this.feedRig) {
       this.feedRig.neck.quaternion.copy(this.animatedNeck);
       this.adjustedNeck = false;
     }
+    const rawDt = Math.max(0, Math.min(0.2, p.t - (this.lastPoseTime ?? p.t)));
+    const firstFrame = this.lastPoseTime === undefined;
+    this.lastPoseTime = p.t;
     let clip = this.idle;
     let phase = p.t / (this.idle === 'Flying' ? 0.45 : 2.5);
     if (p.dying >= 0) {
@@ -206,6 +221,8 @@ export class InkAnimal {
       clip = p.air && this.actions.has('Jump') ? 'Jump' : this.moving;
       phase = clip === 'Flying' ? p.t / 0.45 : p.walk / (2 * Math.PI);
     }
+    const urgent = firstFrame || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
+    const stepDt = this.cadence.step(rawDt, urgent ? 0 : distanceSquared);
     if (countryKeys.has(this.key)) {
       const gait =
         p.stride > 1.8
@@ -223,19 +240,21 @@ export class InkAnimal {
       }
       next.timeScale =
         p.stride > 0.1 ? THREE.MathUtils.clamp(p.stride / (gait === 'Gallop' ? 3.5 : 0.95), 0.55, 1.5) : 0.85;
-      this.mixer.update(Math.max(0, Math.min(0.2, p.t - (this.lastPoseTime ?? p.t))));
-      this.lastPoseTime = p.t;
+      if (stepDt > 0 || firstFrame) this.mixer.update(stepDt);
     } else {
       const action = this.actions.get(clip)!;
-      if (action !== this.current) {
+      const changed = action !== this.current;
+      if (changed) {
         this.current?.stop();
         action.play();
         this.current = action;
       }
-      const fraction =
-        clip === 'Attack' || clip === 'Death' || clip === 'Hit' ? Math.min(0.99999, phase) : phase % 1;
-      action.time = fraction * action.getClip().duration;
-      this.mixer.update(0);
+      if (changed || stepDt > 0 || urgent) {
+        const fraction =
+          clip === 'Attack' || clip === 'Death' || clip === 'Hit' ? Math.min(0.99999, phase) : phase % 1;
+        action.time = fraction * action.getClip().duration;
+        this.mixer.update(0);
+      }
     }
 
     const hover = this.airborne ? height * 0.27 : 0;

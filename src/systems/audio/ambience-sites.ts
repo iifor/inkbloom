@@ -3,6 +3,7 @@ import type { Vec3 } from '@/engine/audio/synth';
 import { hashAt, hashInts, unit } from '@/world/math/hash';
 import { smoothstep } from '@/world/math/noise';
 import { type Wilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import { aridityAt, treelineAt } from '@/world/wilderness/ecology-rules';
 import { CURRENT_STEP, currentSound, waterCurrentsOf } from '@/world/wilderness/water-current';
 
 const CELL = 48;
@@ -43,8 +44,16 @@ export class AmbienceSites {
     const z = z0 + CELL * (0.16 + unit(hashInts(roll, 1)) * 0.68);
     const y = w.terrainHeightAt(x, z);
     const kind = BIOMES[w.biomeAt(x, z)]?.key === 'forest' ? 'forest' : 'meadow';
+    const arid = aridityAt(w, x, z);
+    const aboveTreeline = y > treelineAt(w, x, z) - 2;
     const sites: AmbienceSite[] = [];
-    if (y > WATER_LEVEL + 0.3 && (kind === 'forest' || unit(hashInts(roll, 2)) < 0.64))
+    // Barren deserts and frozen alpine peaks do not emit lush forest bird or meadow insect audio.
+    if (
+      y > WATER_LEVEL + 0.3 &&
+      arid < 0.45 &&
+      !aboveTreeline &&
+      (kind === 'forest' || unit(hashInts(roll, 2)) < 0.64)
+    )
       sites.push({ kind, pos: { x, y, z } });
 
     // Probe the actual terrain so narrow streams and lakes both get sources at their banks.

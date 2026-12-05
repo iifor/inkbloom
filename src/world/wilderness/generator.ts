@@ -4,18 +4,19 @@ import { BIOME_INDEX, climateBiome, type ClimateSample } from '@/content/biomes'
 import { TUNING } from '@/content/tuning';
 import type { Face } from '../city/layout';
 import { settlementChunks } from '../city/settlement';
-import { hashAt } from '../math/hash';
+import { hashAt, hashInts } from '../math/hash';
 import { createNoise2D, fbm, lerp, smoothstep, type Noise2D } from '../math/noise';
 import { pathsOf } from './paths';
 import { WATER_LEVEL } from './water-level';
 import { createLandforms } from './landforms';
 import { createDrainage, type Drainage } from './drainage';
 import { TERRAIN_VERSION, type TerrainVersion } from './terrain-version';
-import { RIVER_LANE, RIVER_X } from './river-corridors';
+import { RIVER_LANE, RIVER_ORIGIN, RIVER_X } from './river-corridors';
 import { createSettlementSiting } from './settlement-siting';
 import { heightInterpolator } from './height-interpolator';
 import { FifoCache } from '../fifo-cache';
 import { PlanetGeography } from '../planet/geography';
+import { DRY_SNOWLINE_RISE } from '../climate/temperature';
 
 export { WATER_LEVEL } from './water-level';
 /** Rivers run north–south, this many metres apart, the first this far east of spawn. */
@@ -87,7 +88,7 @@ export interface Wilderness {
   /** The town whose footprint, grown by `margin` metres, contains the point. */
   townAt(x: number, z: number, margin?: number): Entrance | null;
   /** River `lane` (rivers run north–south, `RIVER_LANE` metres apart) at z: the x of its middle
-   * and its half-width there. */
+   * and its half-width there (zero for an inactive desert corridor). */
   riverAt(lane: number, z: number): RiverSection;
   waterGuidesAt: Drainage['waterGuidesAt'];
 }
@@ -121,7 +122,15 @@ export function createWilderness(
   const bends = n('river-bends');
   const spawn = W.chunkSize / 2;
   const landforms = createLandforms(seed);
-  const drainage = createDrainage(seed, landforms.heightAt, terrainVersion >= 3, terrainVersion >= 6);
+  const desertRiverSeed = hashAt(seed, 'desert-rivers');
+  const hasRiver = terrainVersion >= 8 && planet ? (lane: number, z: number) => {
+    if ((planet.region(RIVER_ORIGIN + lane * RIVER_LANE, z)?.moisture ?? 0) >= -0.25) return true;
+    // Keep one of the middle two lanes in each group of four. The choice is
+    // constant along the river, so it stays connected from inland to its estuary.
+    const group = Math.floor((lane + 2) / 4);
+    return lane === group * 4 - 1 + (hashInts(desertRiverSeed, group) & 1);
+  } : undefined;
+  const drainage = createDrainage(seed, landforms.heightAt, terrainVersion >= 3, terrainVersion >= 6, hasRiver);
   // Preserve the introductory valley, then gradually reveal the larger regions.
   const regional = (x: number, z: number) =>
     terrainVersion === 1 ? 0 : smoothstep(700, 1100, Math.hypot(x - spawn, z - spawn));
@@ -155,7 +164,7 @@ export function createWilderness(
     let aridity = 0;
     if (region && region.moisture < -0.25) {
       const river = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
-      const bank = Math.abs(x - river.x) - river.half;
+      const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
       const dampReach = 32 + 12 * s.moisture;
       aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
     }
@@ -194,10 +203,18 @@ export function createWilderness(
     const shore = planet.shore(x,z);
     return planet.coastalHeight(shore,shore > 0 ? inlandHeight(x,z) : 0,WATER_LEVEL);
   };
-  const siteInCell = createSettlementSiting(seed, (x, z) => {
-    if (planet && planet.shore(x,z) < 60) return WATER_LEVEL - 1;
-    return drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
-  });
+  const siteInCell = createSettlementSiting(
+    seed,
+    (x, z) => {
+      if (planet && planet.shore(x,z) < 60) return WATER_LEVEL - 1;
+      return drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
+    },
+    {
+      aridity: (x, z) => climate(x, z).aridity ?? 0,
+      treeline: (x, z) =>
+        TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * (planet?.dryClimate(x, z) ?? 0),
+    },
+  );
   /** Numeric key for a pair of city-cell coordinates (cells are hundreds of metres across). */
   const cellKey = (gx: number, gz: number): number => (gx + 32768) * 65536 + (gz + 32768);
   const cache = new Map<number, Entrance | null>();
@@ -217,6 +234,15 @@ export function createWilderness(
         cache.set(key,null);
         return null;
       }
+      if (terrainVersion >= 8 && region.moisture < -0.25) {
+        const river = riverAt(Math.round((x - RIVER_ORIGIN) / RIVER_LANE), z);
+        const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
+        const chance = lerp(0.9, 0.38, smoothstep(80, 350, bank));
+        if (unit(hashAt(seed, 'desert-settlements', gx, gz)) >= chance) {
+          cache.set(key, null);
+          return null;
+        }
+      }
     }
     // the id names a chunk of the cell, as it always has, so saved progress keeps its key
     let cx: number;
@@ -232,7 +258,7 @@ export function createWilderness(
       ? TUNING.city.firstCityChunks
       : legacy.has(`c${cx}_${cz}`)
         ? TUNING.city.chunks
-        : settlementChunks(seed, cx, cz);
+        : settlementChunks(seed, cx, cz, terrainVersion);
     const size = chunks * W.chunkSize;
     let ox: number;
     let oz: number;
@@ -562,6 +588,7 @@ export function createWilderness(
     return { x: lerp(old.x, next.x, blend), half: lerp(old.half, next.half, blend) };
   };
   const sampleRiver = (lane: number, z: number): RiverSection => {
+    if (hasRiver && !hasRiver(lane, z)) return { x: RIVER_ORIGIN + lane * RIVER_LANE, half: 0 };
     const section = inlandSection(lane, z);
     if (!planet) return section;
     const shore = planet.shore(section.x, z);

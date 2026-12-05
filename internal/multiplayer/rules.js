@@ -2335,6 +2335,11 @@ var Rules = (() => {
   };
 
   // src/world/wilderness/generator.ts
+  function riverbedMeadow(s) {
+    var _a2, _b;
+    const meadow = 1 - smoothstep(0.24, 0.4, s.wildness) * (1 - smoothstep(0.025, 0.065, s.water));
+    return meadow * (1 - ((_a2 = s.aridity) != null ? _a2 : 0)) * (1 - ((_b = s.beachCover) != null ? _b : 0));
+  }
   function townDistance(e, x, z) {
     const dx = Math.max(e.ox - x, 0, x - e.ox - e.size);
     const dz = Math.max(e.oz - z, 0, z - e.oz - e.size);
@@ -3911,8 +3916,23 @@ var Rules = (() => {
     });
   }
   function townLayout(e, w) {
+    var _a2;
     const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-    return placeCity(local, { x: e.ox, z: e.oz });
+    const city = placeCity(local, { x: e.ox, z: e.oz });
+    if (!((_a2 = w.planet) == null ? void 0 : _a2.dryClimate(e.x, e.z))) return city;
+    const cover = (p) => riverbedMeadow(w.climate(p.x, p.z));
+    const sand = color("sand"), grass = color("grass"), clay = color("clayTile");
+    const surfaces = city.surfaces.map((s, index2) => {
+      let pigment = s.color;
+      if (s.kind === "ground") pigment = cover(s) > 0.55 ? grass : sand;
+      if (s.kind === "wall" && pigment !== color("cream")) {
+        pigment = pigment === color("yellow") || pigment === color("orange") ? sand : color("limewash");
+      }
+      if (s.kind === "roof" && unit(hashInts(e.seed, 49575, index2)) < 0.7) pigment = clay;
+      return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+    });
+    const trees = city.trees.filter((tree, i) => unit(hashInts(e.seed, 32485, i)) < cover(tree));
+    return __spreadProps(__spreadValues({}, city), { surfaces, trees });
   }
 
   // src/world/city/travel-altar.ts

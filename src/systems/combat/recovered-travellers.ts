@@ -46,7 +46,7 @@ export class RecoveredTravellers {
         home && town
           ? hashInts(this.ctx.cities.byId(home.city)?.seed ?? town.seed, hashString(key))
           : Number(id.slice(9)) || hashString(id);
-      const variant = modelForResident(seed);
+      const variant = modelForResident(seed, wilderness.planet?.region(p.x, p.z)?.name);
       const fighter = inkFighter(this.ctx, scenes.active.physics, new Vector3(p.x, p.y, p.z), id);
       this.walking.set(id, { fighter, goal: town ?? p });
       void loadResident(variant)

@@ -1,6 +1,7 @@
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { aridityAt, hasHumanPresence, isDesert, rareException, treelineAt, waterKindAt } from './ecology-rules';
 import { pathsOf } from './paths';
 import type { WildChunk } from './chunk';
 import { springLevel } from './landmarks';
@@ -230,15 +231,18 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
         z = chunk.z0 + (row + 0.5) * cell;
       if (w.townAt(x, z, 3) || pathsOf(w).bridgeAt(x, z)) continue;
       if (!frogPlaced) {
-        add('frog', x, z, 1 + (start % 2));
-        // A second, dry cell inland leaves the amphibians the water's edge.
-        for (const k of [i - n, i + n, i - 1, i + 1]) {
-          const px = chunk.x0 + ((k % n) + 0.5) * cell,
-            pz = chunk.z0 + (Math.floor(k / n) + 0.5) * cell;
-          if (heights[k]! > WATER_LEVEL + 2.4 || !lifeGround(w, px, pz, 1) || pathsOf(w).bridgeAt(px, pz))
-            continue;
-          add('penguin', px, pz, 2);
-          break;
+        const freshTemperate = waterKindAt(w, x, z) === 'fresh' && !isDesert(w, x, z, 0.45);
+        if (freshTemperate) add('frog', x, z, 1 + (start % 2));
+        // A second, dry cell inland leaves the amphibians the water's edge; keep penguins out of hot deserts.
+        if (!isDesert(w, x, z, 0.35)) {
+          for (const k of [i - n, i + n, i - 1, i + 1]) {
+            const px = chunk.x0 + ((k % n) + 0.5) * cell,
+              pz = chunk.z0 + (Math.floor(k / n) + 0.5) * cell;
+            if (heights[k]! > WATER_LEVEL + 2.4 || !lifeGround(w, px, pz, 1) || pathsOf(w).bridgeAt(px, pz))
+              continue;
+            add('penguin', px, pz, 2);
+            break;
+          }
         }
         frogPlaced = true;
         if (!shells) break;
@@ -281,8 +285,11 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
       const x = cx * size + 16 + unit(h) * (size - 32);
       const z = cz * size + 16 + unit(hashInts(h, 2)) * (size - 32);
       if (!lifeGround(w, x, z) || paths.edgeDistance(x, z) < 6) continue;
+      const y = w.heightAt(x, z);
+      const harsh = aridityAt(w, x, z) >= 0.45 || y > treelineAt(w, x, z) - 3;
+      if (harsh && !rareException(w.seed, 'harsh-fauna', x, z, 0.008)) continue;
       const moisture = w.climate(x, z).moisture;
-      const kind = moisture > 0.18 ? 'boar' : unit(hashInts(h, 3)) < 0.55 ? 'rabbit' : 'bird';
+      const kind = harsh ? 'bird' : moisture > 0.18 ? 'boar' : unit(hashInts(h, 3)) < 0.55 ? 'rabbit' : 'bird';
       sites.push({ id: `fauna:${cx},${cz}`, seed: h, x, z, kind, person: false, count: 2 + (h % 3) });
       break;
     }
@@ -296,6 +303,13 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
       const x = cx * size + 8 + unit(h) * (size - 16);
       const z = cz * size + 8 + unit(hashInts(h, 2)) * (size - 16);
       if (!lifeGround(w, x, z, 7) || paths.edgeDistance(x, z) < 9) continue;
+      const harsh = isDesert(w, x, z, 0.48) || w.heightAt(x, z) > treelineAt(w, x, z) - 2;
+      if (
+        harsh &&
+        !hasHumanPresence(w, x, z, { townRange: 380, roadRange: 90 }) &&
+        !rareException(w.seed, 'harsh-walker', x, z, 0.006)
+      )
+        continue;
       sites.push({ id: `outing:${cx},${cz}:field`, seed: h, x, z,
         kind: (['gatherer', 'ranger', 'walker'] as const)[h % 3]!, person: true, count: 1 });
       break;
@@ -325,6 +339,13 @@ function roadsideOuting(w: Wilderness, cx: number, cz: number): LifeSite | undef
         const z = az + dz * t + (dx / length) * side;
         if (Math.floor(x / size) !== cx || Math.floor(z / size) !== cz) continue;
         if (!lifeGround(w, x, z, 7) || paths.bridgeAt(x, z)) continue;
+        const extreme = isDesert(w, x, z, 0.55) || w.heightAt(x, z) > treelineAt(w, x, z) + 2;
+        if (
+          extreme &&
+          !hasHumanPresence(w, x, z, { townRange: 380 }) &&
+          !rareException(w.seed, 'harsh-road-walker', x, z, 0.008)
+        )
+          continue;
         const kind = (['gatherer', 'ranger', 'walker'] as const)[h % 3]!;
         return { id: `outing:${cx},${cz}`, seed: h, x, z, kind, person: true, count: 1 };
       }

@@ -83,10 +83,22 @@ it('keeps species stable across loads and gives shallows, channels and lakes dif
       }
     return counts;
   };
+  const sea = { ...world, planet: { shore: () => -50 } } as unknown as typeof world;
+  expect(fishHabitat(sea, 64, 0)).toBe('sea');
   const a = count(shallow),
     b = count(river),
-    c = count(world);
-  expect([...c.keys()].sort()).toEqual(FISH_SPECIES.map((s) => s.key).sort());
+    c = count(world),
+    d = count(sea);
+  expect([...c.keys()].sort()).toEqual(
+    FISH_SPECIES.filter((s) => s.weights.lake > 0)
+      .map((s) => s.key)
+      .sort(),
+  );
+  expect([...d.keys()].sort()).toEqual(
+    FISH_SPECIES.filter((s) => s.weights.sea > 0)
+      .map((s) => s.key)
+      .sort(),
+  );
   expect(a.get('trout')).toBeUndefined();
   expect(a.get('minnow')!).toBeGreaterThan(c.get('minnow')! * 2);
   expect(b.get('trout')!).toBeGreaterThan(c.get('trout')! * 2);

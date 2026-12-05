@@ -8,6 +8,8 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext, GameScene, InteractionAction, SceneApi, System } from '@/game/types';
 import type { PlayerSave } from '@/world/state';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
+import { continentGateById, continentGatesOf, isGrandHubCity } from '@/world/planet/continent-gates';
+import { townSubtitle, wildernessPlaceAt } from '@/world/wilderness/place-names';
 import { type CityLayout, groundAt } from '@/world/city/layout';
 import { travelStopsAfter } from '@/world/travel';
 import { travelAltar } from '@/world/city/travel-altar';
@@ -21,6 +23,17 @@ import type { WildScene } from '../wilderness/wild-scene';
 
 /** Builds a town; the mode passes this in so scenes never import the city system. */
 export type CityFactory = (entrance: Entrance, layout: CityLayout, physics: PhysicsWorld) => CityScene;
+
+export interface TravelDestination {
+  readonly id: string;
+  readonly name: string;
+  readonly continent: string;
+  readonly kind: 'gate' | 'altar' | 'ink' | 'mark';
+  readonly distance: number;
+  readonly here: boolean;
+  /** Non-empty when this destination cannot be reached from the player's current spot. */
+  readonly lockedReason?: string;
+}
 
 /** Metres from a town's wall at which it is worked out in the background. */
 const PREFETCH = 420;
@@ -103,18 +116,33 @@ export class SceneManager implements SceneApi, System {
     town.dispose();
   }
 
+  /** Height above local ground (metres) where high flight hides town entries, banners, and town streaming. */
+  private static readonly HIGH_FLIGHT_AGL = 90;
+
+  /** Whether the player is flying high enough to stay above town streaming and entry banners. */
+  private isHighFlight(): boolean {
+    const { player, wilderness } = this.ctx;
+    if (!player.flying) return false;
+    const p = player.position;
+    return p.y - Math.max(0, wilderness.heightAt(p.x, p.z)) > SceneManager.HIGH_FLIGHT_AGL;
+  }
+
   /** Bring towns into being as the player nears them, and let them go once far behind. */
   private stream(): void {
     const p = this.ctx.player.position;
-    for (const e of this.ctx.wilderness.entrancesNear(p.x, p.z, 1)) {
-      if (this.towns.has(e.cityId)) continue;
-      const d = townDistance(e, p.x, p.z);
-      if (d > PREFETCH) continue;
-      this.ctx.cities.prefetch(e);
-      if ((d < SHOW_NOW && !this.canAwaitLayout(e)) || (d < SHOW && this.ctx.cities.ready(e.cityId)))
-        this.show(e);
+    const highFlight = this.isHighFlight();
+    if (!highFlight) {
+      for (const e of this.ctx.wilderness.entrancesNear(p.x, p.z, 1)) {
+        if (this.towns.has(e.cityId)) continue;
+        const d = townDistance(e, p.x, p.z);
+        if (d > PREFETCH) continue;
+        this.ctx.cities.prefetch(e);
+        if ((d < SHOW_NOW && !this.canAwaitLayout(e)) || (d < SHOW && this.ctx.cities.ready(e.cityId)))
+          this.show(e);
+      }
     }
-    for (const town of this.towns.values()) if (townDistance(town.entrance, p.x, p.z) > HIDE) this.hide(town);
+    for (const town of this.towns.values())
+      if (highFlight || townDistance(town.entrance, p.x, p.z) > HIDE) this.hide(town);
   }
 
   /** High flight can wait for the early layout instead of generating it on both threads.
@@ -133,14 +161,19 @@ export class SceneManager implements SceneApi, System {
     return p.y > check.height;
   }
 
+  private lastWildPlaceKey = '';
+  private wildTitleAt = -Infinity;
+
   /** Make the town the player stands in the active scene, or the wilderness once they leave. */
   private follow(): void {
     const p = this.ctx.player.position;
+    const highFlight = this.isHighFlight();
     if (this.city) {
-      if (townDistance(this.city.entrance, p.x, p.z) <= THRESHOLD) return;
+      if (!highFlight && townDistance(this.city.entrance, p.x, p.z) <= THRESHOLD) return;
       this.city = null;
       this.switchTo(this.wild);
     }
+    if (highFlight) return;
     for (const town of this.towns.values()) {
       const e = town.entrance;
       // a whole metre inside the wall, not just on it
@@ -155,9 +188,20 @@ export class SceneManager implements SceneApi, System {
       this.switchTo(town);
       this.ctx.events.emit('title', {
         text: town.layout.name,
-        sub: town.peaceful ? '安宁的村庄' : town.completed ? undefined : '颜色被抽走了',
+        sub: townSubtitle(this.ctx.wilderness, e, town.peaceful, town.completed),
       });
       return;
+    }
+    // Announce entering a new named wilderness plain, forest, desert, snow ridge or sea (debounced).
+    const place = wildernessPlaceAt(this.ctx.wilderness, p.x, p.z);
+    if (place.key !== this.lastWildPlaceKey) {
+      const first = !this.lastWildPlaceKey;
+      this.lastWildPlaceKey = place.key;
+      const now = this.ctx.state.clock;
+      if (!first && now - this.wildTitleAt >= 18) {
+        this.wildTitleAt = now;
+        this.ctx.events.emit('title', { text: place.name, sub: place.sub });
+      }
     }
   }
 
@@ -210,7 +254,7 @@ export class SceneManager implements SceneApi, System {
     };
   }
 
-  /** Arrival at an unlocked altar or an ink mark, and its name. */
+  /** Arrival at a fixed continent Grand Hub City, unlocked altar, or ink mark, and its name. */
   private destination(id: string): { pos: THREE.Vector3; yaw: number; name: string } | null {
     const mark = this.ctx.state.marks.find((m) => m.id === id);
     if (mark)
@@ -219,8 +263,18 @@ export class SceneManager implements SceneApi, System {
         yaw: this.ctx.player.yaw,
         name: `墨迹标记 ${id.slice(1)}`,
       };
+    const gate = continentGateById(this.ctx.wilderness, id);
+    if (gate) {
+      const layout = this.ctx.cities.layout(gate.entrance);
+      const altar = travelAltar(layout);
+      if (altar) return { pos: new THREE.Vector3(altar.x, altar.y + 0.26, altar.z), yaw: altar.yaw, name: layout.name };
+      const street = this.mainStreet(id);
+      return street ? { ...street, name: layout.name } : null;
+    }
     const state = this.ctx.state.cities.get(id);
-    if (!state || (!state.completed && !state.peaceful)) return null;
+    if (!state) return null;
+    const recovered = !!(state.completed || state.peaceful);
+    if (this.ctx.state.infectedAt ? recovered : !recovered) return null;
     const e = this.ctx.cities.entranceOf(id);
     if (!e) return null;
     const layout = this.ctx.cities.layout(e);
@@ -232,10 +286,79 @@ export class SceneManager implements SceneApi, System {
 
   /** Discovered, usable altars and ink marks, the stops on the travel ring. */
   private ring(): string[] {
+    const ink = !!this.ctx.state.infectedAt;
     const cities = [...this.ctx.state.cities]
-      .filter(([, c]) => c.completed || c.peaceful)
+      .filter(([, c]) => (ink ? !c.completed && !c.peaceful : c.completed || c.peaceful))
       .map(([id]) => id);
     return [...cities, ...this.ctx.state.marks.map((m) => m.id)];
+  }
+
+  /** All teleport destinations: the 4 fixed large-city Grand Gates + discovered village altars & marks. */
+  travelDestinations(fromCity?: string, atGate = false): TravelDestination[] {
+    const p = this.ctx.player.position;
+    const w = this.ctx.wilderness;
+    const currentId = fromCity ?? (this.active.ref.kind === 'city' ? this.active.ref.id : undefined);
+    const currentEntrance = currentId ? this.ctx.cities.entranceOf(currentId) : null;
+    const standingAtGate = atGate || (!!currentEntrance && isGrandHubCity(currentEntrance.chunks));
+    const ink = !!this.ctx.state.infectedAt;
+    const myContinent = w.planet?.region(p.x, p.z)?.name;
+    const out: TravelDestination[] = [];
+    const listed = new Set<string>();
+    // 1. Fixed Continent Grand Hub Cities (linked from game start; cross-continent jump requires a large city's gate).
+    for (const gate of continentGatesOf(w)) {
+      const distance = Math.hypot(gate.x - p.x, gate.z - p.z);
+      const here = gate.id === currentId;
+      const visited = this.ctx.state.cities.has(gate.id);
+      const sameContinent = gate.continent === myContinent;
+      const lockedReason =
+        !here && !standingAtGate && !visited && !sameContinent
+          ? '需在大城传送阵跨洲'
+          : undefined;
+      const layout = this.ctx.cities.byId(gate.id);
+      out.push({
+        id: gate.id,
+        name: layout ? `${gate.continent}主城 · ${layout.name}` : gate.name,
+        continent: gate.continent,
+        kind: 'gate',
+        distance,
+        here,
+        ...(lockedReason ? { lockedReason } : {}),
+      });
+      listed.add(gate.id);
+    }
+    // 2. Discovered village altars / ink pools across ALL continents (always directly reachable once unlocked).
+    for (const [id, saved] of this.ctx.state.cities) {
+      if (listed.has(id)) continue;
+      const recovered = !!(saved.completed || saved.peaceful);
+      if (ink ? recovered : !recovered) continue;
+      const entrance = this.ctx.cities.entranceOf(id);
+      if (!entrance) continue;
+      const layout = this.ctx.cities.byId(id);
+      const name = layout?.name ?? `村镇 ${id}`;
+      const continent = w.planet?.region(entrance.x, entrance.z)?.name ?? '弥澜';
+      const distance = Math.hypot(entrance.x - p.x, entrance.z - p.z);
+      out.push({
+        id,
+        name,
+        continent,
+        kind: recovered ? 'altar' : 'ink',
+        distance,
+        here: id === currentId,
+      });
+    }
+    // 3. Player-placed wilderness ink marks.
+    for (const mark of this.ctx.state.marks) {
+      const continent = w.planet?.region(mark.x, mark.z)?.name ?? '弥澜';
+      out.push({
+        id: mark.id,
+        name: `墨迹标记 ${mark.id.slice(1)}`,
+        continent,
+        kind: 'mark',
+        distance: Math.hypot(mark.x - p.x, mark.z - p.z),
+        here: false,
+      });
+    }
+    return out;
   }
 
   travelTo(id: string): void {
@@ -309,10 +432,13 @@ export class SceneManager implements SceneApi, System {
       }
       return null;
     };
+    const fromEntrance = this.ctx.cities.entranceOf(fromCity);
+    const isGrand = !!fromEntrance && isGrandHubCity(fromEntrance.chunks);
     return {
-      holdSeconds: 2,
+      holdSeconds: isGrand && key === 'E' ? 0.9 : 2,
       canHold: () => {
         const p = this.ctx.player;
+        const hasGrand = isGrand && continentGatesOf(this.ctx.wilderness).length > 1;
         return (
           !this.transfer &&
           this.ctx.combat.alive &&
@@ -322,17 +448,24 @@ export class SceneManager implements SceneApi, System {
           !p.gettingUp &&
           p.grounded &&
           p.waterMode !== 'swimming' &&
-          this.destination(fromCity) !== null &&
-            dest(true) !== null
+          (hasGrand || (this.destination(fromCity) !== null && dest(true) !== null))
         );
       },
       label: () => {
+        if (key === 'E' && isGrand && continentGatesOf(this.ctx.wilderness).length > 1) {
+          return `长按 ${key} 开启大城跨洲传送阵${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
+        }
         const id = dest();
-          if (!id) return null;
-          const name = this.ctx.state.marks.some((m) => m.id === id)
-            ? `墨迹标记 ${id.slice(1)}`
-            : this.ctx.cities.byId(id)?.name ?? '下一个祭坛';
-          return `长按 ${key} 传送到${name}${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
+        if (!id) return null;
+        if (key === 'E') {
+          const count = this.travelDestinations(fromCity).filter((d) => !d.here && !d.lockedReason).length;
+          if (count > 1)
+            return `长按 ${key} 开启传送阵（${count} 处可选）${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
+        }
+        const name = this.ctx.state.marks.some((m) => m.id === id)
+          ? `墨迹标记 ${id.slice(1)}`
+          : this.ctx.cities.byId(id)?.name ?? '下一个祭坛';
+        return `长按 ${key} 传送到${name}${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
       },
       onHold: (value) => {
         if (value > 0 && !locked) locked = dest();
@@ -342,7 +475,12 @@ export class SceneManager implements SceneApi, System {
         if (value === 0) locked = null;
       },
       activate: () => {
-          const id = dest(true);
+        if (key === 'E' && (isGrand || this.travelDestinations(fromCity).filter((d) => !d.here && !d.lockedReason).length > 1)) {
+          this.veil.show(0);
+          this.ctx.events.emit('travel:picker', { from: fromCity, atGate: isGrand });
+          return;
+        }
+        const id = dest(true);
         if (id) this.travelTo(id);
       },
     };

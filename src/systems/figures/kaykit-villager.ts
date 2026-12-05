@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { makeInkMaterial } from '@/engine/render/ink-material';
+import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
 import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
 import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
@@ -62,7 +62,10 @@ export function loadVillager(key: VillagerModel): Promise<GLTF> {
 export class ResidentFigure {
   private readonly cadence: AnimationCadence;
   private readonly soles: SoleSupport;
+  private readonly meshes: THREE.Mesh[] = [];
   private groundLift = 0;
+  private groundedOnce = false;
+  private shadowCast = true;
   readonly root = new THREE.Group();
   readonly model: THREE.Object3D;
   readonly mixer: THREE.AnimationMixer;
@@ -141,6 +144,7 @@ export class ResidentFigure {
       object.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
       object.material = this.material;
       object.frustumCulled = false;
+      this.meshes.push(object);
     });
     this.mixer = new THREE.AnimationMixer(this.model);
     this.clips = new Map(source.animations.map((clip) => [clip.name, clip]));
@@ -188,12 +192,30 @@ export class ResidentFigure {
     this.play(this.motions.cheer?.clip ?? this.motions.interact.clip);
   }
 
-  combatPose(dt: number, fighter: NpcFighter): void {
+  setShadow(cast: boolean): void {
+    if (this.shadowCast === cast) return;
+    this.shadowCast = cast;
+    const layer = cast ? 0 : NO_SHADOW_LAYER;
+    for (const mesh of this.meshes) mesh.layers.set(layer);
+    if (this.equipment) {
+      for (const prop of this.equipment) prop.traverse((o) => o.layers.set(layer));
+    }
+  }
+
+  combatPose(dt: number, fighter: NpcFighter, distanceSquared = 0): void {
     this.work?.resetPose();
-    dt = this.cadence.step(dt);
-    this.equipment ??= npcEquipment(this.model, fighter.job, this.material);
+    const freshSwing = fighter.swing >= 0 && (this.attackPhase < 0 || fighter.swing < this.attackPhase);
+    dt = this.cadence.step(dt, distanceSquared < 18 * 18 || freshSwing ? 0 : distanceSquared);
+    if (!dt) return;
+    if (!this.equipment) {
+      this.equipment = npcEquipment(this.model, fighter.job, this.material);
+      if (!this.shadowCast) {
+        for (const prop of this.equipment) prop.traverse((o) => o.layers.set(NO_SHADOW_LAYER));
+      }
+    }
     for (const prop of this.equipment) prop.visible = fighter.down <= 0;
-    this.resetGrounding();
+    const doGround = fighter.down <= 0 && (distanceSquared <= 32 * 32 || !this.groundedOnce);
+    if (doGround || fighter.down > 0) this.resetGrounding();
     this.resetGaze();
     this.preview = true; // Hold a completed down animation instead of returning to idle.
     const names =
@@ -216,13 +238,13 @@ export class ResidentFigure {
                   : this.motions.idle.clip];
     const clip = names.find((name) => this.clips.has(name)) ?? this.motions.idle.clip;
     // Repeat fast consecutive strikes even when the previous clip has not changed.
-    if (fighter.swing >= 0 && (this.attackPhase < 0 || fighter.swing < this.attackPhase)) this.action(clip).reset();
+    if (freshSwing) this.action(clip).reset();
     this.attackPhase = fighter.swing;
     this.play(clip);
     this.mixer.update(dt);
     if (!names.some((name) => this.clips.has(name)) && fighter.down > 0) this.root.rotation.z = Math.PI / 2;
     else this.root.rotation.z = 0;
-    if (fighter.down <= 0) this.groundFeet();
+    if (doGround) this.groundFeet();
   }
 
   previewMotion(motion: VillagerMotion, firstPerson: boolean, dt: number): void {
@@ -253,7 +275,8 @@ export class ResidentFigure {
     if (!dt) return;
     for (const prop of this.equipment ?? []) prop.visible = false;
     this.attackPhase = -1;
-    this.resetGrounding();
+    const doGround = close || distanceSquared <= 32 * 32 || !this.groundedOnce;
+    if (doGround) this.resetGrounding();
     if (this.preview) this.play(this.motions.idle.clip);
     this.preview = false;
     this.root.rotation.z = 0;
@@ -268,7 +291,7 @@ export class ResidentFigure {
     }
     this.mixer.update(dt);
     this.applyGaze(dt, lookAt);
-    this.groundFeet();
+    if (doGround) this.groundFeet();
   }
 
   private resetGrounding(): void {
@@ -277,6 +300,7 @@ export class ResidentFigure {
   }
 
   private groundFeet(): void {
+    this.groundedOnce = true;
     this.groundLift = this.soles.lift(this.root.getWorldPosition(this.headAt).y, this.ground);
     this.model.position.y += this.groundLift;
   }

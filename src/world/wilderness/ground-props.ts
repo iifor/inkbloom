@@ -4,11 +4,14 @@ import { hashAt } from '../math/hash';
 import { Rng } from '../math/rng';
 import type { Tree } from './chunk';
 import { WATER_LEVEL, type Wilderness } from './generator';
+import { aridityAt, rareException, treelineAt } from './ecology-rules';
 import { pathsOf } from './paths';
 
 export type GroundPropKind = 'outcrop' | 'mossRock' | 'windfall' | 'stump' | 'shingle' | 'driftwood';
+export type RockVariant = 'sandstone' | 'basalt' | 'reef' | 'cluster';
 export interface GroundProp {
   kind: GroundPropKind;
+  variant?: RockVariant;
   seed: number;
   x: number;
   y: number;
@@ -50,11 +53,16 @@ export function groundPropsInChunk(
           [0, -8],
         ].some(([dx, dz]) => w.heightAt(x + dx!, z + dz!) < WATER_LEVEL);
       const biome = BIOMES[w.biomeAt(x, z)]!.key;
-      const wooded = biome === 'forest' || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10);
+      const arid = aridityAt(w, x, z);
+      const aboveTreeline = y > treelineAt(w, x, z) - 4;
+      const barren = arid >= 0.42 || aboveTreeline;
+      const wooded = !barren && (biome === 'forest' || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
       let kind: GroundPropKind;
-      if (nearWater) kind = rng.chance(0.65) ? 'shingle' : 'driftwood';
-      else if (y < WATER_LEVEL + 0.2) continue;
-      else if (road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = 'stump';
+      if (nearWater) {
+        const allowDriftwood = !barren || rareException(w.seed, 'barren-driftwood', x, z, 0.008);
+        kind = allowDriftwood && !rng.chance(0.65) ? 'driftwood' : 'shingle';
+      } else if (y < WATER_LEVEL + 0.2) continue;
+      else if (!barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = 'stump';
       else if (wooded) kind = rng.chance(0.48) ? 'windfall' : 'mossRock';
       else kind = 'outcrop';
       const scale = rng.range(0.72, 1.28);
@@ -77,7 +85,16 @@ export function groundPropsInChunk(
         if (Math.abs(rise) > 1.4 || Math.abs(base - y) > 0.23 || Math.min(a, b) < WATER_LEVEL - 0.18)
           continue;
       }
-      props.push({ kind, seed, x, y: base, z, yaw, scale, rise });
+      let variant: RockVariant | undefined;
+      if (kind === 'outcrop' || kind === 'mossRock') {
+        const continent = w.planet?.region(x, z)?.name;
+        const shore = w.planet?.shore(x, z) ?? Infinity;
+        if (arid >= 0.42 || continent === '赭泉') variant = 'sandstone';
+        else if (aboveTreeline || y > treelineAt(w, x, z) - 16 || continent === '枕岚') variant = 'basalt';
+        else if (shore < 160 || continent === '落灯') variant = 'reef';
+        else variant = 'cluster';
+      }
+      props.push({ kind, ...(variant ? { variant } : {}), seed, x, y: base, z, yaw, scale, rise });
     }
   return props;
 }

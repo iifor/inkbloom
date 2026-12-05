@@ -668,10 +668,88 @@ function remoteTree(kind: 'broadleaf' | 'cedar' | 'bamboo'): {
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
 
+function palmTree(distant: boolean): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
+  const wood = new TreeMesh();
+  const leaves = new TreeMesh();
+  const segs = distant ? 4 : 6;
+  // Gracefully curving palm trunk
+  limbOf(
+    wood,
+    [
+      [0, 0, 0, 0.16],
+      [0.08, 0.28, 0.03, 0.13],
+      [0.16, 0.58, 0.05, 0.1],
+      [0.2, 0.86, 0.06, 0.075],
+    ],
+    segs,
+  );
+  // 6 radiating arched palm fronds from the crown
+  const fronds = distant ? 5 : 6;
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * TAU + 0.25;
+    const dx = Math.cos(a),
+      dz = Math.sin(a);
+    limbOf(
+      leaves,
+      [
+        [0.2, 0.85, 0.06, 0.07],
+        [0.2 + dx * 0.45, 0.98, 0.06 + dz * 0.45, 0.16],
+        [0.2 + dx * 0.95, 0.92, 0.06 + dz * 0.95, 0.13],
+        [0.2 + dx * 1.32, 0.74, 0.06 + dz * 1.32, 0.03],
+      ],
+      distant ? 3 : 4,
+    );
+  }
+  return { wood: wood.geometry(), leaves: leaves.geometry() };
+}
+
+function willowTree(distant: boolean): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
+  const wood = new TreeMesh();
+  const leaves = new TreeMesh();
+  limbOf(
+    wood,
+    [
+      [0, 0, 0, 0.22],
+      [0.05, 0.34, 0.02, 0.16],
+      [0.08, 0.56, 0.04, 0.11],
+    ],
+    distant ? 4 : 6,
+  );
+  // Upper crown dome + hanging weeping curtains
+  const puffs: [number, number, number, number, number][] = [
+    [0.06, 0.72, 0.02, 0.78, 0.24],
+    [-0.36, 0.66, 0.22, 0.58, 0.22],
+    [0.42, 0.68, -0.18, 0.56, 0.22],
+  ];
+  foliage(leaves, puffs, distant ? 'far' : 'near', [0.06, 0.65, 0.02], NORMAL_TRANSFER, false);
+  const drapes = distant ? 5 : 8;
+  for (let i = 0; i < drapes; i++) {
+    const a = (i / drapes) * TAU + 0.17;
+    const r = 0.56 + (i % 2) * 0.2;
+    const cx = 0.06 + Math.cos(a) * r;
+    const cz = 0.02 + Math.sin(a) * r;
+    limbOf(
+      leaves,
+      [
+        [cx * 0.85, 0.7, cz * 0.85, 0.11],
+        [cx, 0.46, cz, 0.14],
+        [cx * 1.04, 0.22, cz * 1.04, 0.08],
+      ],
+      distant ? 3 : 4,
+    );
+  }
+  return { wood: wood.geometry(), leaves: leaves.geometry() };
+}
+
+const palms = { near: palmTree(false), far: palmTree(true) };
+const willows = { near: willowTree(false), far: willowTree(true) };
+
 const remote = {
   broadleaf: remoteTree('broadleaf'),
   cedar: remoteTree('cedar'),
   bamboo: remoteTree('bamboo'),
+  palm: palms.far,
+  willow: willows.far,
 };
 
 /** A tree far off: the few-triangle version of appendTree (a great tree keeps its far look). */
@@ -682,7 +760,16 @@ export function appendRemoteTree(
   kind: Tree['kind'] = undefined,
 ): void {
   if (kind === 'great') return appendTree(g, palette, transform, true, kind);
-  const t = kind === 'bamboo' ? remote.bamboo : palette === color('cedar') ? remote.cedar : remote.broadleaf;
+  const t =
+    kind === 'bamboo'
+      ? remote.bamboo
+      : kind === 'palm'
+        ? remote.palm
+        : kind === 'willow'
+          ? remote.willow
+          : palette === color('cedar')
+            ? remote.cedar
+            : remote.broadleaf;
   g.meshSmooth(t.wood, transform, kind === 'bamboo' ? color('green') : color('bark'));
   g.meshSmooth(t.leaves, transform, palette);
 }
@@ -713,8 +800,9 @@ const position = new THREE.Vector3(),
   scale = new THREE.Vector3();
 
 export function treePalette(t: Tree): number {
-  // great trees are broadleaved, camphor-like, never a cedar; bamboo keeps its own green
+  // Specialized tree kinds and autumn maple/ginkgo colours keep their own hue.
   if (t.kind) return t.color;
+  if (t.color === color('red') || t.color === color('orange') || t.color === color('yellow')) return t.color;
   return roll(t.x, t.z) < (t.color === color('canopy') ? 0.4 : 0.12) ? color('cedar') : t.color;
 }
 
@@ -736,6 +824,18 @@ export function appendTree(
     const clump = distant ? bamboos.far : bamboos.near;
     g.meshSmooth(clump.wood, transform, color('green'));
     g.meshSmooth(clump.leaves, transform, palette);
+    return;
+  }
+  if (kind === 'palm') {
+    const p = distant ? palms.far : palms.near;
+    g.meshSmooth(p.wood, transform, color('bark'));
+    g.meshSmooth(p.leaves, transform, palette);
+    return;
+  }
+  if (kind === 'willow') {
+    const w = distant ? willows.far : willows.near;
+    g.meshSmooth(w.wood, transform, color('bark'));
+    g.meshSmooth(w.leaves, transform, palette);
     return;
   }
   if (kind === 'great') {

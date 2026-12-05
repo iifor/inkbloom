@@ -191,7 +191,8 @@ export class WildRuins {
         r.color,
         ALWAYS_COLOR,
       );
-      const mesh = new THREE.Mesh(g.build(), this.material);
+      const mesh = new THREE.Mesh(g.build({ x: r.x, z: r.z }), this.material);
+      mesh.position.set(r.x, 0, r.z);
       mesh.visible = !this.ctx.state.discovered.includes(r.id);
       this.root.add(mesh);
       this.shown.set(r.id, { ruin: r, mesh });

@@ -15,6 +15,7 @@ import { type WeatherAt, boltsAt, createWeather } from '@/world/climate/weather'
 import { smoothstep } from '@/world/math/noise';
 import { influenceOf, saturationAt } from '@/world/wilderness/drain';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
+import { aridityAt, treelineAt, waterKindAt } from '@/world/wilderness/ecology-rules';
 import { bloomOf, SEA_FLOWERS, seasNearSteps, type FlowerSea } from '@/world/wilderness/groves';
 import { cleansedNear } from '@/world/wilderness/ink-wells';
 import { springLevel, springsNearSteps, type Spring } from '@/world/wilderness/landmarks';
@@ -135,12 +136,18 @@ export class AtmosphereSystem implements System {
     t.windZ = w.wind[1];
     t.rainbow = w.rainbow;
     t.frost = w.frost;
-    // blossom and leaves come off in the wind, not in a downpour; there are no trees in a city
+    // blossom and leaves come off in the wind, not in a downpour, open ocean, barren desert or snow peaks
     const year = seasonBlend(calendarAt(clock).yearPhase);
     const litter =
       SEASONS[year.from]!.litter.amount * (1 - year.t) + SEASONS[year.to]!.litter.amount * year.t;
     const blow = Math.min(1, 0.3 + Math.hypot(w.wind[0], w.wind[1]) / 10);
-    t.litter = litter * blow * (1 - 0.7 * w.precip);
+    const arid = aridityAt(this.ctx.wilderness, x, z);
+    const litterClimate =
+      waterKindAt(this.ctx.wilderness, x, z) === 'sea' ||
+      ground > treelineAt(this.ctx.wilderness, x, z) - 4
+        ? 0
+        : 1 - smoothstep(0.35, 0.55, arid);
+    t.litter = litter * blow * (1 - 0.7 * w.precip) * litterClimate;
     this.litterSeason = year.t < 0.5 ? year.from : year.to;
     if (snap) Object.assign(this.weatherNow, t);
   }
@@ -196,6 +203,24 @@ export class AtmosphereSystem implements System {
     Object.assign(a.weather, now);
     a.weather.flash = this.flash;
     a.weather.litterSeason = this.litterSeason;
+    // Ease subtle regional atmospheric tint based on continent & climate so each land feels distinct.
+    const px = this.ctx.player.position.x,
+      pz = this.ctx.player.position.z,
+      py = this.ctx.player.position.y;
+    const wld = this.ctx.wilderness;
+    const continent = wld.planet?.region(px, pz)?.name;
+    const arid = aridityAt(wld, px, pz);
+    const alpine = py > treelineAt(wld, px, pz) - 16;
+    let tr = 1,
+      tg = 1,
+      tb = 1;
+    if (arid >= 0.4 || continent === '赭泉') [tr, tg, tb] = [1.07, 1.0, 0.87];
+    else if (alpine || continent === '枕岚') [tr, tg, tb] = [0.93, 0.98, 1.07];
+    else if (continent === '落灯') [tr, tg, tb] = [0.95, 1.03, 1.06];
+    const mk = Math.min(1, dt * 0.7);
+    a.moodTint[0] += (tr - a.moodTint[0]) * mk;
+    a.moodTint[1] += (tg - a.moodTint[1]) * mk;
+    a.moodTint[2] += (tb - a.moodTint[2]) * mk;
     this.critters(dt, cal.hour, cal.declination, cal.yearPhase, now);
     this.springs(dt, cal.hour, now);
   }
@@ -276,25 +301,42 @@ export class AtmosphereSystem implements System {
     // grey, drained land has none: they come back with the colour
     const life = smoothstep(0.3, 0.8, this.colour) * fair * (1 - smoothstep(0.02, 0.2, w.freshSnow));
     const warmCeiling = (renderer.atmosphere.seaTemp - 5) / TUNING.season.lapse;
-    const lowland = fireflyHabitat(player.position.y);
-    const fireflies = (1 - day) * Math.min(1, summer + 0.5 * spring + 0.25 * autumn) * life * lowland;
+    const px = player.position.x,
+      pz = player.position.z,
+      py = player.position.y;
+    const arid = aridityAt(wilderness, px, pz);
+    const sea = waterKindAt(wilderness, px, pz) === 'sea';
+    const groundY = wilderness.heightAt(px, pz);
+    const oasis = 1 - smoothstep(0.5, 4, groundY - WATER_LEVEL);
+    const treeline = treelineAt(wilderness, px, pz);
+    // Butterflies & fireflies vanish over open sea, arid desert (outside oases), and snowy peaks.
+    const insectClimate = sea
+      ? 0
+      : (1 - smoothstep(0.32, 0.54, arid) * (1 - 0.6 * oasis)) *
+        (1 - smoothstep(treeline - 8, treeline, py));
+    const lowland = fireflyHabitat(py);
+    const fireflies =
+      (1 - day) * Math.min(1, summer + 0.5 * spring + 0.25 * autumn) * life * lowland * insectClimate;
     const calm = 1 - smoothstep(5, 10, Math.hypot(w.windX, w.windZ));
-    const warmth = 1 - smoothstep(warmCeiling - 5, warmCeiling, player.position.y);
-    const butterflies = day * (spring + summer + 0.3 * autumn) * calm * (1 - 0.6 * w.cloud) * life * warmth;
+    const warmth = 1 - smoothstep(warmCeiling - 5, warmCeiling, py);
+    const butterflies =
+      day * (spring + summer + 0.3 * autumn) * calm * (1 - 0.6 * w.cloud) * life * warmth * insectClimate;
     renderer.critters.update(
       dt,
-      player.position.x,
-      player.position.z,
+      px,
+      pz,
       (x, z) => wilderness.heightAt(x, z),
       { fireflies, butterflies, warmCeiling, windX: w.windX, windZ: w.windZ },
     );
-    // birds go to roost at dusk and keep off in rain and gales; fewer over grey land
+    // birds go to roost at dusk and keep off in rain and gales; fewer over grey land, deserts, or deep ocean
     const gale = 1 - smoothstep(9, 16, Math.hypot(w.windX, w.windZ));
+    const birdClimate = (1 - 0.85 * smoothstep(0.4, 0.65, arid)) * (sea ? 0.25 : 1);
     const birds =
       day *
       (1 - Math.min(1, 1.5 * (w.rain + w.snowfall))) *
       gale *
-      (0.35 + 0.65 * smoothstep(0.3, 0.8, this.colour));
+      (0.35 + 0.65 * smoothstep(0.3, 0.8, this.colour)) *
+      birdClimate;
     renderer.birds.update(
       dt,
       player.position.x,

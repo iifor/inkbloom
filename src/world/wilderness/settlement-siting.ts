@@ -3,8 +3,17 @@ import { hashAt, unit } from '../math/hash';
 import { createNoise2D, smoothstep } from '../math/noise';
 import { WATER_LEVEL } from './water-level';
 
+export interface SettlementClimate {
+  readonly aridity?: (x: number, z: number) => number;
+  readonly treeline?: (x: number, z: number) => number;
+}
+
 /** Cells remain a spatial index, not a row of mandatory settlement sites. */
-export function createSettlementSiting(seed: number, ground: (x: number, z: number) => number) {
+export function createSettlementSiting(
+  seed: number,
+  ground: (x: number, z: number) => number,
+  climate?: SettlementClimate,
+) {
   const density = createNoise2D(hashAt(seed, 'settlement-density'));
   const span = TUNING.structures.cityGrid * TUNING.world.chunkSize;
   const middle = TUNING.world.chunkSize / 2;
@@ -47,7 +56,13 @@ export function createSettlementSiting(seed: number, ground: (x: number, z: numb
           if (h < WATER_LEVEL + 0.75) wet++;
         }
       // Do not turn a lake or steep mountainside into a giant village platform.
-      if (wet > 1 || high - low > 32 || sum / 9 <= WATER_LEVEL + 1) continue;
+      const avg = sum / 9;
+      if (wet > 1 || high - low > 32 || avg <= WATER_LEVEL + 1) continue;
+      const mx = ox + size / 2,
+        mz = oz + size / 2;
+      const treeline = climate?.treeline?.(mx, mz) ?? Infinity;
+      // Avoid persistent snow peaks & glaciers (keep <=0.8% rare alpine monastery/outpost).
+      if (avg > treeline - 4 && unit(hashAt(seed, 'settlement-alpine', gx, gz)) >= 0.008) continue;
       // Favor gentle, low valleys. Water alongside the footprint is welcome, underneath isn't.
       let bank = Infinity;
       for (const [u, v] of [
@@ -57,7 +72,14 @@ export function createSettlementSiting(seed: number, ground: (x: number, z: numb
         [0.5, 1.15],
       ])
         bank = Math.min(bank, Math.abs(ground(ox + size * u!, oz + size * v!) - WATER_LEVEL));
-      const score = (high - low) * 1.4 + (sum / 9) * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22;
+      const arid = climate?.aridity?.(mx, mz) ?? 0;
+      if (arid >= 0.45) {
+        // Desert towns cluster near oases/rivers (sparse) and almost never sit in waterless dunes (<=0.8%).
+        const desertChance = bank < 3.5 ? 0.22 : 0.008;
+        if (unit(hashAt(seed, 'settlement-desert-site', gx, gz)) >= desertChance) continue;
+      }
+      const score =
+        (high - low) * 1.4 + avg * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22 + arid * 16;
       if (score < bestScore) {
         bestScore = score;
         best = { ox, oz };

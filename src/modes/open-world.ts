@@ -15,6 +15,7 @@ import { EffectsSystem } from '@/systems/effects/effects';
 import { loadCourier } from '@/systems/figures/quaternius-courier';
 import { loadVillager, VILLAGER_MODELS } from '@/systems/figures/kaykit-villager';
 import { preloadAnimal, type InkAnimalKey } from '@/systems/combat/ink-animal';
+import type { WildModelKey } from '@/content/wild-models';
 import { CombatOverlay } from '@/shell/combat-overlay';
 import { PlaytestSystem } from '@/systems/playtest/playtest-system';
 import { CityRegistry } from '@/systems/city/city-registry';
@@ -65,11 +66,14 @@ export interface OpenWorld {
   readonly loop: Loop;
   readonly clock: ClockSystem;
   readonly audio: AudioSystem;
+  readonly hud: Hud;
   readonly playtest: PlaytestSystem;
   /** The server world this client is in; null when playing alone. */
   readonly net: NetSystem | null;
   /** The arena of that server world; null when playing alone. */
   readonly arena: ArenaSystem | null;
+  /** Set the player's chosen 3D Ink Monster appearance (undefined = default evolution form). */
+  setInkModel(key?: WildModelKey): void;
   dispose(): void;
 }
 
@@ -248,6 +252,7 @@ export async function startOpenWorld(opts: {
 
   // Order matters: movement, then the scene streams around the new position, then
   // interaction/tools read the settled camera, then HUD and save observe the result.
+  let inkModel: WildModelKey | undefined;
   const systems: System[] = [
     clock,
     ...(net ? [net] : []),
@@ -256,7 +261,7 @@ export async function startOpenWorld(opts: {
     scenes,
     npcBattles(ctx),
     panel,
-    new InfectionSystem(ctx, () => player.currentLook),
+    new InfectionSystem(ctx, () => player.currentLook, false, () => inkModel),
     ...(remote ? [remote] : []),
     ...(arena ? [arena] : []),
     interactions,
@@ -331,7 +336,13 @@ export async function startOpenWorld(opts: {
   const loop = new Loop(
     systems,
     () => ctx.input.update(),
-    () => ctx.renderer.renderFrame(ctx.player.position),
+    () => {
+      const p = ctx.player.position;
+      ctx.renderer.flightAltitude = ctx.player.flying
+        ? Math.max(0, p.y - Math.max(0, ctx.wilderness.heightAt(p.x, p.z)))
+        : 0;
+      ctx.renderer.renderFrame(p);
+    },
     opts.onError,
   );
   return {
@@ -345,8 +356,12 @@ export async function startOpenWorld(opts: {
     playtest,
     loop,
     audio,
+    hud,
     net,
     arena,
+    setInkModel(key?: WildModelKey) {
+      inkModel = key;
+    },
     dispose() {
       net?.leave();
       loop.stop();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeInkMaterial } from '@/engine/render/ink-material';
+import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { hashAt, unit } from '@/world/math/hash';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import { type Wilderness, WATER_LEVEL } from '@/world/wilderness/generator';
@@ -118,6 +118,8 @@ export class WildFish {
       const mesh = new THREE.InstancedMesh(shape, this.material, selected.length * 4);
       mesh.name = `野外鱼群·${species.name}`;
       mesh.userData.species = species.key;
+      mesh.position.set(chunk.x0, 0, chunk.z0);
+      mesh.layers.set(NO_SHADOW_LAYER);
       mesh.visible = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count * 3), 3).setUsage(
@@ -125,12 +127,16 @@ export class WildFish {
       );
       if (!shape.boundingBox) shape.computeBoundingBox();
       const schools = selected.map((s) => schoolMotion(s, chunk.cell, w, shape.boundingBox!));
-      // Instance matrices move every frame. Bound the full swimming area once,
+      // Instance matrices move every frame. Bound the full swimming area once (local to chunk origin),
       // including the tail stroke, so turning the camera never clips a fleeing fish.
       const bounds = new THREE.Box3();
       for (const s of schools) {
-        bounds.expandByPoint(new THREE.Vector3(s.x + s.left - 1.4, WATER_LEVEL - 1.4, s.z + s.back - 1.4));
-        bounds.expandByPoint(new THREE.Vector3(s.x + s.right + 1.4, WATER_LEVEL, s.z + s.front + 1.4));
+        bounds.expandByPoint(
+          new THREE.Vector3(s.x - chunk.x0 + s.left - 1.4, WATER_LEVEL - 1.4, s.z - chunk.z0 + s.back - 1.4),
+        );
+        bounds.expandByPoint(
+          new THREE.Vector3(s.x - chunk.x0 + s.right + 1.4, WATER_LEVEL, s.z - chunk.z0 + s.front + 1.4),
+        );
       }
       mesh.boundingBox = bounds;
       mesh.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
@@ -149,8 +155,10 @@ export class WildFish {
 
   update(t: number, player: THREE.Vector3, dt: number, hulls?: readonly THREE.Vector3[]): void {
     for (const [mesh, shoals] of this.batches) {
-      mesh.visible = shoals.some((s) => Math.hypot(s.x - player.x, s.z - player.z) < 110);
+      mesh.visible = shoals.some((s) => Math.hypot(s.x - player.x, s.z - player.z) < 75);
       if (!mesh.visible) continue;
+      const ox = mesh.position.x;
+      const oz = mesh.position.z;
       let i = 0;
       for (const s of shoals) {
         const species = s.species;
@@ -204,10 +212,10 @@ export class WildFish {
           f.x = x;
           f.z = z;
           this.pose.position.set(
-            s.x + x,
+            s.x - ox + x,
             THREE.MathUtils.clamp(WATER_LEVEL - species.depth + 0.07 * Math.sin(a * 2 + k) - 0.1 * (1 - orbit),
               s.floor, s.ceiling),
-            s.z + z,
+            s.z - oz + z,
           );
           this.pose.rotation.y = f.yaw;
           if (

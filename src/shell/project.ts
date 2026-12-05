@@ -10,11 +10,13 @@ export function projectToScreen(
   renderer: InkRenderer,
   p: THREE.Vector3,
   maxDist: number,
+  viewport?: { readonly width: number; readonly height: number },
 ): { x: number; y: number } | null {
   const cam = renderer.camera;
-  if (p.distanceTo(cam.position) > maxDist) return null;
+  if (p.distanceToSquared(cam.position) > maxDist * maxDist) return null;
   v.copy(p).project(cam);
   if (v.z > 1 || v.z < -1) return null;
-  const el = renderer.renderer.domElement;
-  return { x: ((v.x + 1) / 2) * el.clientWidth, y: ((1 - v.y) / 2) * el.clientHeight };
+  const width = viewport ? viewport.width : renderer.renderer.domElement.clientWidth;
+  const height = viewport ? viewport.height : renderer.renderer.domElement.clientHeight;
+  return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
 }

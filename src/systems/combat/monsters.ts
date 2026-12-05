@@ -26,6 +26,8 @@ import type { Point3 } from '@/game/events';
 import type { GameContext, HitOptions, TargetHit, TargetSource } from '@/game/types';
 import { findPathSteps, type NavGrid, type Waypoint } from '@/world/nav/path';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
+import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { dayHours } from '@/engine/render/daylight';
 import { npcBattles, Regroup, type NpcFighter, type NpcEnemy } from './npc-combat';
 import { MonsterFigures, type Pose } from './monster-figure';
 import { MonsterContacts } from './monster-contacts';
@@ -131,6 +133,8 @@ interface Monster {
   roamTime: number;
   roamBlocked: number;
   returning: boolean;
+  /** Accumulated dt for mid-distance idle simulation throttling. */
+  simDt: number;
 }
 
 interface Spit {
@@ -195,6 +199,7 @@ export interface SpawnOptions {
 export class MonsterGroup implements TargetSource {
   private readonly monsters: Monster[] = [];
   private readonly spits: Spit[] = [];
+  private readonly freeSpits: THREE.Mesh[] = [];
   private readonly release: () => void;
   private plans = 0;
   private pathFrame = 0;
@@ -263,6 +268,7 @@ export class MonsterGroup implements TargetSource {
       roamTime: 0,
       roamBlocked: 0,
       returning: false,
+      simDt: 0,
     };
     this.monsters.push(m);
     this.contacts.add(m);
@@ -536,13 +542,24 @@ export class MonsterGroup implements TargetSource {
     }
   }
 
+  /** Nocturnal rhythm: ink monsters rest longer & are less alert in bright sun, prowl actively at night. */
+  private nocturnal(): { aggro: number; speed: number; rest: number } {
+    const cal = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
+    const len = dayHours(cal.declination);
+    const night = cal.hour < 12 - len / 2 || cal.hour >= 12 + len / 2;
+    if (night) return { aggro: 1.25, speed: 1.12, rest: 0.55 };
+    const rain = this.ctx.renderer?.atmosphere?.weather?.rain ?? 0;
+    if (rain > 0.25) return { aggro: 1.0, speed: 1.0, rest: 0.9 };
+    return { aggro: 0.72, speed: 0.85, rest: 2.5 };
+  }
+
   private pauseRoam(m: Monster): void {
     this.cancelPlan(this.pathPlans, m);
     this.cancelPlan(this.detourPlans, m);
     m.detour = null;
     m.detourRetry = 0;
     m.roamGoal = null;
-    m.roamWait = 1.2 + Math.random() * 2.5;
+    m.roamWait = (1.2 + Math.random() * 2.5) * this.nocturnal().rest;
     m.roamBlocked = 0;
     m.path = null;
     m.repathT = 0;
@@ -706,39 +723,76 @@ export class MonsterGroup implements TargetSource {
       }
       const b = m.body;
       const def = m.def;
-      // Distant, idle garrisons can stay at their posts until the player approaches.
+      const playerDistSq = b.pos.distanceToSquared(playerPos);
+      const worldGroup = m.tag === 'stronghold' || m.tag === 'infected' || m.tag.includes(',');
+      // Distant, idle world monsters stay at their posts until the player approaches.
       if (
-        m.tag === 'stronghold' &&
+        worldGroup &&
         !m.aggro &&
         !m.act &&
-        b.pos.distanceToSquared(playerPos) > DRAW_RANGE ** 2 &&
+        !m.victim &&
+        playerDistSq > DRAW_RANGE ** 2 &&
         (b.onGround || m.fresh) &&
         m.knockT <= 0 &&
         !m.returning &&
-        b.pos.distanceToSquared(m.home) < (ROAM_RADIUS + 1) ** 2
+        b.pos.distanceToSquared(m.home) < (m.roamRadius + 2) ** 2
       )
         continue;
+      // Under heavy monster crowds (>16), mid-distance idle monsters tick at ~20 Hz (staggered).
+      let stepDt = dt;
+      if (
+        this.monsters.length > 16 &&
+        m.tag !== 'raid' &&
+        !m.aggro &&
+        !m.act &&
+        !m.victim &&
+        !m.fresh &&
+        !this.pathPlans.has(m) &&
+        !this.detourPlans.has(m) &&
+        m.knockT <= 0 &&
+        b.onGround &&
+        !m.returning &&
+        playerDistSq > 50 ** 2
+      ) {
+        m.simDt += dt;
+        if ((this.pathFrame + m.id) % 3 !== 0) continue;
+        stepDt = Math.min(0.05, m.simDt);
+        m.simDt = 0;
+      } else if (m.simDt > 0) {
+        stepDt = Math.min(0.05, dt + m.simDt);
+        m.simDt = 0;
+      }
       m.fresh = false;
       if (b.pos.y < -50) {
         this.remove(m);
         continue;
       }
-      m.knockT -= dt;
+      m.knockT -= stepDt;
       if (m.act)
         m.act.t +=
-          dt / (m.act.kind === 'melee' ? MELEE_TIME : m.act.kind === 'lunge' ? LUNGE_TIME : SPIT_TIME);
-      m.attackT -= dt;
-      m.detourRetry -= dt;
-      m.hurtT -= dt;
-      m.stunT -= dt;
-      m.freezeT -= dt;
-      m.repathT -= dt;
-      m.seeT -= dt;
-      m.jumpT -= dt;
-      if (this.sinkInWater(m, dt)) continue;
+          stepDt / (m.act.kind === 'melee' ? MELEE_TIME : m.act.kind === 'lunge' ? LUNGE_TIME : SPIT_TIME);
+      m.attackT -= stepDt;
+      m.detourRetry -= stepDt;
+      m.hurtT -= stepDt;
+      m.stunT -= stepDt;
+      m.freezeT -= stepDt;
+      m.repathT -= stepDt;
+      m.seeT -= stepDt;
+      m.jumpT -= stepDt;
+      if (this.sinkInWater(m, stepDt)) continue;
+      const rhythm = this.nocturnal();
+      const aggroRange = def.aggro * rhythm.aggro;
       if (m.seeT <= 0 || (m.victim && (!m.victim.alive || (m.victim.sheltered && !def.elite)))) {
-        const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? b.pos.distanceTo(playerPos) : Infinity;
-        const victim = npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(def.aggro, playerRange), def.elite);
+        const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? Math.sqrt(playerDistSq) : Infinity;
+        // Skip expensive O(villagers) sight scan if our existing victim is still alive and close.
+        const keepVictim =
+          m.victim &&
+          m.victim.alive &&
+          (!m.victim.sheltered || def.elite) &&
+          m.victim.position.distanceToSquared(b.pos) < Math.min(aggroRange, playerRange) ** 2;
+        const victim = keepVictim
+          ? m.victim
+          : npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(aggroRange, playerRange), def.elite);
         if (victim !== m.victim) {
           this.cancelPlan(this.pathPlans, m);
           this.cancelPlan(this.detourPlans, m);
@@ -761,14 +815,14 @@ export class MonsterGroup implements TargetSource {
       if (dist > 1e-3) _to.divideScalar(dist);
       if (m.seeT <= 0) {
         m.seeT = SIGHT_INTERVAL;
-        m.canSee = targetAlive && dist < def.aggro * 2.5 && this.sees(m, eye);
+        m.canSee = targetAlive && dist < aggroRange * 2.5 && this.sees(m, eye);
       }
 
       const wasAggro = m.aggro;
-      if (!m.aggro && m.canSee && dist < def.aggro) m.aggro = true;
+      if (!m.aggro && m.canSee && dist < aggroRange) m.aggro = true;
       if (
         m.aggro &&
-        (!targetAlive || (m.tag !== 'raid' && b.pos.distanceTo(m.home) > Math.max(TUNING.combat.leash, m.roamRadius + def.aggro)) || dist > def.aggro * 2.5)
+        (!targetAlive || (m.tag !== 'raid' && b.pos.distanceTo(m.home) > Math.max(TUNING.combat.leash, m.roamRadius + aggroRange)) || dist > aggroRange * 2.5)
       )
         m.aggro = false;
       if (m.aggro !== wasAggro) {
@@ -779,11 +833,11 @@ export class MonsterGroup implements TargetSource {
 
       // where it wants to go, as a unit vector times a speed factor
       _dir.set(0, 0, 0);
-      let speed = def.speed;
+      let speed = def.speed * rhythm.speed;
       const reeling = m.stunT > 0;
       if (reeling) speed = 0;
       if (!def.elite && m.foe)
-        m.regroup.update(dt, npcBattles(this.ctx), m.foe, m.aggro ? m.victim ?? player : undefined);
+        m.regroup.update(stepDt, npcBattles(this.ctx), m.foe, m.aggro ? m.victim ?? player : undefined);
       const retreat = m.regroup.goal;
       if (retreat) {
         m.act = null;
@@ -847,7 +901,7 @@ export class MonsterGroup implements TargetSource {
           }
         }
       } else if (!reeling) {
-        this.roam(m, dt);
+        this.roam(m, stepDt);
         speed = Math.min(1.5, speed * 0.4);
       }
       const att = def.attack;
@@ -925,16 +979,16 @@ export class MonsterGroup implements TargetSource {
         b.vel.x = (dashing.dx ?? 0) * att.dash;
         b.vel.z = (dashing.dz ?? 0) * att.dash;
       } else {
-        b.vel.x += THREE.MathUtils.clamp(tx - b.vel.x, -ACCEL * dt, ACCEL * dt);
-        b.vel.z += THREE.MathUtils.clamp(tz - b.vel.z, -ACCEL * dt, ACCEL * dt);
+        b.vel.x += THREE.MathUtils.clamp(tx - b.vel.x, -ACCEL * stepDt, ACCEL * stepDt);
+        b.vel.z += THREE.MathUtils.clamp(tz - b.vel.z, -ACCEL * stepDt, ACCEL * stepDt);
       }
       // Brake at the bank, but let a shove carry them into the water.
-      const travel = Math.hypot(b.vel.x, b.vel.z) * dt;
+      const travel = Math.hypot(b.vel.x, b.vel.z) * stepDt;
       if (m.knockT <= 0 && this.waterAhead(b, b.vel.x, b.vel.z, travel)) b.vel.x = b.vel.z = 0;
       // A leisurely stroll should not step off a roof, terrace or cliff.
       const strollSpeed = Math.hypot(b.vel.x, b.vel.z);
       if (!m.aggro && m.knockT <= 0 && b.onGround && strollSpeed > 0) {
-        const ahead = (strollSpeed * dt + b.halfW + 0.2) / strollSpeed;
+        const ahead = (strollSpeed * stepDt + b.halfW + 0.2) / strollSpeed;
         const floor = this.physics.groundBelow(
           b.pos.x + b.vel.x * ahead,
           b.pos.y + b.stepHeight,
@@ -948,11 +1002,11 @@ export class MonsterGroup implements TargetSource {
       }
       const beforeX = b.pos.x,
         beforeZ = b.pos.z;
-      b.vel.y -= GRAVITY * dt;
-      this.move(m, dt);
+      b.vel.y -= GRAVITY * stepDt;
+      this.move(m, stepDt);
       if (!m.aggro && m.roamGoal && !reeling) {
         const moved = Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ);
-        m.roamBlocked = moved < speed * dt * 0.15 ? m.roamBlocked + dt : 0;
+        m.roamBlocked = moved < speed * stepDt * 0.15 ? m.roamBlocked + stepDt : 0;
       }
       const rise =
         m.aggro && b.hitWall && b.onGround && m.jumpT <= 0 && _dir.lengthSq() > 0.04
@@ -988,7 +1042,7 @@ export class MonsterGroup implements TargetSource {
           steps, pursuing, frame: this.pathFrame });
       }
       // face the player when after them, otherwise the way it walks; turn smoothly
-      const moving = m.travelSpeed = dt > 0 ? Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ) / dt : 0;
+      const moving = m.travelSpeed = stepDt > 0 ? Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ) / stepDt : 0;
       const want = dashing
         ? Math.atan2(-(dashing.dx ?? 0), -(dashing.dz ?? 0))
         : !retreat && m.aggro && (!m.detour?.pursuing || !m.detour.path.length || m.act) && dist > 0.1
@@ -996,8 +1050,8 @@ export class MonsterGroup implements TargetSource {
           : moving > 0.5
             ? Math.atan2(beforeX - b.pos.x, beforeZ - b.pos.z)
             : m.yaw;
-      m.yaw += wrapAngle(want - m.yaw) * Math.min(1, dt * 10);
-      m.walk += moving * dt * (def.attack.kind === 'spit' ? 2.6 : def.attack.kind === 'lunge' ? 4.6 : 3.4);
+      m.yaw += wrapAngle(want - m.yaw) * Math.min(1, stepDt * 10);
+      m.walk += moving * stepDt * (def.attack.kind === 'spit' ? 2.6 : def.attack.kind === 'lunge' ? 4.6 : 3.4);
     }
     this.planPaths();
     for (let i = this.monsters.length - 1; i >= 0; i--) {
@@ -1019,9 +1073,11 @@ export class MonsterGroup implements TargetSource {
     this.figures.begin();
     for (const m of this.monsters) {
       const b = m.body;
+      let distSq = 0;
       // only those near enough to see, and in (or just outside) the view
       if (camera) {
-        if (b.pos.distanceToSquared(camera.position) > DRAW_RANGE * DRAW_RANGE) continue;
+        distSq = b.pos.distanceToSquared(camera.position);
+        if (distSq > DRAW_RANGE * DRAW_RANGE) continue;
         _sphere.center.set(b.pos.x, b.pos.y + m.def.height / 2, b.pos.z);
         _sphere.radius = m.def.height + VIEW_MARGIN;
         if (!_view.intersectsSphere(_sphere)) continue;
@@ -1032,7 +1088,7 @@ export class MonsterGroup implements TargetSource {
       if (emergence <= 0) continue;
       const flash = !m.dead && m.hurtT > FLASH_AFTER;
       if (m.freezeT > 0 && m.pose && !m.dead) {
-        this.figures.draw(m.def, { ...m.pose, flash, emergence });
+        this.figures.draw(m.def, { ...m.pose, flash, emergence }, distSq);
         continue;
       }
       // reeling from a broken attack: it rocks back and forth
@@ -1053,7 +1109,7 @@ export class MonsterGroup implements TargetSource {
         colors: m.colors,
         flash, emergence,
       };
-      this.figures.draw(m.def, m.pose);
+      this.figures.draw(m.def, m.pose, distSq);
     }
     this.figures.end();
   }
@@ -1065,9 +1121,13 @@ export class MonsterGroup implements TargetSource {
     const flight = from.distanceTo(target) / speed;
     target.y += 0.5 * SPIT_GRAVITY * flight * flight - 0.3;
     const vel = target.sub(from).normalize().multiplyScalar(speed);
-    const mesh = new THREE.Mesh(spitGeo(), this.material);
+    let mesh = this.freeSpits.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(spitGeo(), this.material);
+      this.root.add(mesh);
+    }
+    mesh.visible = true;
     mesh.position.copy(from);
-    this.root.add(mesh);
     this.spits.push({ pos: from, vel, damage, mesh, life: SPIT_LIFE, victim: m.victim, attacker: m.foe });
     this.ctx.events.emit('monster:spit', { at: from });
   }
@@ -1091,7 +1151,8 @@ export class MonsterGroup implements TargetSource {
         else combat.damagePlayer(s.damage, s.pos, { inkMonster: true });
       }
       if (hitPlayer || wall || s.life <= 0) {
-        s.mesh.removeFromParent();
+        s.mesh.visible = false;
+        this.freeSpits.push(s.mesh);
         this.spits.splice(i, 1);
       } else s.mesh.position.copy(s.pos);
     }
@@ -1103,6 +1164,8 @@ export class MonsterGroup implements TargetSource {
     this.release();
     this.figures.dispose();
     for (const s of this.spits) s.mesh.removeFromParent();
+    for (const m of this.freeSpits) m.removeFromParent();
+    this.freeSpits.length = 0;
     for (const m of this.monsters) {
       this.contacts.delete(m);
       if (m.foe) npcBattles(this.ctx).enemies.delete(m.foe);

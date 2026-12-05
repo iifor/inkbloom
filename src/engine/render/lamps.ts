@@ -31,19 +31,26 @@ function mealSmoke(hour: number): number {
 
 interface Marks {
   /** x, y, z of each lit window's lamp, a little out from the glass. */
-  readonly lamps: Float32Array;
+  readonly lamps: Float64Array;
   /** x, y, z of each chimney's top. */
-  readonly chimneys: Float32Array;
+  readonly chimneys: Float64Array;
   readonly allDay: readonly boolean[];
   readonly hearthsLit?: () => boolean;
 }
 
-/** The lit windows and chimney tops marked in a geometry (in its own coordinates). */
-function marksOf(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): Marks {
+/** The lit windows and chimney tops marked in a geometry (offset by `origin` into world coords). */
+function marksOf(
+  geometry: THREE.BufferGeometry,
+  hearthsLit?: () => boolean,
+  origin?: { readonly x: number; readonly y?: number; readonly z: number },
+): Marks {
   const pane = geometry.getAttribute('aPane');
   const lamps: number[] = [];
   const chimneys: number[] = [];
   const allDay: boolean[] = [];
+  const ox = origin?.x ?? 0;
+  const oy = origin?.y ?? 0;
+  const oz = origin?.z ?? 0;
   if (pane) {
     const p = geometry.getAttribute('position');
     const n = geometry.getAttribute('normal');
@@ -51,9 +58,9 @@ function marksOf(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): Ma
       const mark = pane.getX(i);
       if (mark > -0.5 && mark < 0.5) continue;
       // a pane or a chimney mark is one quad: four vertices in a row
-      let x = 0,
-        y = 0,
-        z = 0;
+      let x = ox,
+        y = oy,
+        z = oz;
       for (let k = 0; k < 4; k++) {
         x += p.getX(i + k) / 4;
         y += p.getY(i + k) / 4;
@@ -69,17 +76,20 @@ function marksOf(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): Ma
       i += 3;
     }
   }
-  return { lamps: new Float32Array(lamps), chimneys: new Float32Array(chimneys), allDay, hearthsLit };
+  return { lamps: new Float64Array(lamps), chimneys: new Float64Array(chimneys), allDay, hearthsLit };
 }
 
 export class Lamps {
   private readonly sets = new Set<Marks>();
   private readonly near: { d: number; x: number; y: number; z: number; activity: number }[] = [];
 
-  /** Take a loaded mesh's lit windows and chimneys (its geometry is in world coordinates);
-   * returns the call that forgets them again. */
-  add(geometry: THREE.BufferGeometry, hearthsLit?: () => boolean): () => void {
-    const marks = marksOf(geometry, hearthsLit);
+  /** Take a loaded mesh's lit windows and chimneys; returns the call that forgets them again. */
+  add(
+    geometry: THREE.BufferGeometry,
+    hearthsLit?: () => boolean,
+    origin?: { readonly x: number; readonly y?: number; readonly z: number },
+  ): () => void {
+    const marks = marksOf(geometry, hearthsLit, origin);
     if (!marks.lamps.length && !marks.chimneys.length) return () => {};
     this.sets.add(marks);
     return () => this.sets.delete(marks);

@@ -2,9 +2,13 @@
 // repeating a broken state; the error is reported through onError.
 import type { System } from './types';
 
+const FIXED_DT = 1 / 60;
+const MAX_SUBSTEPS = 3;
+
 export class Loop {
   private frame = 0;
   private last = 0;
+  private accumulator = 0;
   private running = false;
   /** Completed simulation updates, separate from the renderer's submitted frames. */
   steps = 0;
@@ -26,6 +30,7 @@ export class Loop {
     if (this.running) return;
     this.running = true;
     this.last = performance.now();
+    this.accumulator = 0;
     const tick = (): void => {
       if (!this.running) return;
       try {
@@ -39,28 +44,50 @@ export class Loop {
     this.frame = requestAnimationFrame(tick);
   }
 
-  /** One frame. Exposed so tooling can advance the game deterministically. */
-  step(dtOverride?: number): void {
-    const now = performance.now();
-    const dt = dtOverride ?? Math.min(0.05, (now - this.last) / 1000);
-    this.last = now;
+  private runSubstep(dt: number): void {
     this.before();
     const profile = this.profile;
     if (!profile) {
       for (const s of this.systems) s.update?.(dt);
-      this.after();
-      this.steps++;
-      return;
+    } else {
+      for (const s of this.systems) {
+        const t = performance.now();
+        s.update?.(dt);
+        profile.set(s.id, (profile.get(s.id) ?? 0) + performance.now() - t);
+      }
     }
-    for (const s of this.systems) {
-      const t = performance.now();
-      s.update?.(dt);
-      profile.set(s.id, (profile.get(s.id) ?? 0) + performance.now() - t);
+    this.steps++;
+  }
+
+  /** One frame. Exposed so tooling can advance the game deterministically. */
+  step(dtOverride?: number): void {
+    const now = performance.now();
+    const profile = this.profile;
+    if (dtOverride !== undefined) {
+      this.last = now;
+      this.runSubstep(dtOverride);
+      for (const s of this.systems) s.interpolate?.(1);
+    } else {
+      const frameDt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      this.accumulator += frameDt;
+      let ran = 0;
+      while (this.accumulator >= FIXED_DT - 1e-4 && ran < MAX_SUBSTEPS) {
+        this.runSubstep(FIXED_DT);
+        this.accumulator = Math.max(0, this.accumulator - FIXED_DT);
+        ran++;
+      }
+      if (this.accumulator > FIXED_DT) this.accumulator = FIXED_DT;
+      const alpha = this.accumulator / FIXED_DT;
+      for (const s of this.systems) s.interpolate?.(alpha);
+    }
+    if (!profile) {
+      this.after();
+      return;
     }
     const t = performance.now();
     this.after();
     profile.set('(draw)', (profile.get('(draw)') ?? 0) + performance.now() - t);
-    this.steps++;
   }
 
   stop(): void {

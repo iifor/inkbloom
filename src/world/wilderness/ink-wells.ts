@@ -13,7 +13,7 @@ import { finishSteps, StepCache } from '../math/steps';
 import { pathsOf } from './paths';
 import { ruinsInChunk } from './ruins';
 import { sourcesInChunk } from './sources';
-import type { WildMonster } from './wild-monsters';
+import { regionalModelKey, type WildMonster } from './wild-monsters';
 
 export interface InkWell {
   /** `w<cx>_<cz>`: the chunk it is in. */
@@ -131,9 +131,17 @@ export function wellGuards(
     if (w.heightAt(x, z) <= WATER_LEVEL + 0.5)
       [x, z] = [well.x + Math.cos(a) * 2.5, well.z + Math.sin(a) * 2.5];
     // no giants: a chunk has at most one, and that is its own (wild-monsters.ts)
+    const y = w.heightAt(x, z);
     const kind = unit(hashInts(well.seed, 30 + k));
-    const type = kind < 0.4 ? enemyIndex('spitter') : kind < 0.7 ? enemyIndex('weasel') : enemyIndex('blot');
-    out.push({ id: `${well.cx},${well.cz}:${GUARD_BASE + k}`, type, x, y: w.heightAt(x, z), z });
+    const type =
+      kind < 0.55
+        ? enemyIndex(regionalModelKey(w, x, z, y, hashInts(well.seed, 40 + k)))
+        : kind < 0.72
+          ? enemyIndex('spitter')
+          : kind < 0.88
+            ? enemyIndex('weasel')
+            : enemyIndex('blot');
+    out.push({ id: `${well.cx},${well.cz}:${GUARD_BASE + k}`, type, x, y, z });
   }
   return out;
 }

@@ -68,6 +68,9 @@ export class PlayerSystem implements System, PlayerApi {
   private readonly restFrame = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly restEyeOffset = new THREE.Vector3();
   private readonly flightEyeOffset = new THREE.Vector3();
+  private readonly prevCamPos = new THREE.Vector3();
+  private readonly currCamPos = new THREE.Vector3();
+  private hasPrevCam = false;
   private restYaw = 0;
   private restAisle?: THREE.Vector3;
   private restTilt = 0;
@@ -198,6 +201,7 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   teleport(pos: THREE.Vector3, yaw = this.yaw, onGround = false): void {
+    this.hasPrevCam = false;
     this.restAisle = undefined;
     this.restPose.bench = false;
     this.rowing = undefined;
@@ -729,19 +733,26 @@ export class PlayerSystem implements System, PlayerApi {
     // Only the camera moves; the eye that aims and paints stays put.
     const bob = this.bobAmt * P.bob;
     const sway = Math.cos(this.bobPhase) * bob * 0.5;
-    cam.position.set(
+    // Smooth C∞ cosine wave at 2× step frequency (replaces |sin| which had a sharp V-cusp at footfall).
+    const liftBob = -0.5 * Math.cos(this.bobPhase * 2) * bob;
+    if (this.hasPrevCam) this.prevCamPos.copy(this.currCamPos);
+    this.currCamPos.set(
       this.eye.x + this.body.vel.x * surge + Math.cos(this.yaw) * sway,
       this.eye.y +
         head.lift * this.swimBlend + 0.14 * this.cheerLift() +
-        Math.abs(Math.sin(this.bobPhase)) * bob -
-        bob * 0.5 -
+        liftBob -
         this.dip,
       this.eye.z + this.body.vel.z * surge - Math.sin(this.yaw) * sway,
     );
     if (this.flightBody) {
       this.flightBody.cameraOffset(this.flightEyeOffset, this.yaw, this.pitch);
-      cam.position.add(this.flightEyeOffset);
+      this.currCamPos.add(this.flightEyeOffset);
     }
+    if (!this.hasPrevCam) {
+      this.prevCamPos.copy(this.currCamPos);
+      this.hasPrevCam = true;
+    }
+    cam.position.copy(this.currCamPos);
     // a little shake decays quickly; it never touches the aim the player sees in yaw/pitch
     this.shakeAmt = Math.max(0, this.shakeAmt - 1 / 30);
     const s = this.shakeAmt * this.shakeAmt * 0.04;
@@ -758,6 +769,14 @@ export class PlayerSystem implements System, PlayerApi {
       'YXZ',
     );
     this.forward.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    cam.updateMatrixWorld();
+  }
+
+  /** Render-time camera interpolation between fixed simulation steps to eliminate cadence jitter. */
+  interpolate(alpha: number): void {
+    if (!this.hasPrevCam) return;
+    const cam = this.ctx.renderer.camera;
+    cam.position.lerpVectors(this.prevCamPos, this.currCamPos, alpha);
     cam.updateMatrixWorld();
   }
 

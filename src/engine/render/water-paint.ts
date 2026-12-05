@@ -14,28 +14,39 @@ const FLOW_CYCLE = 3.2;
 /** Travelling swells shared by the streamed seabed and the ocean painted beyond it. */
 export const oceanGLSL = /* glsl */ `
 vec3 oceanPaint(vec3 water, vec2 p, vec3 view, float footprint, float shore) {
-  float chop = 1.0 - smoothstep(0.9, 4.5, footprint);
-  float swell = 1.0 - smoothstep(6.0, 27.0, footprint);
-  float groups = vnoise(p * 0.008 - vec2(uTime * 0.016, 0.0));
-  float spread = vnoise(p * 0.021 + vec2(7.3, -uTime * 0.045));
-  float crossing = dot(p, vec2(0.043, 0.069)) - uTime * 0.87 + 4.6 * spread;
-  float phase = dot(p, vec2(0.098, 0.044)) - uTime * 1.04 + 8.5 * groups + 0.65 * sin(crossing);
-  // Shift the apparent crest along the view ray to give the steep face depth at grazing angles.
-  phase += dot(view.xz, vec2(0.098, 0.044)) * sin(phase) * 2.4 / min(-0.16, view.y);
-  float height = 0.70 * sin(phase) + 0.30 * sin(crossing);
-  float face = (0.56 * cos(phase) + 0.24 * cos(crossing)) * swell * mix(0.48, 1.12, groups);
-  float small = sin(dot(p, vec2(0.34, -0.16)) - uTime * 1.9 + 2.0 * sin(phase));
-  float crest = height + (groups - 0.5) * 0.45 + 0.13 * small * chop;
-  float foam = smoothstep(0.56, 0.93, crest) * swell;
-  // Breakers turn parallel to the beach. Increasing signed shore distance moves them landward.
-  float surf = 1.0 - smoothstep(2.0, 55.0, -shore);
-  float breaker = cos(shore * 0.34 - uTime * 1.65 + groups * 2.5);
-  foam = max(foam, surf * smoothstep(0.57, 0.95, breaker) * chop);
-  float flecks = vnoise(p * 0.46 - vec2(uTime * 0.63, uTime * 0.27));
-  foam *= mix(0.78, smoothstep(0.13, 0.74, flecks), chop);
-  float light = 0.60 * face + (groups - 0.5) * 0.18 * swell + 0.085 * small * chop;
-  vec3 whitecap = mix(vec3(0.78, 0.89, 0.88), vec3(0.26, 0.40, 0.50), uNight);
-  return mix(water * (1.0 + light), whitecap, foam * mix(0.72, 0.91, uOvercast));
+  float chop = 1.0 - smoothstep(0.6, 3.8, footprint);
+  float swell = 1.0 - smoothstep(4.5, 24.0, footprint);
+  float groups = vnoise(p * 0.009 - vec2(uTime * 0.018, uTime * 0.008));
+  float spread = vnoise(p * 0.023 + vec2(7.3, -uTime * 0.04));
+  // Three non-collinear swells broken up by broad noise groups so the sea reads as organic
+  // open-water rollers rather than parallel washboard stripes.
+  float w1 = dot(p, vec2(0.068, 0.036)) - uTime * 0.86 + 5.2 * groups;
+  float w2 = dot(p, vec2(-0.041, 0.064)) - uTime * 0.72 + 4.4 * spread;
+  float w3 = dot(p, vec2(0.024, -0.052)) - uTime * 0.61 + 3.2 * (groups - spread);
+  float height = 0.48 * sin(w1) + 0.32 * sin(w2) + 0.20 * sin(w3);
+  vec2 grad = vec2(0.068, 0.036) * (0.48 * cos(w1))
+            + vec2(-0.041, 0.064) * (0.32 * cos(w2))
+            + vec2(0.024, -0.052) * (0.20 * cos(w3));
+  float face = (0.42 * cos(w1) + 0.30 * cos(w2) + 0.18 * cos(w3)) * swell * mix(0.55, 1.05, groups);
+  float small = (vnoise(p * 0.22 - vec2(uTime * 0.38, -uTime * 0.21)) - 0.5) * 2.0;
+  // Gentle painterly shading: keep troughs rich marine blue instead of dark stripes.
+  float shade = clamp(0.16 * face + (groups - 0.5) * 0.11 * swell + 0.045 * small * chop, -0.18, 0.22);
+  vec3 col = water * (1.0 + shade);
+  // Soft sunlit specular shimmer across wave faces.
+  vec3 waveN = normalize(vec3(-grad.x * 2.6 * swell, 1.0, -grad.y * 2.6 * swell));
+  vec3 refl = reflect(view, waveN);
+  float glint = pow(max(0.0, dot(refl, uSun)), 42.0) * (0.28 + 0.35 * chop) * swell * (1.0 - uNight) * (1.0 - uOvercast * 0.7);
+  col += uSunColor * glint * 0.42;
+  // Sparse open-water whitecaps only on the highest broken crests; lacy surf breakers near shore.
+  float crest = height + (groups - 0.5) * 0.35 + 0.12 * small * chop;
+  float flecks = vnoise(p * 0.38 - vec2(uTime * 0.45, uTime * 0.22));
+  float openCap = smoothstep(0.84, 1.08, crest) * smoothstep(0.38, 0.78, flecks) * swell * 0.36;
+  float surf = 1.0 - smoothstep(1.5, 42.0, -shore);
+  float breaker = cos(shore * 0.30 - uTime * 1.45 + groups * 3.0);
+  float shoreFoam = surf * smoothstep(0.58, 0.94, breaker) * smoothstep(0.22, 0.72, flecks) * chop * 0.72;
+  float foam = min(0.82, max(openCap, shoreFoam));
+  vec3 whitecap = mix(vec3(0.86, 0.93, 0.94), vec3(0.28, 0.42, 0.52), uNight);
+  return mix(col, whitecap, foam * mix(0.75, 0.92, uOvercast));
 }`;
 
 /** The current's functions: riverFlow and currentRipple. */
@@ -201,9 +212,9 @@ export const waterGLSL = /* glsl */ `
       }
       bankStrength = smoothstep(0.025, 0.24, bankSpeed);
       bankRange = (1.0 - smoothstep(72.0, 110.0, d)) * smoothstep(0.0, 0.5, eye.y - ${WATER_LEVEL});
-      float bankNoise = vnoise(wpos.xz * 0.46);
-      float shortWave = sin(dot(wpos.xz, vec2(1.37, -1.04)) + uTime * 5.5 + bankNoise * 3.0);
-      lapPhase = bankPhase(wpos.xz);
+      float bankNoise = vnoise(lpos.xz * 0.46);
+      float shortWave = sin(dot(lpos.xz, vec2(1.37, -1.04)) + uTime * 5.5 + bankNoise * 3.0);
+      lapPhase = bankPhase(lpos.xz);
       float angle = (lapPhase - ${BANK_CREST_PHASE}) * 6.2831853;
       float crest = (cos(angle) + 0.25 * cos(2.0 * angle) + 0.20 * shortWave * bankStrength) / 1.45;
       float reach = 0.03 + 0.17 * bankStrength + 0.13 * smoothstep(0.24, 0.95, bankSpeed);
@@ -226,36 +237,37 @@ export const waterGLSL = /* glsl */ `
       float surfaceY = submerged ? ${WATER_LEVEL} + runup : wpos.y;
       float t = clamp((eye.y - surfaceY) / max(0.001, eye.y - wpos.y), 0.0, 1.0);
       vec2 rp = submerged ? mix(eye.xz, wpos.xz, t) : wpos.xz;
+      vec2 lrp = submerged ? mix(uInvViewLocal[3].xz, lpos.xz, t) : lpos.xz;
       // still water ripples in place; in a river the ripples stretch along the current and are
       // carried downstream: two copies drifting half a cycle apart, each faded out as it
       // starts over (the two-phase flow technique)
-      float still = vnoise(rp * 0.65 + vec2(uTime * 0.06, 0.0)) * 0.6 + vnoise(rp * 2.3 - uTime * 0.09) * 0.4;
+      float still = vnoise(lrp * 0.65 + vec2(uTime * 0.06, 0.0)) * 0.6 + vnoise(lrp * 2.3 - uTime * 0.09) * 0.4;
       vec3 flow = riverFlow(rp);
       float speed = length(flow.xy);
       float rapids = smoothstep(0.68, 2.3, speed);
       float sediment = 0.0;
       if (submerged && speed > 0.07) {
         // Stable in world space, with broad stretches that stay clear between silty reaches.
-        float siltReach = smoothstep(0.52, 0.74, vnoise(rp * 0.024 + vec2(43.4, 17.2)));
+        float siltReach = smoothstep(0.52, 0.74, vnoise(lrp * 0.024 + vec2(43.4, 17.2)));
         sediment = siltReach * smoothstep(0.07, 0.31, speed) * mix(1.0, 0.45, rapids);
       }
       vec2 along = speed > 0.001 ? flow.xy / speed : vec2(0.0, 1.0);
       vec2 across = vec2(along.y, -along.x);
-      float ph0 = fract(uTime / ${FLOW_CYCLE.toFixed(1)} + vnoise(rp * 0.075) * 0.45);
+      float ph0 = fract(uTime / ${FLOW_CYCLE.toFixed(1)} + vnoise(lrp * 0.075) * 0.45);
       float ph1 = fract(ph0 + 0.5);
       float swap = abs(ph0 - 0.5) * 2.0;
       vec2 drift0 = flow.xy * ph0 * ${FLOW_CYCLE.toFixed(1)};
       vec2 drift1 = flow.xy * ph1 * ${FLOW_CYCLE.toFixed(1)};
-      // Keep the noise in world space so turns in the current do not tear its phase.
-      vec2 p0 = rp - drift0;
-      vec2 p1 = rp - drift1 + 19.2;
+      // Keep the noise in local origin space so turns in the current do not tear its phase.
+      vec2 p0 = lrp - drift0;
+      vec2 p1 = lrp - drift1 + 19.2;
       vec2 flowing = vec2(still, 0.0);
       float streak = 0.0;
       float foamTrail = 0.0;
       if (flow.z > 0.0) {
         // Both phases share the distortion, so rolling over cannot jump the foam.
-        vec2 warp = (vec2(vnoise(rp * 0.91 - flow.xy * sin(uTime * 0.5) * 0.4),
-          vnoise(rp * 0.85 + across * cos(uTime * 0.61) + 12.6)) - 0.5) * 0.66;
+        vec2 warp = (vec2(vnoise(lrp * 0.91 - flow.xy * sin(uTime * 0.5) * 0.4),
+          vnoise(lrp * 0.85 + across * cos(uTime * 0.61) + 12.6)) - 0.5) * 0.66;
         p0 += warp;
         p1 += warp;
         float orientation = smoothstep(0.35, 0.88, abs(along.x));
@@ -381,7 +393,7 @@ export const waterGLSL = /* glsl */ `
         float shallow = smoothstep(0.03, 0.25, waterDepth) * (1.0 - smoothstep(0.7, 2.2, waterDepth));
         // (a close thing: from across the river the web is finer than a brush could draw)
         shallow *= (1.0 - smoothstep(7.0, 24.0, d)) * (1.0 - 0.45 * sediment);
-        col += col * uSunColor * sunWeb(wpos.xz) * shallow * lit * 0.3 * (1.0 - uNight) * (1.0 - uOvercast);
+        col += col * uSunColor * sunWeb(lpos.xz) * shallow * lit * 0.3 * (1.0 - uNight) * (1.0 - uOvercast);
       }
       if (!fish || eye.y > ${WATER_LEVEL})
         water += (vec3(0.45, 0.58, 0.5) * wakes.x - vec3(0.12, 0.16, 0.15) * wakes.y) * mix(0.4, 1.0, lit);
@@ -407,14 +419,14 @@ export const waterGLSL = /* glsl */ `
         float crest = smoothstep(0.0, 0.026, waterDepth) * (1.0 - smoothstep(0.05, 0.16, waterDepth));
         float wash = smoothstep(0.26, 0.57, lapPhase) * (1.0 - smoothstep(0.76, 0.98, lapPhase));
         float laced = mix(vnoise(p0 * 1.36), vnoise(p1 * 1.36), swap);
-        float groups = vnoise(wpos.xz * 0.54);
+        float groups = vnoise(lpos.xz * 0.54);
         float lace = smoothstep(0.23, 0.63, laced * 0.52 + groups * 0.48);
         float retreat = smoothstep(0.67, 0.98, lapPhase);
         float foamDepth = mix(0.065, 0.23, retreat) + (laced - 0.5) * 0.1;
         float backwash = (1.0 - smoothstep(0.02, 0.095, abs(waterDepth - foamDepth))) *
           smoothstep(0.60, 0.77, lapPhase) * (1.0 - smoothstep(0.82, 1.0, lapPhase));
         if (backwash * lace * bankRange * bankStrength > 0.035 && d < 32.0)
-          backwash *= foamThreads(wpos.xz * 6.0 + vec2(laced), retreat);
+          backwash *= foamThreads(lpos.xz * 6.0 + vec2(laced), retreat);
         float foamAmount = min(0.98, crest * wash + backwash * 0.58) * lace * bankRange * bankStrength;
         vec3 foam = vec3(0.95, 0.97, 0.98) * mix(light, vec3(1.0), 0.47);
         col = mix(col, mix(drainedAt(foam), foam, sat), foamAmount * (1.0 - 0.44 * uNight));

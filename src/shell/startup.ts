@@ -55,10 +55,10 @@ export class StartupScreen {
     this.progress.value = this.shown;
     this.number.textContent = `${percent}%`;
     const message = {
-      ink: '一滴墨，落在纸上…',
-      brush: '画笔醒了，颜色也醒了…',
-      colour: '正在为世界添上颜色…',
-      ready: '世界已醒来，出发吧',
+      ink: '墨脉微动，星球在呼吸…',
+      brush: '波澜起伏，界限正在浮现…',
+      colour: '色泽漫过海陆，生灵渐醒…',
+      ready: '弥澜已醒，步入此间',
     }[phase];
     if (this.message.textContent !== message) this.message.textContent = message;
   }

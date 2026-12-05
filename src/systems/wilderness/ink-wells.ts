@@ -203,7 +203,7 @@ export class WildInkWells {
     if (look === 'dry') return '干涸的墨泉';
     const p = this.ctx.player.position;
     if (inWellPool(well, p.x, p.y, p.z)) return this.ctx.state.infectedAt ? '你已化为墨怪' : 'E 接受泉墨，化为墨怪';
-    if (this.ctx.state.observing) return '进入泉心按 E，加入墨怪阵营';
+    if (this.ctx.state.observing) return '进入泉心按 E，归入玄墨阵营';
     const n = this.standing(well);
     const W = TUNING.combat.wells;
     return n ? `墨泉：还有 ${n} 只墨怪守着` : `E 净化墨泉（墨 +${W.ink}，颜料 +${W.pigment}）`;

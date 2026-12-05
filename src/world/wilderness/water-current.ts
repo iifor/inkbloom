@@ -65,7 +65,7 @@ export class WaterCurrents {
     const guides = world.waterGuidesAt(x, z);
     const basin = guides.basin * (1 - Math.abs(river.outlet ?? 0));
     const branch = guides.branch;
-    if ((!surface && basin >= 1) || (!branch && Math.abs(x - river.x) > river.half * 2.5 + 6)) return STILL;
+    if ((!surface && basin >= 1) || (!branch && (!river.half || Math.abs(x - river.x) > river.half * 2.5 + 6))) return STILL;
     const tangent = (at: number) => {
       const dx = world.riverAt(lane, at + 8).x - world.riverAt(lane, at - 8).x;
       const length = Math.hypot(dx, 16);
@@ -85,7 +85,7 @@ export class WaterCurrents {
     const channelWidth = half + 3;
     // Maintain a slow through-channel in a widened pool and leave its side pockets quiet.
     const mainWidth = surface ? channelWidth * (1 - 0.24 * basin) : channelWidth;
-    const mainWeight = 1 - smoothstep(0.32, 1, distance / mainWidth);
+    const mainWeight = center.half > 0 ? 1 - smoothstep(0.32, 1, distance / mainWidth) : 0;
     const branchWeight = branch ? 1 - smoothstep(0.38, 1, branch.distance / branch.half) : 0;
     const main: ChannelGuide = { x: center.x, z: centerZ, ...tangent(centerZ), distance, half };
     const velocity = (

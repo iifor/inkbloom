@@ -15,6 +15,11 @@ const ARROW_LIFE = 1.1;
 const BIG_HIT = 50;
 /** Beyond this distance numbers and bars are not drawn. */
 const MAX_DIST = 70;
+const MAX_DIST_SQ = MAX_DIST * MAX_DIST;
+/** Bound simultaneous combat DOM nodes so mass NPC/monster brawls never stall layout. */
+const MAX_FLOATERS = 24;
+const MAX_BARS = 20;
+const MAX_ARROWS = 6;
 
 interface Floater {
   readonly el: HTMLElement;
@@ -99,7 +104,19 @@ export class CombatOverlay implements System {
     );
   }
 
+  private readonly viewport = { width: 0, height: 0 };
+
+  private withinRange(at: Point3): boolean {
+    const p = this.ctx.player.position;
+    const dx = at.x - p.x,
+      dy = at.y - p.y,
+      dz = at.z - p.z;
+    return dx * dx + dy * dy + dz * dz <= MAX_DIST_SQ;
+  }
+
   private number(at: Point3, amount: number | string, style: string): void {
+    if (!this.withinRange(at)) return;
+    if (this.floaters.length >= MAX_FLOATERS) this.floaters.shift()?.el.remove();
     const el = document.createElement('div');
     el.className = `dmg ${style}`;
     el.textContent = typeof amount === 'string' ? amount : String(Math.max(1, Math.round(amount)));
@@ -115,6 +132,11 @@ export class CombatOverlay implements System {
   private bar(id: number | string, anchor: Point3, height: number, hp: number): void {
     let b = this.bars.get(id);
     if (!b) {
+      if (!this.withinRange(anchor)) return;
+      if (this.bars.size >= MAX_BARS) {
+        const oldest = this.bars.keys().next().value;
+        if (oldest !== undefined) this.dropBar(oldest);
+      }
       const el = document.createElement('div');
       el.className = 'mbar';
       const fill = document.createElement('i');
@@ -143,6 +165,7 @@ export class CombatOverlay implements System {
   }
 
   private arrow(from: Point3): void {
+    if (this.arrows.length >= MAX_ARROWS) this.arrows.shift()?.el.remove();
     const el = document.createElement('div');
     el.className = 'hurt-arrow';
     this.root.append(el);
@@ -150,10 +173,15 @@ export class CombatOverlay implements System {
   }
 
   private project(p: THREE.Vector3): { x: number; y: number } | null {
-    return projectToScreen(this.ctx.renderer, p, MAX_DIST);
+    return projectToScreen(this.ctx.renderer, p, MAX_DIST, this.viewport);
   }
 
   update(dt: number): void {
+    if (!this.floaters.length && !this.bars.size && !this.arrows.length) return;
+    // Read canvas CSS dimensions once before writing any inline styles to avoid forced reflows.
+    const canvas = this.ctx.renderer.renderer.domElement;
+    this.viewport.width = canvas.clientWidth;
+    this.viewport.height = canvas.clientHeight;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i]!;
       f.t += dt;

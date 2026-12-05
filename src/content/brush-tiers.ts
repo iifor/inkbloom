@@ -10,7 +10,7 @@ export interface BrushTier {
 }
 
 export const BRUSH_TIERS = [
-  { name: '基础笔刷', range: 6, secondsPerSurface: 1, cost: null },
-  { name: '长柄笔刷', range: 10, secondsPerSurface: 0.7, cost: { generic: 40, ink: 30 } },
-  { name: '宽头笔刷', range: 12, secondsPerSurface: 0.45, cost: { generic: 120, ink: 80 } },
+  { name: '初毫', range: 6, secondsPerSurface: 1, cost: null },
+  { name: '长锋', range: 10, secondsPerSurface: 0.7, cost: { generic: 40, ink: 30 } },
+  { name: '惊澜', range: 12, secondsPerSurface: 0.45, cost: { generic: 120, ink: 80 } },
 ] as const satisfies readonly BrushTier[];

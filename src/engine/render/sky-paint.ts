@@ -80,9 +80,10 @@ vec3 skyPaint(vec3 rd) {
   vec3 c = mix(horizonOf(rd), mix(uHorizon, uZenith, 0.55), smoothstep(-0.02, 0.2, e));
   c = mix(c, uZenith, smoothstep(0.2, 0.85, e));
   c += uSunColor * 0.11 * pow(max(0.0, dot(rd, uSun)), 8.0) * (1.0 - uNight);
-  // stars, between the clouds, at night
+  // stars, only on clear nights (hidden by thick cloud cover, rain and thunderstorms)
+  float starClear = (1.0 - smoothstep(0.28, 0.62, uCloud)) * (1.0 - smoothstep(0.05, 0.30, uOvercast));
   vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
-  float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight;
+  float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight * starClear;
   c += vec3(star * 0.8);
   // The painted cumulus: three rings round the horizon, the far ones small, low and pale with
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck
@@ -124,7 +125,9 @@ vec4 rainbowOf(vec3 rd) {
   float t1 = (a - 39.8) / 2.8;
   float t2 = (54.2 - a) / 3.8;
   float band1 = smoothstep(0.0, 0.18, t1) * smoothstep(1.0, 0.82, t1);
-  float band2 = smoothstep(0.0, 0.18, t2) * smoothstep(1.0, 0.82, t2) * 0.3;
+  // Most rainbows are single primary bows; a faint double bow only appears on rare peak sun-after-rain moments.
+  float doubleBow = smoothstep(0.88, 0.99, uRainbow) * step(0.86, hash21(floor(uDrift * 0.002 + vec2(3.7, 9.1))));
+  float band2 = smoothstep(0.0, 0.18, t2) * smoothstep(1.0, 0.82, t2) * 0.24 * doubleBow;
   vec3 c = band1 > band2 ? bowColour(clamp(t1, 0.0, 1.0)) : bowColour(clamp(t2, 0.0, 1.0));
   // the sky is a little brighter inside the bow
   float inside = 0.12 * smoothstep(30.0, 38.0, a) * smoothstep(40.5, 39.0, a);

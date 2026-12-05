@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { boundarySpans } from '@/world/city/boundary';
 import { groundAt, type CityLayout } from '@/world/city/layout';
+import { isGrandHubCity } from '@/world/planet/continent-gates';
 import { hashAt, unit } from '@/world/math/hash';
 import type { CityTile, ColliderSink } from './build-city';
 
@@ -22,6 +23,7 @@ export function* buildBoundarySteps(
   tileAt: (x: number, z: number) => CityTile,
   physics: ColliderSink,
 ): Generator<void, void, void> {
+  const grand = isGrandHubCity(city.chunks);
   for (const span of boundarySpans(city)) {
     const { x, z, tx, tz, length, ix, iz } = span;
     const tile = tileAt(x, z);
@@ -100,12 +102,14 @@ export function* buildBoundarySteps(
       }
       collider(0.4, base - 0.35, top + 0.24);
     } else {
-      // Low dry-stone courses, with offset joints and slight depth/colour differences.
-      const top = topGround + 1.55;
+      // Low dry-stone courses for villages; taller crenellated ramparts for grand cities.
+      const top = topGround + (grand ? 3.2 : 1.55);
       box(tile.far, lo, hi, 0.48, base - 0.35, top, color('rock'));
-      for (let row = 0; row < 3; row++) {
-        const bottom = row === 0 ? base - 0.35 : topGround + row * 0.5;
-        const endY = topGround + (row + 1) * 0.5;
+      const courses = grand ? 5 : 3;
+      const stepH = (top - topGround) / courses;
+      for (let row = 0; row < courses; row++) {
+        const bottom = row === 0 ? base - 0.35 : topGround + row * stepH;
+        const endY = topGround + (row + 1) * stepH;
         const width = 1.35;
         for (let u = lo - (row % 2) * width * 0.5; u < hi; u += width) {
           const a = Math.max(lo, u);
@@ -123,9 +127,89 @@ export function* buildBoundarySteps(
           );
         }
       }
-      both(lo, hi, 0.5, top - 0.05, top + 0.08, color('rock'));
-      collider(0.5, base - 0.35, top + 0.08);
+      both(lo, hi, 0.54, top - 0.05, top + 0.1, color('rock'));
+      if (grand && (ix + iz) % 2 === 0) {
+        both(-0.55, 0.55, 0.56, top + 0.1, top + 0.72, color('stone'));
+      }
+      collider(0.55, base - 0.35, top + (grand ? 0.72 : 0.08));
     }
     yield;
+  }
+  // Grand cities (chunks >= 4): add 4 corner watchtowers and tall gatehouses for an unmistakable skyline.
+  if (grand) {
+    const stone = color('stone');
+    const rock = color('rock');
+    const slate = color('slateTile');
+    const timber = color('bark');
+    const gold = color('yellow');
+    const addBox = (
+      tile: CityTile,
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      tint: number,
+    ) => {
+      const c = { px: tint, nx: tint, py: tint, ny: tint, pz: tint, nz: tint };
+      tile.full.box({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, c);
+      tile.far.box({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, c);
+    };
+    const inset = city.cell * 0.75;
+    const corners: readonly [number, number][] = [
+      [city.ox + inset, city.oz + inset],
+      [city.ox + city.size - inset, city.oz + inset],
+      [city.ox + inset, city.oz + city.size - inset],
+      [city.ox + city.size - inset, city.oz + city.size - inset],
+    ];
+    for (const [cx, cz] of corners) {
+      const gy = groundAt(city, cx, cz);
+      const tile = tileAt(cx, cz);
+      // Stone watchtower bastion + overhanging timber eaves + tiered slate roof
+      addBox(tile, cx - 2.6, gy - 1.2, cz - 2.6, cx + 2.6, gy + 7.4, cz + 2.6, rock);
+      addBox(tile, cx - 2.9, gy + 7.2, cz - 2.9, cx + 2.9, gy + 7.75, cz + 2.9, stone);
+      addBox(tile, cx - 2.1, gy + 7.75, cz - 2.1, cx + 2.1, gy + 9.4, cz + 2.1, timber);
+      addBox(tile, cx - 3.1, gy + 9.2, cz - 3.1, cx + 3.1, gy + 9.85, cz + 3.1, slate);
+      addBox(tile, cx - 2.0, gy + 9.85, cz - 2.0, cx + 2.0, gy + 10.65, cz + 2.0, slate);
+      addBox(tile, cx - 0.7, gy + 10.65, cz - 0.7, cx + 0.7, gy + 11.4, cz + 0.7, gold);
+      physics.addBox(
+        `city:${city.id}`,
+        { x: cx - 2.6, y: gy - 1.2, z: cz - 2.6 },
+        { x: cx + 2.6, y: gy + 9.4, z: cz + 2.6 },
+        {},
+      );
+      yield;
+    }
+    // Tall double-pier gatehouses spanning each main city gate (leaving the roadway clear below).
+    for (const gate of city.gates) {
+      const gx = city.ox + (gate.ix + 0.5) * city.cell;
+      const gz = city.oz + (gate.iz + 0.5) * city.cell;
+      const gy = groundAt(city, gx, gz);
+      const tile = tileAt(gx, gz);
+      const alongX = gate.dir === 0 || gate.dir === 2;
+      const span = 5.4;
+      const pier = 1.65;
+      for (const side of [-1, 1]) {
+        const px = alongX ? gx + side * span : gx;
+        const pz = alongX ? gz : gz + side * span;
+        addBox(tile, px - pier, gy - 1.2, pz - pier, px + pier, gy + 6.4, pz + pier, rock);
+        addBox(tile, px - pier - 0.2, gy + 6.2, pz - pier - 0.2, px + pier + 0.2, gy + 6.7, pz + pier + 0.2, stone);
+        physics.addBox(
+          `city:${city.id}`,
+          { x: px - pier, y: gy - 1.2, z: pz - pier },
+          { x: px + pier, y: gy + 6.7, z: pz + pier },
+          {},
+        );
+      }
+      // Overhead gatehouse bridge & roof spanning clear above the street (y >= gy + 5.2)
+      const hx = alongX ? span + pier + 0.6 : pier + 0.9;
+      const hz = alongX ? pier + 0.9 : span + pier + 0.6;
+      addBox(tile, gx - hx, gy + 5.3, gz - hz, gx + hx, gy + 7.2, gz + hz, stone);
+      addBox(tile, gx - hx * 0.82, gy + 7.2, gz - hz * 0.82, gx + hx * 0.82, gy + 9.0, gz + hz * 0.82, timber);
+      addBox(tile, gx - hx - 0.5, gy + 8.85, gz - hz - 0.5, gx + hx + 0.5, gy + 9.6, gz + hz + 0.5, slate);
+      addBox(tile, gx - hx * 0.65, gy + 9.6, gz - hz * 0.65, gx + hx * 0.65, gy + 10.4, gz + hz * 0.65, slate);
+      yield;
+    }
   }
 }

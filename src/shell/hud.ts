@@ -12,7 +12,9 @@ import { localInk } from '@/systems/figures/ink-transition';
 import { ENEMIES } from '@/content/enemies';
 import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import type { GameContext, System } from '@/game/types';
+import { type GameContext, type System, sceneKey } from '@/game/types';
+import { recommendFaction, type FactionHint } from '@/world/faction-hint';
+import type { Faction, PatchResult } from '@/world/patch';
 import { CityScene } from '@/systems/city/city-scene';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
 import type { ToolBelt } from '@/systems/tools/tool';
@@ -20,6 +22,7 @@ import type { ObjectiveSystem } from './objectives';
 import { SIDE_NAMES, type TideStatus } from '@/systems/city/ink-tide';
 import { levelProgress } from '@/world/progression';
 import { WEAPONS } from '@/content/weapons';
+import { wildernessPlaceAt } from '@/world/wilderness/place-names';
 import { lesson } from './hints';
 
 /** Seconds things stay up after they change. */
@@ -52,6 +55,11 @@ const LOW_HEALTH = TUNING.combat.feel.lowHealth;
 
 const css = (rgb: readonly number[]): string => `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`;
 
+export interface ObserverFactionController {
+  readonly active: () => boolean;
+  choose(faction: Faction): Promise<PatchResult>;
+}
+
 export class Hud implements System {
   readonly id = 'hud';
   private readonly el: Record<
@@ -76,11 +84,23 @@ export class Hud implements System {
     | 'title'
     | 'titleText'
     | 'titleSub'
-    | 'tool',
+    | 'tool'
+    | 'observer'
+    | 'observerReason'
+    | 'observerVillager'
+    | 'observerInk'
+    | 'observerFoot',
     HTMLElement
   >;
   private readonly cache = new Map<string, string>();
   private readonly release: (() => void)[] = [];
+  private observerFaction: ObserverFactionController | null = null;
+  private observerPending = false;
+  private observerHint: FactionHint | null = null;
+  private observerHintAt = -Infinity;
+  private observerHintScene = '';
+  private observerHintX = NaN;
+  private observerHintZ = NaN;
   /** HUD times until which each part stays up (see SHOW). */
   private goalUntil = 0;
   private recallUntil = 0;
@@ -115,6 +135,25 @@ export class Hud implements System {
       <div class="hud-bar" data-k="bar"><i data-k="barFill"></i></div>
       <div class="hud-prompt" data-k="prompt"></div>
       <div class="hud-tool" data-k="tool"><div class="hud-slots" data-k="slots"></div><span class="hud-swatch" data-k="swatch"></span><div data-k="lines"></div></div>
+      <div class="hud-observer" data-k="observer" hidden>
+        <div class="hud-observer-head">
+          <span class="hud-observer-badge">旁观中</span>
+          <span class="hud-observer-reason" data-k="observerReason"></span>
+        </div>
+        <div class="hud-observer-actions">
+          <button type="button" class="hud-observer-btn villager" data-k="observerVillager" data-faction="villager">
+            <kbd>1</kbd>
+            <span class="hud-observer-label"><b>成为人类</b><small>画笔恢复世界</small></span>
+            <em class="hud-observer-rec">推荐</em>
+          </button>
+          <button type="button" class="hud-observer-btn ink" data-k="observerInk" data-faction="ink">
+            <kbd>2</kbd>
+            <span class="hud-observer-label"><b>成为墨怪</b><small>以墨怪形态战斗</small></span>
+            <em class="hud-observer-rec">推荐</em>
+          </button>
+        </div>
+        <div class="hud-observer-foot" data-k="observerFoot">也可前往和平祭坛或野外墨泉按 E 洗礼</div>
+      </div>
       <div class="hud-toasts" data-k="toasts"></div>
       <div class="hud-title" data-k="title"><b data-k="titleText"></b><span data-k="titleSub"></span></div>`;
     const q = (k: string): HTMLElement => root.querySelector<HTMLElement>(`[data-k="${k}"]`)!;
@@ -141,7 +180,27 @@ export class Hud implements System {
       titleText: q('titleText'),
       titleSub: q('titleSub'),
       tool: q('tool'),
+      observer: q('observer'),
+      observerReason: q('observerReason'),
+      observerVillager: q('observerVillager'),
+      observerInk: q('observerInk'),
+      observerFoot: q('observerFoot'),
     };
+    const bindObserverButton = (el: HTMLElement, faction: Faction) => {
+      const stop = (e: Event) => e.stopPropagation();
+      const onClick = (e: Event) => {
+        e.stopPropagation();
+        void this.pickObserverFaction(faction);
+      };
+      el.addEventListener('mousedown', stop);
+      el.addEventListener('click', onClick);
+      this.release.push(() => {
+        el.removeEventListener('mousedown', stop);
+        el.removeEventListener('click', onClick);
+      });
+    };
+    bindObserverButton(this.el.observerVillager, 'villager');
+    bindObserverButton(this.el.observerInk, 'ink');
     this.release.push(
       ctx.events.on('toast', ({ text, seconds, once }) => {
         // a lesson already learned is not repeated
@@ -221,6 +280,35 @@ export class Hud implements System {
     return Math.max(0, 1 - (age - SHOW.title));
   }
 
+  setObserverFaction(controller: ObserverFactionController | null): void {
+    this.observerFaction = controller;
+  }
+
+  private updateObserverStatus(): void {
+    const disabled = this.observerPending;
+    (this.el.observerVillager as HTMLButtonElement).disabled = disabled;
+    (this.el.observerInk as HTMLButtonElement).disabled = disabled;
+    this.set(
+      'observerFoot',
+      this.el.observerFoot,
+      disabled ? '正在确认身份…' : '也可前往和平祭坛或野外墨泉按 E 洗礼',
+    );
+  }
+
+  private async pickObserverFaction(faction: Faction): Promise<void> {
+    const ctrl = this.observerFaction;
+    if (!ctrl || this.observerPending || !this.ctx.state.observing || !ctrl.active()) return;
+    this.observerPending = true;
+    this.updateObserverStatus();
+    try {
+      const result = await ctrl.choose(faction);
+      if (!result.ok) this.toast(result.reason, 4);
+    } finally {
+      this.observerPending = false;
+      this.updateObserverStatus();
+    }
+  }
+
   /** Show or hide an element with the HUD's fade (only touching the DOM on a change). */
   private shown(key: string, el: HTMLElement, on: boolean): void {
     const v = on ? '1' : '0';
@@ -254,7 +342,12 @@ export class Hud implements System {
     const goalOn = recall || t < this.goalUntil;
     // in the arena the quest can wait: the strip at the top says what matters
     const arena = this.ctx.arena?.inside ?? false;
-    this.set('place', this.el.place, arena ? '竞技场' : scene.name);
+    const placeName = arena
+      ? '竞技场'
+      : scene.ref.kind === 'wild'
+        ? wildernessPlaceAt(this.ctx.wilderness, this.ctx.player.position.x, this.ctx.player.position.z).name
+        : scene.name;
+    this.set('place', this.el.place, placeName);
     let progress = '';
     if (scene instanceof CityScene) {
       const chunk = scene.chunkAt(this.ctx.player.position);
@@ -325,11 +418,12 @@ export class Hud implements System {
       if (this.lastTool >= 0) this.slotsUntil = t + SHOW.slots;
       this.lastTool = this.belt.index;
     }
-    this.shown('slots', this.el.slots, !this.ctx.combat.infected && (recall || t < this.slotsUntil));
+    this.shown('slots', this.el.slots, !this.ctx.state.observing && !this.ctx.combat.infected && (recall || t < this.slotsUntil));
     const form = this.ctx.state.infectedAt;
     const kit = inkKit(form?.kills);
     const cooldown = Math.ceil(localInk.get(this.ctx)?.skillCooldown ?? 0);
-    const hud = this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(form?.kills)].name +
+    const hud = this.ctx.state.observing ? undefined :
+      this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(form?.kills)].name +
       ` · 左键${kit.attack} · 1 投掷 · G ${kit.skill}${cooldown ? `（${cooldown} 秒）` : ''} · 已感染 ${infectionCount(form)} 人`],progress:null,swatch:null} :
       this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
     // the tool's own line (mode and pigment, weapon and ammo) is news when it changes; the rest
@@ -347,7 +441,37 @@ export class Hud implements System {
       ...(this.ctx.player.gliding ? ['纸飞机滑翔中'] : []),
     ];
     this.set('lines', this.el.lines, lines.join('\n'));
-    this.shown('tool', this.el.tool, lines.length > 0 || recall || t < this.slotsUntil);
+    this.shown('tool', this.el.tool, !this.ctx.state.observing && (lines.length > 0 || recall || t < this.slotsUntil));
+    const observerActive = this.ctx.state.observing && !!this.observerFaction?.active();
+    if (this.el.observer.hidden === observerActive) this.el.observer.hidden = !observerActive;
+    if (observerActive) {
+      if (!this.observerPending) {
+        if (this.ctx.input.consume('slot1')) void this.pickObserverFaction('villager');
+        else if (this.ctx.input.consume('slot2')) void this.pickObserverFaction('ink');
+      }
+      const pos = this.ctx.player.position;
+      const sk = sceneKey(scene.ref);
+      const moved = Number.isNaN(this.observerHintX) || Math.hypot(pos.x - this.observerHintX, pos.z - this.observerHintZ) > 12;
+      if (!this.observerHint || sk !== this.observerHintScene || moved || t >= this.observerHintAt) {
+        const peers = this.ctx.net?.peerFactions?.() ?? [];
+        this.observerHint = recommendFaction(this.ctx.wilderness, this.ctx.state, scene.ref, pos, peers);
+        this.observerHintAt = t + 0.5;
+        this.observerHintScene = sk;
+        this.observerHintX = pos.x;
+        this.observerHintZ = pos.z;
+      }
+      const hint = this.observerHint;
+      const peerTotal = hint.counts.villagers + hint.counts.inks;
+      const peerText = peerTotal > 0 ? ` · 在线 人类 ${hint.counts.villagers} / 墨怪 ${hint.counts.inks}` : '';
+      this.set('observerReason', this.el.observerReason, `${hint.reason}${peerText}`);
+      const recKey = hint.recommended;
+      if (this.cache.get('observerRec') !== recKey) {
+        this.cache.set('observerRec', recKey);
+        this.el.observerVillager.classList.toggle('recommended', recKey === 'villager');
+        this.el.observerInk.classList.toggle('recommended', recKey === 'ink');
+      }
+      this.updateObserverStatus();
+    }
     const sw = hud?.swatch ?? null;
     const swKey = String(sw);
     if (this.cache.get('swatch') !== swKey) {

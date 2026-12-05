@@ -540,9 +540,10 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
-  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7].some((version) => version === json.terrainVersion))
+  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8].some((version) => version === json.terrainVersion))
     throw new SaveError(`不支持的地形版本 ${json.terrainVersion}`);
-  if (json.terrainVersion === 7 && json.circumference !== PLANET_CIRCUMFERENCE)
+  const hasPlanet = (json.terrainVersion ?? 0) >= 7;
+  if (hasPlanet && json.circumference !== PLANET_CIRCUMFERENCE)
     throw new SaveError('不支持的星球周长');
   if (typeof json.id !== 'string' || !Number.isInteger(json.seed))
     throw new SaveError('存档缺少世界编号或种子');
@@ -571,7 +572,7 @@ export function deserializeWorld(text: string): WorldState {
   return {
     version: SAVE_VERSION,
     terrainVersion: json.version < 6 ? 1 : json.terrainVersion!,
-    ...(json.terrainVersion === 7 ? { circumference: json.circumference } : {}),
+    ...(hasPlanet ? { circumference: json.circumference } : {}),
     id: json.id,
     legacyTowns:
       json.version < 4

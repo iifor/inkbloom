@@ -96,34 +96,40 @@ export class LandmarkBeacon {
         uniform vec3 tint; uniform float uTime; varying vec2 vUv;
         void main() {
           float light = 0.0;
-          // Each strand has a bright moving tip and a long, tapering tail.
-          // Offsets and differing speeds avoid a ladder of equally spaced blocks.
-          for (int i = 0; i < 4; i++) {
+          // 10 rising flowing-light ribbons with varied speeds, phases, widths and gentle sway.
+          for (int i = 0; i < 10; i++) {
             float seed = float(i);
-            float head = fract(uTime * (0.075 + seed * 0.009) + seed * 0.237) * 1.5 - 0.1;
+            float speed = 0.065 + fract(seed * 0.37) * 0.055;
+            float phase = fract(seed * 0.193 + 0.11);
+            float head = fract(uTime * speed + phase) * 1.38 - 0.08;
             float behind = head - vUv.y;
-            float length = 0.24 + seed * 0.035;
-            float tail = 1.0 - smoothstep(0.0, length, max(behind, 0.0));
-            float tip = smoothstep(-0.012, 0.012, behind);
-            float center = 0.23 + seed * 0.18 + sin(vUv.y * 5.0 + seed * 2.0 + uTime * 0.25) * 0.045;
-            float width = 0.006 + 0.009 * tail;
+            float len = 0.24 + fract(seed * 0.61) * 0.20;
+            float tail = 1.0 - smoothstep(0.0, len, max(behind, 0.0));
+            float tip = smoothstep(-0.015, 0.012, behind);
+            float lane = 0.16 + 0.68 * fract(seed * 0.417 + 0.07);
+            float sway = sin(vUv.y * 7.5 + seed * 2.1 + uTime * (0.35 + fract(seed * 0.29) * 0.25)) * 0.032;
+            float center = lane + sway;
+            float width = 0.0085 + 0.012 * tail;
             float d = abs(vUv.x - center) / width;
-            float core = exp(-d * d * 1.5);
-            float glow = exp(-d * d * 0.12) * 0.24;
+            float core = exp(-d * d * 1.35);
+            float glow = exp(-d * d * 0.11) * 0.34;
             light += (core + glow) * tail * tip;
           }
-          float breathe = 0.78 + 0.22 * sin(uTime * 1.4);
-          float alpha = ${beam ? 'min(0.85, light * 0.8) * smoothstep(0.0, 0.04, vUv.y) * (1.0 - smoothstep(0.78, 1.0, vUv.y))' : '0.65 * breathe'};
+          float breathe = 0.82 + 0.18 * sin(uTime * 1.4);
+          float cx = (vUv.x - 0.5) * 2.0;
+          float aura = exp(-cx * cx * 7.5) * (0.16 + 0.06 * sin(vUv.y * 8.0 - uTime * 1.5)) * breathe;
+          float vFade = smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
+          float alpha = ${beam ? 'min(0.95, (light * 0.92 + aura)) * vFade' : '0.78 * breathe'};
           alpha *= visible();
           if (alpha < 0.003) discard;
-          gl_FragColor = vec4(${beam ? 'mix(tint, vec3(1.0), min(0.55, light * 0.4))' : 'tint'}, alpha);
+          gl_FragColor = vec4(${beam ? 'mix(tint, vec3(1.0), min(0.68, light * 0.45))' : 'mix(tint, vec3(1.0), 0.22 * breathe)'}, alpha);
         }`,
       transparent: true, depthTest: false, depthWrite: false,
       side: beam ? THREE.DoubleSide : THREE.FrontSide,
       blending: THREE.NormalBlending, toneMapped: false,
     });
-    const column = new THREE.Mesh(new THREE.PlaneGeometry(3, 8), material(true));
-    column.position.y = 4;
+    const column = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 22), material(true));
+    column.position.y = 11;
     const emblem = material(false);
     const gem = this.gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), emblem);
     gem.position.y = 2;

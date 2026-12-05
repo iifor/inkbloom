@@ -17,7 +17,7 @@ export interface AlarmVillage {
   outsideDistance?(p: Waypoint): number;
   wakeDelay?(person: NpcFighter): number;
   /** Includes residents without a currently allocated model. */
-  gather(at: Waypoint, radius: number): NpcFighter[];
+  gather(at: Waypoint, radius: number, limit?: number): NpcFighter[];
   /** More listeners will be available once their routine positions are calculated. */
   gatherPending?(): boolean;
 }
@@ -33,6 +33,7 @@ interface Incident {
   nextCall: number;
   relayed: boolean;
   waitingForResidents?: boolean;
+  nextRecruit?: number;
   runners?: number;
 }
 
@@ -225,7 +226,7 @@ export class VillageAlarms {
     if (this.battles.shelters.size && !playerHears &&
         ![...this.battles.people].some(p => p !== person && p.alive && p.physics === person.physics &&
           p.position.distanceToSquared(person.position) <= radiusSq) &&
-        !village.gather(person.position, TUNING.villageAlarm.shoutRadius).some(p => p !== person && p.alive) &&
+        !village.gather(person.position, TUNING.villageAlarm.shoutRadius, 2).some(p => p !== person && p.alive) &&
         !village.gatherPending?.() &&
         person.seekShelter()) return true;
     incident = {
@@ -268,12 +269,31 @@ export class VillageAlarms {
     }
   }
 
+  private needsRecruits(incident: Incident): boolean {
+    for (const threat of incident.threats) {
+      const quota = incident.quotas.get(threat);
+      if (quota === undefined) return true;
+      let assigned = 0;
+      for (const order of this.orders.values())
+        if (order.incident === incident && order.threat === threat) assigned++;
+      if (assigned < quota) return true;
+    }
+    if (incident.village.altar && !incident.relayed) {
+      const want = incident.runners ?? TUNING.villageAlarm.runners[0];
+      let sent = 0;
+      for (const order of this.orders.values())
+        if (order.incident === incident && order.role === 'report') sent++;
+      if (sent < want) return true;
+    }
+    return false;
+  }
+
   private recruit(incident: Incident): void {
     const { village, centre, relayed } = incident;
     const at = relayed && village.altar ? village.altar : centre;
     const radius = relayed ? TUNING.villageAlarm.altarRadius : TUNING.villageAlarm.shoutRadius;
-    const heard = village.gather(at, radius);
-    incident.waitingForResidents = !!village.gatherPending?.();
+    const limit = Math.max(16, incident.threats.size * 8 + 4);
+    const heard = village.gather(at, radius, limit);
     for (const p of this.battles.people) {
       if (this.villages.get(p) !== village && p.physics === village.physics && !p.busy &&
           Math.hypot(p.position.x - at.x, p.position.z - at.z) <= radius) heard.push(p);
@@ -295,6 +315,8 @@ export class VillageAlarms {
       }
     }
     this.recruitRunners(incident);
+    incident.waitingForResidents = this.needsRecruits(incident) && !!village.gatherPending?.();
+    incident.nextRecruit = (this.ctx?.state.clock ?? 0) + 0.35;
   }
 
   private assign(person: NpcFighter, incident: Incident, threat: NpcEnemy, role: Response['role'], immediate = false): void {
@@ -352,7 +374,18 @@ export class VillageAlarms {
         if (p.alive) this.returning.set(p, { repath: 0, blocked: 0 });
         changed = true;
       }
-      if (incident.threats.size && (changed || incident.waitingForResidents || incident.threats.size !== incident.quotas.size)) this.recruit(incident);
+      const pendingFinished = incident.waitingForResidents && !village.gatherPending?.();
+      const retryDeferred = incident.waitingForResidents && now >= (incident.nextRecruit ?? 0);
+      if (
+        incident.threats.size &&
+        (changed ||
+          incident.threats.size !== incident.quotas.size ||
+          ((pendingFinished || retryDeferred) && this.needsRecruits(incident)))
+      ) {
+        this.recruit(incident);
+      } else if (incident.waitingForResidents && !this.needsRecruits(incident)) {
+        incident.waitingForResidents = false;
+      }
       if (!incident.threats.size) {
         this.end(village);
         this.quietUntil.set(village, now + TUNING.villageAlarm.cooldownSeconds);

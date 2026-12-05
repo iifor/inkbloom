@@ -46,10 +46,10 @@ import { BrushSpray } from './brush-spray';
 
 /** Most pixels drawn a frame at each quality, to start with: about 2300 x 1400, and 1900 x 1100.
  * When frames keep up, automatic resolution raises it along with the pixel ratio. */
-const PIXEL_BUDGET = { high: 3.2e6, low: 2.1e6 } as const;
+const PIXEL_BUDGET = { high: 2.3e6, low: 1.5e6 } as const;
 /** Pixel ratio each quality starts at, and the most it goes up to while frames keep up (a
  * retina screen's own 2 on high: sharper brushwork where the GPU has room for it). */
-const PIXEL_RATIO = { high: { start: 1.5, most: 2 }, low: { start: 1, most: 1 } } as const;
+const PIXEL_RATIO = { high: { start: 1.2, most: 1.75 }, low: { start: 1, most: 1 } } as const;
 const _grey = new THREE.Vector3();
 const _avg = new THREE.Vector3();
 const _eye = new THREE.Vector3();
@@ -148,6 +148,8 @@ export class InkRenderer {
       rainbow: 0,
       frost: 0,
     },
+    /** Subtle regional atmosphere tint (eased RGB multiplier for horizon/sun mood by continent). */
+    moodTint: [1, 1, 1] as [number, number, number],
   };
   /** Wind travel in metres for cloud drift and the meadow wind map. */
   private readonly drift = new THREE.Vector2();
@@ -176,6 +178,10 @@ export class InkRenderer {
   readonly flowerSeaLobes = Array.from({ length: SEA_SLOTS }, () => new THREE.Vector4());
   /** Sun, sky and shade for the current hour; its vectors are the post pass's uniforms. */
   private readonly day: Daylight = daylightAt(10);
+  /** Height above ground while flying (0 on foot): drives high-altitude mist and skips ground passes. */
+  flightAltitude = 0;
+  /** Snapped world-space origin (multiples of 512m) for Float64->float32 precision cancellation. */
+  private readonly renderOrigin = new THREE.Vector2(0, 0);
   /** GPU time per pass while profiling (see passTimes). */
   private readonly timer = new PassTimer();
 
@@ -434,6 +440,21 @@ export class InkRenderer {
     grey(d.shade, 0.3 * w.cloud, 1);
     grey(d.zenith, 0.55 * w.cloud + 0.2 * falling, 1 - 0.25 * falling);
     grey(d.horizon, 0.45 * w.cloud + 0.2 * falling, 1 - 0.15 * falling);
+    // Subtle regional atmospheric colour grading by continent/climate (fades out at night).
+    const [mr, mg, mb] = this.atmosphere.moodTint;
+    const dayMood = (1 - this.day.night) * (1 - 0.6 * falling);
+    if (dayMood > 0.01) {
+      d.horizon.set(
+        d.horizon.x * (1 + (mr - 1) * dayMood),
+        d.horizon.y * (1 + (mg - 1) * dayMood),
+        d.horizon.z * (1 + (mb - 1) * dayMood),
+      );
+      d.sun.set(
+        d.sun.x * (1 + (mr - 1) * 0.55 * dayMood),
+        d.sun.y * (1 + (mg - 1) * 0.55 * dayMood),
+        d.sun.z * (1 + (mb - 1) * 0.55 * dayMood),
+      );
+    }
     if (w.flash > 0)
       for (const v of [d.sun, d.shade, d.zenith, d.horizon]) v.addScaledVector(_flash, w.flash);
   }
@@ -746,6 +767,16 @@ export class InkRenderer {
     if (adjusted || resumed) this.resize();
     camera.updateMatrixWorld();
     const eye = camera.getWorldPosition(_eye);
+    if (
+      Math.abs(eye.x - this.renderOrigin.x) > 512 ||
+      Math.abs(eye.z - this.renderOrigin.y) > 512
+    ) {
+      this.renderOrigin.set(Math.round(eye.x / 512) * 512, Math.round(eye.z / 512) * 512);
+    }
+    shared.uOrigin.value.copy(this.renderOrigin);
+    shared.uInvViewLocal.value.copy(camera.matrixWorld);
+    shared.uInvViewLocal.value.elements[12] = eye.x - this.renderOrigin.x;
+    shared.uInvViewLocal.value.elements[14] = eye.z - this.renderOrigin.y;
     // Extend the frustum in flight without sacrificing ground-level depth precision.
     const far = TUNING.world.landscape.far + (this.planet ? Math.max(0, eye.y - 500) * 2 : 0);
     if (camera.aspect !== this.camera.aspect || camera.far !== far) {
@@ -766,10 +797,11 @@ export class InkRenderer {
     shared.uFreshSnow.value = w.freshSnow;
     shared.uWarm.value.copy(this.warmSpot);
     this.pass('shadows');
-    // At night or under a completely unbroken overcast deck there is no directional sunlight:
-    // skip the 2048x2048 shadow map draw and its PCF reads in the G-buffer shader.
-    if (this.day.night < 0.98 && this.day.dir.y > 0.02 && w.cloud < 0.98) {
-      this.shadows.update(r, this.scene, camera, this.day.dir);
+    // At night, under an unbroken overcast deck, or high in flight (above the 56 m shadow reach),
+    // skip the shadow map draw and its PCF reads in the G-buffer shader.
+    if (this.flightAltitude < 85 && this.day.night < 0.98 && this.day.dir.y > 0.02 && w.cloud < 0.98) {
+      this.shadows.update(r, this.scene, camera, this.day.dir, this.renderOrigin);
+      shared.uViewShadowMatrix.value.multiplyMatrices(shared.uShadowMatrix.value, camera.matrixWorld);
     } else {
       shared.uShadowOn.value = 0;
     }
@@ -791,6 +823,7 @@ export class InkRenderer {
     u.uCloud!.value = w.cloud;
     u.uOvercast!.value = Math.min(1, w.rain + w.snowfall);
     u.uFog!.value = w.fog;
+    u.uFlightMist!.value = THREE.MathUtils.smoothstep(this.flightAltitude, 55, 220);
     u.uWet!.value = w.wet;
     u.uCloudShade!.value = this.cloudShade;
     // the bow stands 42° from the point opposite the sun: none once the sun is higher than that
@@ -822,12 +855,14 @@ export class InkRenderer {
     this.pass('weather');
     // after the brush pass, which would smear one-pixel streaks away
     this.precipitation.render(r, camera, { ...w, night: this.day.night }, u.uTime!.value);
-    this.critters.render(r, camera, this.day.night);
-    this.steam.render(r, camera, u.uTime!.value, this.day.night);
-    if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
+    if (this.flightAltitude < 90) {
+      this.critters.render(r, camera, this.day.night);
+      this.steam.render(r, camera, u.uTime!.value, this.day.night);
+      if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
+      this.brushSpray.render(r, camera, this.day.night);
+    }
     this.smoke.render(r, camera, u.uTime!.value, this.day.night);
     this.birds.render(r, camera, this.day.night);
-    this.brushSpray.render(r, camera, this.day.night);
     renderLandmarkBeacons(r, camera, this.rt.depthTexture!);
     this.pass('glow');
     this.glow.blur(r, this.paintRt.texture, this.postCam);

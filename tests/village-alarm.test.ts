@@ -565,3 +565,47 @@ it('leaves a thin fenced garden through its opening instead of crossing the firs
   expect(s.h.count('npc:alarm')).toBe(2);
   s.stop();
 });
+
+it('does not re-gather every frame once alarm quotas and runners are filled, or while deferred planning runs', () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const h = headless();
+  h.place(1000, 0, 1000);
+  const battles = npcBattles(h.ctx);
+  const people = Array.from({ length: 6 }, (_, i) => new NpcFighter(battles, h.physics, new Vector3(i * 2, 0, 0)));
+  let gatherCalls = 0;
+  const village: AlarmVillage = {
+    id: 'no-thrash',
+    physics: h.physics,
+    altar: { x: 40, z: 0 },
+    area: () => ({
+      grid: { cell: 1, walkable: () => true },
+      ground: () => 0,
+      streets: [],
+      sites: { guard: [], woodcutter: [], mage: [], villager: [] },
+    }),
+    gather: () => {
+      gatherCalls++;
+      return people;
+    },
+    gatherPending: () => true,
+  };
+  people.forEach((p) => battles.alarms.enrol(p, village));
+  const threat: NpcEnemy = {
+    physics: h.physics,
+    position: new Vector3(0, 0, 3),
+    radius: 0.5,
+    alive: () => true,
+    damage: vi.fn(),
+  };
+  try {
+    battles.alarms.attacked(people[0]!, threat);
+    const initialCalls = gatherCalls;
+    for (let i = 0; i < 120; i++) {
+      h.ctx.state.clock += 1 / 60;
+      battles.alarms.update();
+    }
+    expect(gatherCalls).toBe(initialCalls);
+  } finally {
+    people.forEach((p) => p.dispose());
+  }
+});

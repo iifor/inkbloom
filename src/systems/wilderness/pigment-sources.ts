@@ -113,7 +113,12 @@ export class WildSources {
       const kind = PIGMENT_SOURCES[src.kind]!.key;
       const material = kind === 'reeds' ? this.reedMaterial
         : kind === 'flowers' || kind === 'berries' ? this.foliageMaterial : this.material;
-      const mesh = entry.mesh = new THREE.Mesh(buildSource(src, this.ctx.wilderness.heightAt), material);
+      const origin = { x: src.x, z: src.z };
+      const mesh = entry.mesh = new THREE.Mesh(
+        buildSource(src, this.ctx.wilderness.heightAt, origin),
+        material,
+      );
+      mesh.position.set(src.x, 0, src.z);
       if (kind === 'reeds') mesh.layers.set(NO_SHADOW_LAYER);
       this.root.add(mesh);
       return;

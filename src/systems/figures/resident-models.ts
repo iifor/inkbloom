@@ -17,7 +17,7 @@ import {
 
 import { FRONTIER_CHARACTERS } from '@/content/crew-characters';
 import { PLAYER_PACK_NAMES } from '@/content/characters';
-import { hashAt } from '@/world/math/hash';
+import { hashAt, unit } from '@/world/math/hash';
 
 type FrontierModel = (typeof FRONTIER_CHARACTERS)[number]['key'];
 const frontier = new Map<string, string>(FRONTIER_CHARACTERS.map((c) => [c.key, c.name]));
@@ -71,13 +71,129 @@ const families = VILLAGER_MODELS.map((key) =>
       !frontier.has(candidate) && residentInfo(candidate).profession === VILLAGER_ROLES[key].profession,
   ),
 );
-export function modelForResident(seed: number): ResidentModel {
+
+/** Continent-themed resident pools (~85% local style + ~15% travellers from other continents/packs). */
+const CONTINENT_MODELS: Readonly<Record<string, ReadonlySet<ResidentModel>>> = {
+  // 洄禾（河谷与平原）：KayKit 村民 + 乡村/街坊基调
+  洄禾: new Set<ResidentModel>([
+    ...VILLAGER_MODELS,
+    'animated/BaseCharacter',
+    'animated/CasualFemale',
+    'animated/CasualMale',
+    'animated/Casual2Female',
+    'animated/Casual2Male',
+    'animated/Casual3Female',
+    'animated/Casual3Male',
+    'animated/CasualBald',
+    'animated/ChefFemale',
+    'animated/ChefHat',
+    'animated/ChefMale',
+    'animated/DoctorFemaleOld',
+    'animated/DoctorFemaleYoung',
+    'animated/DoctorMaleOld',
+    'animated/DoctorMaleYoung',
+    'animated/OldClassyFemale',
+    'animated/OldClassyMale',
+    'animated/WorkerFemale',
+    'animated/WorkerMale',
+    'animated/BlueSoldierFemale',
+    'animated/BlueSoldierMale',
+    'animated/Witch',
+    'animated/Wizard',
+  ]),
+  // 枕岚（山脉与高地）：Quaternius RPG 角色 + 维京/铠甲骑士/女巫/精灵
+  枕岚: new Set<ResidentModel>([
+    'rpg/Cleric',
+    'rpg/Monk',
+    'rpg/Ranger',
+    'rpg/Rogue',
+    'rpg/Warrior',
+    'rpg/Wizard',
+    'animated/VikingFemale',
+    'animated/VikingHelmet',
+    'animated/VikingMale',
+    'animated/KnightMale',
+    'animated/KnightGoldenFemale',
+    'animated/KnightGoldenMale',
+    'animated/Witch',
+    'animated/Wizard',
+    'animated/Elf',
+    'animated/OldClassyFemale',
+    'animated/OldClassyMale',
+    'animated/DoctorMaleOld',
+    'animated/DoctorFemaleOld',
+  ]),
+  // 落灯（群岛与海峡）：海盗/和服/海港街坊/厨师/西装/忍者
+  落灯: new Set<ResidentModel>([
+    'animated/PirateFemale',
+    'animated/PirateMale',
+    'animated/KimonoFemale',
+    'animated/KimonoMale',
+    'animated/ChefFemale',
+    'animated/ChefHat',
+    'animated/ChefMale',
+    'animated/Casual2Female',
+    'animated/Casual2Male',
+    'animated/SuitFemale',
+    'animated/SuitMale',
+    'animated/BlueSoldierFemale',
+    'animated/BlueSoldierMale',
+    'animated/SoldierFemale',
+    'animated/SoldierMale',
+    'animated/WorkerFemale',
+    'animated/WorkerMale',
+    'animated/Witch',
+    'animated/Wizard',
+    'animated/NinjaFemale',
+    'animated/NinjaMale',
+    'animated/NinjaMaleHair',
+  ]),
+  // 赭泉（旱原与绿洲）：沙地忍者/牛仔/边疆方块旅人/地精/游侠
+  赭泉: new Set<ResidentModel>([
+    ...FRONTIER_CHARACTERS.map((c) => c.key),
+    'animated/NinjaSand',
+    'animated/NinjaSandFemale',
+    'animated/CowboyFemale',
+    'animated/CowboyHair',
+    'animated/CowboyMale',
+    'animated/GoblinFemale',
+    'animated/GoblinMale',
+    'animated/SoldierFemale',
+    'animated/SoldierMale',
+    'animated/WorkerFemale',
+    'animated/WorkerMale',
+    'animated/Wizard',
+    'animated/Witch',
+    'rpg/Ranger',
+    'rpg/Rogue',
+    'rpg/Cleric',
+    'rpg/Warrior',
+  ]),
+};
+
+export function modelForResident(seed: number, continent?: string): ResidentModel {
   const family = seed % families.length;
+  const roleKey = VILLAGER_MODELS[family]!;
+  const profession = VILLAGER_ROLES[roleKey].profession;
+  const nativeSet = continent ? CONTINENT_MODELS[continent] : undefined;
+  if (nativeSet) {
+    const isNative = unit(hashAt(seed, 'continent-native')) < 0.85;
+    if (isNative) {
+      // Give KayKit villagers extra presence in the starting river-valley continent (洄禾).
+      if (continent === '洄禾' && unit(hashAt(seed, 'huihe-kaykit')) < 0.55) return roleKey;
+      const pool = RESIDENT_MODELS.filter(
+        (candidate) => nativeSet.has(candidate) && residentInfo(candidate).profession === profession,
+      );
+      if (pool.length) return pool[hashAt(seed, 'continent-model') % pool.length]!;
+    } else {
+      const pool = RESIDENT_MODELS.filter(
+        (candidate) => !nativeSet.has(candidate) && residentInfo(candidate).profession === profession,
+      );
+      if (pool.length) return pool[hashAt(seed, 'visitor-model') % pool.length]!;
+    }
+  }
   // Add occasional travellers to civilian homes without reshuffling the established pool.
-  if (
-    VILLAGER_ROLES[VILLAGER_MODELS[family]!].profession === null &&
-    hashAt(seed, 'frontier-resident') % 6 === 0
-  ) {
+  if (profession === null && hashAt(seed, 'frontier-resident') % 6 === 0) {
     return FRONTIER_CHARACTERS[hashAt(seed, 'frontier-outfit-model') % FRONTIER_CHARACTERS.length]!.key;
   }
   const choices = families[family]!;

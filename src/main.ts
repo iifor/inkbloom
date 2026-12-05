@@ -26,12 +26,13 @@ import { PlanetGeography } from './world/planet/geography';
 import { hashAt, hashString } from './world/math/hash';
 import { deserializeSlice, putSlice } from './world/net/slices';
 import { cleanName, DEFAULT_NAME, loadProfile, saveProfile } from './world/profile';
+import { normalizeContinents, type ContinentName } from './content/continent-unlocks';
 import { loadSettings, saveSettings, type Settings } from './world/settings';
 import { deserializeWorld, type WorldState } from './world/state';
 import { type KeyValue, LocalWorldStore, type WorldStore, browserKeyValue } from './world/store';
 import { canChangeFactionAtAltar } from './systems/city/travel-altar';
 import { travelAltar } from './world/city/travel-altar';
-import type { FactionPatch } from './world/patch';
+import type { Faction, FactionPatch, PatchResult } from './world/patch';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const hudRoot = document.querySelector<HTMLElement>('#hud')!;
@@ -287,7 +288,27 @@ async function boot(): Promise<void> {
     game.weapons.setLook(look);
     game.player.setLook(look);
   };
-  if (profile) dress(profile.look);
+  if (profile) {
+    dress(profile.look);
+    game.setInkModel(profile.inkModel);
+  }
+  const unlockContinent = (name: string | undefined): void => {
+    if (!name || !profile) return;
+    const known = normalizeContinents(profile.continents);
+    if (known.includes(name as ContinentName)) return;
+    const next = normalizeContinents([...known, name]);
+    if (next.length === known.length) return;
+    profile = { ...profile, continents: next };
+    saveProfile(kv, profile);
+    game.ctx.events.emit('toast', {
+      text: `踏足【${name}】！已永久解锁当地明澜装束与玄墨形态`,
+      seconds: 6,
+    });
+  };
+  game.ctx.events.on('title', () => {
+    const pos = game.player.position;
+    unlockContinent(game.ctx.wilderness.planet?.region(pos.x, pos.z)?.name);
+  });
   loading.focus('frame');
   await loadingFrame();
   game.loop.step(0);
@@ -314,6 +335,24 @@ async function boot(): Promise<void> {
     game.audio.start();
     void input.requestLock();
   };
+  const applyFactionChoice = async (faction: Faction, altar?: string): Promise<PatchResult> => {
+    if (altar !== undefined) {
+      const layout = game.ctx.cities.byId(altar);
+      const site = layout && travelAltar(layout);
+      if (!site || !canChangeFactionAtAltar(game.ctx, altar, site))
+        return { ok: false, reason: '请站到祭坛上变更身份' };
+    } else if (!state.observing && faction === (state.infectedAt ? 'ink' : 'villager')) {
+      // A delayed server reply may have confirmed the first choice after the menu timed out.
+      return { ok: true };
+    }
+    const patch: FactionPatch = { kind: 'chooseFaction', faction, ...(altar === undefined ? {} : { altar }) };
+    const result = game.net ? await game.net.chooseFaction(patch) : game.ctx.apply(patch);
+    if (result.ok) {
+      if (!game.net) void game.save.flush();
+      game.ctx.events.emit('toast', { text: faction === 'ink' ? '你已归入【玄墨】阵营' : '你已归入【明澜】阵营' });
+    }
+    return result;
+  };
   const menu = new Menu(overlay, state, {
     planetMap: () => {
       const { planet, terrainHeightAt } = game.ctx.wilderness;
@@ -324,10 +363,6 @@ async function boot(): Promise<void> {
       };
     },
     async play() {
-      if (!aiName && state.observing) {
-        openFaction();
-        return;
-      }
       input.suspended = false;
       input.clear();
       game.save.beginExploring();
@@ -345,24 +380,7 @@ async function boot(): Promise<void> {
           once: 'pointer-lock',
         });
     },
-    async chooseFaction(faction, altar) {
-      if (altar !== undefined) {
-        const layout = game.ctx.cities.byId(altar);
-        const site = layout && travelAltar(layout);
-        if (!site || !canChangeFactionAtAltar(game.ctx, altar, site))
-          return { ok: false, reason: '请站到祭坛上变更身份' };
-      } else if (!state.observing && faction === (state.infectedAt ? 'ink' : 'villager')) {
-        // A delayed server reply may have confirmed the first choice after the menu timed out.
-        return { ok: true };
-      }
-      const patch: FactionPatch = { kind: 'chooseFaction', faction, ...(altar === undefined ? {} : { altar }) };
-      const result = game.net ? await game.net.chooseFaction(patch) : game.ctx.apply(patch);
-      if (result.ok) {
-        if (!game.net) void game.save.flush();
-        game.ctx.events.emit('toast', { text: faction === 'ink' ? '你已加入墨怪阵营' : '你已加入村民阵营' });
-      }
-      return result;
-    },
+    chooseFaction: applyFactionChoice,
     async newWorld(seed) {
       if (net) return;
       try {
@@ -384,11 +402,15 @@ async function boot(): Promise<void> {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
     profile: () => profile,
+    currentContinent: () =>
+      game.ctx.wilderness.planet?.region(game.player.position.x, game.player.position.z)?.name,
     saveProfile(p) {
-      saveProfile(kv, p);
+      const merged = { ...p, continents: normalizeContinents(p.continents ?? profile?.continents) };
+      saveProfile(kv, merged);
       profile = loadProfile(kv);
       if (profile) {
         dress(profile.look);
+        game.setInkModel(profile.inkModel);
         game.net?.updateProfile(profile);
       }
     },
@@ -499,9 +521,34 @@ async function boot(): Promise<void> {
     arenaJoin: () => game.arena?.join(),
     arenaLeave: () => game.arena?.leave(),
     arenaVote: (mode) => game.arena?.vote(mode),
+    travelDestinations: (atGate?: boolean) => game.scenes.travelDestinations(undefined, atGate),
+    travelTo: (id) => game.scenes.travelTo(id),
   });
   game.ctx.events.on('faction:altar', ({ city }) => {
     if (!aiName && !menu.visible) openFaction(city);
+  });
+  game.ctx.events.on('travel:picker', ({ atGate }) => {
+    if (!aiName && !menu.visible) {
+      input.clear();
+      input.exitLock();
+      menu.openTravel(!!atGate);
+    }
+  });
+  game.hud.setObserverFaction({
+    active: () => !aiName && !menu.visible,
+    choose: async (faction) => {
+      const result = await applyFactionChoice(faction);
+      if (result.ok) {
+        game.save.beginExploring();
+        game.audio.start();
+        apply(settings);
+        canvas.focus();
+        if (input.pointerLocked || (await input.requestLock())) {
+          canvas.removeEventListener('mousedown', activateOnlineControls, true);
+        }
+      }
+      return result;
+    },
   });
   const previewKey = CHARACTER_KEYS.find((key) => key === params.get('preview'));
   if (aiRun) {
@@ -510,11 +557,8 @@ async function boot(): Promise<void> {
   } else if (aiPage) menu.show('ai');
   else if (previewKey) menu.editCharacter(previewKey);
   else if (net) {
-    if (!aiName && state.observing) openFaction();
-    else {
-      menu.hide();
-      canvas.addEventListener('mousedown', activateOnlineControls, true);
-    }
+    menu.hide();
+    canvas.addEventListener('mousedown', activateOnlineControls, true);
   } else menu.show('main');
   input.onLockChange = (locked) => {
     if (!locked) void game.save.flush();

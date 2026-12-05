@@ -24,6 +24,10 @@ export class WalkArms {
   private paintTime = 0;
   private brace = 0;
   private fallTime = 0;
+  /** Seconds remaining before the first-person brush/hands smoothly tuck away when idle. */
+  private raiseHold = 0;
+  private raised = 0;
+  private lastItem: InHand['item'] = 'brush';
   private look = defaultLook('courier');
   private model: CourierViewArms | null = null;
   private disposed = false;
@@ -67,6 +71,8 @@ export class WalkArms {
   resetFallPose(): void {
     this.brace = 0;
     this.fallTime = 0;
+    this.raiseHold = 0;
+    this.raised = 0;
     this.root.visible = false;
     this.spray?.clear();
   }
@@ -77,18 +83,31 @@ export class WalkArms {
     this.paintTime += dt * (held.painting ? Math.PI * 2 * 7 : 0);
     this.brace = THREE.MathUtils.damp(this.brace, brace, brace > this.brace ? 13 : 18, dt);
     this.fallTime = brace > 0 ? this.fallTime + dt : 0;
-    this.root.visible =
+    const paintColor = held.paintColor ?? this.look.accent;
+    if (held.painting) this.raiseHold = 2.6;
+    else if (brace > 0.05 || cheer > 0.05) this.raiseHold = Math.max(this.raiseHold, 0.5);
+    else if (held.item === 'brush' && (this.lastItem !== 'brush' || this.brushColor !== paintColor)) {
+      this.raiseHold = Math.max(this.raiseHold, 1.8);
+    } else {
+      this.raiseHold = Math.max(0, this.raiseHold - dt);
+    }
+    this.lastItem = held.item;
+    const active =
       alive &&
       !player.flying &&
       !player.gliding &&
       player.waterMode !== 'swimming' &&
       (held.item === null || held.item === 'brush');
+    const wantRaised = active && (this.raiseHold > 0 || held.painting || brace > 0.05 || cheer > 0.05) ? 1 : 0;
+    this.raised = active ? THREE.MathUtils.damp(this.raised, wantRaised, wantRaised ? 12 : 6, dt) : 0;
+    this.root.visible = active && (wantRaised > 0 || this.raised > 0.015);
     if (!this.root.visible) {
       this.spray?.clear();
       return;
     }
+    this.root.position.y = -(1 - this.raised) * 0.42;
+    this.root.rotation.x = -(1 - this.raised) * 0.35;
     const open = brace > 0 || (held.item === null && this.brace > 0.08);
-    const paintColor = held.paintColor ?? this.look.accent;
     if (held.item === 'brush' && this.brushColor !== paintColor) {
       this.brush.dispose();
       this.brushColor = paintColor;

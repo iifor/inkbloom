@@ -15,10 +15,14 @@ import { addPigmentBerries } from './pigment-berries';
 import { buildPigmentReeds } from './pigment-reeds';
 import { addPigmentOre } from './pigment-ore';
 
-export function buildSource(src: PigmentSource, ground: Wilderness['heightAt']): THREE.BufferGeometry {
+export function buildSource(
+  src: PigmentSource,
+  ground: Wilderness['heightAt'],
+  origin?: { readonly x: number; readonly z: number },
+): THREE.BufferGeometry {
   const def = PIGMENT_SOURCES[src.kind]!;
   const rng = new Rng(hashString(src.id));
-  if (def.key === 'reeds') return buildPigmentReeds(src, ground, rng);
+  if (def.key === 'reeds') return buildPigmentReeds(src, ground, rng, origin);
   const g = new GeometryBuilder();
   const m = new THREE.Matrix4();
   const at = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rot = 0): THREE.Matrix4 =>
@@ -29,12 +33,15 @@ export function buildSource(src: PigmentSource, ground: Wilderness['heightAt']):
     );
   switch (def.key) {
     case 'flowers':
+    case 'snowlotus':
       addPigmentFlowers(g, src, ground, rng);
       break;
     case 'berries':
       addPigmentBerries(g, src, ground, rng);
       break;
     case 'ore':
+    case 'ochre':
+    case 'coral':
       addPigmentOre(g, src, ground, rng);
       break;
     case 'shells':
@@ -66,5 +73,5 @@ export function buildSource(src: PigmentSource, ground: Wilderness['heightAt']):
     default:
       g.meshSmooth(lumpGeometry(hashString(src.id)), at(0, 0.6, 0, 1, 1, 1), src.color, ALWAYS_COLOR);
   }
-  return g.build();
+  return g.build(origin);
 }

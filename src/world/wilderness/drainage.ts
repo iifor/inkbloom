@@ -91,6 +91,7 @@ export function createDrainage(
   elevation: (x: number, z: number) => number,
   connected = false,
   shapedBed = false,
+  hasRiver?: (lane: number, z: number) => boolean,
 ): Drainage {
   const pairKey = (lane: number, row: number): number => (lane + 0x200000) * 0x400000 + (row + 0x200000);
   const reaches = new FifoCache<number, Reach>(256);
@@ -295,7 +296,9 @@ export function createDrainage(
       return cached;
     }
     const roll = hashAt(seed, 'cross-channel', lane, row);
-    const channel = unit(roll) < 0.68 ? surveyCrossChannel(lane, row, roll) : null;
+    const midZ = (row + 0.5) * DRAINAGE_REACH;
+    const joinsRivers = !hasRiver || (hasRiver(lane, midZ) && hasRiver(lane + 1, midZ));
+    const channel = joinsRivers && unit(roll) < 0.68 ? surveyCrossChannel(lane, row, roll) : null;
     crossChannels.set(key, channel);
     lastCrossLane = lane;
     lastCrossRow = row;
@@ -338,6 +341,7 @@ export function createDrainage(
       };
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
         if (Math.abs(x - (ORIGIN + lane * LANE)) > 450) continue;
+        if (hasRiver && !hasRiver(lane, z)) continue;
         const { lake, tributary } = reach(lane, row);
         if (lake) {
           const d = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz);
@@ -358,6 +362,7 @@ export function createDrainage(
       const useDefault = course === riverAt;
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
         if (Math.abs(x - (ORIGIN + lane * LANE)) > 400) continue;
+        if (hasRiver && !hasRiver(lane, z)) continue;
         let riverX: number, riverHalf: number;
         if (useDefault) {
           riverX = riverXAt(lane, z);
@@ -399,6 +404,7 @@ export function createDrainage(
         row = Math.floor(z / DRAINAGE_REACH);
       for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
         if (Math.abs(x - (ORIGIN + lane * LANE)) > 450) continue;
+        if (hasRiver && !hasRiver(lane, z)) continue;
         // Lakes are centred at rows 4/8/12 with <=180 m influence. Feeders occupy
         // rows 4..12 plus <=44 m shoulders: both stay strictly inside this reach.
         const { lake, tributary } = reach(lane, row);

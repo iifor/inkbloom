@@ -63,6 +63,7 @@ export function buildPigmentReeds(
   src: PigmentSource,
   ground: Wilderness['heightAt'],
   sites: Rng,
+  origin?: { readonly x: number; readonly z: number },
 ): THREE.BufferGeometry {
   const g = new GeometryBuilder();
   const wind: number[] = [];
@@ -103,9 +104,11 @@ export function buildPigmentReeds(
       g.meshSmooth(awn, fork.premultiply(branch), MAX_COLORS + awnColor, ALWAYS_COLOR, awnWash);
     }
     const phase = rng.next();
-    for (let v = first; v < g.vertexCount; v++) wind.push(x, y, z, phase);
+    const ox = origin?.x ?? 0;
+    const oz = origin?.z ?? 0;
+    for (let v = first; v < g.vertexCount; v++) wind.push(x - ox, y, z - oz, phase);
   }
-  const geometry = g.build();
+  const geometry = g.build(origin);
   geometry.setAttribute('aReedRoot', new THREE.Float32BufferAttribute(wind, 4));
   // The renderer culls against the rest pose; allow room for the tallest swaying plume.
   geometry.boundingSphere!.radius += 0.85;

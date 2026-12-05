@@ -63,8 +63,12 @@ export async function warmShaders(
   // A summit flag can be the first cloth in view long after spawn. Compile its distinct
   // fragment shader here too, instead of pausing movement when that summit streams in.
   const cloth = makeInkMaterial({ cloth: true, side: THREE.DoubleSide });
-  materials.push(cloth);
+  const viewModel = makeInkMaterial({ cloth: true, viewModel: true });
+  const inkPool = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  materials.push(cloth, viewModel, inkPool);
   group.add(new THREE.Mesh(geometry, cloth));
+  group.add(new THREE.Mesh(geometry, viewModel));
+  group.add(new THREE.Mesh(geometry, inkPool));
   // Residents use CLOTH, but river crews inherit the wilderness's plain material.
   // CHARACTER_PAINT without CLOTH is a separate program, even for the same imported rig.
   for (const cloth of [false, true]) {

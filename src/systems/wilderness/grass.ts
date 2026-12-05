@@ -12,6 +12,7 @@ import { makeWindMap } from '@/engine/render/wind-map';
 import { hashInts, unit } from '@/world/math/hash';
 import { createNoise2D, smoothstep, type Noise2D } from '@/world/math/noise';
 import { BANK_HEIGHT, riverbedMeadow, WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
+import { isDesert, treelineFactor } from '@/world/wilderness/ecology-rules';
 import { bloomOf, type FlowerSea, patchMask, SEA_FLOWERS, seasNearSteps } from '@/world/wilderness/groves';
 import { springsNearSteps } from '@/world/wilderness/landmarks';
 import { pathsOf } from '@/world/wilderness/paths';
@@ -399,23 +400,52 @@ export class GrassField {
         const climate = w.climate(x, z);
         const biome = climateBiome(climate);
         const cover = COVER[biome === 'water' ? 'grassland' : biome];
-        const meadow = riverbedMeadow(climate) * smoothstep(0, BANK_HEIGHT, y - WATER_LEVEL);
+        const arid = climate.aridity ?? 0;
+        const desertDry = smoothstep(0.32, 0.56, arid);
+        const oasisBank = 1 - smoothstep(0.4, 3.2, y - WATER_LEVEL);
+        const aridCover = 1 - desertDry * (1 - 0.65 * oasisBank);
+        const treeLine = treelineFactor(w, x, z, y);
+        const meadow =
+          riverbedMeadow(climate) *
+          aridCover *
+          smoothstep(0, BANK_HEIGHT, y - WATER_LEVEL) *
+          treeLine;
+        // Sparse dry desert scrub tufts on arid margins (so deserts have natural texture without bright lawn grass).
+        const scrubChance =
+          grid.kind === 'tuft'
+            ? smoothstep(0.38, 0.55, arid) * (1 - smoothstep(0.76, 0.94, arid)) * (1 - oasisBank) * 0.14
+            : 0;
         // grass grows in clumps, thinner between them
         const clump = THREE.MathUtils.smoothstep(this.drifts(x / CLUMP + 41, z / CLUMP + 17), 0.2, 0.75);
         const share =
           grid.kind === 'grass' ? 0.72 + 0.28 * clump : grid.kind === 'tuft' ? 0.5 + 0.5 * clump : 1;
-        if (unit(hashInts(seed, i, k, 2)) >= cover.tuft * meadow * share) continue;
+        const desertScrub = scrubChance > 0 && meadow < 0.12;
+        if (unit(hashInts(seed, i, k, 2)) >= (desertScrub ? scrubChance : cover.tuft * meadow * share)) continue;
         const dx = (w.heightAt(x + 0.4, z) - y) / 0.4,
           dz = (w.heightAt(x, z + 0.4) - y) / 0.4;
         if (Math.max(Math.abs(dx), Math.abs(dz)) > ROCKY) continue;
-        const size = (0.7 + 0.5 * unit(hashInts(seed, i, k, 3))) * (0.45 + 0.55 * meadow) * (0.85 + 0.25 * clump);
+        // Regional micro-habitats: tall golden-green grass seas, dense monochrome flower patches, low alpine tundra.
+        const alpine = 1 - smoothstep(0.25, 0.78, treeLine);
+        const tallSea =
+          arid < 0.25 && alpine < 0.25
+            ? smoothstep(0.54, 0.82, this.drifts(x / 68 + 13, z / 68 - 29))
+            : 0;
+        const bloomPatch =
+          arid < 0.25 && alpine < 0.4
+            ? smoothstep(0.58, 0.84, this.drifts(x / 46 - 19, z / 46 + 31))
+            : 0;
+        const baseSize =
+          (0.7 + 0.5 * unit(hashInts(seed, i, k, 3))) *
+          (0.45 + 0.55 * Math.max(meadow, desertScrub ? 0.55 : 0)) *
+          (0.85 + 0.25 * clump);
+        const size = baseSize * (1 - 0.42 * alpine);
         const angle = unit(hashInts(seed, i, k, 4)) * Math.PI * 2;
         if (grid.kind === 'flower') {
           const drift = THREE.MathUtils.smoothstep(this.drifts(x / DRIFT, z / DRIFT), 0.25, 0.6);
-          const chance = Math.min(0.95, 4 * cover.flower * (0.25 + 4 * drift));
+          const chance = Math.min(0.96, 4 * cover.flower * (0.25 + 4 * drift) + 0.42 * bloomPatch);
           const roll = unit(hashInts(seed, i, k, 7));
           if (roll >= chance) continue;
-          const fs = 0.8 + 0.5 * unit(hashInts(seed, i, k, 8));
+          const fs = (0.8 + 0.5 * unit(hashInts(seed, i, k, 8))) * (1 + 0.28 * bloomPatch);
           // (a painted flower stands taller than its head is wide: the card is its whole height)
           put(
             matrices,
@@ -429,16 +459,31 @@ export class GrassField {
             0,
             0,
           );
-          colors[count * 3] = color(this.flowerColour(x, z, unit(hashInts(seed, i, k, 9))));
+          const patchHue = (['yellow', 'sky', 'pink', 'purple', 'orange'] as const)[
+            Math.abs(Math.floor(x / 52) * 31 + Math.floor(z / 52) * 17) % 5
+          ]!;
+          colors[count * 3] =
+            bloomPatch > 0.35 && unit(hashInts(seed, i, k, 12)) < 0.78
+              ? color(patchHue)
+              : color(this.flowerColour(x, z, unit(hashInts(seed, i, k, 9))));
           colors[count * 3 + 1] = roll / chance;
         } else if (grid.kind === 'tuft') {
           // as tall as the tallest blades round it, and its foot sunk a little into them
-          const tall = (0.3 + 0.22 * unit(hashInts(seed, i, k, 5))) * size;
+          const tall = (0.3 + 0.22 * unit(hashInts(seed, i, k, 5))) * size * (desertScrub ? 1.15 : 1 + 0.35 * tallSea);
           put(matrices, count, x - originX, y - 0.04 * tall, z - originZ, angle, tall, tall, 0, 0);
-          colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          if (desertScrub) {
+            colors[count * 3] = unit(hashInts(seed, i, k, 6)) < 0.6 ? color('sand') : color('brown');
+          } else if (alpine > 0.45 && unit(hashInts(seed, i, k, 6)) < 0.55) {
+            colors[count * 3] = color('teal');
+          } else if (tallSea > 0.45 && unit(hashInts(seed, i, k, 6)) < 0.35) {
+            colors[count * 3] = color('yellow');
+          } else {
+            colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          }
           colors[count * 3 + 1] = unit(hashInts(seed, i, k, 7));
         } else {
           const tall = unit(hashInts(seed, i, k, 5));
+          const seaBoost = 1 + 0.72 * tallSea;
           put(
             matrices,
             count,
@@ -446,12 +491,18 @@ export class GrassField {
             y - 0.035 * size,
             z - originZ,
             angle,
-            size,
-            size * (0.65 + 0.7 * tall * tall),
+            size * (1 + 0.18 * tallSea),
+            size * (0.65 + 0.7 * tall * tall) * seaBoost,
             dx,
             dz,
           );
-          colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          if (alpine > 0.45 && unit(hashInts(seed, i, k, 6)) < 0.48) {
+            colors[count * 3] = color('teal');
+          } else if (tallSea > 0.42 && unit(hashInts(seed, i, k, 6)) < 0.28) {
+            colors[count * 3] = unit(hashInts(seed, i, k, 13)) < 0.55 ? color('sand') : color('yellow');
+          } else {
+            colors[count * 3] = color(cover.blades[Math.floor(unit(hashInts(seed, i, k, 6)) * cover.blades.length)]!);
+          }
           colors[count * 3 + 1] = unit(hashInts(seed, i, k, 7));
         }
         // The blue channel holds a stable wind response, independent of density and streaming order.
@@ -496,6 +547,7 @@ export class GrassField {
         if (!sea || r(2) >= limit) continue;
         if (w.planet && r(9) < w.planet.beachCover(x, z)) continue;
         const y = w.heightAt(x, z);
+        if (isDesert(w, x, z, 0.42) || treelineFactor(w, x, z, y) < 0.35) continue;
         if (
           y <= WATER_LEVEL + 0.2 ||
           this.cultivated(x, z) ||

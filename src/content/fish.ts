@@ -1,5 +1,5 @@
-export type FishKind = 'minnow' | 'crucian' | 'carp' | 'trout' | 'koi';
-export type FishHabitat = 'shallows' | 'river' | 'lake';
+export type FishKind = 'minnow' | 'crucian' | 'carp' | 'trout' | 'koi' | 'mackerel' | 'seabream' | 'bluefin';
+export type FishHabitat = 'shallows' | 'river' | 'lake' | 'sea';
 type RGB = readonly [number, number, number];
 
 export interface FishSpecies {
@@ -35,7 +35,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     flank: [174, 199, 196],
     back: [62, 113, 125],
     fin: [170, 191, 175],
-    weights: { shallows: 55, river: 32, lake: 15 },
+    weights: { shallows: 55, river: 32, lake: 15, sea: 0 },
   },
   {
     key: 'crucian',
@@ -51,7 +51,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     flank: [171, 172, 137],
     back: [88, 111, 84],
     fin: [153, 142, 101],
-    weights: { shallows: 35, river: 15, lake: 30 },
+    weights: { shallows: 35, river: 15, lake: 30, sea: 0 },
   },
   {
     key: 'carp',
@@ -67,7 +67,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     flank: [195, 158, 88],
     back: [105, 112, 62],
     fin: [176, 123, 68],
-    weights: { shallows: 8, river: 18, lake: 37 },
+    weights: { shallows: 8, river: 18, lake: 37, sea: 0 },
   },
   {
     key: 'trout',
@@ -83,7 +83,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     flank: [159, 183, 158],
     back: [61, 101, 99],
     fin: [199, 169, 129],
-    weights: { shallows: 0, river: 34, lake: 10 },
+    weights: { shallows: 0, river: 34, lake: 10, sea: 0 },
   },
   {
     key: 'koi',
@@ -99,6 +99,54 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     flank: [228, 218, 194],
     back: [199, 192, 163],
     fin: [228, 207, 172],
-    weights: { shallows: 2, river: 1, lake: 8 },
+    weights: { shallows: 2, river: 1, lake: 8, sea: 0 },
+  },
+  {
+    key: 'mackerel',
+    name: '青花鲭鱼',
+    length: 0.88,
+    height: 0.68,
+    width: 0.72,
+    tail: 1.05,
+    dorsal: 0.75,
+    pace: 1.45,
+    depth: 0.42,
+    belly: [224, 232, 236],
+    flank: [142, 184, 206],
+    back: [42, 84, 118],
+    fin: [120, 158, 178],
+    weights: { shallows: 0, river: 0, lake: 0, sea: 46 },
+  },
+  {
+    key: 'seabream',
+    name: '银海鲷',
+    length: 0.96,
+    height: 1.28,
+    width: 0.92,
+    tail: 1.08,
+    dorsal: 1.18,
+    pace: 0.95,
+    depth: 0.56,
+    belly: [236, 224, 214],
+    flank: [212, 178, 166],
+    back: [138, 92, 96],
+    fin: [198, 152, 138],
+    weights: { shallows: 0, river: 0, lake: 0, sea: 34 },
+  },
+  {
+    key: 'bluefin',
+    name: '碧鳍海鱼',
+    length: 1.28,
+    height: 0.96,
+    width: 1.02,
+    tail: 1.28,
+    dorsal: 0.95,
+    pace: 1.25,
+    depth: 0.68,
+    belly: [216, 228, 234],
+    flank: [110, 164, 194],
+    back: [28, 62, 98],
+    fin: [78, 134, 162],
+    weights: { shallows: 0, river: 0, lake: 0, sea: 20 },
   },
 ];

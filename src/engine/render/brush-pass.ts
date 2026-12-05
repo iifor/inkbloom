@@ -120,9 +120,10 @@ void main() {
   vec2 q = vUv - 0.5;
   q.x *= uAspect;
   col *= mix(vec3(0.9, 0.87, 0.84), vec3(1.0), smoothstep(0.95, 0.38, length(q)));
-  // fine grain
+  // fine paper grain: static screen-space interleaved gradient noise (no per-frame flicker)
   vec2 pp = gl_FragCoord.xy;
-  col *= 1.0 + (hash(pp + fract(uTime * 7.0) * 113.0) - 0.5) * 0.02;
+  float ign = fract(52.9829189 * fract(dot(pp, vec2(0.06711056, 0.00583715))));
+  col *= 1.0 + (ign - 0.5) * 0.018;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 

@@ -46,18 +46,23 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
   (self as unknown as Worker).postMessage({ cityId, layout } satisfies CityResult);
   const boxes: CityCollider[] = [];
   const transfer: ArrayBuffer[] = [];
-  const pack = (g: GeometryBuilder) => {
-    const packed = geometryData(g.build());
+  const pack = (g: GeometryBuilder, origin: { readonly x: number; readonly z: number }) => {
+    const packed = geometryData(g.build(origin));
     transfer.push(...packed.transfer);
     return packed.data;
   };
+  const per = layout.size / layout.chunks;
   const tiles = buildCity(layout, {
     addBox: (group, min, max, data = {}, yaw = 0) =>
       boxes.push({ group, min: { ...min }, max: { ...max }, data, yaw }),
-  }).map((t) => {
+  }).map((t, i) => {
+    const origin = {
+      x: layout.ox + ((i % layout.chunks) + 0.5) * per,
+      z: layout.oz + (Math.floor(i / layout.chunks) + 0.5) * per,
+    };
     const paving = new Float32Array(t.paving);
     transfer.push(paving.buffer);
-    return { full: pack(t.full), far: pack(t.far), paving };
+    return { full: pack(t.full, origin), far: pack(t.far, origin), paving };
   });
   const packedBoxes = packCityColliders(boxes);
   transfer.push(packedBoxes.coordinates.buffer as ArrayBuffer);

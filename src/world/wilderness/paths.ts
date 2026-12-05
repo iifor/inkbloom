@@ -59,6 +59,8 @@ export interface PathNetwork {
 
 const ROAD = 2.6;
 const TRACK = 1.8;
+const DESERT_ROAD = 6;
+const DESERT_TRACK = 3.4;
 /** Paths keep this far (metres) outside towns they pass. */
 const TOWN_ROOM = 22;
 /** Metres a path runs straight out of a gate before it starts to wander. */
@@ -103,6 +105,8 @@ export function pathsOf(w: Wilderness): PathNetwork {
 const cityCell = (v: number): number => Math.floor((v / SIZE + Math.floor(S.cityGrid / 2)) / S.cityGrid);
 
 function createNetwork(w: Wilderness): PathNetwork {
+  const inDesert = (x: number, z: number) =>
+    w.terrainVersion >= 8 && (w.planet?.region(x, z)?.moisture ?? 0) < -0.25;
   const linksOf = createSettlementLinks(w);
   const trails = new StepCache<string, Trail | null>();
   const gates = new Map<string, WorldGate[]>();
@@ -397,7 +401,9 @@ function createNetwork(w: Wilderness): PathNetwork {
       minZ = Math.min(minZ, dense[i + 1]!);
       maxZ = Math.max(maxZ, dense[i + 1]!);
     }
-    return { id, width, pts: dense, bridges, minX, maxX, minZ, maxZ };
+    const margin = width > ROAD ? width / 2 : 0;
+    return { id, width, pts: dense, bridges, minX: minX - margin, maxX: maxX + margin,
+      minZ: minZ - margin, maxZ: maxZ + margin };
   };
 
   const trail = (id: string, make: () => Generator<void, Trail | null>) => trails.prepare(id, make);
@@ -421,6 +427,8 @@ function createNetwork(w: Wilderness): PathNetwork {
     trail(`r${rx}_${rz}`, function* () {
       const r = ruinInCell(w, rx, rz);
       if (!r) return null;
+      const desert = inDesert(r.x, r.z);
+      if (desert && hashAt(w.seed, 'desert-ruin-track', rx, rz) % 4 !== 0) return null;
       const towns = w.entrancesNear(r.x, r.z, 1);
       if (!towns.length) return null;
       const town = towns.reduce((m, e) =>
@@ -429,7 +437,7 @@ function createNetwork(w: Wilderness): PathNetwork {
       // stop at the ruin's edge, not in the middle of its stones
       const g = gateToward(town, r.x, r.z);
       const d = Math.hypot(g.x - r.x, g.z - r.z) || 1;
-      return yield* build(`r${rx}_${rz}`, TRACK, g, {
+      return yield* build(`r${rx}_${rz}`, desert ? DESERT_TRACK : TRACK, g, {
         x: r.x + ((g.x - r.x) / d) * 9,
         z: r.z + ((g.z - r.z) / d) * 9,
       });
@@ -473,7 +481,8 @@ function createNetwork(w: Wilderness): PathNetwork {
                 Math.min(a.z, b.z) - pad > z1
               )
                 continue;
-              add(yield* trail(id, () => build(id, ROAD, gateToward(a, b.x, b.z), gateToward(b, a.x, a.z))));
+              const width = inDesert((a.x + b.x) / 2, (a.z + b.z) / 2) ? DESERT_ROAD : ROAD;
+              add(yield* trail(id, () => build(id, width, gateToward(a, b.x, b.z), gateToward(b, a.x, a.z))));
               yield;
             }
           yield;

@@ -587,13 +587,29 @@ export class WildScene implements GameScene {
       release.push(this.fish.add(chunk, this.ctx.wilderness));
       release.push(this.weed.add(chunk, this.ctx.wilderness));
       yield;
-      mesh = new THREE.Mesh(prebuiltTerrain ?? g.build(), this.material);
-      release.push(this.ctx.renderer.lamps.add(mesh.geometry));
+      const origin = { x: chunk.x0, z: chunk.z0 };
+      const farm = chunk.farmstead;
+      const farmHearthsLit = farm
+        ? () => {
+            if (farm.refugeFor) {
+              const c = this.ctx.state.cities.get(farm.refugeFor);
+              if (c && !c.peaceful && !c.completed) return false;
+            }
+            for (const o of this.ctx.state.wildOccupations.values()) {
+              if (Math.hypot(farm.x - o.x, farm.z - o.z) < o.radius + 18) return false;
+            }
+            return true;
+          }
+        : undefined;
+      mesh = new THREE.Mesh(prebuiltTerrain ?? g.build(origin), this.material);
+      mesh.position.set(chunk.x0, 0, chunk.z0);
+      release.push(this.ctx.renderer.lamps.add(mesh.geometry, farmHearthsLit, origin));
       mesh.name = group;
       this.root.add(mesh);
       if (prebuiltTerrain && g.vertexCount > 0) {
-        extrasMesh = new THREE.Mesh(g.build(), this.material);
-        release.push(this.ctx.renderer.lamps.add(extrasMesh.geometry));
+        extrasMesh = new THREE.Mesh(g.build(origin), this.material);
+        extrasMesh.position.set(chunk.x0, 0, chunk.z0);
+        release.push(this.ctx.renderer.lamps.add(extrasMesh.geometry, farmHearthsLit, origin));
         extrasMesh.name = `${group}:props`;
         this.root.add(extrasMesh);
         const owned = extrasMesh;

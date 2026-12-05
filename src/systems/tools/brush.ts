@@ -22,7 +22,7 @@ const DAB_INTERVAL = 0.07;
 
 export class Brush implements Tool {
   readonly id = 'brush';
-  readonly name = '笔刷';
+  readonly name = '画笔';
   mode: BrushMode = 'restore';
   colorIndex = 0;
   private target: number | null = null;
@@ -57,7 +57,7 @@ export class Brush implements Tool {
     if (!this.toldUse) {
       this.toldUse = true;
       this.ctx.events.emit('toast', {
-        text: '按住左键还色 · 右键切换修复 / 涂鸦',
+        text: '按住左键唤回原色 · 右键切换复原 / 自由点染',
         seconds: 5,
         once: 'brush-use',
       });

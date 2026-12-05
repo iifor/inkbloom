@@ -2,11 +2,12 @@
 // drained the land is), so the host can re-derive any monster from its id to validate a kill.
 // Restoring the nearby city makes the land colourful again and the monsters stop appearing.
 // A chunk with a seeping ink well also has its guards (see ink-wells.ts).
-import { WILD_MODELS } from '@/content/wild-models';
+import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { aridityAt, treelineAt } from './ecology-rules';
 import { influenceOf, saturationAt } from './drain';
 import { inkWellInChunk, wellGuards } from './ink-wells';
 import { pathsOf } from './paths';
@@ -33,10 +34,127 @@ const wildCreatures = [
   'star-brute',
 ] as const;
 
-function creatureType(seed: number, cx: number, cz: number, slot: number): number {
-  const roll = hashAt(seed, 'wild-creature', cx, cz, slot);
-  if (unit(hashAt(seed, 'wild-model-pack', cx, cz, slot)) < 0.45)
-    return enemyIndex(WILD_MODELS[roll % WILD_MODELS.length]!.key);
+const REGIONAL_WILD_MODELS = {
+  desert: [
+    'cute/Cactus',
+    'big/Cactoro',
+    'blob/Cactoro',
+    'skeleton/Skeleton_Mage',
+    'skeleton/Skeleton_Minion',
+    'skeleton/Skeleton_Rogue',
+    'skeleton/Skeleton_Warrior',
+    'dinosaurs/Trex',
+    'dinosaurs/Triceratops',
+    'dinosaurs/Velociraptor',
+    'dinosaurs/Stegosaurus',
+    'dinosaurs/Parasaurolophus',
+    'dinosaurs/Apatosaurus',
+    'big/Tribal',
+    'flying/Tribal',
+    'big/Dino',
+    'cube/Skeleton',
+    'cube/Skeleton_Armor',
+    'cube/Goblin',
+    'cube/Giant',
+    'cyber/Enemy_2Legs',
+    'cyber/Enemy_Flying',
+    'cyber/Enemy_Large',
+  ],
+  alpine: [
+    'cute/Yeti',
+    'big/Yeti',
+    'blob/Yeti',
+    'cube/Yeti',
+    'flying/Goleling',
+    'flying/Goleling_Evolved',
+    'flying/Dragon',
+    'flying/Dragon_Evolved',
+    'flying/Ghost',
+    'flying/Ghost_Skull',
+    'cute/Ghost',
+    'cute/Skull',
+    'big/Orc',
+    'big/Orc_Skull',
+    'big/Demon',
+    'big/BlueDemon',
+    'cute/Demon',
+    'cube/Demon',
+    'cube/Wizard',
+    'flying/Demon',
+    'flying/Hywirl',
+  ],
+  coastal: [
+    'big/Fish',
+    'blob/Fish',
+    'cute/Crab',
+    'cute/Cthulhu',
+    'flying/Squidle',
+    'flying/Glub',
+    'flying/Glub_Evolved',
+    'flying/Pigeon',
+    'blob/Pigeon',
+    'big/Birb',
+    'blob/Birb',
+    'flying/Armabee',
+    'flying/Armabee_Evolved',
+    'big/Frog',
+    'cute/YellowDragon',
+    'flying/Alpaking',
+    'flying/Alpaking_Evolved',
+  ],
+  valley: [
+    'cute/Mushroom',
+    'big/MushroomKing',
+    'blob/Mushnub',
+    'blob/Mushnub_Evolved',
+    'cute/Tree',
+    'cute/Bat',
+    'cute/Bee',
+    'cute/Deer',
+    'cute/Pig',
+    'cute/Chicken',
+    'cute/Panda',
+    'cute/GreenDemon',
+    'cute/Cyclops',
+    'big/Bunny',
+    'big/Monkroose',
+    'big/Ninja',
+    'blob/GreenBlob',
+    'blob/GreenSpikyBlob',
+    'blob/PinkBlob',
+    'blob/Cat',
+    'blob/Dog',
+    'blob/Chicken',
+    'blob/Ninja',
+    'blob/Orc',
+    'blob/Wizard',
+    'outbreak/Zombie_Basic',
+    'outbreak/Zombie_Arm',
+    'outbreak/Zombie_Chubby',
+    'outbreak/Zombie_Ribcage',
+    'cube/Zombie',
+  ],
+} as const satisfies Record<string, readonly WildModelKey[]>;
+
+export function regionalModelKey(w: Wilderness, x: number, z: number, y: number, roll: number): WildModelKey {
+  // 88% native continent/biome ecosystem, 12% wandering cross-region variety.
+  if (unit(hashAt(w.seed, 'wild-native-monster', roll)) >= 0.88) {
+    return WILD_MODELS[roll % WILD_MODELS.length]!.key;
+  }
+  const region = w.planet?.region(x, z)?.name;
+  const shore = w.planet?.shore(x, z) ?? Infinity;
+  let pool: readonly WildModelKey[];
+  if (aridityAt(w, x, z) >= 0.42 || region === '赭泉') pool = REGIONAL_WILD_MODELS.desert;
+  else if (y > treelineAt(w, x, z) - 10 || region === '枕岚') pool = REGIONAL_WILD_MODELS.alpine;
+  else if (shore < 160 || region === '落灯') pool = REGIONAL_WILD_MODELS.coastal;
+  else pool = REGIONAL_WILD_MODELS.valley;
+  return pool[roll % pool.length]!;
+}
+
+function creatureType(w: Wilderness, cx: number, cz: number, slot: number, x: number, y: number, z: number): number {
+  const roll = hashAt(w.seed, 'wild-creature', cx, cz, slot);
+  if (unit(hashAt(w.seed, 'wild-model-pack', cx, cz, slot)) < 0.78)
+    return enemyIndex(regionalModelKey(w, x, z, y, roll));
   return enemyIndex(wildCreatures[roll % wildCreatures.length]!);
 }
 
@@ -76,6 +194,11 @@ export function wildMonstersInChunk(
       // its own hash for the kind: `h` shifted down is too few bits for `unit` (that made every
       // wild monster a spitter)
       const kind = unit(hashAt(w.seed, 'wild-kind', cx, cz, k));
+      // Amphibious frog monsters only spawn in humid/waterside terrain below snowline, not dry deserts or alpine peaks.
+      const frogHabitat =
+        aridityAt(w, x, z) < 0.42 &&
+        y <= treelineAt(w, x, z) - 6 &&
+        (w.climate(x, z).moisture > 0.05 || y < WATER_LEVEL + 5);
       const type = giant
         ? enemyIndex('giant')
         : kind < TUNING.combat.spitterChance
@@ -84,9 +207,11 @@ export function wildMonstersInChunk(
               TUNING.combat.spitterChance + (1 - TUNING.combat.spitterChance) * TUNING.combat.weaselChance
             ? enemyIndex('weasel')
             : kind >= 1 - TUNING.combat.wildFrogChance
-              ? enemyIndex('frog')
+              ? frogHabitat
+                ? enemyIndex('frog')
+                : enemyIndex('weasel')
               : kind >= 1 - TUNING.combat.wildFrogChance - TUNING.combat.wildCreatureChance
-                ? creatureType(w.seed, cx, cz, k)
+                ? creatureType(w, cx, cz, k, x, y, z)
                 : enemyIndex('blot');
       out.push({ id: `${cx},${cz}:${k}`, type, x, y, z });
       break;
@@ -113,7 +238,10 @@ export function wildMonstersInChunk(
           pz = z + Math.cos(k * 2.4) * 4;
         const y = w.heightAt(px, pz);
         if (y < WATER_LEVEL + 1 || Math.abs(y - w.heightAt(x, z)) > 1.5) continue;
-        const type = enemyIndex((['blot', 'weasel', 'spider'] as const)[h % 3]!);
+        const type =
+          unit(hashAt(w.seed, 'remote-pack-3d', cx, cz, k)) < 0.65
+            ? enemyIndex(regionalModelKey(w, px, pz, y, hashAt(h, 'pack-model', k)))
+            : enemyIndex((['blot', 'weasel', 'spider'] as const)[h % 3]!);
         out.push({ id: `${cx},${cz}:${100 + k}`, type, x: px, y, z: pz });
       }
       break;

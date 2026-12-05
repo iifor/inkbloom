@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { color } from '@/content/palette';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
-import { makeInkMaterial } from '@/engine/render/ink-material';
+import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { hashAt, unit } from '@/world/math/hash';
 import { Rng } from '@/world/math/rng';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
+import { aridityAt, waterKindAt } from '@/world/wilderness/ecology-rules';
 import { sheet } from './plant-geometry';
 
 function ribbons() {
@@ -38,7 +39,7 @@ function ribbons() {
 
 /** Metres from a chunk's edge within which its weed is drawn: seen through the water, it is
  * gone into the depth long before that. */
-const VIEW = 90;
+const VIEW = 50;
 
 export class Waterweed {
   private readonly shape = ribbons();
@@ -67,13 +68,16 @@ export class Waterweed {
         const rng = new Rng(seed);
         const cx = chunk.x0 + (ix + 1) * chunk.cell,
           cz = chunk.z0 + (iz + 1) * chunk.cell;
+        // Freshwater ribbon weed does not thrive in open ocean surf or arid desert pools.
+        if (waterKindAt(w, cx, cz) === 'sea' && rng.next() > 0.03) continue;
+        if (aridityAt(w, cx, cz) >= 0.48 && rng.next() > 0.12) continue;
         for (let i = 0; i < 4; i++) {
           const x = cx + rng.range(-2.6, 2.6),
             z = cz + rng.range(-2.6, 2.6),
             bed = w.heightAt(x, z),
             depth = WATER_LEVEL - bed;
           if (depth < 0.62 || depth > 3.6) continue;
-          pose.position.set(x, bed - 0.09, z);
+          pose.position.set(x - chunk.x0, bed - 0.09, z - chunk.z0);
           pose.rotation.y = rng.range(0, 6.28);
           const size = rng.range(0.65, 1.24);
           pose.scale.set(size, Math.min(depth * 0.83, 1.7) * rng.range(0.7, 1), size);
@@ -84,6 +88,8 @@ export class Waterweed {
     if (!plants.length) return () => {};
     const mesh = new THREE.InstancedMesh(this.shape, this.material, plants.length);
     mesh.name = '水草';
+    mesh.position.set(chunk.x0, 0, chunk.z0);
+    mesh.layers.set(NO_SHADOW_LAYER);
     plants.forEach((m, i) => mesh.setMatrixAt(i, m));
     mesh.computeBoundingSphere();
     mesh.boundingSphere!.radius += 0.17;

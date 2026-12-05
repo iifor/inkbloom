@@ -5,6 +5,7 @@ import { RUINS } from '@/content/templates';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { rareException, treelineAt } from './ecology-rules';
 
 export interface Ruin {
   /** `r<gx>_<gz>` */
@@ -39,6 +40,18 @@ export function ruinInCell(w: Wilderness, gx: number, gz: number): Ruin | null {
     if (y <= WATER_LEVEL + 0.75) continue;
     if (Math.hypot(x, z) < 80) continue;
     if (w.townAt(x, z, S.townClearance + 20)) continue;
+    // Keep ruins off steep cliffs and high glacier peaks (<=0.8% alpine shrine exception).
+    let maxSlope = 0;
+    for (const [dx, dz] of [
+      [6, 0],
+      [-6, 0],
+      [0, 6],
+      [0, -6],
+    ] as const) {
+      maxSlope = Math.max(maxSlope, Math.abs(w.terrainHeightAt(x + dx, z + dz) - y));
+    }
+    if (maxSlope > 3.2) continue;
+    if (y > treelineAt(w, x, z) + 4 && !rareException(w.seed, 'alpine-ruin', x, z, 0.008)) continue;
     return {
       id: `r${gx}_${gz}`,
       template: h0 % RUINS.length,

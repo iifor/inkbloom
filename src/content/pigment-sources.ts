@@ -18,6 +18,8 @@ export interface PigmentSourceDef {
   readonly perChunk: number;
   /** Natural colour of the plant/rock the pigment grows on. */
   readonly base: number;
+  /** Optional continent restriction (e.g. ['赭泉']) for regional specialty pigment sources. */
+  readonly continents?: readonly string[];
 }
 
 export const PIGMENT_SOURCES = [
@@ -75,5 +77,42 @@ export const PIGMENT_SOURCES = [
     ink: 1,
     perChunk: 0.38,
     base: color('sand'),
+  },
+  // Continent-specific specialty sources (appended to preserve existing kind indices).
+  {
+    key: 'ochre',
+    name: '赭石岩',
+    biomes: ['grassland', 'forest', 'mountain'],
+    placement: 'land',
+    colors: [color('orange'), color('brown'), color('yellow'), color('red')],
+    amount: 5,
+    ink: 4,
+    perChunk: 0.72,
+    base: color('sand'),
+    continents: ['赭泉'],
+  },
+  {
+    key: 'snowlotus',
+    name: '高山雪莲',
+    biomes: ['mountain', 'grassland'],
+    placement: 'high',
+    colors: [color('sky'), color('cream'), color('purple')],
+    amount: 5,
+    ink: 4,
+    perChunk: 0.65,
+    base: color('rock'),
+    continents: ['枕岚'],
+  },
+  {
+    key: 'coral',
+    name: '珊瑚滩',
+    biomes: ['grassland', 'forest', 'water'],
+    placement: 'shallows',
+    colors: [color('pink'), color('teal'), color('orange'), color('red')],
+    amount: 5,
+    ink: 3,
+    perChunk: 0.65,
+    base: color('sand'),
+    continents: ['落灯'],
   },
 ] as const satisfies readonly PigmentSourceDef[];

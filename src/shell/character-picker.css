@@ -78,12 +78,68 @@
 }
 #overlay .picker .chars .char {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 11px;
   font-size: 15px;
   border-radius: 5px;
   border: 1px solid transparent;
   box-shadow: none;
   background: transparent;
+}
+#overlay .picker .chars .char small {
+  font-size: 12px;
+  opacity: 0.72;
+}
+#overlay .picker .chars .char:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+.faction-ritual {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.faction-ritual .ritual-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(var(--hold, 0));
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.faction-ritual.villager .ritual-fill {
+  background: linear-gradient(90deg, rgba(246, 206, 98, 0.45), rgba(255, 232, 150, 0.85));
+}
+.faction-ritual.ink .ritual-fill {
+  background: linear-gradient(90deg, rgba(64, 34, 98, 0.55), rgba(146, 86, 224, 0.85));
+}
+.faction-ritual.holding {
+  transform: scale(0.985);
+}
+.faction-ritual.villager.holding {
+  border-color: #d69d2c;
+  box-shadow: 0 0 22px rgba(246, 200, 88, 0.55);
+}
+.faction-ritual.ink.holding {
+  border-color: #7c4bc4;
+  color: #fff6ff;
+  box-shadow: 0 0 24px rgba(124, 75, 196, 0.58);
+}
+.faction-ritual .ritual-label {
+  position: relative;
+  z-index: 1;
+}
+.ritual-hint {
+  font-size: 13px;
+  opacity: 0.76;
+  margin-top: -4px;
 }
 #overlay .picker .chars .char:hover {
   background: #ebe2c9;

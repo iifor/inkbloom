@@ -327,14 +327,24 @@ export class CountrysideProps {
             if (/_wheel_|_fan_/.test(obj.name)) rotor = obj;
           });
           root.scale.setScalar(site.width);
-          root.position.set(site.x, site.y + (/_[1-4]$/.test(site.model) ? 0.07 : 0), site.z);
+          const sink = site.abandoned ? -0.14 : 0;
+          root.position.set(site.x, site.y + sink + (/_[1-4]$/.test(site.model) ? 0.07 : 0), site.z);
           if (rotor || ['market', 'Column_Broken', 'Column', 'Statue_Horse'].includes(site.model)) {
             const box = new THREE.Box3().setFromObject(root, true);
             this.physics.addBox(group, box.min, box.max, {}, site.yaw);
           }
           root.rotation.y = site.yaw;
+          if (site.abandoned) {
+            // Weathered abandoned mill: visibly tilted/sunken, stopped wheel with no splash.
+            root.rotation.z = 0.09;
+            root.rotation.x = 0.04;
+            if (rotor) {
+              rotor.rotation.x = 0.14;
+              rotor.rotation.z = (site.x * 0.7 + site.z * 0.3) % (Math.PI * 2);
+            }
+          }
           batch.add(root);
-          if (rotor) {
+          if (rotor && !site.abandoned) {
             const item: MillMotion = { site, rotor };
             if (site.model === 'watermill' && rotor instanceof THREE.Mesh) {
               rotor.geometry.computeBoundingBox();

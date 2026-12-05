@@ -5,6 +5,7 @@ import { PIGMENT_SOURCES, type Placement } from '@/content/pigment-sources';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { isDesert, rareException, treelineAt, waterKindAt } from './ecology-rules';
 
 export interface PigmentSource {
   /** `<cx>,<cz>:<kind index>`; stable across sessions. */
@@ -49,12 +50,25 @@ export function sourcesInChunk(w: Wilderness, cx: number, cz: number): PigmentSo
       const iz = starterShells ? Math.floor(cellIndex / n) : (h >>> 8) % n;
       const x = cx * size + (ix + 0.5) * cell;
       const z = cz * size + (iz + 0.5) * cell;
+      if ('continents' in def && def.continents) {
+        const region = w.planet?.region(x, z)?.name;
+        if (!region || !(def.continents as readonly string[]).includes(region)) continue;
+      }
       const biome = BIOMES[w.biomeAt(x, z)]!.key;
       if (!(def.biomes as readonly string[]).includes(biome)) continue;
       const y = w.heightAt(x, z);
       if (!fits(def.placement, y)) continue;
       if (Math.hypot(x, z) < 12) continue;
       if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
+      // Keep lush botanical sources out of arid deserts & snowy peaks (<=0.8% oasis/alpine exception);
+      // reeds belong on inland freshwater banks, not open ocean.
+      if (def.key === 'flowers' || def.key === 'berries' || def.key === 'reeds') {
+        const harsh =
+          isDesert(w, x, z, 0.45) ||
+          y > treelineAt(w, x, z) - 4 ||
+          (def.key === 'reeds' && waterKindAt(w, x, z) === 'sea');
+        if (harsh && !rareException(w.seed, `source:${def.key}`, x, z, 0.008)) continue;
+      }
       out.push({
         id: `${cx},${cz}:${kind}`,
         kind,

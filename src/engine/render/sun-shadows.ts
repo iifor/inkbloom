@@ -10,9 +10,10 @@ import { shared, SHADOW_ONLY_LAYER } from './ink-material';
 const shadowVert = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
+uniform mat4 uShadowInvViewLocal;
 attribute float aColor;
 varying float vPigment;
-varying vec3 vWorld;
+varying vec3 vLocal;
 void main() {
   #include <skinbase_vertex>
   #include <begin_vertex>
@@ -21,16 +22,17 @@ void main() {
   #ifdef USE_INSTANCING
     world = instanceMatrix * world;
   #endif
-  vWorld = (modelMatrix * world).xyz;
+  vec4 mv = modelViewMatrix * world;
+  vLocal = (uShadowInvViewLocal * mv).xyz;
   vPigment = aColor;
-  gl_Position = projectionMatrix * modelViewMatrix * world;
+  gl_Position = projectionMatrix * mv;
 }`;
 const shadowFrag = /* glsl */ `
 precision highp float;
 uniform sampler2D uCanopyBrush;
 uniform vec3 uSunDir;
 varying float vPigment;
-varying vec3 vWorld;
+varying vec3 vLocal;
 void main() {
   float pigment = floor(vPigment + 0.5);
   bool cedar = pigment == ${color('cedar')}.0;
@@ -39,29 +41,28 @@ void main() {
     // clusters' shaded undersides), laid out on the
     // ground along the sun's rays: every leaf on one ray agrees whether it is a gap, so the
     // light comes all the way down through the crown and lies in spots under the tree.
-    vec2 ground = vWorld.xz - uSunDir.xz * (vWorld.y / max(uSunDir.y, 0.2));
+    vec2 ground = vLocal.xz - uSunDir.xz * (vLocal.y / max(uSunDir.y, 0.2));
     vec2 sheet = texture2D(uCanopyBrush, ground * 0.29).rg;
-    if ((cedar ? sheet.g : sheet.r) < 0.54) discard;
+    if ((cedar ? sheet.g : sheet.r) < 0.38) discard;
   }
   gl_FragColor = vec4(1.0);
 }`;
 
 /** Half the side of the square of ground that gets sun shadows, metres. */
-const SHADOW_REACH = 70;
-const SHADOW_SIZE = 2048;
-/** Metres the shadow square may move before a skipped frame draws it anyway. */
-const SHADOW_JUMP = 4;
+const SHADOW_REACH = 56;
+const SHADOW_SIZE = 1536;
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _centre = new THREE.Vector3();
-const _fwd = new THREE.Vector3();
+const _rel = new THREE.Vector3();
 
 export class SunShadows {
   private readonly rt: THREE.WebGLRenderTarget;
-  /** Frames counted for drawing shadows every other one, and where the last map was centred. */
-  private frame = 0;
   private readonly at = new THREE.Vector3(Infinity, Infinity, Infinity);
+  /** Local anchor (multiples of 64 m) so texel snapping does not amplify tiny sun rotations at 1e6 m. */
+  private readonly snapOrigin = new THREE.Vector2(0, 0);
+  private readonly invViewLocal = new THREE.Matrix4();
   private readonly cam = new THREE.OrthographicCamera(
     -SHADOW_REACH,
     SHADOW_REACH,
@@ -71,7 +72,11 @@ export class SunShadows {
     500,
   );
   private readonly material = new THREE.ShaderMaterial({
-    uniforms: { uCanopyBrush: shared.uCanopyBrush, uSunDir: { value: new THREE.Vector3(0, 1, 0) } },
+    uniforms: {
+      uCanopyBrush: shared.uCanopyBrush,
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uShadowInvViewLocal: { value: new THREE.Matrix4() },
+    },
     vertexShader: shadowVert,
     fragmentShader: shadowFrag,
     colorWrite: false,
@@ -104,24 +109,44 @@ export class SunShadows {
    * frame reads the last map exactly where it was drawn; a jump (a teleport, a fast turn)
    * redraws at once.
    */
-  update(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, dir: THREE.Vector3): void {
-    cam.getWorldDirection(_fwd).setY(0);
-    if (_fwd.lengthSq() > 1e-6) _fwd.normalize();
-    _centre.setFromMatrixPosition(cam.matrixWorld).addScaledVector(_fwd, SHADOW_REACH * 0.45);
-    // light-space axes, then snap the centre to the texel grid along them
+  update(
+    gl: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    cam: THREE.Camera,
+    dir: THREE.Vector3,
+    renderOrigin?: THREE.Vector2,
+  ): void {
+    // Centre the shadow frustum on the camera itself (not swung ahead along camera forward)
+    // so turning the camera left/right never slides or shifts the shadow map.
+    _centre.setFromMatrixPosition(cam.matrixWorld);
+    // Keep the texel-snap reference within 64 m of the camera so tiny per-frame sun rotations
+    // cannot multiply by 1e6 m world coordinates and slide the shadow texel grid sideways.
+    if (
+      Math.abs(_centre.x - this.snapOrigin.x) > 64 ||
+      Math.abs(_centre.z - this.snapOrigin.y) > 64
+    ) {
+      this.snapOrigin.set(Math.round(_centre.x / 64) * 64, Math.round(_centre.z / 64) * 64);
+    }
+    _rel.set(_centre.x - this.snapOrigin.x, _centre.y, _centre.z - this.snapOrigin.y);
+    // light-space axes, then snap the local offset to the texel grid along them
     _right.set(0, 1, 0).cross(dir).normalize();
     _up.crossVectors(dir, _right).normalize();
     const texel = (SHADOW_REACH * 2) / SHADOW_SIZE;
-    const r = Math.round(_centre.dot(_right) / texel) * texel - _centre.dot(_right);
-    const u = Math.round(_centre.dot(_up) / texel) * texel - _centre.dot(_up);
+    const r = Math.round(_rel.dot(_right) / texel) * texel - _rel.dot(_right);
+    const u = Math.round(_rel.dot(_up) / texel) * texel - _rel.dot(_up);
     _centre.addScaledVector(_right, r).addScaledVector(_up, u);
-    if (++this.frame % 2 === 1 && _centre.distanceToSquared(this.at) < SHADOW_JUMP ** 2) return;
     this.at.copy(_centre);
     const sc = this.cam;
     sc.position.copy(_centre).addScaledVector(dir, 250);
     sc.up.copy(_up);
     sc.lookAt(_centre);
     sc.updateMatrixWorld();
+    const ox = renderOrigin?.x ?? this.snapOrigin.x;
+    const oz = renderOrigin?.y ?? this.snapOrigin.y;
+    this.invViewLocal.copy(sc.matrixWorld);
+    this.invViewLocal.elements[12] = sc.position.x - ox;
+    this.invViewLocal.elements[14] = sc.position.z - oz;
+    (this.material.uniforms.uShadowInvViewLocal!.value as THREE.Matrix4).copy(this.invViewLocal);
     shared.uShadowMatrix.value.multiplyMatrices(BIAS, sc.projectionMatrix).multiply(sc.matrixWorldInverse);
     shared.uShadowOn.value = 1;
     this.material.uniforms.uSunDir!.value.copy(dir);

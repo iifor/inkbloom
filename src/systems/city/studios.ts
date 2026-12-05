@@ -127,7 +127,8 @@ export class Studios {
       }
     }
     vessel.dispose();
-    this.mesh = new THREE.Mesh(g.build(), material);
+    this.mesh = new THREE.Mesh(g.build({ x: layout.ox, z: layout.oz }), material);
+    this.mesh.position.set(layout.ox, 0, layout.oz);
     root.add(this.mesh);
 
     const scene = `city:${layout.id}`;

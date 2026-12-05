@@ -30,10 +30,10 @@ export interface AttributeDef {
 
 /** What one attribute point buys. Strengths start at 100 (percent). */
 export const ATTRIBUTES: readonly AttributeDef[] = [
-  { key: 'health', name: '生命', per: 8, help: '生命上限' },
-  { key: 'weapon', name: '武器强度', per: 5, help: '武器伤害（%）' },
-  { key: 'skill', name: '技能强度', per: 5, help: '笔刷速度、推墨潮、武器技能（%）' },
-  { key: 'armor', name: '防护', per: 6, help: '减伤：防护 /（生命 + 防护）' },
+  { key: 'health', name: '体魄', per: 8, help: '生命上限' },
+  { key: 'weapon', name: '锋芒', per: 5, help: '器物伤害（%）' },
+  { key: 'skill', name: '墨韵', per: 5, help: '点染速度、平息墨潮、灵技强度（%）' },
+  { key: 'armor', name: '护心', per: 6, help: '减伤：护心 /（体魄 + 护心）' },
 ];
 
 /** Attribute points for milestones. design: section 9 */

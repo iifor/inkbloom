@@ -8,6 +8,8 @@ import { PlayerFigures } from '@/systems/figures/player-figure';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import type { CountrySite } from '@/world/wilderness/countryside';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
+import { hasHumanPresence, isDesert, rareException } from '@/world/wilderness/ecology-rules';
+import { pathsOf } from '@/world/wilderness/paths';
 import { RIVER_LANE, RIVER_ORIGIN } from '@/world/wilderness/river-corridors';
 import { countryTemplate } from './countryside';
 import { oarGrip, oarPin, type RowingStroke } from '@/systems/figures/rowing';
@@ -140,8 +142,19 @@ export class RiverBoats {
       const size = chunk.cell * chunk.n;
       const z = chunk.z0 + size / 2;
       const lane = Math.round((chunk.x0 + size / 2 - RIVER_ORIGIN) / RIVER_LANE);
-      const river = this.ctx.wilderness.riverAt(lane, z);
-      if (river.x >= chunk.x0 && river.x < chunk.x0 + size && (this.ctx.wilderness.planet?.shore(river.x, z) ?? 0) >= 0) {
+      const w = this.ctx.wilderness;
+      const river = w.riverAt(lane, z);
+      const riverOk =
+        !w.planet ||
+        (chunk.cz === 0 && lane === 0) ||
+        (!isDesert(w, river.x, z, 0.5) &&
+          hasHumanPresence(w, river.x, z, {
+            pathDist: pathsOf(w).edgeDistance(river.x, z),
+            townRange: 380,
+            roadRange: 95,
+          })) ||
+        rareException(w.seed, 'river-worker-wild', river.x, z, 0.008);
+      if (riverOk && river.half > 0 && river.x >= chunk.x0 && river.x < chunk.x0 + size && (w.planet?.shore(river.x, z) ?? 0) >= 0) {
         const next = this.ctx.wilderness.riverAt(lane, z + 4);
         const yaw = Math.atan2(next.x - river.x, 4);
         const site: CountrySite = {

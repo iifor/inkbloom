@@ -22,6 +22,7 @@ import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { FlightMotion } from '@/systems/figures/flight-motion';
 import { walkHeading } from '@/systems/figures/walk-heading';
 import type { Visitor } from '@/world/npc-attention';
+import type { FactionPeer } from '@/world/faction-hint';
 import {
   AIMING,
   DOWNED,
@@ -185,6 +186,21 @@ export class RemotePlayers implements System {
       const eyeHeight = 1.5 - 0.65 * (rest?.sitting ?? 0) - 1.15 * (rest?.lying ?? 0);
       out.push({ id, x: r.at.x, y: r.at.y, z: r.at.z, eyeY: r.at.y + eyeHeight });
     }
+  }
+
+  /** Living, non-observing peers' factions and last known world positions. */
+  peerFactions(): FactionPeer[] {
+    const out: FactionPeer[] = [];
+    for (const r of this.players.values()) {
+      const sample = r.samples.at(-1);
+      if (!sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & (DOWNED | OBSERVING)) continue;
+      out.push({
+        faction: sample.m.f & INFECTED ? 'ink' : 'villager',
+        x: r.drawn ? r.at.x : sample.m.p[0],
+        z: r.drawn ? r.at.z : sample.m.p[2],
+      });
+    }
+    return out;
   }
 
   inkTarget(cure: boolean, range: number): number | null {

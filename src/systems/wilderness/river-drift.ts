@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { color, type ColorKey } from '@/content/palette';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
+import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
 import { DRIFT_CELL, DRIFT_STEP, riverDriftTrackSteps } from '@/world/wilderness/river-drift';
 import { sheet } from './plant-geometry';
@@ -63,6 +64,7 @@ export class RiverDrift {
       const mesh = new THREE.InstancedMesh(geometry, material, (2 * RADIUS + 1) ** 2);
       mesh.name = i === 3 ? '水面枯枝' : '水面落叶';
       mesh.count = 0;
+      mesh.layers.set(NO_SHADOW_LAYER);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       root.add(mesh);
@@ -101,7 +103,12 @@ export class RiverDrift {
         this.building = null;
       }
     } while (performance.now() < until);
-    for (const mesh of this.meshes) mesh.count = 0;
+    const originX = ix * DRIFT_CELL;
+    const originZ = iz * DRIFT_CELL;
+    for (const mesh of this.meshes) {
+      mesh.count = 0;
+      mesh.position.set(originX, 0, originZ);
+    }
     for (const t of this.tracks.values()) {
       if (!t) continue;
       const age = (clock + t.phase) % t.period;
@@ -115,7 +122,7 @@ export class RiverDrift {
       const distance = Math.hypot(player.x - x, player.z - z);
       if (distance >= 30) continue;
       const swell = clock * 1.7 + t.yaw;
-      this.pose.position.set(x, WATER_LEVEL + 0.017 + 0.007 * Math.sin(swell), z);
+      this.pose.position.set(x - originX, WATER_LEVEL + 0.017 + 0.007 * Math.sin(swell), z - originZ);
       this.pose.rotation.set(
         0.055 * Math.sin(swell),
         t.yaw + age * t.spin * (t.twig ? 0.35 : 1),

@@ -14,11 +14,14 @@ import type { SceneRef, WorldState } from '@/world/state';
 import type { Entrance, Wilderness } from '@/world/wilderness/generator';
 import type { EventBus, GameEvents } from './events';
 import type { Visitor } from '@/world/npc-attention';
+import type { FactionPeer } from '@/world/faction-hint';
 
 /** A per-frame unit of behaviour. Systems run in the order a mode lists them. */
 export interface System {
   readonly id: string;
   update?(dt: number): void;
+  /** Optional render-time interpolation between the previous and current fixed simulation step (alpha in 0..1). */
+  interpolate?(alpha: number): void;
   dispose?(): void;
 }
 
@@ -282,6 +285,8 @@ export interface NetApi {
   readonly me?: number;
   /** Visible, living peers who can attract nearby NPCs' attention. */
   npcVisitors?(out: Visitor[]): void;
+  /** Living non-observing peers' factions and positions, for proximity-based faction hints. */
+  peerFactions?(): readonly FactionPeer[];
   /** Fail closed if peer positions are unavailable; includes flying and ink-form players. */
   spawnAreaClear?(x: number, z: number, radius: number): boolean;
   requestTravellerPlan(trail: string): void;

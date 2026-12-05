@@ -2,6 +2,7 @@ import { hashAt } from '../math/hash';
 import { Rng } from '../math/rng';
 import type { WildChunk } from './chunk';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { hasHumanPresence, isDesert, rareException, treelineAt, waterKindAt } from './ecology-rules';
 import { pathsOf } from './paths';
 import { waterCurrentsOf } from './water-current';
 
@@ -26,6 +27,8 @@ export interface CountrySite {
   /** Longest horizontal dimension in metres. */
   width: number;
   wheelDirection?: number;
+  /** True for weathered, motionless abandoned watermills (e.g. secondary nearby mill or forgotten ruin). */
+  abandoned?: boolean;
   counter?: { x: number; z: number; top: number; front: number; produce: Crop };
   landing?: { dx: number; dz: number; deck: number };
 }
@@ -100,6 +103,12 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
       const x = farm.x + sign * (farm.hw + 6),
         z = farm.z + farm.front * (farm.hd - 1);
       if (!land(x, z, 3.8)) continue;
+      if (
+        building === 'windmill' &&
+        isDesert(w, x, z, 0.45) &&
+        !rareException(w.seed, 'windmill-desert', x, z, 0.008)
+      )
+        continue;
       const counterZ = z + farm.front * 0.65;
       place(building, x, z, building === 'market' ? 4.7 : 5.6, farm.front === 1 ? 0 : Math.PI);
       if (building === 'market') {
@@ -192,6 +201,33 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
         if (w.heightAt(bx, bz) < WATER_LEVEL + 0.12) continue;
         if (mill) {
           if (w.heightAt(bx, bz) > WATER_LEVEL + 1.1) continue;
+          if (waterKindAt(w, x, z) !== 'fresh') continue;
+          const flow = waterCurrentsOf(w).surfaceAt(x, z);
+          if (Math.hypot(flow.x, flow.z) < 0.1) continue;
+          const pathDist = paths.edgeDistance(bx, bz);
+          const habitable = !isDesert(w, bx, bz, 0.45) && w.heightAt(bx, bz) < treelineAt(w, bx, bz) - 4;
+          const villageMill =
+            habitable &&
+            (!w.planet ||
+              hasHumanPresence(w, bx, bz, {
+                hasFarm: !!farm,
+                townRange: 220,
+                roadRange: 0,
+              }));
+          // Outskirt mills along a town approach road (without a village/farm right beside them) are abandoned relics.
+          const outskirtMill =
+            !villageMill &&
+            habitable &&
+            !!w.planet &&
+            pathDist <= 65 &&
+            hasHumanPresence(w, bx, bz, { townRange: 360, roadRange: 0 });
+          const rareWildMill =
+            !villageMill && !outskirtMill && rareException(w.seed, 'watermill-wild', bx, bz, 0.006);
+          if (!villageMill && !outskirtMill && !rareWildMill) continue;
+          // At most one working mill per 2x2 chunk block; any nearby second mill becomes an abandoned ruin.
+          const slotHash = hashAt(w.seed, 'mill-primary', Math.floor(cx / 2), Math.floor(cz / 2));
+          const isPrimary = ((cx & 1) === (slotHash & 1)) && ((cz & 1) === ((slotHash >>> 1) & 1));
+          const abandoned = outskirtMill || rareWildMill || (!!w.planet && !isPrimary);
           // The axle is 1.5 m toward -Z from the model centre. Survey its wet and dry sides.
           let placed = false;
           for (const inset of [2, 3, 4, 5]) {
@@ -203,17 +239,37 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
               w.heightAt(mx + dx * 1.8, mz + dz * 1.8) < WATER_LEVEL + 0.05
             )
               continue;
-            const yaw = Math.atan2(dx, dz),
-              flow = waterCurrentsOf(w).surfaceAt(x, z);
+            const yaw = Math.atan2(dx, dz);
             place('watermill', mx, mz, 6.2, yaw, WATER_LEVEL - 0.49);
-            sites[sites.length - 1]!.wheelDirection =
-              Math.sign(flow.x * Math.cos(yaw) - flow.z * Math.sin(yaw)) || 1;
+            const site = sites[sites.length - 1]!;
+            site.wheelDirection = Math.sign(flow.x * Math.cos(yaw) - flow.z * Math.sin(yaw)) || 1;
+            if (abandoned) site.abandoned = true;
             placed = true;
             break;
           }
           if (!placed) continue;
         } else {
           if (!clear(x, z, 2.6)) continue;
+          const bank = w.heightAt(bx, bz);
+          const pathDist = paths.edgeDistance(bx, bz);
+          const coastalCove =
+            !!w.planet &&
+            w.planet.shore(bx, bz) > -4 &&
+            w.planet.shore(bx, bz) < 28 &&
+            bank < WATER_LEVEL + 0.85 &&
+            hasHumanPresence(w, bx, bz, { hasFarm: !!farm, pathDist, townRange: 280, roadRange: 65 });
+          const boatOk =
+            !isDesert(w, bx, bz, 0.5) &&
+            bank < treelineAt(w, bx, bz) - 4 &&
+            (!w.planet ||
+              coastalCove ||
+              hasHumanPresence(w, bx, bz, {
+                hasFarm: !!farm,
+                pathDist,
+                townRange: 210,
+                roadRange: 42,
+              }));
+          if (!boatOk && !rareException(w.seed, 'boat-wild', x, z, 0.008)) continue;
           const flow = waterCurrentsOf(w).surfaceAt(x, z);
           const yaw = Math.hypot(flow.x, flow.z) > 0.01 ? Math.atan2(flow.x, flow.z) : Math.atan2(-dz, dx);
           if (
@@ -224,7 +280,6 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
           )
             continue;
           place(rng.chance(0.35) ? 'sea_boat_sail_a' : 'sea_rowboat_large', x, z, 4, yaw, WATER_LEVEL - 0.18);
-          const bank = w.heightAt(bx, bz);
           if (
             bank < WATER_LEVEL + 0.7 &&
             clear(bx, bz, 0.9) &&

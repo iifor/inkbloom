@@ -275,13 +275,27 @@ export class GeometryBuilder {
     }
   }
 
-  build(): THREE.BufferGeometry {
+  build(origin?: { readonly x: number; readonly y?: number; readonly z: number }): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     if (this.indices.length) {
       this.indexLooseVertices();
       g.setIndex(this.indices);
     }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    const ox = origin?.x ?? 0;
+    const oy = origin?.y ?? 0;
+    const oz = origin?.z ?? 0;
+    let positions: Float32Array;
+    if (ox !== 0 || oy !== 0 || oz !== 0) {
+      positions = new Float32Array(this.pos.length);
+      for (let i = 0; i < this.pos.length; i += 3) {
+        positions[i] = this.pos[i]! - ox;
+        positions[i + 1] = this.pos[i + 1]! - oy;
+        positions[i + 2] = this.pos[i + 2]! - oz;
+      }
+    } else {
+      positions = new Float32Array(this.pos);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('aColor', new THREE.Float32BufferAttribute(this.col, 1));
     g.setAttribute('aSurface', new THREE.Float32BufferAttribute(this.srf, 1));

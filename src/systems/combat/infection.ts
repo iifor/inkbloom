@@ -11,8 +11,11 @@ import { defaultLook, type Look } from '@/content/characters';
 import { inkForm, inkLevel, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
 import { inkKit, inkStats } from '@/content/ink-player';
 import * as THREE from 'three';
-import { ENEMIES } from '@/content/enemies';
+import { ENEMIES, enemyIndex } from '@/content/enemies';
+import { color } from '@/content/palette';
+import type { WildModelKey } from '@/content/wild-models';
 import { TUNING } from '@/content/tuning';
+import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, shared, SHADOW_ONLY_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, GameScene, System } from '@/game/types';
 import { areaKey, inInfectionArea, type InkSite } from '@/world/infection';
@@ -51,8 +54,9 @@ export class InfectionSystem implements System {
   private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
   private swing = 0;
   private readonly cooldowns = [0, 0, 0];
-  private pellet?: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private pellet?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly flight = new THREE.Vector3();
+  private readonly pelletOffset = new THREE.Vector3();
   private remaining = 0;
   private rolling = 0;
   private charging = 0;
@@ -73,7 +77,12 @@ export class InfectionSystem implements System {
   private human?: PlayerFigures;
   private humanMaterial?: THREE.ShaderMaterial;
   private readonly transition: InkTransition;
-  constructor(private readonly ctx: GameContext, private readonly getLook: () => Look = () => defaultLook('courier'), private readonly spectated = false) {
+  constructor(
+    private readonly ctx: GameContext,
+    private readonly getLook: () => Look = () => defaultLook('courier'),
+    private readonly spectated = false,
+    private readonly getInkModel: () => WildModelKey | undefined = () => undefined,
+  ) {
     this.recovered = new RecoveredTravellers(ctx, this.root);
     this.root.add(this.avatarRoot);
     if (!spectated) {
@@ -280,7 +289,11 @@ export class InfectionSystem implements System {
       this.cooldowns[i] = move.cooldown;
       if (i === 0) {
         if (!this.pellet) {
-          this.pellet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color: 0x302039 }));
+          const g = new GeometryBuilder();
+          const sphere = new THREE.SphereGeometry(0.17, 10, 8);
+          g.meshSmooth(sphere, new THREE.Matrix4(), color('ink'), ALWAYS_COLOR);
+          sphere.dispose();
+          this.pellet = new THREE.Mesh(g.build(), this.material);
           this.root.add(this.pellet);
         }
         this.pellet.position.copy(player.position).y += 0.95;
@@ -321,7 +334,7 @@ export class InfectionSystem implements System {
     const wall = physics.raycast(origin, this.flight, step);
     let nearest = wall?.dist ?? step;
     let victim;
-    const offset = new THREE.Vector3();
+    const offset = this.pelletOffset;
     for (const npc of battles.people) {
       if (!npc.alive || npc.physics !== physics) continue;
       offset.copy(npc.position).sub(origin).y += 0.95;
@@ -542,7 +555,9 @@ export class InfectionSystem implements System {
       }
       this.walk += player.speed * dt * 2.5;
       const { x, y, z } = player.position;
-      this.avatar.draw(form, {
+      const customKey = this.getInkModel();
+      const visualForm = customKey ? (ENEMIES[enemyIndex(customKey)] ?? form) : form;
+      this.avatar.draw(visualForm, {
         x,
         y,
         z,
@@ -577,7 +592,6 @@ export class InfectionSystem implements System {
     this.releaseHurt();
     this.reset();
     this.pellet?.geometry.dispose();
-    this.pellet?.material.dispose();
     this.root.removeFromParent();
     this.material.dispose();
   }

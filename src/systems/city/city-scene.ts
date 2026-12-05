@@ -34,7 +34,7 @@ import { travelAltar } from '@/world/city/travel-altar';
 /** Metres from a district's middle beyond which its houses are drawn as shells. A district is
  * 128 m across, so its nearest houses are then some 70 m off, where a window frame is about a
  * pixel; a district in full is some 200 thousand triangles, as a shell a tenth of that. */
-const FAR_DETAIL = 130;
+const FAR_DETAIL = 105;
 /** Radians a second the waterwheel turns. */
 const WHEEL_TURN = 0.45;
 
@@ -165,14 +165,16 @@ export class CityScene implements GameScene {
     // a district at a time, so what is out of view (or out of the sun's shadow square) is not
     // drawn; its houses as shells once the district is far off
     const per = layout.size / layout.chunks;
-    const hearthsLit = () => this.peaceful || this.completed;
     for (let i = 0; i < layout.chunks * layout.chunks; i++) {
+      // Occupied or drained districts stay cold and dark: no chimney smoke until restored.
+      const hearthsLit = () => (this.peaceful || this.completed) && this.progress(i) > 0.65;
       this.paving.add(built ? built.tiles[i]!.paving : local![i]!.paving);
-      const full = built ? fromGeometryData(built.tiles[i]!.full) : local![i]!.full.build();
-      const far = built ? fromGeometryData(built.tiles[i]!.far) : local![i]!.far.build();
-      const lod = new THREE.LOD();
       const x = layout.ox + ((i % layout.chunks) + 0.5) * per;
       const z = layout.oz + (Math.floor(i / layout.chunks) + 0.5) * per;
+      const origin = { x, z };
+      const full = built ? fromGeometryData(built.tiles[i]!.full) : local![i]!.full.build(origin);
+      const far = built ? fromGeometryData(built.tiles[i]!.far) : local![i]!.far.build(origin);
+      const lod = new THREE.LOD();
       lod.position.set(x, groundAt(layout, x, z), z);
       for (const [geometry, from] of [
         [full, 0],
@@ -180,9 +182,9 @@ export class CityScene implements GameScene {
       ] as const) {
         const mesh = new THREE.Mesh(geometry, this.material);
         // its lit windows shine on the street and its chimneys smoke (the shells mark the same)
-        if (geometry === full) this.release.push(ctx.renderer.lamps.add(geometry, hearthsLit));
-        // the geometry is in world space: undo the tile's own position
-        mesh.position.copy(lod.position).negate();
+        if (geometry === full) this.release.push(ctx.renderer.lamps.add(geometry, hearthsLit, origin));
+        // geometry x/z is local to the tile centre (Float64-subtracted); only y is in world space
+        mesh.position.set(0, -lod.position.y, 0);
         lod.addLevel(mesh, from, 0.08);
       }
       // levels follow the player's camera only (see updateDetail): the sun's camera stands far

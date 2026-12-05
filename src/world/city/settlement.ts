@@ -9,13 +9,16 @@ export function settlementSize(chunks: number): SettlementSize {
 }
 
 /** Independent rolls: changing a boundary must not move houses or change the town's size. */
-export function settlementChunks(seed: number, cx: number, cz: number): number {
+export function settlementChunks(seed: number, cx: number, cz: number, terrainVersion = 8): number {
   const roll = unit(hashAt(seed, 'settlement-size', cx, cz));
   const sizes = TUNING.city.settlements;
+  // Preserve historical 45/35/20 shares for pre-v8 saved worlds; v8+ uses the 72/20/8 pyramid.
+  const smallShare = terrainVersion < 8 ? 0.45 : sizes.smallShare;
+  const mediumShare = terrainVersion < 8 ? 0.35 : sizes.mediumShare;
   const range =
-    roll < sizes.smallShare
+    roll < smallShare
       ? sizes.small
-      : roll < sizes.smallShare + sizes.mediumShare
+      : roll < smallShare + mediumShare
         ? sizes.medium
         : sizes.town;
   return range[hashAt(seed, 'settlement-size-variant', cx, cz) % range.length]!;

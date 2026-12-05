@@ -5,6 +5,7 @@
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { aridityAt, treelineAt } from './ecology-rules';
 import { pathsOf } from './paths';
 import { finishSteps, StepCache } from '../math/steps';
 
@@ -41,6 +42,7 @@ function* herdSteps(w: Wilderness, gx: number, gz: number): Generator<void, Herd
     if (Math.hypot(x - SIZE / 2, z - SIZE / 2) < 90) continue;
     const c = w.climate(x, z);
     if (c.moisture >= WOODS || c.moisture < WOODS - 0.12 || c.relief > 0.35) continue;
+    if (aridityAt(w, x, z) >= 0.42) continue;
     // the woods' edge within a short dash
     let woods = false;
     for (let k = 0; k < 8 && !woods; k++) {
@@ -51,7 +53,7 @@ function* herdSteps(w: Wilderness, gx: number, gz: number): Generator<void, Herd
     const pad = TUNING.world.cellSize;
     yield* pathsOf(w).prepareGround(x - pad, z - pad, x + pad, z + pad);
     const y = w.heightAt(x, z);
-    if (y < WATER_LEVEL + 1) continue;
+    if (y < WATER_LEVEL + 1 || y > treelineAt(w, x, z) - 4) continue;
     if (w.townAt(x, z, 60)) continue;
     if (pathsOf(w).edgeDistance(x, z) < 10) continue;
     return { id: `d${gx}_${gz}`, x, z, count: 3 + Math.floor(unit(hashInts(h0, 2)) * 4), seed: h };

@@ -58,6 +58,12 @@ export const shared = {
   /** Sun shadow map around the player; see InkRenderer. */
   uShadowMap: { value: null as THREE.Texture | null },
   uShadowMatrix: { value: new THREE.Matrix4() },
+  /** Shadow matrix composed with camera.matrixWorld on CPU (Float64) so view-space vertices
+   * avoid large-world float32 cancellation. */
+  uViewShadowMatrix: { value: new THREE.Matrix4() },
+  /** Snapped world-space render origin (x, z) and local inverse-view matrix (Float64-subtracted). */
+  uOrigin: { value: new THREE.Vector2() },
+  uInvViewLocal: { value: new THREE.Matrix4() },
   uShadowTexel: { value: 1 / 2048 },
   uShadowOn: { value: 0 },
   /** 1 when depth runs the other way (near 1, far 0) for precision far off; see InkRenderer. */
@@ -126,6 +132,9 @@ uniform sampler2D uState;
 uniform int uStateWidth;
 ${wildernessDrainGLSL}
 uniform mat4 uShadowMatrix;
+uniform mat4 uViewShadowMatrix;
+uniform mat4 uInvViewLocal;
+uniform vec2 uOrigin;
 uniform float uPlanetBend;
 uniform float uTime;
 #include <skinning_pars_vertex>
@@ -284,10 +293,6 @@ void main() {
     // only centimetres from the lens, even on a continent a million metres from (0, 0).
     vec4 eye = modelViewMatrix * vec4(transformed, 1.0);
   #endif
-  #ifdef TREE
-    vTreePosition = world.xyz;
-    vTreeView = (viewMatrix * world).xyz;
-  #endif
   #ifdef CLOTH
     #ifdef VIEW_MODEL
       vClothDepth = -eye.z;
@@ -302,9 +307,12 @@ void main() {
       vCloth = position;
     #endif
   #endif
+  vec2 swayDelta = vec2(0.0);
   #ifdef WATERWEED
-    float current = 1.12 * uTime + world.x * 0.42 + world.z * 0.32 - 2.65 * position.y;
-    world.xz += position.y * position.y * vec2(0.11 * sin(current), 0.057 * sin(0.79 * current + position.x * 2.2));
+    float current = 1.12 * uTime + transformed.x * 0.42 + transformed.z * 0.32 - 2.65 * position.y;
+    vec2 weedBend = position.y * position.y * vec2(0.11 * sin(current), 0.057 * sin(0.79 * current + position.x * 2.2));
+    world.xz += weedBend;
+    swayDelta += weedBend;
   #endif
   #ifdef WIND
     vec2 root = modelMatrix[3].xz;
@@ -353,6 +361,7 @@ void main() {
         transformed.xz += bend;
       #else
         world.xz += bend;
+        swayDelta += bend;
       #endif
       vGust = gust * speed / (3.0 + speed);
     }
@@ -426,18 +435,25 @@ void main() {
     vec3 local = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
     vPane = vec2(local.x + local.y * 0.65, local.z + local.y * 0.75);
   #endif
-  vGroundAt = world.xz;
+  vec4 mvPos = modelViewMatrix * vec4(transformed, 1.0);
+  #if !defined(VIEW_MODEL) && !defined(FIELD) && !defined(USE_SKINNING)
+    mvPos.xyz += mat3(viewMatrix) * vec3(swayDelta.x, 0.0, swayDelta.y);
+  #endif
+  vec3 localPos = (uInvViewLocal * mvPos).xyz;
+  #ifdef TREE
+    vTreePosition = localPos;
+    vTreeView = mvPos.xyz;
+  #endif
+  vGroundAt = localPos.xz;
   vTilled = float(aSurface == -3.0);
   #ifdef BLADES
     vCardUv = uv;
   #endif
   // pushed out along the normal a little, so surfaces do not shadow themselves
-  vec3 wn = normalize(mat3(modelMatrix) * objectNormal);
   #ifdef FIELD
-    vec4 fieldEye = modelViewMatrix * vec4(transformed, 1.0);
-    vShadow = uFieldViewShadowMatrix * vec4(fieldEye.xyz + vNormalV * 0.12, 1.0);
+    vShadow = uFieldViewShadowMatrix * vec4(mvPos.xyz + vNormalV * 0.12, 1.0);
   #else
-    vShadow = uShadowMatrix * vec4(world.xyz + wn * 0.12, 1.0);
+    vShadow = uViewShadowMatrix * vec4(mvPos.xyz + vNormalV * 0.12, 1.0);
   #endif
   #ifdef VIEW_MODEL
     gl_Position = projectionMatrix * eye;
@@ -448,17 +464,12 @@ void main() {
     vec2 radial = transformed.xz - fieldCamera.xz;
     transformed.y -= dot(radial, radial) * uPlanetBend;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
-  #elif defined(USE_SKINNING)
-    // Local bone palettes retain the pose's small motion; keep it local through
-    // projection too. CPU matrix composition cancels the distant camera origin.
-    vec4 skinEye = modelViewMatrix * vec4(transformed, 1.0);
-    vec3 skinOffset = transpose(mat3(viewMatrix)) * skinEye.xyz;
-    skinEye.xyz -= viewMatrix[1].xyz * dot(skinOffset.xz, skinOffset.xz) * uPlanetBend;
-    gl_Position = projectionMatrix * skinEye;
   #else
-    vec2 radial = world.xz - cameraPosition.xz;
-    world.y -= dot(radial, radial) * uPlanetBend;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    // CPU-composed modelViewMatrix cancels the large world/camera translations in Float64
+    // before uploading to float32, preventing 12.5 cm vertex jitter at 1e6 m coordinates.
+    vec3 worldOffset = transpose(mat3(viewMatrix)) * mvPos.xyz;
+    mvPos.xyz -= viewMatrix[1].xyz * dot(worldOffset.xz, worldOffset.xz) * uPlanetBend;
+    gl_Position = projectionMatrix * mvPos;
   #endif
 }`;
 
@@ -472,6 +483,8 @@ uniform float uShadeBias;
 uniform sampler2D uShadowMap;
 uniform float uReversedDepth;
 uniform vec3 uYardGrid;
+uniform vec2 uOrigin;
+uniform mat4 uInvViewLocal;
 uniform float uShadowTexel;
 uniform float uShadowOn;
 varying vec3 vNormalV;
@@ -526,29 +539,35 @@ float shadowAt(vec2 uv) {
   float d = texture2D(uShadowMap, uv).r;
   return uReversedDepth > 0.5 ? 1.0 - d : d;
 }
+/** 2x2 bilinear depth comparison: eliminates hard square shadow-texel staircase blocks. */
+float shadowBilinear(vec2 uv, float zRef) {
+  vec2 texelPos = uv / uShadowTexel - 0.5;
+  vec2 f = fract(texelPos);
+  vec2 base = (floor(texelPos) + 0.5) * uShadowTexel;
+  float s00 = step(zRef, shadowAt(base));
+  float s10 = step(zRef, shadowAt(base + vec2(uShadowTexel, 0.0)));
+  float s01 = step(zRef, shadowAt(base + vec2(0.0, uShadowTexel)));
+  float s11 = step(zRef, shadowAt(base + vec2(uShadowTexel, uShadowTexel)));
+  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+}
 float sunlight() {
   vec3 p = vShadow.xyz / vShadow.w;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
-  #ifdef WIND
-    // grass and flowers: one tap. Blades sway and overlap many deep, so soft edges would not
-    // show, but nine taps per layer of grass would cost more than the whole rest of the scene
-    vec2 e1 = min(p.xy, 1.0 - p.xy);
-    return mix(1.0, step(p.z - 0.0012, shadowAt(p.xy)), smoothstep(0.0, 0.08, min(e1.x, e1.y)));
-  #endif
-  float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
-  #ifdef CLOTH
-    // Animated figures need stable cel shadows at both viewing distances.
-    // Random per-pixel taps make a hat shadow look like stubble on the face.
-    turn = 0.35;
-  #endif
-  float sum = step(p.z - 0.0008, shadowAt(p.xy));
-  for (int i = 0; i < 8; i++) {
-    float a = turn + float(i) * 0.7854;
-    float r = (i < 4 ? 1.4 : 2.8) * uShadowTexel;
-    sum += step(p.z - 0.0008, shadowAt(p.xy + vec2(cos(a), sin(a)) * r));
-  }
   vec2 e = min(p.xy, 1.0 - p.xy);
-  return mix(1.0, sum / 9.0, smoothstep(0.0, 0.08, min(e.x, e.y)));
+  float edgeFade = smoothstep(0.0, 0.08, min(e.x, e.y));
+  #ifdef WIND
+    // Smooth 2x2 bilinear shadow lookup on grass blades (no 7 cm square texel blocks).
+    return mix(1.0, shadowBilinear(p.xy, p.z - 0.0012), edgeFade);
+  #endif
+  // Smooth 2x2 bilinear PCF across a fixed small rotated diamond: zero square blocks and zero
+  // screen-space pixel boiling when walking or turning.
+  float r = 1.6 * uShadowTexel;
+  float zRef = p.z - 0.001;
+  float sum = shadowBilinear(p.xy + vec2(0.913, 0.408) * r, zRef)
+            + shadowBilinear(p.xy + vec2(-0.408, 0.913) * r, zRef)
+            + shadowBilinear(p.xy + vec2(-0.913, -0.408) * r, zRef)
+            + shadowBilinear(p.xy + vec2(0.408, -0.913) * r, zRef);
+  return mix(1.0, sum * 0.25, edgeFade);
 }
 
 #ifdef FIELD
@@ -580,7 +599,7 @@ void main() {
     if (vPane.x < -4.5) {
       // Resolve the yard edge within each cell in world space, across both triangles.
       float sides = floor(-vPane.x - 3.5);
-      vec2 cell = fract((vGroundAt - uYardGrid.xy) / uYardGrid.z);
+      vec2 cell = fract((vGroundAt - (uYardGrid.xy - uOrigin)) / uYardGrid.z);
       float edge = 1.0;
       if (mod(sides, 2.0) >= 1.0) edge = min(edge, cell.x);
       if (mod(floor(sides / 2.0), 2.0) >= 1.0) edge = min(edge, 1.0 - cell.x);
@@ -612,7 +631,7 @@ void main() {
       vec3 p = vTreePosition;
       // the leaf clusters face whoever is looking, so the crown's outline is cut into whole
       // leaves from every side (it shifts a little as one walks round the tree, not as one turns)
-      vec2 toEye = cameraPosition.xz - p.xz;
+      vec2 toEye = uInvViewLocal[3].xz - p.xz;
       vec2 uv = vec2(dot(p.xz, normalize(vec2(toEye.y, -toEye.x))), p.y);
       vec2 sprigs = texture2D(uCanopyBrush, uv * 0.55).rg;
       float ink = floor(vCode) == ${color('cedar')}.0 ? sprigs.g : sprigs.r;
@@ -795,6 +814,9 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uReversedDepth: shared.uReversedDepth,
       uYardGrid: { value: opts.yardGrid ?? new THREE.Vector3(0, 0, 1) },
       uShadowMatrix: shared.uShadowMatrix,
+      uViewShadowMatrix: shared.uViewShadowMatrix,
+      uInvViewLocal: shared.uInvViewLocal,
+      uOrigin: shared.uOrigin,
       uPlanetBend: shared.uPlanetBend,
       uShadowTexel: shared.uShadowTexel,
       uShadowOn: shared.uShadowOn,

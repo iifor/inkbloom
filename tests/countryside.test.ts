@@ -43,13 +43,17 @@ describe('countryside models', () => {
       (s) => s.model === 'sea_boat_sail_a',
     )!;
     expect(boat.y).toBeGreaterThan(world.heightAt(boat.x, boat.z));
-    const mill = countrysideSites(world, generateWildChunk(world, 0, -2)).find(
-      (s) => s.model === 'watermill',
-    )!;
-    const dx = Math.sin(mill.yaw),
-      dz = Math.cos(mill.yaw);
-    expect(world.heightAt(mill.x - 1.5 * dx, mill.z - 1.5 * dz)).toBeLessThan(WATER_LEVEL);
-    expect(world.heightAt(mill.x + 1.8 * dx, mill.z + 1.8 * dz)).toBeGreaterThan(WATER_LEVEL);
+    let mill: ReturnType<typeof countrysideSites>[number] | undefined;
+    for (let cz = -6; cz <= 6 && !mill; cz++)
+      for (let cx = -6; cx <= 6 && !mill; cx++)
+        mill = countrysideSites(world, generateWildChunk(world, cx, cz)).find(
+          (s) => s.model === 'watermill',
+        );
+    expect(mill).toBeDefined();
+    const dx = Math.sin(mill!.yaw),
+      dz = Math.cos(mill!.yaw);
+    expect(world.heightAt(mill!.x - 1.5 * dx, mill!.z - 1.5 * dz)).toBeLessThan(WATER_LEVEL);
+    expect(world.heightAt(mill!.x + 1.8 * dx, mill!.z + 1.8 * dz)).toBeGreaterThan(WATER_LEVEL);
   });
   it('ships the locomotion and feeding clips played by each animal', () => {
     for (const name of ['Fox', 'Cow', 'Horse', 'Donkey']) {

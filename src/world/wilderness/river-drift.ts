@@ -1,6 +1,7 @@
 import { hashAt } from '../math/hash';
 import { Rng } from '../math/rng';
 import { WATER_LEVEL, type Wilderness } from './generator';
+import { aridityAt, waterKindAt } from './ecology-rules';
 import { CURRENT_STEP, waterCurrentsOf } from './water-current';
 import { TUNING } from '@/content/tuning';
 import { finishSteps } from '../math/steps';
@@ -37,6 +38,9 @@ export function* riverDriftTrackSteps(w: Wilderness, ix: number, iz: number) {
     pad = TUNING.world.cellSize;
   yield* paths.prepareGround(x - pad, z - pad, x + pad, z + pad);
   if (w.heightAt(x, z) > WATER_LEVEL - 0.16) return null;
+  // Open ocean has no drifting autumn river leaves/twigs; desert rivers carry almost none.
+  if (waterKindAt(w, x, z) === 'sea') return null;
+  if (aridityAt(w, x, z) >= 0.45 && rng.next() > 0.04) return null;
   const actual = waterCurrentsOf(w).at(x, z);
   if (Math.hypot(actual.x, actual.z) < 0.15) return null;
   const points = [{ x, z }];

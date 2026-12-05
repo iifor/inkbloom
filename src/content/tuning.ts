@@ -91,9 +91,9 @@ export const TUNING = {
     legacyPeacefulChance: 0.2,
     peacefulChanceRange: [0.4, 0.6] as const,
     settlements: {
-      /** Relative frequency of small villages, medium villages and larger towns. */
-      smallShare: 0.45,
-      mediumShare: 0.35,
+      /** Pyramid distribution: ~72% small villages, ~20% small towns, ~8% grand cities (chunks >= 4). */
+      smallShare: 0.72,
+      mediumShare: 0.2,
       small: [1, 2] as const,
       medium: [3] as const,
       town: [4, 5] as const,

@@ -14,10 +14,12 @@
 // Everything is also kept on a 4 m raster (streets, houses, yards) for walking, stains and
 // patrols; site.ts surveys the land for it.
 import { CITY_PREFIX, CITY_SUFFIX } from '@/content/names';
+import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { settlementBoundary, type BoundaryKind } from './settlement';
 import type { SurfaceInfo } from '../paint/surfaces';
-import { type Entrance, type Wilderness, WATER_LEVEL } from '../wilderness/generator';
+import { hashInts, unit } from '../math/hash';
+import { type Entrance, type Wilderness, riverbedMeadow, WATER_LEVEL } from '../wilderness/generator';
 import type { Tree } from '../wilderness/chunk';
 import { type CitySkeleton, placeFeatures } from './features';
 import { type Gate, type Square, placeGates, placeSquare } from './gates';
@@ -237,9 +239,74 @@ export function placeCity(c: CityLayout, at: Point): CityLayout {
 }
 
 /** A town's layout on the land the wilderness gives it, where the wilderness put it. */
-export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt'>): CityLayout {
+export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet' | 'climate'>): CityLayout {
   const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-  return placeCity(local, { x: e.ox, z: e.oz });
+  const city = placeCity(local, { x: e.ox, z: e.oz });
+  const continent = w.planet?.region(e.x, e.z)?.name;
+  if (w.planet?.dryClimate(e.x, e.z)) {
+    // Sample the same water and soil as the land outside the settlement. Keep the
+    // surface slots and layout RNG intact so existing paint still belongs to its owner.
+    const cover = (p: Point) => riverbedMeadow(w.climate(p.x, p.z));
+    const sand = color('sand'), grass = color('grass'), clay = color('clayTile');
+    const surfaces = city.surfaces.map((s, index) => {
+      let pigment = s.color;
+      if (s.kind === 'ground') pigment = cover(s) > 0.55 ? grass : sand;
+      if (s.kind === 'wall' && pigment !== color('cream')) {
+        pigment = pigment === color('yellow') || pigment === color('orange') ? sand : color('limewash');
+      }
+      if (s.kind === 'roof' && unit(hashInts(e.seed, 0xc1a7, index)) < 0.7) pigment = clay;
+      return pigment === s.color ? s : { ...s, color: pigment };
+    });
+    const trees = city.trees
+      .filter((tree, i) => unit(hashInts(e.seed, 0x7ee5, i)) < cover(tree))
+      .map((tree, i) =>
+        unit(hashInts(e.seed, 0x9a11, i)) < 0.78
+          ? { ...tree, kind: 'palm' as const, color: color('green') }
+          : tree,
+      );
+    return { ...city, surfaces, trees };
+  }
+  if (continent === '枕岚') {
+    // Alpine highland palette: weathered stone/slate walls, deep slate & mountain-red roofs, dark timber doors.
+    const stone = color('stone'), rock = color('rock'), cream = color('cream');
+    const slate = color('slateTile'), charcoal = color('charcoal'), red = color('red'), bark = color('bark');
+    const surfaces = city.surfaces.map((s, index) => {
+      const r = unit(hashInts(e.seed, 0xa1b1, index));
+      let pigment = s.color;
+      if (s.kind === 'wall') pigment = r < 0.45 ? stone : r < 0.75 ? cream : rock;
+      else if (s.kind === 'roof') pigment = r < 0.65 ? slate : r < 0.88 ? charcoal : red;
+      else if (s.kind === 'door') pigment = bark;
+      return pigment === s.color ? s : { ...s, color: pigment };
+    });
+    const trees = city.trees.map((tree, i) => {
+      const r = unit(hashInts(e.seed, 0x5c3d, i));
+      if (r < 0.72) return { ...tree, color: color('cedar') };
+      if (r < 0.9) return { ...tree, color: r < 0.81 ? color('red') : color('orange') };
+      return tree;
+    });
+    return { ...city, surfaces, trees };
+  }
+  if (continent === '落灯') {
+    // Coastal archipelago palette: sunlit whitewash/cream walls, azure/teal/coral roofs, bright harbour doors.
+    const limewash = color('limewash'), cream = color('cream'), sky = color('sky');
+    const blue = color('blue'), teal = color('teal'), pink = color('pink'), clay = color('clayTile');
+    const surfaces = city.surfaces.map((s, index) => {
+      const r = unit(hashInts(e.seed, 0x10d3, index));
+      let pigment = s.color;
+      if (s.kind === 'wall') pigment = r < 0.52 ? limewash : r < 0.82 ? cream : sky;
+      else if (s.kind === 'roof') pigment = r < 0.36 ? blue : r < 0.66 ? teal : r < 0.84 ? clay : pink;
+      else if (s.kind === 'door') pigment = r < 0.5 ? blue : teal;
+      return pigment === s.color ? s : { ...s, color: pigment };
+    });
+    const trees = city.trees.map((tree, i) => {
+      const r = unit(hashInts(e.seed, 0x6b10, i));
+      if (r < 0.45) return { ...tree, kind: 'blossom' as const, color: r < 0.3 ? pink : cream };
+      if (r < 0.7) return { ...tree, kind: 'palm' as const, color: color('green') };
+      return tree;
+    });
+    return { ...city, surfaces, trees };
+  }
+  return city;
 }
 
 /** The yard surface on the ground at (x, z), or null on streets, under houses and outside. */

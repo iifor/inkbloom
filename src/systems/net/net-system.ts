@@ -11,6 +11,7 @@ import { bearing } from '@/world/objectives';
 import { validTravelLeg } from '@/world/wilderness/travellers';
 import type { Fix } from '@/world/net/fix';
 import type { Visitor } from '@/world/npc-attention';
+import type { FactionPeer } from '@/world/faction-hint';
 import type { Profile } from '@/world/profile';
 import type { FactionPatch, Patch, PatchResult } from '@/world/patch';
 import {
@@ -134,6 +135,10 @@ export class NetSystem implements System, NetApi {
 
   get players(): readonly PlayerInfo[] {
     return this.remote.list();
+  }
+
+  peerFactions(): readonly FactionPeer[] {
+    return this.remote.peerFactions();
   }
 
   get down(): string | null {

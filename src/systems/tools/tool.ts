@@ -90,7 +90,7 @@ export class ToolBelt implements System {
       else this.active?.onEquip?.();
     }
     SLOT_ACTIONS.forEach((a, i) => {
-      if (!this.ctx.combat.infected && this.ctx.input.pressed(a)) this.select(i);
+      if (!this.ctx.state.observing && !this.ctx.combat.infected && this.ctx.input.pressed(a)) this.select(i);
     });
     for (const t of this.tools) t.tick?.(dt);
     if (!this.stowed) this.active?.update(dt);

@@ -2,9 +2,11 @@ import { FISH_SPECIES, type FishHabitat, type FishSpecies } from '@/content/fish
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL, RIVER_X, RIVER_LANE } from './generator';
+import { waterKindAt } from './ecology-rules';
 
-/** Depth first, then the actual meandering river channel; open water favours lake fish. */
+/** Open sea first, then depth and meandering river channel; inland open water favours lake fish. */
 export function fishHabitat(w: Wilderness, x: number, z: number): FishHabitat {
+  if (waterKindAt(w, x, z) === 'sea') return 'sea';
   if (WATER_LEVEL - w.heightAt(x, z) < 1.6) return 'shallows';
   const lane = Math.round((x - TUNING.world.chunkSize / 2 - RIVER_X) / RIVER_LANE);
   const river = w.riverAt(lane, z);

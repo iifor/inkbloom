@@ -2,6 +2,7 @@ import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { startsPeaceful } from '../city/origin';
 import { type Wilderness, townDistance, WATER_LEVEL } from './generator';
+import { isDesert, rareException, treelineAt } from './ecology-rules';
 import { pathsOf } from './paths';
 
 export interface FarmBuilding {
@@ -95,6 +96,18 @@ export function farmsteadInChunk(
     const front = paths.edgeDistance(x, z + hd + 5) <= paths.edgeDistance(x, z - hd - 5) ? 1 : -1;
     const yard = groundRange(w, x, z, hw + 2, hd + 2);
     if (yard.low < WATER_LEVEL + 0.65 || yard.high - yard.low > 2.1) continue;
+    // Keep farms out of arid deserts and snowy peaks (allow <=0.8% rare oasis/alpine hermitage).
+    const harshClimate = isDesert(w, x, z, 0.45) || yard.high > treelineAt(w, x, z) - 4;
+    if (harshClimate && !rareException(w.seed, 'farm-harsh', x, z, 0.008)) continue;
+    // In planet worlds, non-refuge farms belong near roads or settlements (<=0.8% remote exception).
+    if (
+      w.planet &&
+      !nearest &&
+      paths.edgeDistance(x, z) > 95 &&
+      !towns.some((t) => townDistance(t, x, z) < 480) &&
+      !rareException(w.seed, 'farm-remote', x, z, 0.008)
+    )
+      continue;
     let clear = true;
     for (let dx = -hw; dx <= hw && clear; dx += 2)
       for (let dz = -hd; dz <= hd && clear; dz += 2) clear = paths.edgeDistance(x + dx, z + dz) > 3;

@@ -4,6 +4,7 @@ import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { aridityAt, rareException, treelineFactor } from './ecology-rules';
 import { grovesNear, patchMask, seasNear, prepareGroves } from './groves';
 import { inkWellInChunk } from './ink-wells';
 import { type Lookout, lookoutsInChunk, type Spring, springsInChunk, prepareLandmarks } from './landmarks';
@@ -21,9 +22,8 @@ export interface Tree {
   readonly height: number;
   readonly crown: number;
   readonly color: number;
-  /** A great old tree standing alone (height is its whole height, crown its spread), or a
-   * clump of bamboo in a grove (height its tallest culm, crown the clump's spread). */
-  readonly kind?: 'great' | 'bamboo';
+  /** A great old tree, bamboo grove, oasis palm, riverbank willow, or flowering blossom tree. */
+  readonly kind?: 'great' | 'bamboo' | 'palm' | 'willow' | 'blossom';
 }
 
 export interface WildChunk {
@@ -137,7 +137,14 @@ export function* generateWildChunkSteps(
       const z = z0 + (iz + 0.2 + 0.6 * unit(bamboo ? hashInts(h, 4) : h >>> 11)) * cell;
       if (Math.hypot(x, z) < 14) continue;
       if (w.planet && unit(hashInts(h, 17)) < w.planet.beachCover(x, z)) continue;
-      if (w.planet?.dryClimate(x, z) && unit(hashInts(h, 18)) < (w.climate(x, z).aridity ?? 0)) continue;
+      const aridity = aridityAt(w, x, z);
+      if (aridity > 0.45 && !rareException(w.seed, 'desert-tree', x, z, 0.008)) continue;
+      if (w.planet?.dryClimate(x, z) && unit(hashInts(h, 18)) < aridity) continue;
+      const alpine = treelineFactor(w, x, z, y);
+      if (bamboo && alpine < 0.7) continue;
+      const loneAlpine =
+        !bamboo && alpine < 0.05 && rareException(w.seed, 'alpine-pine', x, z, 0.008);
+      if (alpine < 1 && !loneAlpine && unit(hashInts(h, 19)) >= alpine) continue;
       if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
       if (bamboo) {
         trees.push({
@@ -154,14 +161,45 @@ export function* generateWildChunkSteps(
         });
         continue;
       }
+      // Near or above the alpine treeline, trees stay shorter and lean to hardy conifers.
+      const scale = loneAlpine ? 0.65 : 0.72 + 0.28 * alpine;
+      const continent = w.planet?.region(x, z)?.name;
+      const shore = w.planet?.shore(x, z) ?? Infinity;
+      const treeRoll = unit(hashInts(h, 23));
+      const groveHueRoll = unit(hashAt(w.seed, 'tree-grove-hue', Math.floor(x / 72), Math.floor(z / 72)));
+      let kind: Tree['kind'];
+      let treeColor = alpine < 0.55 ? color('cedar') : biome.treeColor;
+      if (alpine >= 0.6) {
+        if ((continent === '赭泉' || aridity > 0.22) && treeRoll < 0.72) {
+          kind = 'palm';
+          treeColor = color('green');
+        } else if (continent === '落灯' && shore < 180 && treeRoll < 0.42) {
+          kind = 'palm';
+          treeColor = color('green');
+        } else if (y < WATER_LEVEL + 2.5 && aridity < 0.22 && treeRoll < 0.48) {
+          kind = 'willow';
+          treeColor = color('grass');
+        } else if (
+          (continent === '落灯' && treeRoll > 0.68) ||
+          (continent !== '赭泉' && groveHueRoll > 0.88 && treeRoll < 0.55)
+        ) {
+          kind = 'blossom';
+          treeColor = treeRoll < 0.7 ? color('pink') : color('cream');
+        } else if (groveHueRoll < 0.14 && treeRoll < 0.65) {
+          // Clustered maple / ginkgo groves break up endless green canopies.
+          treeColor =
+            groveHueRoll < 0.05 ? color('red') : groveHueRoll < 0.095 ? color('orange') : color('yellow');
+        }
+      }
       trees.push({
         x,
         z,
         // rooted a little into the slope where it actually stands
         y: w.heightAt(x, z) - 0.2,
-        height: 4 + 5 * unit(h >>> 5),
-        crown: 1.6 + 1.4 * unit(h >>> 17),
-        color: biome.treeColor,
+        height: (kind === 'palm' ? 6.5 + 3.5 * unit(h >>> 5) : 4 + 5 * unit(h >>> 5)) * scale,
+        crown: (kind === 'palm' ? 2.2 + 1.1 * unit(h >>> 17) : 1.6 + 1.4 * unit(h >>> 17)) * scale,
+        color: treeColor,
+        ...(kind ? { kind } : {}),
       });
     }
     yield;
@@ -312,6 +350,11 @@ export function greatTreeIn(
     if (pathsOf(w).edgeDistance(x, z) < PATH_ROOM + 3) continue;
     const y = w.heightAt(x, z);
     if (y < WATER_LEVEL + 1.2) continue;
+    // Great trees do not grow on sandy beaches, high snowy summits, or arid desert dunes
+    // (outside a rare <=0.6% oasis miracle).
+    if ((w.planet?.beachCover(x, z) ?? 0) > 0.35) continue;
+    if (treelineFactor(w, x, z, y) < 0.35) continue;
+    if (aridityAt(w, x, z) >= 0.42 && !rareException(w.seed, 'desert-great-tree', x, z, 0.006)) continue;
     // gentle ground under the whole spread
     let lo = y;
     let hi = y;

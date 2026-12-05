@@ -71,7 +71,7 @@ export function buildChunkPayload(
   const g = new GeometryBuilder();
   const steps = buildTerrainSteps(chunk, w, g);
   while (!steps.next().done);
-  const built = g.build();
+  const built = g.build({ x: chunk.x0, z: chunk.z0 });
   const packed = geometryData(built);
   const fauna = habitatAnimals(w, chunk);
   const sites = countrysideSites(w, chunk);
