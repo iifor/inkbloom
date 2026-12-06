@@ -16,7 +16,7 @@ import {
 } from '@/content/quaternius-characters';
 
 import { FRONTIER_CHARACTERS } from '@/content/crew-characters';
-import { PLAYER_PACK_NAMES } from '@/content/characters';
+import { characterDef, PLAYER_PACK_NAMES, type CharacterKey } from '@/content/characters';
 import { hashAt, unit } from '@/world/math/hash';
 
 type FrontierModel = (typeof FRONTIER_CHARACTERS)[number]['key'];
@@ -34,6 +34,17 @@ export const RESIDENT_MODELS: readonly ResidentModel[] = [
   ...PACK_CHARACTERS.map((c) => c.key),
   ...FRONTIER_CHARACTERS.map((c) => c.key),
 ];
+const residentModelSet = new Set<string>(RESIDENT_MODELS);
+/** Map a playable 明澜 character to its animated ResidentModel twin (if it has native GLB clips). */
+export function residentModelForCharacter(character: CharacterKey): ResidentModel | null {
+  if (residentModelSet.has(character)) return character as ResidentModel;
+  const model = characterDef(character).model;
+  if (model?.startsWith('kaykit:')) {
+    const key = model.slice(7);
+    if (residentModelSet.has(key)) return key as ResidentModel;
+  }
+  return null;
+}
 export function residentInfo(key: ResidentModel) {
   if (isKayKit(key))
     return { name: kaykitNames[key], collection: 'KayKit 村民', profession: VILLAGER_ROLES[key].profession };
