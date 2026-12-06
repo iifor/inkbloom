@@ -32,6 +32,9 @@ const ACTS = {
   walk: '行走',
   fly: '飞行',
   swim: '游泳',
+  brush: '澜笔',
+  slash: '近战',
+  ranged: '远程',
 } as const;
 const INK_ACTS = {
   idle: '待机',
@@ -484,8 +487,19 @@ export class CharacterPreview {
       this.act === 'fly' ? 0.5 : 0,
       1 - Math.exp(-16 * dt),
     );
-    const held = null;
-    const phase = 0;
+    const held =
+      this.act === 'brush'
+        ? 'brush'
+        : this.act === 'slash'
+          ? 'katana'
+          : this.act === 'ranged'
+            ? 'rifle'
+            : null;
+    const cycleGap = held === 'rifle' ? 0.22 : 0.45;
+    const phase = held
+      ? (Math.max(0, this.actionT - 0.25) % (ACTION_SECONDS[held].attack + cycleGap)) /
+        ACTION_SECONDS[held].attack
+      : 0;
     if (this.perspective === 'first') {
       if (!this.firstPerson) {
         this.firstPerson = new FirstPersonPreview(this.look);
@@ -534,10 +548,10 @@ export class CharacterPreview {
       air: hop > 0,
       glide: this.act === 'fly',
       swim: this.act === 'swim',
-      held: null,
-      paint: 0,
-      aim: 0,
-      action: null,
+      held,
+      paint: this.act === 'brush' ? 1 : 0,
+      aim: this.act === 'ranged' ? 1 : 0,
+      action: held && held !== 'brush' && phase < 1 ? { kind: 'attack', t: phase } : null,
       hurt: 0,
       dying: -1,
       t: this.t,
