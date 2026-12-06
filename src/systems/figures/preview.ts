@@ -6,12 +6,23 @@ import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import '@/shell/character-motion-preview.css';
 import { characterDef, characterModel, defaultLook, type Look } from '@/content/characters';
+import { ENEMIES, enemyIndex } from '@/content/enemies';
+import type { WildModelKey } from '@/content/wild-models';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { daylightAt } from '@/engine/render/daylight';
 import type { GameContext } from '@/game/types';
+import { MonsterFigures } from '@/systems/combat/monster-figure';
+import { animalClipList, preloadAnimal } from '@/systems/combat/ink-animal';
+import type { NativeClipInfo } from './clip-labels';
 import { PlayerFigures } from './player-figure';
 import { ACTION_SECONDS } from './player-hold';
-import { loadCourier } from './quaternius-courier';
+import {
+  courierClips,
+  courierRawClips,
+  courierTemplate,
+  loadCourier,
+  NativeCourierClip,
+} from './quaternius-courier';
 import { FirstPersonPreview } from './preview-first-person';
 import { ResidentFigure, type VillagerMotion } from './kaykit-villager';
 import { loadResident, residentMotions, isKayKit, type ResidentModel } from './resident-models';
@@ -19,16 +30,20 @@ import { loadResident, residentMotions, isKayKit, type ResidentModel } from './r
 const ACTS = {
   idle: '待机',
   walk: '行走',
-  jog: '慢跑',
-  run: '奔跑',
-  jump: '跳跃',
-  brush: '画笔',
-  slash: '挥刀',
-  shoot: '射击',
-  glide: '滑翔',
+  fly: '飞行',
   swim: '游泳',
 } as const;
-type PreviewAct = keyof typeof ACTS | VillagerMotion;
+const INK_ACTS = {
+  idle: '待机',
+  walk: '行走',
+  fly: '疾驰',
+  jump: '腾空',
+  attack: '爪击',
+  bolt: '玄墨弹',
+  roll: '暗影翻滚',
+} as const;
+type InkPreviewAct = keyof typeof INK_ACTS;
+type PreviewAct = keyof typeof ACTS | InkPreviewAct | VillagerMotion | `clip:${string}` | `hclip:${string}`;
 
 const DISTANCE = 3.1;
 const BODY_CENTER = 0.9;
@@ -69,6 +84,16 @@ export class CharacterPreview {
   private villagerKey: ResidentModel | null = null;
   private villager: ResidentFigure | null = null;
   private villagerGeneration = 0;
+  private inkMode = false;
+  private inkKey: WildModelKey | undefined;
+  private inkFigures: MonsterFigures | null = null;
+  private readonly inkMaterial = makeInkMaterial();
+  private inkGeneration = 0;
+  private inkNativeClips: NativeClipInfo[] = [];
+  private humanNativeClips: NativeClipInfo[] = [];
+  private nativeHuman: NativeCourierClip | null = null;
+  private nativeHumanChar: Look['character'] | null = null;
+  private controlsHost: HTMLElement | null = null;
 
   constructor(private readonly ctx: GameContext) {
     this.group.name = 'third-person-motion-preview';
@@ -77,6 +102,7 @@ export class CharacterPreview {
   /** Show `look`, or hide the preview with null. */
   show(look: Look | null): void {
     this.clearVillager();
+    this.clearInk();
     if (!look) {
       this.hide();
       return;
@@ -96,16 +122,28 @@ export class CharacterPreview {
     } else if (look.character !== this.look.character || look.accent !== this.look.accent) this.hopT = HOP;
     this.look = look;
     this.firstPerson?.setLook(look);
+    if (this.nativeHumanChar !== look.character) {
+      this.nativeHuman?.dispose();
+      this.nativeHuman = null;
+      this.nativeHumanChar = null;
+      this.humanNativeClips = [];
+      if (this.act.startsWith('hclip:')) this.act = 'idle';
+    }
     this.showControls();
     const status = this.controls!.querySelector<HTMLElement>('[data-status]')!;
     if (characterModel(look.character)) {
       status.textContent = `${characterDef(look.character).name}模型载入中…`;
       void loadCourier(look.character)
         .then(() => {
-          if (!this.villagerKey && this.look?.character === look.character) status.textContent = '动作预览';
+          if (!this.villagerKey && !this.inkMode && this.look?.character === look.character) {
+            this.humanNativeClips = courierClips(look.character);
+            this.rebuildControls();
+            const st = this.controls?.querySelector<HTMLElement>('[data-status]');
+            if (st) st.textContent = this.humanNativeClips.length ? '动作预览（含模型原版动作）' : '动作预览';
+          }
         })
         .catch(() => {
-          if (!this.villagerKey && this.look?.character === look.character)
+          if (!this.villagerKey && !this.inkMode && this.look?.character === look.character)
             status.textContent = '模型未加载，显示备用外观；重新选择可重试';
         });
     } else status.textContent = '动作预览';
@@ -151,6 +189,73 @@ export class CharacterPreview {
       });
   }
 
+  /** Read-only 3D Ink Monster preview with authentic Ink combat & movement actions. */
+  showInk(key?: WildModelKey): void {
+    this.show(defaultLook('courier'));
+    this.inkMode = true;
+    this.inkKey = key;
+    this.inkNativeClips = key ? animalClipList(key) : [];
+    this.perspective = 'third';
+    this.applyPerspective();
+    this.act = this.inkNativeClips.length ? (`clip:${this.inkNativeClips[0]!.raw}` as PreviewAct) : 'idle';
+    this.actionT = 0;
+    this.firstPerson?.dispose();
+    this.firstPerson = null;
+    this.nativeHuman?.hide();
+    this.figures.begin();
+    this.figures.end();
+    this.rebuildControls();
+    const generation = ++this.inkGeneration;
+    const status = this.controls!.querySelector<HTMLElement>('[data-status]')!;
+    if (key) {
+      if (this.inkNativeClips.length) {
+        status.textContent = `原版动作（${this.inkNativeClips.length} 项）`;
+      } else {
+        status.textContent = '玄墨模型载入中…';
+        void preloadAnimal(key).then((loaded) => {
+          if (generation !== this.inkGeneration || !this.inkMode || this.inkKey !== key) return;
+          this.inkNativeClips = loaded ? animalClipList(key) : [];
+          if (this.inkNativeClips.length) {
+            this.act = `clip:${this.inkNativeClips[0]!.raw}`;
+            this.rebuildControls();
+          }
+          const st = this.controls?.querySelector<HTMLElement>('[data-status]');
+          if (st) {
+            st.textContent = this.inkNativeClips.length
+              ? `原版动作（${this.inkNativeClips.length} 项）`
+              : loaded
+                ? '玄墨动作预览'
+                : '玄墨模型未加载，显示默认墨团';
+          }
+        });
+      }
+    } else {
+      status.textContent = '玄墨动作预览';
+    }
+  }
+
+  private clearInk(): void {
+    if (!this.inkMode) return;
+    this.inkGeneration++;
+    this.inkMode = false;
+    this.inkKey = undefined;
+    this.inkNativeClips = [];
+    if (this.inkFigures) {
+      this.inkFigures.begin();
+      this.inkFigures.end();
+    }
+    this.act = 'idle';
+    this.controls?.remove();
+    this.controls = null;
+  }
+
+  private rebuildControls(): void {
+    this.controls?.remove();
+    this.controls = null;
+    this.showControls();
+    if (this.controlsHost && this.controls) this.controlsHost.append(this.controls);
+  }
+
   private clearVillager(): void {
     if (!this.villagerKey) return;
     this.villagerGeneration++;
@@ -167,17 +272,38 @@ export class CharacterPreview {
     const panel = document.createElement('section');
     panel.className = 'character-motion-preview';
     panel.setAttribute('aria-label', '角色动作预览');
+    const entries: [string, string][] = this.villagerKey
+      ? Object.entries(residentMotions(this.villagerKey)).map(([key, motion]) => [key, motion!.label])
+      : this.inkMode
+        ? this.inkNativeClips.length
+          ? [
+              ['idle', '待机'],
+              ['walk', '行走'],
+              ['fly', this.inkNativeClips.some((c) => /fly|hover|float/i.test(c.short)) ? '飞翔' : '疾驰'],
+              ['jump', '腾空'],
+              ...this.inkNativeClips
+                .filter((c) => !/^(idle|walk|run|fly|flying|jump)$/i.test(c.short))
+                .map((c): [string, string] => [`clip:${c.raw}`, c.label]),
+              ...(!this.inkNativeClips.some((c) => /roll|dodge/i.test(c.short))
+                ? ([['roll', '暗影翻滚']] as [string, string][])
+                : []),
+            ]
+          : Object.entries(INK_ACTS)
+        : [
+            ...Object.entries(ACTS),
+            ...this.humanNativeClips
+              .filter((c) => !/^(idle|walk|run|swim|fly|flying)$/i.test(c.short))
+              .slice(0, 10)
+              .map((c): [string, string] => [`hclip:${c.raw}`, c.label]),
+          ];
     panel.innerHTML = `<div class="preview-heading">
       <span data-status>动作预览</span>
       <div class="preview-views" role="group" aria-label="预览视角">
         <button type="button" data-perspective="third" aria-pressed="${this.perspective === 'third'}">第三人称</button>
-        <button type="button" ${this.villagerKey && !isKayKit(this.villagerKey) ? 'hidden' : ''} data-perspective="first" aria-pressed="${this.perspective === 'first'}">第一人称</button>
+        <button type="button" ${this.inkMode || (this.villagerKey && !isKayKit(this.villagerKey)) ? 'hidden' : ''} data-perspective="first" aria-pressed="${this.perspective === 'first'}">第一人称</button>
       </div>
       <button type="button" data-auto aria-pressed="${this.automatic}">自动轮播</button>
-      </div><div role="group" aria-label="动作">${(this.villagerKey
-        ? Object.entries(residentMotions(this.villagerKey)).map(([key, motion]) => [key, motion!.label])
-        : Object.entries(ACTS)
-      )
+      </div><div role="group" aria-label="动作">${entries
         .map(
           ([key, label]) =>
             `<button type="button" data-motion="${key}" aria-pressed="${key === this.act}">${label}</button>`,
@@ -222,6 +348,7 @@ export class CharacterPreview {
 
   mount(stage: HTMLElement, controls: HTMLElement): void {
     const renderer = this.ctx.renderer;
+    this.controlsHost = controls;
     stage.append(renderer.renderer.domElement);
     if (this.controls) controls.append(this.controls);
     this.stageObserver ??= new ResizeObserver(() => renderer.resize());
@@ -245,7 +372,7 @@ export class CharacterPreview {
     this.at.copy(cam.position).addScaledVector(fwd, distance);
     this.at.y = this.groundAt(this.at.x, this.at.z);
     // Keep raised hands and airborne poses in view while the preview feet leave the ground.
-    const lift = this.villagerKey ? 0 : this.lift * (this.act === 'glide' ? 1.35 : 1);
+    const lift = this.villagerKey ? 0 : this.lift * (this.act === 'fly' ? 1.35 : 1);
     const center = swimming ? SWIM_CLEARANCE + 0.1 : BODY_CENTER;
     this.ctx.player.pitch = Math.atan2(this.at.y + center + lift - cam.position.y, distance);
     // face the camera
@@ -273,6 +400,57 @@ export class CharacterPreview {
         this.selectMotion(this.motionButtons[(index + 1) % this.motionButtons.length]!);
       }
     }
+    if (this.inkMode) {
+      this.t += dt;
+      const targetStride = this.act === 'fly' ? 1.5 : this.act === 'walk' ? 0.8 : 0;
+      this.stride = THREE.MathUtils.lerp(this.stride, targetStride, 1 - Math.exp(-12 * dt));
+      this.walkPhase += dt * (this.stride > 0.05 ? 6.5 * Math.min(1.4, this.stride) : 0);
+      const jump = this.act === 'jump' ? Math.max(0, Math.sin(this.actionT * 3.2)) : 0;
+      this.lift = THREE.MathUtils.lerp(this.lift, jump * 0.55, 1 - Math.exp(-14 * dt));
+      this.place();
+      const root = this.ctx.scenes.active.root;
+      if (this.group.parent !== root) root.add(this.group);
+      this.inkFigures ??= new MonsterFigures(this.group, this.inkMaterial);
+      const def = this.inkKey ? (ENEMIES[enemyIndex(this.inkKey)] ?? ENEMIES[0]) : ENEMIES[0];
+      let attack = -1;
+      let roll = 0;
+      let hurt = 0;
+      let flash = false;
+      const clipName = this.act.startsWith('clip:') ? this.act.slice(5) : undefined;
+      if (!clipName) {
+        if (this.act === 'attack') {
+          const cycle = this.actionT % 0.85;
+          attack = cycle < 0.36 ? cycle / 0.36 : -1;
+        } else if (this.act === 'bolt') {
+          const cycle = this.actionT % 0.42;
+          attack = cycle < 0.24 ? cycle / 0.24 : -1;
+        } else if (this.act === 'roll') {
+          const cycle = this.actionT % 0.9;
+          roll = cycle < 0.42 ? (cycle / 0.42) * Math.PI * 2 : 0;
+        }
+      }
+      this.inkFigures.begin();
+      this.inkFigures.draw(def, {
+        x: this.at.x,
+        y: this.at.y + this.lift,
+        z: this.at.z,
+        yaw: this.facing + this.turn,
+        roll,
+        walk: this.walkPhase,
+        stride: this.stride,
+        attack,
+        rangedAttack: this.act === 'bolt',
+        clipName,
+        hurt,
+        flash,
+        air: jump > 0.05,
+        dying: -1,
+        t: this.t,
+        colors: [def.eyes],
+      });
+      this.inkFigures.end();
+      return;
+    }
     if (this.villagerKey) {
       if (!this.villager) return;
       const first = this.perspective === 'first',
@@ -295,30 +473,19 @@ export class CharacterPreview {
     this.t += dt;
     this.hopT = Math.max(0, this.hopT - dt);
     const hop = this.hopT > 0 ? Math.sin((1 - this.hopT / HOP) * Math.PI) : 0;
-    const targetStride = this.act === 'run' ? 1.7 : this.act === 'jog' ? 1.25 : this.act === 'walk' ? 1 : 0;
+    const targetStride = this.act === 'fly' ? 1.5 : this.act === 'walk' ? 1 : 0;
     this.stride = THREE.MathUtils.lerp(this.stride, targetStride, 1 - Math.exp(-12 * dt));
     const stride = this.stride;
     // Integrate cadence: multiplying elapsed time by a changed speed jumps to another footstep.
     this.walkPhase +=
       dt * (this.act === 'swim' ? TUNING.player.swimStrokeRate : (6 + 3 * Math.max(0, (stride - 1) / 0.7)) * Math.min(1, stride));
-    const jump = this.act === 'jump' ? Math.max(0, Math.sin(this.actionT * 3.2)) : 0;
     this.lift = THREE.MathUtils.lerp(
       this.lift,
-      jump * 0.65 + (this.act === 'glide' ? 0.5 : 0),
+      this.act === 'fly' ? 0.5 : 0,
       1 - Math.exp(-16 * dt),
     );
-    const held =
-      this.act === 'brush'
-        ? 'brush'
-        : this.act === 'slash'
-          ? 'katana'
-          : this.act === 'shoot'
-            ? 'rifle'
-            : null;
-    const phase = held
-      ? (Math.max(0, this.actionT - 0.25) % (ACTION_SECONDS[held].attack + (held === 'rifle' ? 0 : 0.65))) /
-        ACTION_SECONDS[held].attack
-      : 0;
+    const held = null;
+    const phase = 0;
     if (this.perspective === 'first') {
       if (!this.firstPerson) {
         this.firstPerson = new FirstPersonPreview(this.look);
@@ -329,8 +496,8 @@ export class CharacterPreview {
         held,
         phase,
         lift: this.lift,
-        air: hop > 0 || jump > 0,
-        glide: this.act === 'glide',
+        air: hop > 0,
+        glide: this.act === 'fly',
         swim: this.act === 'swim',
       });
       return;
@@ -338,6 +505,23 @@ export class CharacterPreview {
     this.place();
     const root = this.ctx.scenes.active.root;
     if (this.group.parent !== root) root.add(this.group);
+    if (this.act.startsWith('hclip:')) {
+      const clipName = this.act.slice(6);
+      const tmpl = courierTemplate(this.look.character);
+      if (tmpl) {
+        if (!this.nativeHuman || this.nativeHumanChar !== this.look.character) {
+          this.nativeHuman?.dispose();
+          this.nativeHuman = new NativeCourierClip(tmpl, courierRawClips(this.look.character), this.material);
+          this.nativeHumanChar = this.look.character;
+          this.group.add(this.nativeHuman.actor.model);
+        }
+        this.figures.begin();
+        this.figures.end();
+        this.nativeHuman.play(clipName, dt, this.look, this.at, this.facing + this.turn);
+        return;
+      }
+    }
+    this.nativeHuman?.hide();
     this.figures.begin();
     this.figures.draw(this.look, {
       x: this.at.x,
@@ -347,13 +531,13 @@ export class CharacterPreview {
       pitch: Math.sin(this.t * 0.9) * 0.15,
       walk: this.walkPhase,
       stride,
-      air: hop > 0 || jump > 0,
-      glide: this.act === 'glide',
+      air: hop > 0,
+      glide: this.act === 'fly',
       swim: this.act === 'swim',
-      held,
-      paint: this.act === 'brush' ? 1 : 0,
-      aim: this.act === 'shoot' ? 1 : 0,
-      action: held && held !== 'brush' && phase < 1 ? { kind: 'attack', t: phase } : null,
+      held: null,
+      paint: 0,
+      aim: 0,
+      action: null,
       hurt: 0,
       dying: -1,
       t: this.t,
@@ -369,6 +553,12 @@ export class CharacterPreview {
       this.ctx.renderer.resize();
     }
     this.clearVillager();
+    this.clearInk();
+    this.nativeHuman?.dispose();
+    this.nativeHuman = null;
+    this.nativeHumanChar = null;
+    this.humanNativeClips = [];
+    this.controlsHost = null;
     if (this.look) {
       this.ctx.player.pitch = this.savedPitch;
       this.ctx.player.yaw = this.savedYaw;
@@ -396,6 +586,8 @@ export class CharacterPreview {
   dispose(): void {
     this.hide();
     this.figures.dispose();
+    this.inkFigures?.dispose();
+    this.inkMaterial.dispose();
     this.material.dispose();
   }
 }

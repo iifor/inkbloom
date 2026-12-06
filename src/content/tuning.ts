@@ -224,7 +224,7 @@ export const TUNING = {
     /** How hits feel. design: docs/game-design.md section 8 */
     feel: {
       /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
-      inkAttack: { cycle: 0.85, animation: 0.5, slamContact: 0.65, lungeContact: 0.43, hitstop: 0.055 },
+      inkAttack: { cycle: 0.42, animation: 0.3, slamContact: 0.38, lungeContact: 0.3, hitstop: 0.04 },
       /** Hitting a monster while it winds up breaks the attack (破招), if the hit is at least
        * this big: the katana, sniper, launcher and staff do it, the rifle's pellets do not. */
       interruptMin: 30,

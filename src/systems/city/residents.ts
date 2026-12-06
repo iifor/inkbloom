@@ -391,7 +391,7 @@ export class Residents {
   }
 
   private modelFor(spot: ResidentSpot) {
-    return modelForResident(spot.seed, this.ctx.wilderness.planet?.region(spot.x, spot.z)?.name);
+    return modelForResident(spot.seed, this.ctx.wilderness?.planet?.region(spot.x, spot.z)?.name);
   }
 
   private fighterFor(spot: ResidentSpot): NpcFighter {

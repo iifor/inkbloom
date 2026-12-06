@@ -45,6 +45,8 @@ export class AudioSystem implements System {
   private voices?: NpcVoices;
   private growlAt = -10;
   private npcSkillAt = -10;
+  private comboStep = 0;
+  private lastHitAt = -10;
 
   constructor(private readonly ctx: GameContext) {
     this.music = new Music(this.synth, ctx);
@@ -73,27 +75,38 @@ export class AudioSystem implements System {
         this.fire(key);
       }),
       on('weapon:skill', ({ key }) => this.skill(key)),
-      on('weapon:reload', () => {
-        this.play('gunLatch', { gain: 0.35 }, () =>
-          s.noise({ dur: 0.04, gain: 0.2, type: 'highpass', freq: 3000 }),
-        );
-        this.play('gunClick', { gain: 0.35, delay: 0.25 }, () =>
-          s.noise({ dur: 0.05, gain: 0.25, type: 'highpass', freq: 2200, delay: 0.25 }),
-        );
+      on('weapon:reload', ({ key }) => {
+        if (key === 'launcher') {
+          // Refilling the pigment gourd: a wet swirl and cork seat.
+          s.noise({ dur: 0.16, gain: 0.14, type: 'bandpass', freq: 900, freqEnd: 1800, q: 1.5 });
+          s.tone({ freq: 240, freqEnd: 360, dur: 0.12, gain: 0.08, type: 'sine', delay: 0.18 });
+          return;
+        }
+        // Wooden crossbow quiver ratchet + bowstring tautening.
+        s.noise({ dur: 0.05, gain: 0.14, type: 'bandpass', freq: 1400, q: 2.2 });
+        s.tone({ freq: 210, freqEnd: 310, dur: 0.1, gain: 0.08, type: 'triangle', delay: 0.16 });
       }),
-      // pulling the trigger mid-reload: a dry click
+      // Pulling the bowstring/latch mid-reload: a dry wooden click.
       on('weapon:dry', () =>
-        this.play('gunClick', { gain: 0.25, rate: 1.4 }, () =>
-          s.noise({ dur: 0.02, gain: 0.12, type: 'bandpass', freq: 3000, q: 4 }),
-        ),
+        s.noise({ dur: 0.025, gain: 0.1, type: 'bandpass', freq: 1600, q: 3 }),
       ),
       on('equip', ({ key }) => this.equip(key)),
       on('blast', ({ at, radius }) => {
-        s.noise({ dur: 0.7, gain: 0.7, freq: 700, freqEnd: 90, pos: at });
-        s.tone({ freq: 90, freqEnd: 35 * (radius > 5 ? 0.8 : 1), dur: 0.6, gain: 0.5, pos: at });
+        // Watercolor splash burst + soft resonant drum thump.
+        s.noise({ dur: 0.42, gain: 0.42, type: 'bandpass', freq: 1600, freqEnd: 320, q: 0.8, pos: at });
+        s.tone({ freq: 140, freqEnd: 52 * (radius > 5 ? 0.85 : 1), dur: 0.34, gain: 0.32, type: 'sine', pos: at });
       }),
       on('shot:hit', ({ killed, heavy }) => {
-        s.tone({ freq: killed ? 1100 : 1600, dur: killed ? 0.14 : 0.06, gain: 0.07, type: 'triangle' });
+        const now = performance.now() / 1000;
+        this.comboStep = now - this.lastHitAt < 3.0 ? Math.min(7, this.comboStep + 1) : 0;
+        this.lastHitAt = now;
+        // Delicate pentatonic chime that rises with consecutive hits.
+        s.tone({
+          freq: note(this.comboStep, killed ? 79 : 84),
+          dur: killed ? 0.18 : 0.08,
+          gain: killed ? 0.09 : 0.065,
+          type: 'triangle',
+        });
         // a kill lands with a low thump; a heavy blow with a dull knock
         if (killed) s.tone({ freq: 110, freqEnd: 45, dur: 0.22, gain: 0.35, type: 'sine' });
         else if (heavy) s.noise({ dur: 0.06, gain: 0.3, type: 'lowpass', freq: 500 });
@@ -404,22 +417,26 @@ export class AudioSystem implements System {
     const s = this.synth;
     switch (key) {
       case 'sniper':
-        s.noise({ dur: 0.35, gain: 0.6, type: 'bandpass', freq: 1200, freqEnd: 180, q: 0.6 });
-        s.tone({ freq: 120, freqEnd: 50, dur: 0.25, gain: 0.35 });
+        // Resonant longbow release + sharp fletched-arrow air whistle.
+        s.tone({ freq: 260, freqEnd: 115, dur: 0.24, gain: 0.24, type: 'triangle' });
+        s.noise({ dur: 0.18, gain: 0.28, type: 'bandpass', freq: 2800, freqEnd: 850, q: 1.1 });
         break;
       case 'staff':
         s.tone({ freq: 900, freqEnd: 300, dur: 0.18, gain: 0.15, type: 'triangle' });
         s.noise({ dur: 0.12, gain: 0.08, type: 'highpass', freq: 5000 });
         break;
       case 'launcher':
-        s.noise({ dur: 0.3, gain: 0.5, freq: 400, freqEnd: 100 });
-        s.tone({ freq: 140, freqEnd: 60, dur: 0.2, gain: 0.3 });
+        // Hollow pigment gourd pop + liquid whoosh.
+        s.tone({ freq: 210, freqEnd: 105, dur: 0.18, gain: 0.26, type: 'sine' });
+        s.noise({ dur: 0.2, gain: 0.26, type: 'bandpass', freq: 1100, freqEnd: 360, q: 1.2 });
         break;
       case 'katana':
         s.noise({ dur: 0.18, gain: 0.3, type: 'highpass', freq: 1500, freqEnd: 5000 });
         break;
       default:
-        s.noise({ dur: 0.16, gain: 0.45, type: 'bandpass', freq: 1000, freqEnd: 260, q: 0.7 });
+        // Repeating wooden crossbow twang + swift bolt whistle.
+        s.tone({ freq: 420, freqEnd: 190, dur: 0.11, gain: 0.18, type: 'triangle' });
+        s.noise({ dur: 0.09, gain: 0.2, type: 'bandpass', freq: 2300, freqEnd: 780, q: 1.4 });
     }
   }
 
@@ -466,9 +483,10 @@ export class AudioSystem implements System {
     } else if (weapon === 'staff' && (key === 'weapons' || key === 'staff')) {
       s.tone({ freq: 520, freqEnd: 780, dur: 0.25, gain: 0.05, type: 'triangle' });
     } else if (key === 'weapons' || WEAPON_KEYS.has(key)) {
-      this.play('gunLatch', { gain: 0.3 }, () => {
-        s.noise({ dur: 0.03, gain: 0.15, type: 'bandpass', freq: 2000, q: 3 });
-        s.noise({ dur: 0.04, gain: 0.13, type: 'bandpass', freq: 1400, q: 3, delay: 0.08 });
+      // Soft wooden bow/crossbow handling rustle instead of metallic firearm latch.
+      this.play('cloth', { gain: 0.28 }, () => {
+        s.noise({ dur: 0.06, gain: 0.12, type: 'bandpass', freq: 1100, q: 2 });
+        s.tone({ freq: 240, freqEnd: 190, dur: 0.08, gain: 0.06, type: 'triangle', delay: 0.04 });
       });
     } else {
       this.play('cloth', { gain: 0.3 }, () => s.noise({ dur: 0.1, gain: 0.08, type: 'lowpass', freq: 900 }));

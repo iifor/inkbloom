@@ -33,11 +33,11 @@ export function npcInfected(people: ReadonlyMap<string, InfectedPerson>, id: str
 }
 
 export type PlayerInfection = InkSite & { readonly kills?: number; readonly infections?: number; readonly lostStacks?: number };
-export const INK_THROW_RANGE = 12;
+export const INK_THROW_RANGE = 34;
 export const INK_MOVES = [
-  { key: 'slot1', name: '投掷', kills: 0, cooldown: 3 },
-  { key: 'slot2', name: '滚动', kills: 2, cooldown: 4 },
-  { key: 'slot3', name: '撞击', kills: 5, cooldown: 6 },
+  { key: 'slot1', name: '墨球轰击', kills: 0, cooldown: 2.5 },
+  { key: 'slot2', name: '暗影翻滚', kills: 0, cooldown: 2.8 },
+  { key: 'slot3', name: '墨潮重撞', kills: 2, cooldown: 4.5 },
 ] as const;
 export const INK_GROWTH = { health: 10, attack: 2, resistance: 0.05 };
 

@@ -30,6 +30,7 @@ import { WildRuins, buildRuin } from './ruins';
 import { WildMarks } from './marks';
 import { WildFish } from './fish';
 import { Waterweed } from './waterweed';
+import { LakeFlora } from './lake-flora';
 import { RiverDrift } from './river-drift';
 import { RiverSpray } from './river-spray';
 import { GrassField } from './grass';
@@ -111,6 +112,7 @@ export class WildScene implements GameScene {
   private readonly flags: WindFlags;
   private readonly fish = new WildFish(this.root, (x, z) => this.ctx.renderer.ripple(x, z, false));
   private readonly weed = new Waterweed(this.root);
+  private readonly lakeFlora: LakeFlora;
   private readonly riverDrift: RiverDrift;
   private nextWake = 0;
   /** Towns near by that were laid out when the grass was last laid (see update). */
@@ -145,6 +147,7 @@ export class WildScene implements GameScene {
     );
     this.boats = new RiverBoats(ctx, this.root, this.material, this.physics);
     this.sources = new WildSources(ctx, this.material, this.root, this.grass.windMap);
+    this.lakeFlora = new LakeFlora(this.root, this.grass.windMap);
     this.flags = new WindFlags(this.root, ctx.wilderness.seed, this.grass.windMap);
     this.monsters = new WildMonsterCamps(ctx, this.physics, this.root, this.material);
     this.ruins = new WildRuins(ctx, this.material, this.root);
@@ -379,6 +382,7 @@ export class WildScene implements GameScene {
     this.trees.update(p);
     const t = this.ctx.state.clock;
     this.weed.update(p);
+    this.lakeFlora.update(p);
     this.riverDrift.update(t, p);
     this.riverSpray.update();
     // a swimmer's wake comes from the strokes (see the constructor); a wader's from each step
@@ -586,6 +590,7 @@ export class WildScene implements GameScene {
       yield;
       release.push(this.fish.add(chunk, this.ctx.wilderness));
       release.push(this.weed.add(chunk, this.ctx.wilderness));
+    release.push(this.lakeFlora.add(chunk, this.ctx.wilderness));
       yield;
       const origin = { x: chunk.x0, z: chunk.z0 };
       const farm = chunk.farmstead;
@@ -682,6 +687,7 @@ export class WildScene implements GameScene {
     this.flags.dispose();
     this.fish.dispose();
     this.weed.dispose();
+    this.lakeFlora.dispose();
     this.riverDrift.dispose();
     this.riverSpray.dispose();
     this.trees.dispose();

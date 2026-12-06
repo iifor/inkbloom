@@ -10,6 +10,7 @@ import {
   type CharacterKey,
 } from '@/content/characters';
 import { PALETTE, color, type ColorKey } from '@/content/palette';
+import { describeClips, type NativeClipInfo } from './clip-labels';
 import { buildProps } from './player-props';
 import { posePlayer, type PlayerPose } from './player-pose';
 import { alignGrips, heldIn } from './player-hold';
@@ -29,6 +30,7 @@ const FIXED: Record<string, ColorKey> = {
   button: 'yellow',
 };
 const templates = new Map<CharacterKey, THREE.Group>();
+const clipTemplates = new Map<CharacterKey, readonly THREE.AnimationClip[]>();
 const pending = new Map<CharacterKey, Promise<THREE.Group>>();
 const paletteSlots = new Map<string, number>(PALETTE.map((p, i) => [p.key, i]));
 export const COURIER_PALM_OFFSET = 0.15;
@@ -49,6 +51,7 @@ export function loadCourier(
       })
       .then((gltf) => {
         templates.set(character, gltf.scene);
+        clipTemplates.set(character, gltf.animations);
         return gltf.scene;
       })
       .catch((error) => {
@@ -61,6 +64,20 @@ export function loadCourier(
     progress?.(1);
     return source;
   });
+}
+
+/** Native GLB animation clips (with Chinese labels) shipped inside an imported human character model. */
+export function courierClips(character: CharacterKey): NativeClipInfo[] {
+  const clips = clipTemplates.get(character);
+  return clips ? describeClips(clips) : [];
+}
+
+export function courierRawClips(character: CharacterKey): readonly THREE.AnimationClip[] {
+  return clipTemplates.get(character) ?? [];
+}
+
+export function courierTemplate(character: CharacterKey): THREE.Group | undefined {
+  return templates.get(character);
 }
 
 const MAP = {
@@ -465,6 +482,10 @@ export class CourierActor {
       const amount = f.side === 'r' ? rightGrip : leftGrip;
       f.bone.quaternion.copy(f.rest).multiply(this.curlQ.setFromAxisAngle(f.axis, f.curl * amount));
     }
+    this.applyLook(look);
+  }
+
+  applyLook(look: Look): void {
     const key = `${look.skin}/${look.hair}/${look.accent}`;
     if (key !== this.lookKey) {
       this.lookKey = key;
@@ -496,6 +517,48 @@ export class CourierActor {
     });
     for (const skeleton of skeletons) skeleton.dispose();
     this.material.dispose();
+  }
+}
+
+/** Lightweight native GLB clip player for 3D human characters in the character picker preview. */
+export class NativeCourierClip {
+  readonly actor: CourierActor;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private current?: THREE.AnimationAction;
+
+  constructor(
+    source: THREE.Object3D,
+    clips: readonly THREE.AnimationClip[],
+    material: THREE.ShaderMaterial,
+  ) {
+    this.actor = new CourierActor(source, material);
+    this.mixer = new THREE.AnimationMixer(this.actor.model);
+    for (const clip of clips) this.actions.set(clip.name, this.mixer.clipAction(clip));
+  }
+
+  play(clipName: string, dt: number, look: Look, at: THREE.Vector3, yaw: number): void {
+    const action = this.actions.get(clipName);
+    if (!action) return;
+    if (action !== this.current) {
+      this.current?.stop();
+      action.reset().play();
+      this.current = action;
+    }
+    this.actor.applyLook(look);
+    this.mixer.update(dt);
+    this.actor.model.visible = true;
+    this.actor.model.position.copy(at);
+    this.actor.model.rotation.set(0, yaw + Math.PI, 0);
+  }
+
+  hide(): void {
+    this.actor.model.visible = false;
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.actor.dispose();
   }
 }
 

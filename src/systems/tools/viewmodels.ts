@@ -397,9 +397,9 @@ function heldBrush(p: Parts, h: Hands, accent: number): void {
 // (the other hand sits as far along as a figure's arms reach in every stance: the front of the
 // receiver, under the sniper's body, the launcher's front grip, up the staff's shaft)
 const POINTS: Readonly<Record<string, { grip: V; off: V | null; tip: V }>> = {
-  rifle: { grip: [0, -0.1, 0.08], off: [0, -0.03, -0.27], tip: [0, 0.01, -0.67] },
-  sniper: { grip: [0, -0.1, 0.09], off: [0, -0.04, -0.26], tip: [0, 0.005, -1.02] },
-  launcher: { grip: [0, -0.13, -0.01], off: [0, -0.08, -0.28], tip: [0, 0, -0.66] },
+  rifle: { grip: [0, -0.1, 0.08], off: [0, -0.03, -0.27], tip: [0, 0.02, -0.62] },
+  sniper: { grip: [-0.02, -0.04, -0.22], off: [0.02, -0.02, 0.06], tip: [0, 0.01, -0.68] },
+  launcher: { grip: [0, -0.13, 0.02], off: [0, -0.08, -0.24], tip: [0, 0.02, -0.52] },
   katana: { grip: [0.005, 0.012, 0.08], off: null, tip: [0, 0.062, -0.88] },
   staff: { grip: [0, -0.285, 0.1], off: [0, -0.28, 0], tip: [0, -0.27, -0.34] },
 };
@@ -480,31 +480,62 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       p.hand([-0.005, 0.0, 0.22], LEFT_ELBOW, h, -1);
       break;
     }
-    case 'sniper':
-      p.box([0, 0, -0.08], [0.066, 0.08, 0.46], main, 0.016);
-      p.rod([0, 0.005, -0.3], [0, 0.005, -0.98], 0.014, metal, 0.012);
-      p.rod([0, 0.005, -0.97], [0, 0.005, -1.02], 0.02, metal);
-      // the scope, its rings and lenses
-      p.rod([0, 0.085, 0.04], [0, 0.085, -0.3], 0.027, metal);
-      p.rod([0, 0.085, -0.3], [0, 0.085, -0.33], 0.034, metal);
-      p.blob([0, 0.085, -0.335], [0.026, 0.026, 0.006], color('glass'));
-      for (const z of [-0.2, -0.04]) p.box([0, 0.06, z], [0.036, 0.03, 0.02], metal, 0.006);
-      p.blob([0.05, 0.03, 0.03], [0.016, 0.016, 0.016], metal);
-      p.box([0, -0.035, 0.27], [0.058, 0.11, 0.3], main, 0.025, [-0.1, 0, 0]);
-      p.box([0, -0.09, 0.08], [0.034, 0.1, 0.045], wood, 0.012, [-0.35, 0, 0]);
-      p.hand([0.0, -0.1, 0.09], RIGHT_ELBOW, h, 1, [-0.35, 0, 0]);
-      p.hand([-0.03, -0.02, -0.3], LEFT_ELBOW, h, -1, [0, 0, 0.5]);
+    case 'sniper': {
+      // Recurve longbow (惊鸿长弓): canted slightly so it frames cleanly in first person,
+      // with a taut string and a long cream-fletched arrow nocked along -Z.
+      const bowWood = main;
+      const trim = color('yellow');
+      const stringCol = color('cream');
+      // Upper and lower recurve limbs curving in a canted vertical plane
+      p.curve(
+        [
+          [-0.08, -0.44, -0.26],
+          [-0.055, -0.24, -0.34],
+          [-0.02, -0.04, -0.36],
+          [0.015, 0.18, -0.34],
+          [0.045, 0.36, -0.28],
+          [0.07, 0.48, -0.2],
+        ],
+        [0.011, 0.016, 0.022, 0.018, 0.014, 0.009],
+        bowWood,
+      );
+      // Leather grip wrap & decorative gold collars
+      p.rod([-0.028, -0.1, -0.358], [-0.012, 0.02, -0.358], 0.024, wood);
+      p.rod([-0.012, 0.02, -0.358], [-0.006, 0.05, -0.356], 0.025, trim);
+      p.rod([-0.032, -0.13, -0.356], [-0.028, -0.1, -0.358], 0.025, trim);
+      // Bowstring drawn back to the nocking point
+      p.rod([0.07, 0.48, -0.2], [0.01, -0.01, 0.05], 0.004, stringCol);
+      p.rod([-0.08, -0.44, -0.26], [0.01, -0.01, 0.05], 0.004, stringCol);
+      // Nocked arrow resting across the bow shelf pointing down -Z
+      p.rod([0.01, -0.01, 0.06], [0.0, 0.01, -0.64], 0.007, wood);
+      p.rod([0.0, 0.01, -0.62], [0.0, 0.012, -0.7], 0.012, stringCol, 0.002);
+      // Feather fletching at the nock
+      p.box([0.012, 0.01, 0.0], [0.005, 0.032, 0.09], color('sky'), 0.002);
+      p.box([0.012, -0.01, 0.0], [0.032, 0.005, 0.09], color('cream'), 0.002);
+      p.hand([0.02, -0.02, 0.06], RIGHT_ELBOW, h, 1, [0, 0, -0.2]);
+      p.hand([-0.025, -0.05, -0.34], LEFT_ELBOW, h, -1, [0, 0, 0.35]);
       break;
-    case 'launcher':
-      p.rod([0, 0, 0.26], [0, 0, -0.62], 0.075, main);
-      p.rod([0, 0, -0.6], [0, 0, -0.66], 0.088, accent);
-      p.rod([0, 0, 0.24], [0, 0, 0.28], 0.084, accent);
-      p.rod([0, 0, -0.2], [0, 0, -0.26], 0.08, accent);
-      p.box([0, 0.09, -0.15], [0.03, 0.04, 0.08], accent, 0.01);
-      p.box([0, -0.11, -0.02], [0.036, 0.11, 0.05], accent, 0.012, [-0.25, 0, 0]);
-      p.hand([0.0, -0.13, -0.01], RIGHT_ELBOW, h, 1, [-0.25, 0, 0]);
-      p.hand([-0.06, -0.06, -0.34], LEFT_ELBOW, h, -1, [0, 0, 0.6]);
+    }
+    case 'launcher': {
+      // Painterly pigment gourd (泼彩葫): lacquer gourd vessel with bamboo spout & glowing pigment orb.
+      const lacquer = main;
+      const band = accent;
+      const bamboo = color('yellow');
+      // Rear bulb & waist & front bulb of the gourd
+      p.blob([0, -0.01, 0.08], [0.095, 0.095, 0.13], lacquer);
+      p.rod([0, -0.01, -0.02], [0, 0, -0.14], 0.068, band, 0.076);
+      p.blob([0, 0.01, -0.28], [0.105, 0.105, 0.14], lacquer);
+      // Wide bamboo mouth & decorative lacquer rings
+      p.rod([0, 0.015, -0.38], [0, 0.02, -0.5], 0.078, bamboo, 0.092);
+      p.rod([0, 0.02, -0.49], [0, 0.02, -0.53], 0.098, band);
+      // Glowing pigment orb nestled inside the spout
+      p.blob([0, 0.02, -0.47], [0.062, 0.062, 0.062], color('sky'));
+      // Wooden underside cradle grip
+      p.box([0, -0.11, 0.02], [0.038, 0.1, 0.052], wood, 0.012, [-0.22, 0, 0]);
+      p.hand([0.0, -0.13, 0.02], RIGHT_ELBOW, h, 1, [-0.22, 0, 0]);
+      p.hand([-0.07, -0.07, -0.24], LEFT_ELBOW, h, -1, [0, 0, 0.55]);
       break;
+    }
     case 'staff': {
       // held low and angled up by the pose; the head glows in the weapon's colour
       p.rod([0, -0.28, 0.45], [0, -0.28, -0.26], 0.018, wood, 0.015);
@@ -524,17 +555,37 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       break;
     }
     default: {
-      // Metal action and barrel, wooden stock and fore-end, and a curved magazine.
-      p.box([0, 0, -0.08], [0.07, 0.085, 0.42], main, 0.016);
-      p.rod([0, 0.01, -0.28], [0, 0.01, -0.64], 0.014, metal, 0.013);
-      p.rod([0, 0.01, -0.63], [0, 0.01, -0.67], 0.02, metal);
-      p.box([0, -0.005, -0.36], [0.064, 0.06, 0.2], accent, 0.02);
-      p.box([0, 0.055, -0.02], [0.02, 0.025, 0.05], metal, 0.006);
-      p.box([0, -0.1, -0.12], [0.04, 0.11, 0.06], metal, 0.012, [0.25, 0, 0]);
-      p.box([0, -0.09, 0.07], [0.036, 0.1, 0.045], accent, 0.012, [-0.35, 0, 0]);
-      p.box([0, -0.035, 0.24], [0.054, 0.1, 0.26], accent, 0.024, [-0.12, 0, 0]);
+      // Repeating wooden crossbow (流彩连弩): carved tiller, arched bow prod, taut string,
+      // top bolt magazine box and a sky-blue fletched bolt seated in the track.
+      const limb = color('teal');
+      const stringCol = color('cream');
+      // Carved wooden tiller & stock
+      p.box([0, -0.01, -0.12], [0.056, 0.064, 0.58], accent, 0.014);
+      p.box([0, -0.035, 0.24], [0.05, 0.095, 0.24], accent, 0.022, [-0.12, 0, 0]);
+      p.box([0, -0.09, 0.07], [0.034, 0.095, 0.044], wood, 0.012, [-0.35, 0, 0]);
+      // Top repeating-bolt hopper box & brass stirrup
+      p.box([0, 0.048, -0.06], [0.042, 0.05, 0.2], main, 0.01);
+      p.rod([0, 0.01, -0.42], [0, 0.01, -0.46], 0.032, color('yellow'));
+      // Horizontal curved bow limbs (prod) sweeping left and right
+      p.curve(
+        [
+          [-0.29, 0.015, -0.26],
+          [-0.18, 0.015, -0.38],
+          [0, 0.015, -0.44],
+          [0.18, 0.015, -0.38],
+          [0.29, 0.015, -0.26],
+        ],
+        [0.009, 0.016, 0.022, 0.016, 0.009],
+        limb,
+      );
+      // Taut crossbow string pulled back to the latch
+      p.rod([-0.29, 0.015, -0.26], [0, 0.024, -0.06], 0.004, stringCol);
+      p.rod([0.29, 0.015, -0.26], [0, 0.024, -0.06], 0.004, stringCol);
+      // Loaded sky-blue pigment bolt in the flight groove
+      p.rod([0, 0.026, -0.06], [0, 0.026, -0.56], 0.007, wood);
+      p.rod([0, 0.026, -0.54], [0, 0.026, -0.62], 0.013, color('sky'), 0.002);
       p.hand([0, -0.1, 0.08], RIGHT_ELBOW, h, 1, [-0.35, 0, 0]);
-      p.hand([-0.03, -0.03, -0.37], LEFT_ELBOW, h, -1, [0, 0, 0.5]);
+      p.hand([-0.03, -0.03, -0.31], LEFT_ELBOW, h, -1, [0, 0, 0.5]);
     }
   }
   return p.g.build();

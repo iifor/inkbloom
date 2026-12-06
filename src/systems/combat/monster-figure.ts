@@ -41,6 +41,10 @@ export interface Pose {
   readonly emergence?: number;
   readonly height?: number;
   readonly washing?: boolean;
+  /** Optional exact GLB clip name override (used by native clip preview). */
+  readonly clipName?: string;
+  /** True while casting a ranged ink bolt / ink bomb so models with Spell/Spit clips use them. */
+  readonly rangedAttack?: boolean;
 }
 
 /** ink = the body; a = first stolen colour; b = second (or the first again). */
@@ -306,11 +310,13 @@ function pose(r: Rig, p: Pose, fit = r.fit): void {
   }
 
   if (p.hurt > 0) {
-    // the side that was hit dents in and springs back
-    r.body.rotation.x += p.hurt * 0.3;
-    r.body.rotation.z += p.hurt * (brute ? 0.1 : 0.3);
-    sy *= 1 - 0.1 * p.hurt;
-    sxz *= 1 + 0.08 * p.hurt;
+    // Elastic squash-and-stretch on impact: flattens sharply then rebounds like living ink.
+    const impact = Math.sin(p.hurt * Math.PI);
+    const rebound = Math.sin(p.hurt * Math.PI * 2.2) * p.hurt * 0.12;
+    r.body.rotation.x += p.hurt * 0.42;
+    r.body.rotation.z += p.hurt * (brute ? 0.16 : 0.36);
+    sy *= 1 - 0.26 * impact + rebound;
+    sxz *= 1 + 0.24 * impact - rebound * 0.8;
   }
   if (p.air) {
     r.legL.rotation.x = r.legR.rotation.x = 0.9;
@@ -443,7 +449,7 @@ export class MonsterFigures {
       const paint = part.paint as Paint;
       if (p.washing && paint === 'ink' && part.node.matrixWorld.elements[13]! >
           p.y + (p.height ?? def.height) * (p.emergence ?? 1) ** 2) return color('slateTile');
-      return paint === 'ink' ? (p.flash ? a : INK) : paint === 'a' ? a : b;
+      return paint === 'ink' ? (p.flash ? color('cream') : INK) : paint === 'a' ? (p.flash ? color('cream') : a) : b;
     });
   }
 

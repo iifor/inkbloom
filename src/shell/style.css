@@ -731,6 +731,46 @@ body {
   font-size: 30px;
   font-family: var(--title);
   letter-spacing: 2px;
+  color: var(--gold);
+}
+.combat-overlay .combo-badge {
+  position: absolute;
+  top: 22%;
+  right: 28px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(246, 241, 230, 0.82);
+  border: 1px solid rgba(58, 49, 40, 0.22);
+  font-family: var(--title);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: var(--ink);
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  box-shadow: 0 4px 14px rgba(34, 28, 22, 0.12);
+}
+.combat-overlay .combo-badge.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.combat-overlay .combo-badge.high {
+  color: #b46a18;
+  border-color: rgba(180, 106, 24, 0.45);
+  background: rgba(255, 247, 232, 0.92);
+}
+.combat-overlay .combo-badge.ink {
+  color: #f4ecff;
+  background: rgba(42, 26, 62, 0.86);
+  border-color: rgba(176, 132, 242, 0.45);
+}
+.combat-overlay .combo-badge.pop {
+  animation: combo-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes combo-pop {
+  0% { transform: scale(1.24); }
+  100% { transform: scale(1); }
 }
 .combat-overlay .mbar {
   /* hidden until the first frame places it */

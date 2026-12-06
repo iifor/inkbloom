@@ -822,13 +822,16 @@ void main() {
     painted += tex * pow(max(0.0, dot(rd, uSun)), 3.0) * (0.4 + 0.6 * edgeOn) * vec3(0.2, 0.24, 0.05) * (1.0 - uNight) * near;
     col = mix(drainedAt(painted), painted, sat);
     if (puddle > 0.0) col = mix(col, skyPaint(reflect(rd, vec3(0.0, 1.0, 0.0))) * 0.85, puddle * 0.6);
-    // the ink: no paint, a wet sheen where the light catches it
+    // Rich sculptural wet ink: soft half-Lambert + cool indigo sky fill so 3D forms
+    // stay readable even in shade or at night, framed by a crisp cool-violet rim light.
     float solid = figure ? 0.0 : solidOf(s.g) * sat;
-    vec3 wet = mix(paletteColor(s.g), vec3(0.36, 0.37, 0.44), pow(clamp(ndl, 0.0, 1.0), 6.0) * 0.55);
-    // (and along its edges, seen against the light: the line that draws an ink monster's shape,
-    // which a dark outline could not)
-    wet += vec3(0.22, 0.27, 0.4) * pow(1.0 - abs(dot(wn, -rd)), 3.0) * 0.7 * mix(0.35, 1.0, lit);
-    col = mix(col, wet, solid * 0.97);
+    float halfNdl = ndl * 0.5 + 0.5;
+    float skyFill = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 inkBase = paletteColor(s.g) + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
+    vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55);
+    float rim = pow(1.0 - abs(dot(wn, -rd)), 2.2);
+    wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit);
+    col = mix(col, wet, solid * 0.96);
     // A person's outline: a thin warm-brown line round the figure and wherever one part of it
     // stands in front of another or turns sharply away, as an animator inks a cel. It is drawn
     // on the figure's own edge pixels, so the silhouette keeps its size, and thins out with

@@ -117,8 +117,9 @@ export class CombatSystem implements System, CombatApi {
       if (hit && (!best || hit.dist < best.dist)) best = hit;
     }
     if (best) {
-      const killed = best.damage(damage, origin);
-      this.ctx.events.emit('shot:hit', { killed, heavy: false });
+      const heavy = damage >= 80;
+      const killed = best.damage(damage, origin, { knock: heavy ? 5.5 : 2.2, heavy });
+      this.ctx.events.emit('shot:hit', { killed, heavy });
       return {
         point: origin.clone().addScaledVector(dir, best.dist),
         hitTarget: true,

@@ -363,6 +363,7 @@ async function boot(): Promise<void> {
       };
     },
     async play() {
+      game.loop.setPaused(false);
       input.suspended = false;
       input.clear();
       game.save.beginExploring();
@@ -415,6 +416,7 @@ async function boot(): Promise<void> {
       }
     },
     preview: (look) => preview.show(look),
+    previewInk: (key) => preview.showInk(key),
     previewVillager: (key) => preview.showVillager(key),
     mountPreview: (stage, controls) => preview.mount(stage, controls),
     accents: () => world.unlocked.filter((c) => PALETTE[c]?.paintable),
@@ -565,6 +567,7 @@ async function boot(): Promise<void> {
   };
   input.onPause = () => {
     if (!overlay.hidden) return;
+    if (!net) game.loop.setPaused(true);
     input.clear();
     input.exitLock();
     menu.show('pause');

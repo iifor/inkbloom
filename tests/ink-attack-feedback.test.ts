@@ -26,18 +26,18 @@ function setup(job: NpcJobKey = 'villager', kills = 0) {
 
 it('winds up before applying one hit, then holds the contact pose without freezing the world', () => {
   const { h, npc, draw, tick, attack, impacts } = setup();
-  attack(); tick(0.3);
+  attack(); tick(0.08);
   expect(npc.hp).toBe(60);
   expect(impacts()).toHaveLength(0);
-  tick(0.03);
-  expect(npc.hp).toBe(48);
+  tick(0.05);
+  expect(npc.hp).toBe(43);
   expect(impacts()).toEqual([{ at: { x: 0, y: 1.1, z: -1.5 }, result: 'hit' }]);
   const phase = draw.mock.lastCall![1].attack;
   const clock = h.ctx.state.clock;
   tick(0.02);
   expect(draw.mock.lastCall![1].attack).toBe(phase);
   expect(h.ctx.state.clock).toBeGreaterThan(clock);
-  tick(0.5);
+  tick(0.4);
   expect(draw.mock.lastCall![1].attack).toBe(-1);
   expect(h.count('villager:hit')).toBe(1);
   expect(impacts()).toHaveLength(1);
@@ -45,11 +45,11 @@ it('winds up before applying one hit, then holds the contact pose without freezi
 
 it('reports shield reduction and the actual damage once', () => {
   const { h, npc, attack, tick, impacts } = setup('guard');
-  attack(); tick(0.4);
-  expect(npc.hp).toBeCloseTo(95.2);
+  attack(); tick(0.35);
+  expect(npc.hp).toBeCloseTo(93.2);
   expect(impacts()[0]).toMatchObject({ result: 'blocked' });
   expect(h.count('villager:hit')).toBe(1);
-  expect(h.log.find((e) => e.type === 'villager:hit')!.payload).toMatchObject({ amount: expect.closeTo(4.8) });
+  expect(h.log.find((e) => e.type === 'villager:hit')!.payload).toMatchObject({ amount: expect.closeTo(6.8) });
 });
 
 it('shows a finishing hit even when a shield reduced lethal damage', () => {
@@ -62,11 +62,11 @@ it('shows a finishing hit even when a shield reduced lethal damage', () => {
 
 it.each(['away', 'behind', 'wall'] as const)('has a swing but no hit feedback when the target is %s at contact', (reason) => {
   const { h, npc, attack, tick, impacts } = setup();
-  attack(); tick(0.15);
+  attack(); tick(0.05);
   if (reason === 'away') npc.position.z = -4;
   if (reason === 'behind') npc.position.z = 1.5;
   if (reason === 'wall') vi.spyOn(npc.battles, 'visible').mockReturnValue(false);
-  tick(0.4);
+  tick(0.35);
   expect(npc.hp).toBe(60);
   expect(impacts()).toHaveLength(0);
   expect(h.log.filter((e) => e.type === 'ink:attack').map((e) => e.payload)).toEqual([
@@ -77,9 +77,9 @@ it.each(['away', 'behind', 'wall'] as const)('has a swing but no hit feedback wh
 it('keeps held attacks on the existing cycle with one hit per swing', () => {
   const { h, npc, sys, tick, impacts } = setup();
   h.held.add('use'); sys.update(0.005);
-  tick(1.65);
+  tick(0.75);
   expect(impacts()).toHaveLength(2);
-  expect(npc.hp).toBe(36);
+  expect(npc.hp).toBe(26);
 });
 
 it.each([0, 2, 5])('aligns form %s with its own contact pose and preserves its damage', (kills) => {
@@ -89,17 +89,17 @@ it.each([0, 2, 5])('aligns form %s with its own contact pose and preserves its d
   attack(); tick(contact - 0.01);
   expect(npc.hp).toBe(60);
   tick(0.02);
-  expect(npc.hp).toBe(60 - (kills === 5 ? 26 : kills === 2 ? 14 : 12));
+  expect(npc.hp).toBe(60 - (kills === 5 ? 30 : kills === 2 ? 18 : 17));
   expect(draw.mock.lastCall![1].attack).toBeCloseTo(contact / feel.animation);
 });
 
 it.each(['cure', 'death', 'arena'] as const)('cancels a pending strike on %s', (reason) => {
   const { h, npc, attack, tick, impacts } = setup();
-  attack(); tick(0.15);
+  attack(); tick(0.05);
   if (reason === 'cure') h.ctx.state.infectedAt = null;
   if (reason === 'death') h.combat.damagePlayer(10000);
   if (reason === 'arena') Object.assign(h.ctx, { arena: { inside: true } });
-  tick(0.5);
+  tick(0.4);
   expect(npc.hp).toBe(60);
   expect(impacts()).toHaveLength(0);
 });
@@ -108,9 +108,9 @@ it('does not claim a confirmed hit or damage an NPC when a peer request takes pr
   const { h, npc, attack, tick, impacts } = setup();
   const touchInkPeer = vi.fn(() => true);
   Object.assign(h.ctx, { net: { touchInkPeer } as unknown as GameContext['net'] });
-  attack(); tick(0.3);
+  attack(); tick(0.08);
   expect(touchInkPeer).not.toHaveBeenCalled();
-  tick(0.1);
+  tick(0.08);
   expect(touchInkPeer).toHaveBeenCalledExactlyOnceWith(false, 1.5);
   expect(npc.hp).toBe(60);
   expect(impacts()).toHaveLength(0);

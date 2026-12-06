@@ -37,10 +37,22 @@ interface Burst {
   readonly lift?: number;
 }
 
+interface Ripple {
+  readonly mesh: THREE.Mesh;
+  radius: number;
+  t: number;
+  life: number;
+}
+
+const MAX_RIPPLES = 12;
+
 export class EffectsSystem implements System {
   readonly id = 'effects';
   private readonly mesh: THREE.InstancedMesh;
   private readonly flecks: (Fleck | null)[] = new Array(MAX).fill(null);
+  private readonly ripples: Ripple[] = [];
+  private readonly rippleGeo: THREE.BufferGeometry;
+  private readonly rippleMat: THREE.Material;
   private cursor = 0;
   private readonly release: (() => void)[] = [];
   private readonly m = new THREE.Matrix4();
@@ -63,6 +75,13 @@ export class EffectsSystem implements System {
     }
     this.mesh.count = 0;
     ctx.renderer.scene.add(this.mesh);
+    const rg = new GeometryBuilder();
+    const ring = new THREE.RingGeometry(0.76, 1, 28);
+    ring.rotateX(-Math.PI / 2);
+    rg.meshSmooth(ring, new THREE.Matrix4(), color('cream'), ALWAYS_COLOR);
+    ring.dispose();
+    this.rippleGeo = rg.build();
+    this.rippleMat = makeInkMaterial();
 
     const ink = color('charcoal');
     // monsters and the tide are made of solid ink; drained paint and dust stay graphite
@@ -88,11 +107,12 @@ export class EffectsSystem implements System {
       on('ink:impact', ({ at, result, remote }) => {
         const blocked = result === 'blocked';
         const down = result === 'down';
-        this.burst(at, { count: down ? 20 : blocked ? 7 : 12,
-          color: blocked ? color('yellow') : blot, speed: blocked ? 3 : 4,
-          up: down ? 1.6 : 0.5, size: down ? 0.12 : 0.075, lift: -7, life: down ? 0.6 : 0.35 });
+        this.burst(at, { count: down ? 22 : blocked ? 8 : 14,
+          color: blocked ? color('yellow') : blot, speed: blocked ? 3.2 : 4.4,
+          up: down ? 1.8 : 0.6, size: down ? 0.13 : 0.08, lift: -7, life: down ? 0.65 : 0.38 });
+        if (down) this.ripple(at, 2.8, 0.42);
         if (!remote) {
-          ctx.player.shake(down ? 0.4 : blocked ? 0.15 : 0.25);
+          ctx.player.shake(down ? 0.42 : blocked ? 0.16 : 0.26);
           ctx.player.punch(blocked ? 0.008 : down ? 0.022 : 0.014);
         }
       }),
@@ -122,27 +142,42 @@ export class EffectsSystem implements System {
         this.burst(at, { count: 4, color: color('cream'), speed: 1.2, size: 0.07, lift: -2, life: 0.4 });
         this.burst(at, { count: 3, color: ink, speed: 2.5, up: 1, size: 0.035, lift: -9, life: 0.5 });
       }),
-      on('monster:hit', ({ at }) =>
-        this.burst(at, { count: 6, color: blot, speed: 4, size: 0.09, lift: -9 }),
-      ),
+      on('shot:hit', ({ killed, heavy }) => {
+        if (killed) {
+          ctx.player.shake(heavy ? 0.36 : 0.22);
+          ctx.player.punch(heavy ? 0.015 : 0.008);
+        } else if (heavy) {
+          ctx.player.shake(0.22);
+          ctx.player.punch(0.011);
+        } else {
+          ctx.player.shake(0.065);
+        }
+      }),
+      on('monster:interrupted', ({ at }) => {
+        this.burst(at, { count: 14, color: color('yellow'), speed: 4.5, up: 1.8, size: 0.1, lift: -5, life: 0.5 });
+        this.burst(at, { count: 8, color: color('cream'), speed: 3.2, up: 1.2, size: 0.08, lift: -3, life: 0.45 });
+        this.ripple(at, 2.6, 0.38);
+        shakeNear(at, 26, 0.32);
+      }),
+      on('monster:hit', ({ at, amount }) => {
+        const big = amount >= 50;
+        this.burst(at, { count: big ? 12 : 7, color: blot, speed: big ? 5.2 : 4.2, up: 0.8, size: big ? 0.11 : 0.085, lift: -9 });
+        this.burst(at, { count: big ? 8 : 4, color: big ? color('yellow') : color('sky'), speed: big ? 4.4 : 3.0, up: 1.2, size: 0.065, lift: -4, life: 0.42 });
+      }),
       on('monster:died', ({ at, colors }) => {
-        this.burst(at, { count: 18, color: blot, speed: 6, up: 2, size: 0.14, lift: -9, life: 0.9 });
-        this.burst(at, { count: 5, color: blot, speed: 2, size: 0.3, lift: -9, life: 0.7 });
+        this.burst(at, { count: 22, color: blot, speed: 6.5, up: 2.2, size: 0.14, lift: -9, life: 0.9 });
+        this.burst(at, { count: 6, color: blot, speed: 2.2, size: 0.3, lift: -9, life: 0.7 });
+        this.ripple(at, 3.2, 0.48);
         // the colours it stole float free and drift up
         for (const c of colors)
-          this.burst(at, { count: 14, color: c, speed: 3, up: 2.5, size: 0.11, lift: 1.5, life: 1.4 });
+          this.burst(at, { count: 16, color: c, speed: 3.4, up: 2.6, size: 0.11, lift: 1.5, life: 1.4 });
       }),
       on('blast', ({ at, radius }) => {
-        this.burst(at, { count: 40, color: ink, speed: radius * 2.2, up: 3, size: 0.18, lift: -9, life: 1 });
-        this.burst(at, {
-          count: 14,
-          color: color('orange'),
-          speed: radius * 1.5,
-          up: 2,
-          size: 0.12,
-          lift: -6,
-        });
-        shakeNear(at, radius * 6, 0.9);
+        this.burst(at, { count: 26, color: color('sky'), speed: radius * 2.1, up: 3.2, size: 0.16, lift: -7, life: 0.9 });
+        this.burst(at, { count: 18, color: color('orange'), speed: radius * 1.6, up: 2.4, size: 0.14, lift: -6, life: 0.85 });
+        this.burst(at, { count: 12, color: color('yellow'), speed: radius * 1.2, up: 1.8, size: 0.1, lift: -3, life: 0.75 });
+        this.ripple(at, Math.max(2.5, radius * 1.25), 0.48);
+        shakeNear(at, radius * 6, 0.85);
       }),
       on('monster:spit', ({ at }) =>
         this.burst(at, { count: 4, color: blot, speed: 1.5, size: 0.07, lift: -9 }),
@@ -216,8 +251,36 @@ export class EffectsSystem implements System {
     this.dirty = true;
   }
 
+  /** Expanding painterly shockwave ring along the ground. */
+  ripple(at: Point3, radius: number, life = 0.42): void {
+    if (this.ripples.length >= MAX_RIPPLES) {
+      const oldest = this.ripples.shift()!;
+      oldest.mesh.removeFromParent();
+    }
+    const mesh = new THREE.Mesh(this.rippleGeo, this.rippleMat);
+    const groundY = this.ctx.scenes.active.physics.groundBelow(at.x, at.y + 0.8, at.z, 6) ?? at.y;
+    mesh.position.set(at.x, groundY + 0.08, at.z);
+    mesh.scale.set(0.3, 1, 0.3);
+    this.ctx.renderer.scene.add(mesh);
+    this.ripples.push({ mesh, radius, t: 0, life });
+  }
+
   update(dt: number): void {
     this.npc.update();
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const r = this.ripples[i]!;
+      r.t += dt;
+      if (r.t >= r.life) {
+        r.mesh.removeFromParent();
+        this.ripples.splice(i, 1);
+        continue;
+      }
+      const k = r.t / r.life;
+      const ease = 1 - (1 - k) * (1 - k);
+      const s = 0.35 + ease * r.radius;
+      const yFade = Math.max(0.01, 1 - k);
+      r.mesh.scale.set(s, yFade, s);
+    }
     if (!this.dirty) return;
     let alive = false;
     // draw only up to the last fleck in flight, not all MAX slots every frame
@@ -251,6 +314,10 @@ export class EffectsSystem implements System {
   dispose(): void {
     this.npc.dispose();
     for (const r of this.release) r();
+    for (const r of this.ripples) r.mesh.removeFromParent();
+    this.ripples.length = 0;
+    this.rippleGeo.dispose();
+    this.rippleMat.dispose();
     this.mesh.geometry.dispose();
     this.mesh.removeFromParent();
   }

@@ -23,7 +23,7 @@ function encounter(type: Parameters<typeof enemyIndex>[0] = 'blot') {
 
 it('ordinary NPCs and monsters exchange real damage without involving the distant player', () => {
   const { h, group, npc, tick } = encounter();
-  h.run(4, tick);
+  h.run(2.5, tick);
   expect(npc.hp).toBeLessThan(npc.maxHp);
   expect(h.count('monster:hit')).toBeGreaterThan(0);
   expect(h.count('player:hurt')).toBe(0);

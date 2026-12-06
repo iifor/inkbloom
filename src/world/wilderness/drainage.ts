@@ -69,6 +69,8 @@ interface Lake {
   z: number;
   rx: number;
   rz: number;
+  /** Optional natural lake island (湖心岛) rising gently from broad basins. */
+  island?: { x: number; z: number; rx: number; rz: number; height: number };
 }
 interface Reach {
   xs: Float64Array;
@@ -177,13 +179,28 @@ export function createDrainage(
         }
       }
       // Don't hollow out a mountain summit just to satisfy a lake quota.
-      if (best < 22)
-        lake = {
-          x: xs[at]! + (unit(hashAt(roll, 'side')) < 0.5 ? -22 : 22),
-          z: row * DRAINAGE_REACH + at * STEP,
-          rx: 55 + 32 * unit(hashAt(roll, 'width')),
-          rz: 65 + 55 * unit(hashAt(roll, 'length')),
-        };
+      if (best < 22) {
+        const lx = xs[at]! + (unit(hashAt(roll, 'side')) < 0.5 ? -22 : 22);
+        const lz = row * DRAINAGE_REACH + at * STEP;
+        const rx = 55 + 32 * unit(hashAt(roll, 'width'));
+        const rz = 65 + 55 * unit(hashAt(roll, 'length'));
+        let island: Lake['island'];
+        // Broad lakes (~48% of them, v8+ shaped beds) rise into a gentle wooded lake island (湖心岛).
+        if (shapedBed && rx >= 64 && rz >= 78 && unit(hashAt(roll, 'lake-island')) < 0.48) {
+          const irx = 13 + 9 * unit(hashAt(roll, 'island-rx'));
+          const irz = 14 + 10 * unit(hashAt(roll, 'island-rz'));
+          const ox = (unit(hashAt(roll, 'island-ox')) - 0.5) * rx * 0.35;
+          const oz = (unit(hashAt(roll, 'island-oz')) - 0.5) * rz * 0.35;
+          island = {
+            x: lx + ox,
+            z: lz + oz,
+            rx: irx,
+            rz: irz,
+            height: 1.9 + 1.8 * unit(hashAt(roll, 'island-h')),
+          };
+        }
+        lake = { x: lx, z: lz, rx, rz, ...(island ? { island } : {}) };
+      }
     }
     // A feeder valley converges on the main channel. Its bed never climbs downstream.
     const side = unit(hashAt(roll, 'feeder-side')) < 0.5 ? -1 : 1;
@@ -411,7 +428,14 @@ export function createDrainage(
         if (lake) {
           const d = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz);
           if (d < 1.5) {
-            const bed = WATER_LEVEL - 4 * (1 - smoothstep(0.25, 1.05, d));
+            let bed = WATER_LEVEL - 4 * (1 - smoothstep(0.25, 1.05, d));
+            if (lake.island) {
+              const id = Math.hypot((x - lake.island.x) / lake.island.rx, (z - lake.island.z) / lake.island.rz);
+              if (id < 1.65) {
+                const rise = 1 - smoothstep(0.22, 1.55, id);
+                bed = Math.max(bed, WATER_LEVEL - 1.2 + (lake.island.height + 1.2) * rise);
+              }
+            }
             h = lerp(Math.min(h, bed), h, smoothstep(0.9, 1.5, d));
           }
         }

@@ -11,6 +11,7 @@ import { projectToScreen } from './project';
 const NUMBER_LIFE = 0.9;
 const BAR_LIFE = 3;
 const ARROW_LIFE = 1.1;
+const COMBO_WINDOW = 3.5;
 /** Hits at least this big get the large gold style. */
 const BIG_HIT = 50;
 /** Beyond this distance numbers and bars are not drawn. */
@@ -49,6 +50,9 @@ const PLAYER_HEIGHT = 1.8;
 export class CombatOverlay implements System {
   readonly id = 'combat-overlay';
   private readonly root: HTMLElement;
+  private readonly comboEl: HTMLElement;
+  private comboCount = 0;
+  private comboT = 0;
   private readonly floaters: Floater[] = [];
   private readonly bars = new Map<number | string, Bar>();
   private readonly arrows: Arrow[] = [];
@@ -61,10 +65,15 @@ export class CombatOverlay implements System {
   ) {
     this.root = document.createElement('div');
     this.root.className = 'combat-overlay';
+    this.comboEl = document.createElement('div');
+    this.comboEl.className = 'combo-badge';
+    this.root.append(this.comboEl);
     parent.append(this.root);
     const on = ctx.events.on.bind(ctx.events);
     this.release.push(
-      on('ink:impact', ({ at, result }) => {
+      on('shot:hit', ({ killed }) => this.bumpCombo(killed ? 2 : 1, false)),
+      on('ink:impact', ({ at, result, remote }) => {
+        if (!remote && result !== 'blocked') this.bumpCombo(result === 'down' ? 2 : 1, true);
         if (result !== 'hit') this.number({ ...at, y: at.y + 0.55 }, result === 'down' ? '击倒' : '格挡', result === 'down' ? 'kill' : 'interrupt');
       }),
       on('villager:healed', (e) => this.bar('npc:' + e.id, e.anchor, PLAYER_HEIGHT, e.hp)),
@@ -101,7 +110,28 @@ export class CombatOverlay implements System {
       }),
       // a new scene has different monsters
       on('scene:entered', () => this.clear()),
+      on('player:died', () => this.resetCombo()),
     );
+  }
+
+  private bumpCombo(add: number, ink: boolean): void {
+    this.comboCount = this.comboT > 0 ? this.comboCount + add : add;
+    this.comboT = COMBO_WINDOW;
+    if (this.comboCount < 2) return;
+    this.comboEl.textContent = `${this.comboCount} 连击`;
+    this.comboEl.classList.toggle('ink', ink);
+    this.comboEl.classList.toggle('high', this.comboCount >= 6);
+    this.comboEl.classList.add('show');
+    this.comboEl.classList.remove('pop');
+    // Force reflow so rapid consecutive hits replay the crisp pulse.
+    void this.comboEl.offsetWidth;
+    this.comboEl.classList.add('pop');
+  }
+
+  private resetCombo(): void {
+    this.comboCount = 0;
+    this.comboT = 0;
+    this.comboEl.classList.remove('show', 'pop', 'high', 'ink');
   }
 
   private readonly viewport = { width: 0, height: 0 };
@@ -177,6 +207,10 @@ export class CombatOverlay implements System {
   }
 
   update(dt: number): void {
+    if (this.comboT > 0) {
+      this.comboT -= dt;
+      if (this.comboT <= 0) this.resetCombo();
+    }
     if (!this.floaters.length && !this.bars.size && !this.arrows.length) return;
     // Read canvas CSS dimensions once before writing any inline styles to avoid forced reflows.
     const canvas = this.ctx.renderer.renderer.domElement;
@@ -196,8 +230,10 @@ export class CombatOverlay implements System {
         continue;
       }
       const k = f.t / NUMBER_LIFE;
+      const pop = k < 0.14 ? 0.65 + (k / 0.14) * 0.72 : k < 0.3 ? 1.37 - ((k - 0.14) / 0.16) * 0.37 : 1;
+      const arcY = -56 * k + 18 * k * k;
       f.el.style.opacity = String(1 - k * k);
-      f.el.style.transform = `translate(${s.x + f.drift * k}px, ${s.y - 40 * k}px) translate(-50%, -50%)`;
+      f.el.style.transform = `translate(${s.x + f.drift * k}px, ${s.y + arcY}px) translate(-50%, -50%) scale(${pop.toFixed(2)})`;
     }
     for (const [id, b] of this.bars) {
       b.t += dt;
@@ -227,6 +263,7 @@ export class CombatOverlay implements System {
   }
 
   private clear(): void {
+    this.resetCombo();
     for (const f of this.floaters) f.el.remove();
     for (const b of this.bars.values()) b.el.remove();
     for (const a of this.arrows) a.el.remove();

@@ -7,6 +7,7 @@ import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
 import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { AnimationCadence } from '@/systems/figures/animation-cadence';
+import { describeClips, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
 import type { Pose } from './monster-figure';
 
 const INK = color('ink');
@@ -73,16 +74,29 @@ export function animalTemplate(key: InkAnimalKey): GLTF | undefined {
   return source;
 }
 
+/** Return the native GLB animation clips (with Chinese labels) available on a loaded ink model. */
+export function animalClipList(key: InkAnimalKey): NativeClipInfo[] {
+  const source = templates.get(key);
+  return source ? describeClips(source.animations) : [];
+}
+
 export class InkAnimal {
   private readonly restHeight: number;
   private readonly floor: number;
-  private readonly moving: string;
+  private readonly walkClip: string;
+  private readonly runClip: string;
+  private readonly meleeClip?: string;
+  private readonly rangedClip?: string;
+  private readonly jumpClip?: string;
+  private readonly hurtClip?: string;
+  private readonly deathClip?: string;
   private readonly airborne: boolean;
   private readonly idle: string;
   readonly root = new THREE.Group();
   private readonly cadence = new AnimationCadence(nextAnimalSeed++);
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly actionsByRaw = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
   private lastPoseTime?: number;
   private shadowCast = true;
@@ -95,7 +109,7 @@ export class InkAnimal {
     mesh: THREE.Mesh;
     original?: Float32Array;
     flash?: number;
-    paint: 'ink' | 'primary' | 'secondary' | 'eye';
+    paint: 'ink' | 'trim' | 'primary' | 'secondary' | 'eye';
     pigment: THREE.BufferAttribute;
   }[] = [];
 
@@ -113,13 +127,34 @@ export class InkAnimal {
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
       const divider = countryKeys.has(key) ? '|' : '_';
-      this.actions.set(clip.name.slice(clip.name.lastIndexOf(divider) + 1), this.mixer.clipAction(clip));
+      const action = this.mixer.clipAction(clip);
+      this.actionsByRaw.set(clip.name, action);
+      this.actions.set(clip.name.slice(clip.name.lastIndexOf(divider) + 1), action);
     }
-    this.airborne = this.actions.has('Flying');
-    this.idle = this.actions.has('Idle') ? 'Idle' : 'Flying';
-    this.moving = ['Run', 'Walk', 'Jump', 'Flying'].find((name) => this.actions.has(name))!;
-    this.current = this.actions.get(this.idle)!;
-    this.current.play();
+    const rawNames = gltf.animations.map((c) => c.name);
+    this.airborne = rawNames.some((n) => /fly|hover|float/i.test(n));
+    this.idle =
+      matchClip(rawNames, [/^idle$/i, /^idle/i, /^fly/i, /^hover/i]) ?? rawNames[0] ?? 'Idle';
+    this.walkClip =
+      matchClip(rawNames, [/^walk/i, /^crawl|slither/i, /^fly/i, /^run/i, /^jump/i]) ?? this.idle;
+    this.runClip =
+      matchClip(rawNames, [/^run|sprint|gallop|fast|charge/i, /^fly.*fast/i, /^fly/i, /^walk/i, /^jump/i]) ??
+      this.walkClip;
+    this.meleeClip = matchClip(rawNames, [
+      /^bite|punch|slash|claw|headbutt|sword/i,
+      /^attack$/i,
+      /^attack[_\s-]?1/i,
+      /^attack/i,
+      /^strike/i,
+    ]);
+    this.rangedClip =
+      matchClip(rawNames, [/^spell|cast|magic|spit|shoot|throw|breath/i, /^attack[_\s-]?2|special/i]) ??
+      this.meleeClip;
+    this.jumpClip = matchClip(rawNames, [/^jump|hop|leap/i]);
+    this.hurtClip = matchClip(rawNames, [/^hit|hurt|damage|flinch/i]);
+    this.deathClip = matchClip(rawNames, [/^death|die/i]);
+    this.current = this.actionsByRaw.get(this.idle) ?? this.actions.values().next().value;
+    this.current?.play();
     this.mixer.update(0);
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model, true);
@@ -160,13 +195,20 @@ export class InkAnimal {
       mesh.geometry.setAttribute('aPane', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
       mesh.material = material;
       mesh.frustumCulled = false;
-      const paint = ['Yellow', 'Pink', 'LightGreen', 'Material.001', 'Marker'].includes(slot)
-        ? 'primary'
-        : ['Red', 'LightBlue', 'Orange', 'Teeth'].includes(slot)
-          ? 'secondary'
-          : slot === 'EyeWhite'
-            ? 'eye'
-            : 'ink';
+      const low = slot.toLowerCase();
+      const paint =
+        ['Yellow', 'Pink', 'LightGreen', 'Material.001', 'Marker'].includes(slot) ||
+        /glow|gem|crystal|orb|magic|energy|fire|flame|rune/.test(low)
+          ? 'primary'
+          : ['Red', 'LightBlue', 'Orange', 'Teeth'].includes(slot)
+            ? 'secondary'
+            : slot === 'EyeWhite' || /eye|pupil|iris/.test(low)
+              ? 'eye'
+              : /bone|skull|horn|claw|beak|wing|armor|armour|metal|steel|gold|crown|weapon|staff|sword|blade|hat|hood|cape|cloak|belt|trim|detail|belly|mane|tail|shell|spike|teeth|fang|cloth|robe|scarf/.test(
+                    low,
+                  )
+                ? 'trim'
+                : 'ink';
       const baked = mesh.geometry.getAttribute('_inkcolor');
       const tint = appearance?.tint,
         solid = appearance?.slots?.[slot];
@@ -181,6 +223,9 @@ export class InkAnimal {
       if (original) pigment.array.set(original);
       this.surfaces.push({ mesh, paint, pigment, original });
     });
+    if (this.surfaces.length > 1 && this.surfaces.every((s) => s.paint === 'ink')) {
+      for (let i = 1; i < this.surfaces.length; i += 2) this.surfaces[i]!.paint = 'trim';
+    }
   }
 
   peck(strength: number): void {
@@ -207,21 +252,30 @@ export class InkAnimal {
     const firstFrame = this.lastPoseTime === undefined;
     this.lastPoseTime = p.t;
     let clip = this.idle;
-    let phase = p.t / (this.idle === 'Flying' ? 0.45 : 2.5);
-    if (p.dying >= 0) {
-      clip = this.actions.has('Death') ? 'Death' : this.idle;
+    let phase = p.t / (this.airborne ? 0.45 : 2.5);
+    let oneShot = false;
+    if (p.clipName && this.actionsByRaw.has(p.clipName)) {
+      clip = p.clipName;
+      const dur = this.actionsByRaw.get(clip)?.getClip().duration ?? 1;
+      phase = (p.t / Math.max(0.25, dur)) % 1;
+    } else if (p.dying >= 0) {
+      clip = this.deathClip ?? this.idle;
       phase = p.dying;
-    } else if (p.hurt > 0 && this.actions.has('Hit')) {
-      clip = 'Hit';
+      oneShot = !!this.deathClip;
+    } else if (p.hurt > 0 && this.hurtClip) {
+      clip = this.hurtClip;
       phase = 1 - Math.min(1, p.hurt);
+      oneShot = true;
     } else if (p.attack >= 0) {
-      clip = this.actions.has('Attack') ? 'Attack' : this.idle;
+      const chosen = p.rangedAttack ? this.rangedClip : this.meleeClip;
+      clip = chosen ?? this.idle;
       phase = p.attack;
+      oneShot = !!chosen;
     } else if (p.stride > 0.1 || p.air) {
-      clip = p.air && this.actions.has('Jump') ? 'Jump' : this.moving;
-      phase = clip === 'Flying' ? p.t / 0.45 : p.walk / (2 * Math.PI);
+      clip = p.air && this.jumpClip ? this.jumpClip : p.stride > 1.15 ? this.runClip : this.walkClip;
+      phase = this.airborne ? p.t / 0.45 : p.walk / (2 * Math.PI);
     }
-    const urgent = firstFrame || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
+    const urgent = firstFrame || !!p.clipName || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
     const stepDt = this.cadence.step(rawDt, urgent ? 0 : distanceSquared);
     if (countryKeys.has(this.key)) {
       const gait =
@@ -242,33 +296,43 @@ export class InkAnimal {
         p.stride > 0.1 ? THREE.MathUtils.clamp(p.stride / (gait === 'Gallop' ? 3.5 : 0.95), 0.55, 1.5) : 0.85;
       if (stepDt > 0 || firstFrame) this.mixer.update(stepDt);
     } else {
-      const action = this.actions.get(clip)!;
-      const changed = action !== this.current;
-      if (changed) {
-        this.current?.stop();
-        action.play();
-        this.current = action;
-      }
-      if (changed || stepDt > 0 || urgent) {
-        const fraction =
-          clip === 'Attack' || clip === 'Death' || clip === 'Hit' ? Math.min(0.99999, phase) : phase % 1;
-        action.time = fraction * action.getClip().duration;
-        this.mixer.update(0);
+      const action = this.actionsByRaw.get(clip) ?? this.actions.get(clip);
+      if (action) {
+        const changed = action !== this.current;
+        if (changed) {
+          this.current?.stop();
+          action.play();
+          this.current = action;
+        }
+        if (changed || stepDt > 0 || urgent) {
+          const fraction = oneShot ? Math.min(0.99999, Math.max(0, phase)) : ((phase % 1) + 1) % 1;
+          action.time = fraction * action.getClip().duration;
+          this.mixer.update(0);
+        }
       }
     }
 
     const hover = this.airborne ? height * 0.27 : 0;
     const fit = (height - hover) / this.restHeight;
     const squash = 1 - 0.94 * Math.max(0, p.dying);
-    this.root.position.set(p.x, p.y + (hover - this.floor * fit) * squash, p.z);
+    const hurtImpact = p.hurt > 0 ? Math.sin(p.hurt * Math.PI) : 0;
+    const sy = squash * (1 - 0.22 * hurtImpact);
+    const sxz = 1 + 0.18 * hurtImpact;
+    this.root.position.set(p.x, p.y + (hover - this.floor * fit) * sy, p.z);
     this.root.rotation.set(
-      0,
+      -(p.roll ?? 0),
       p.yaw + (countryKeys.has(this.key) ? 0 : this.key === 'wasp' ? Math.PI / 2 : Math.PI),
-      0.15 * p.hurt,
+      0.18 * p.hurt,
       'YXZ',
     );
-    if (p.attack >= 0 && !this.actions.has('Attack')) this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
-    this.root.scale.set(fit, fit * squash, fit);
+    if (p.roll) {
+      const radius = height * 0.45;
+      this.root.position.y += radius * (1 - Math.cos(p.roll));
+    }
+    if (p.attack >= 0 && !p.clipName && !(p.rangedAttack ? this.rangedClip : this.meleeClip)) {
+      this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
+    }
+    this.root.scale.set(fit * sxz, fit * sy, fit * sxz);
     if (foodY !== undefined && this.feedRig) {
       const { head, neck, lip } = this.feedRig;
       head.localToWorld(mouth.copy(lip));
@@ -300,9 +364,11 @@ export class InkAnimal {
         continue;
       }
       let index = INK;
-      if (p.flash || paint === 'primary') index = a;
+      if (p.flash) index = color('cream');
+      else if (paint === 'primary') index = a;
       else if (paint === 'eye') index = color('cream');
       else if (paint === 'secondary') index = p.colors[1] ?? a;
+      else if (paint === 'trim') index = color('charcoal');
       if (pigment.getX(0) === index) continue;
       pigment.array.fill(index);
       pigment.needsUpdate = true;

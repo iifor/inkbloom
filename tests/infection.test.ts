@@ -132,10 +132,10 @@ it.each([0, 2, 5])('uses the current ink skill once per cooldown at %i kills', k
   const sys = new InfectionSystem(h.ctx);
   h.ctx.input.pressed = key => key === 'skill';
   h.run(0.6, dt => sys.update(dt));
-  expect(localInk.get(h.ctx)!.skillCooldown).toBeGreaterThan(3);
-  if (kills === 5) expect(h.combat.shieldLeft).toBe(35);
-  else expect(dash).toHaveBeenCalledExactlyOnceWith(h.ctx.player.forward, kills === 2 ? 5 : 4, kills === 2 ? 0.28 : 0.22);
-  expect(defender.maxHp - defender.hp).toBe(kills === 2 ? 14 : 0);
+  expect(localInk.get(h.ctx)!.skillCooldown).toBeGreaterThan(2);
+  if (kills === 5) expect(h.combat.shieldLeft).toBe(45);
+  else expect(dash).toHaveBeenCalledExactlyOnceWith(h.ctx.player.forward, kills === 2 ? 6.5 : 5.5, kills === 2 ? 0.28 : 0.22);
+  expect(defender.maxHp - defender.hp).toBe(kills === 2 ? 18 : 0);
   sys.dispose();
   defender.dispose();
 });
@@ -165,15 +165,14 @@ it('can throw immediately after transforming and unlocks roll and charge from de
   cast('slot1');
   expect(second.hp).toBeLessThan(second.maxHp);
   second.dispose();
-  const infect = (person: string) => h.ctx.apply({ kind: 'infectNpc', person, site, byPlayer: true });
-  infect('resident:first');
-  infect('resident:first');
-  expect(h.ctx.state.infectedAt?.kills).toBe(2);
   cast('slot2');
   expect(dash).toHaveBeenCalledWith(h.ctx.player.forward, 5, 0.36);
   cast('slot3');
   expect(dash).toHaveBeenCalledTimes(1);
-  for (const id of ['third', 'fourth', 'fifth']) infect(id);
+  const infect = (person: string) => h.ctx.apply({ kind: 'infectNpc', person, site, byPlayer: true });
+  infect('resident:first');
+  infect('resident:first');
+  expect(h.ctx.state.infectedAt?.kills).toBe(2);
   const nearby = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1), 'resident:charge');
   cast('slot3');
   expect(dash).toHaveBeenCalledTimes(2);
@@ -297,9 +296,9 @@ it('shows the attacked villager’s remaining health at their live position', ()
   const sys = new InfectionSystem(h.ctx);
   h.held.add('use');
   sys.update(0.05);
-  h.run(0.35, (dt) => sys.update(dt));
+  h.run(0.15, (dt) => sys.update(dt));
   expect(h.log).toContainEqual({ type: 'villager:hit', payload: {
-    id: defender.barId, amount: 12, hp: 0.8, anchor: defender.position,
+    id: defender.barId, amount: 17, hp: 43 / 60, anchor: defender.position,
   } });
   sys.dispose();
   defender.dispose();
@@ -318,7 +317,7 @@ it('credits a lethal player swipe once, strengthens the next swipe and reduces i
   h.combat.damagePlayer(20);
   first.hp = 1;
   h.held.add('use');
-  h.run(0.5, dt => sys.update(dt));
+  h.run(0.25, dt => sys.update(dt));
   expect(h.ctx.state.infectedAt?.infections).toBe(1);
   h.ctx.apply({ kind: 'infectNpc', person: 'resident:1', site, byPlayer: true });
   h.ctx.apply({ kind: 'infectNpc', person: 'resident:3', site });
@@ -328,8 +327,8 @@ it('credits a lethal player swipe once, strengthens the next swipe and reduces i
   expect(h.combat.hp).toBe(base - 10);
   h.combat.damagePlayer(21);
   expect(h.combat.hp).toBeCloseTo(base - 30);
-  h.run(0.82, dt => sys.update(dt));
-  expect(next.hp).toBe(next.maxHp - 14);
+  h.run(0.38, dt => sys.update(dt));
+  expect(next.hp).toBe(next.maxHp - 19);
   h.ctx.state.infectedAt = null;
   h.combat.update(0);
   expect(h.combat.maxHp).toBe(base);

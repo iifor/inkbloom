@@ -95,6 +95,7 @@ export interface MenuActions {
   saveProfile(p: Profile): void;
   /** Stand `look` in the world beside the menu, or take it away with null. */
   preview(look: Look | null): void;
+  previewInk?(key?: WildModelKey): void;
   previewVillager?(key: ResidentModel): void;
   mountPreview?(stage: HTMLElement, controls: HTMLElement): void;
   /** Colours offered as the accent: the crayons found in this world. */
@@ -134,7 +135,7 @@ const CONTROLS = [
   ['F', '站在村庄祭坛上变更身份'],
   ['1 / 2 / 3', '笔刷 / 武器 / 墨迹标记'],
   ['左键', '还色、攻击、放标记'],
-  ['右键', '切换修复/涂鸦、装弹、狙击瞄准、收回标记'],
+  ['右键', '切换修复/涂鸦、上箭蓄彩、长弓凝瞄、收回标记'],
   ['Q / R / 滚轮', '换颜色或换武器'],
   ['G', '武器技能'],
   ['Tab', '角色：分配属性点'],
@@ -479,7 +480,7 @@ export class Menu {
         let packOptions: string;
         if (inkMode) {
           const models = WILD_MODELS.filter(
-            (m) => !this.inkContinent || inkModelContinent(m.key) === this.inkContinent,
+            (m) => m.key !== 'flying/Demon' && (!this.inkContinent || inkModelContinent(m.key) === this.inkContinent),
           ).sort(
             (a, b) =>
               Number(isInkModelUnlocked(b.key, visited)) - Number(isInkModelUnlocked(a.key, visited)),
@@ -565,11 +566,9 @@ export class Menu {
           `<div class="swatches"><span>${label}</span>${swatches}</div>`;
         const colors = inkMode
           ? `<section class="picker-colors"><h3>玄墨外观说明</h3>
-              <p class="hint">已解锁大洲：${visited.join(' · ')}</p>
               <p class="hint">踏足枕岚、落灯、赭泉后，将永久解锁对应大洲的玄墨形态。仅变更玄墨阵营外观，碰撞箱与战斗数值保持公平一致。</p>
             </section>`
           : `<section class="picker-colors"><h3>外观配色</h3>
-              <p class="hint">已解锁大洲：${visited.join(' · ')}（远行新大洲永久解锁当地明澜装束）</p>
               ${
                 playerPack(d.look.character) === 'classic'
                   ? `${row('肤色', SKIN_TONES.map((k, i) => swatch('skin', i, color(k), SKIN_NAMES[i]!, d.look.skin === i)).join(''))}
@@ -590,37 +589,50 @@ export class Menu {
               ? `玄墨阵营 · ${inkModelContinent(currentInk.key)}玄墨形态`
               : '随击杀进化：墨团 → 墨鼬 → 墨巨'
             : esc(current.blurb);
-        body = `<section class="picker" role="dialog" aria-labelledby="picker-title">
-          <header><h2 id="picker-title">${villager ? '村民预览' : inkMode ? '玄墨形态' : '明澜装束'}</h2>
-          ${villager ? '' : `<label>旅人名号<input type="text" data-name maxlength="${NAME_MAX}" value="${esc(d.name)}"></label>`}</header>
+        const continentPills = CONTINENT_ORDER.map((c) => {
+          const on = visited.includes(c);
+          return `<span class="continent-pill${on ? ' unlocked' : ''}" title="${on ? `${c}已解锁` : `踏足${c}后解锁`}">${c}${on ? ' ✓' : ''}</span>`;
+        }).join('');
+        const modeTabs = `<nav class="picker-tabs" aria-label="外观模式">
+          <button class="${!villager && !inkMode ? 'on' : ''}" data-a="player-preview">明澜装束</button>
+          <button class="${inkMode ? 'on' : ''}" data-a="ink-preview">玄墨形态</button>
+          <button class="${villager ? 'on' : ''}" data-a="villager-preview">村民预览</button>
+        </nav>`;
+        body = `<section class="picker${inkMode ? ' ink-theme' : ''}" role="dialog" aria-labelledby="picker-title">
+          <header>
+            <div class="picker-title-group">
+              <h2 id="picker-title">${villager ? '村民预览' : inkMode ? '玄墨形态' : '明澜装束'}</h2>
+              ${modeTabs}
+            </div>
+            ${villager ? '' : `<label class="picker-name"><span>旅人名号</span><input type="text" data-name maxlength="${NAME_MAX}" value="${esc(d.name)}" placeholder="输入名号"></label>`}
+          </header>
           <div class="picker-main">
-            <aside class="picker-list"><h3>${villager ? '村民列表' : inkMode ? '玄墨列表' : '明澜列表'}</h3>
-            <select ${villager ? 'data-resident-pack' : inkMode ? 'data-ink-continent' : 'data-character-pack'} aria-label="筛选">${packOptions}</select>
-            <div class="chars">${chars}</div>
-            ${
-              villager
-                ? ''
-                : inkMode
-                  ? '<button class="picker-switch" data-a="player-preview">‹ 切换明澜装束</button>'
-                  : '<button class="picker-switch" data-a="ink-preview">切换玄墨形态 ›</button><button class="picker-switch" data-a="villager-preview">查看村民动作 ›</button>'
-            }</aside>
+            <aside class="picker-list">
+              ${villager ? '' : `<div class="continent-strip" aria-label="已解锁大洲">${continentPills}</div>`}
+              <select ${villager ? 'data-resident-pack' : inkMode ? 'data-ink-continent' : 'data-character-pack'} aria-label="筛选">${packOptions}</select>
+              <div class="chars">${chars}</div>
+            </aside>
             <figure><div class="picker-stage"></div><figcaption><b>${captionTitle}</b>
               <span>${captionSub}</span></figcaption></figure>
             <aside class="picker-tools"><div data-motion-host></div>${villager ? '' : colors}</aside>
-          </div><footer>${
-            villager
-              ? '<button data-a="player-preview">返回角色选择</button>'
-              : `<button data-a="back">返回</button><button class="primary" data-a="char-ok">${this.firstRun ? '确认并开始' : '确认选择'}</button>`
-          }
+          </div><footer>
+            <span class="picker-foot-hint">${villager ? '预览各大洲村民动作与装束' : `已解锁 ${visited.length} / ${CONTINENT_ORDER.length} 座大洲外观 · 远行新大洲自动解锁`}</span>
+            <div class="picker-foot-actions">${
+              villager
+                ? '<button class="primary" data-a="player-preview">返回明澜装束</button>'
+                : `<button data-a="back">返回</button><button class="primary" data-a="char-ok">${this.firstRun ? '确认并开始' : '确认选择'}</button>`
+            }</div>
           </footer></section>`;
         break;
       }
       case 'controls': {
         const kit = inkKit(ink ? ink.kills : 0);
         const controls = ink ? [
-          ['WASD / Shift', '移动 / 加速'], ['空格', '跃起'], ['左键', kit.attack],
+          ['WASD / Shift', '移动 / 加速'], ['空格', '跃起'], ['左键', `${kit.attack}（快速近战）`],
+          ['右键', '玄墨弹（55 米常驻远程连射）'],
+          ['1 / 2 / 3', '墨球轰击（范围溅射）/ 暗影翻滚 / 墨潮重撞'],
           ['G', `${kit.skill} · ${kit.help}（冷却 ${kit.cooldown} 秒）`],
-          ['Tab', '查看墨怪属性和技能'], ['F', '站在村庄祭坛上变更身份'],
+          ['Tab', '查看玄墨属性和技能'], ['F', '站在村庄祭坛上变更身份'],
           ...(!online ? [['E', '在已恢复的祭坛长按洗礼']] : []),
           ...CONTROLS.filter(([key]) => ['J', 'U', 'Esc / P', 'F3'].includes(key!)),
         ] : CONTROLS;
@@ -788,6 +800,7 @@ export class Menu {
       button.onclick = () => {
         const val = button.dataset.inkModel;
         this.draft.inkModel = val ? (val as WildModelKey) : undefined;
+        this.actions.previewInk?.(this.draft.inkModel);
         void this.render();
       };
     });
@@ -890,6 +903,7 @@ export class Menu {
       case 'ink-preview':
         this.villagerPreview = null;
         this.inkPicker = true;
+        this.actions.previewInk?.(this.draft.inkModel);
         void this.render();
         break;
       case 'villager-preview':

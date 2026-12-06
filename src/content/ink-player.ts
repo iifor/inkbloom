@@ -3,9 +3,9 @@ import { TUNING } from './tuning';
 import { inkStrength, inkForm, inkLevel, INK_GROWTH, type PlayerInfection } from '@/world/infection';
 
 const kits = [
-  { attack: '扑击', skill: '滑墨', help: '向前滑行 4 米', cooldown: 4, jump: 1.1 },
-  { attack: '扑咬', skill: '飞扑', help: '向前扑出 5 米，撕咬前方目标', cooldown: 5, jump: 1.2 },
-  { attack: '重砸', skill: '凝墨护甲', help: '获得 35 点护盾，持续 3 秒', cooldown: 8, jump: 0.8 },
+  { attack: '快爪扑击', skill: '滑墨突袭', help: '向前疾滑 5 米', cooldown: 3, jump: 1.15 },
+  { attack: '疾爪扑咬', skill: '飞扑撕咬', help: '向前飞扑 6 米，撕咬前方目标', cooldown: 3.5, jump: 1.22 },
+  { attack: '墨潮重砸', skill: '凝墨护甲', help: '获得 45 点护盾，持续 4 秒', cooldown: 6, jump: 0.85 },
 ] as const;
 
 export function inkKit(kills = 0) { return kits[inkLevel(kills) - 1]!; }

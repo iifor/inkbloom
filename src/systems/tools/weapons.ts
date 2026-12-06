@@ -118,10 +118,13 @@ export class WeaponSlot implements Tool {
   constructor(private readonly ctx: GameContext) {
     this.fx = new ShotFx(ctx, this.material, color('cream'), color('yellow'));
     const s = new GeometryBuilder();
-    s.mesh(new THREE.IcosahedronGeometry(0.22, 0), new THREE.Matrix4(), color('orange'), ALWAYS_COLOR);
+    s.mesh(new THREE.IcosahedronGeometry(0.22, 1), new THREE.Matrix4(), color('sky'), ALWAYS_COLOR);
+    s.mesh(new THREE.IcosahedronGeometry(0.14, 0), new THREE.Matrix4().makeTranslation(0, 0.08, 0), color('orange'), ALWAYS_COLOR);
     this.shellGeo = s.build();
     const b = new GeometryBuilder();
-    b.mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.Matrix4(), color('charcoal'), ALWAYS_COLOR);
+    b.mesh(new THREE.IcosahedronGeometry(0.88, 1), new THREE.Matrix4(), color('sky'), ALWAYS_COLOR);
+    b.mesh(new THREE.IcosahedronGeometry(0.62, 1), new THREE.Matrix4().makeTranslation(0.18, 0.14, -0.1), color('orange'), ALWAYS_COLOR);
+    b.mesh(new THREE.IcosahedronGeometry(0.48, 1), new THREE.Matrix4().makeTranslation(-0.2, 0.06, 0.16), color('yellow'), ALWAYS_COLOR);
     this.burstGeo = b.build();
     const f = new GeometryBuilder();
     f.mesh(new THREE.CylinderGeometry(1, 1, 0.06, 16), new THREE.Matrix4(), color('purple'), ALWAYS_COLOR);
@@ -205,7 +208,7 @@ export class WeaponSlot implements Tool {
     this.sync();
     this.show();
     this.ctx.events.emit('toast', {
-      text: '左键攻击 · 右键装弹或瞄准 · Q/R 换武器 · G 技能',
+      text: '左键攻击 · 右键蓄力瞄准或上箭 · Q/R 切换灵器 · G 技能',
       seconds: 5,
       once: 'weapon-use',
     });
@@ -418,7 +421,7 @@ export class WeaponSlot implements Tool {
     const focus = def.key === 'sniper' && this.focusT > 0 ? FOCUS.multiplier : 1;
     this.tell(def.key as WeaponKey, 'shot', player.eye, this.dir);
     const shot = combat.shoot(player.eye, this.dir, def.range, dmg * focus);
-    player.pitch = Math.min(1.5, player.pitch + (def.key === 'sniper' ? 0.03 : 0.006));
+    player.pitch = Math.min(1.5, player.pitch + (def.key === 'sniper' ? 0.014 : 0.003));
     if (look?.tracer) this.fx.streak(this.fx.muzzle(h.view, look), shot.point, look.tracer, shot.hitWorld);
     if (def.magazine && h.mag === 0) this.reload(h);
   }
@@ -653,8 +656,9 @@ export class WeaponSlot implements Tool {
     const ammo = def.magazine ? ` ${h.mag} / ${def.magazine}` : '';
     // what it is and what is left; how to use it is a lesson on first equip (see onEquip)
     const cooling = h.skillT > 0 ? `${def.skill.name} ${Math.ceil(h.skillT)} 秒` : '';
+    const reloadWord = def.key === 'launcher' ? ' 蓄彩中…' : ' 上箭中…';
     return {
-      lines: [`${def.name}${ammo}${h.reloading > 0 ? ' 装弹中…' : ''}`, cooling].filter(Boolean),
+      lines: [`${def.name}${ammo}${h.reloading > 0 ? reloadWord : ''}`, cooling].filter(Boolean),
       progress: h.reloading > 0 && def.reload ? 1 - h.reloading / def.reload : null,
       swatch: null,
     };

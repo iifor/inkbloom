@@ -10,6 +10,7 @@ export class Loop {
   private last = 0;
   private accumulator = 0;
   private running = false;
+  private paused = false;
   /** Completed simulation updates, separate from the renderer's submitted frames. */
   steps = 0;
   /** While profiling (dev tools): milliseconds spent in each system and in drawing, summed. */
@@ -24,6 +25,18 @@ export class Loop {
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /** Pause or resume simulation without stopping the render loop (single-player pause menu). */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.last = performance.now();
+    this.accumulator = 0;
   }
 
   start(): void {
@@ -67,6 +80,9 @@ export class Loop {
       this.last = now;
       this.runSubstep(dtOverride);
       for (const s of this.systems) s.interpolate?.(1);
+    } else if (this.paused) {
+      this.last = now;
+      this.accumulator = 0;
     } else {
       const frameDt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
       this.last = now;

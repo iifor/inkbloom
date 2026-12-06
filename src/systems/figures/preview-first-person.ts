@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { characterModel, type Look } from '@/content/characters';
 import { TUNING } from '@/content/tuning';
-import { WEAPONS } from '@/content/weapons';
+import { WEAPONS, type WeaponDef, type WeaponKey } from '@/content/weapons';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { CourierViewArms } from '@/systems/player/courier-view-arms';
 import { SwimArms } from '@/systems/player/swim-arms';
@@ -9,14 +9,16 @@ import { WalkArms } from '@/systems/player/walk-arms';
 import { handsOf, viewModel } from '@/systems/tools/viewmodels';
 import { CharacterModelSelection } from './character-model-selection';
 
+const PREVIEW_WEAPONS: readonly WeaponKey[] = ['rifle', 'katana', 'sniper', 'launcher', 'staff'];
+
 export class FirstPersonPreview {
   // Independent from the gameplay camera's children and gameplay tool state.
   readonly root = new THREE.PerspectiveCamera();
   private readonly walk = new WalkArms(this.root);
   private readonly swim = new SwimArms(this.root);
   private readonly swimVelocity = new THREE.Vector3(0, 0, -2.6);
-  private readonly material = makeInkMaterial({ cloth: true });
-  private readonly weapons = new Map<'rifle' | 'katana', THREE.Mesh>();
+  private readonly material = makeInkMaterial({ cloth: true, viewModel: true });
+  private readonly weapons = new Map<WeaponKey, THREE.Mesh>();
   private look: Look;
   private arms: CourierViewArms | null = null;
   private disposed = false;
@@ -46,7 +48,7 @@ export class FirstPersonPreview {
 
   private buildWeapons(): void {
     const hands = this.arms && characterModel(this.look.character) ? null : handsOf(this.look);
-    for (const key of ['rifle', 'katana'] as const) {
+    for (const key of PREVIEW_WEAPONS) {
       const def = WEAPONS.find((weapon) => weapon.key === key)!;
       const previous = this.weapons.get(key);
       if (previous) {
@@ -71,7 +73,7 @@ export class FirstPersonPreview {
       air: boolean;
       glide: boolean;
       swim: boolean;
-      held: 'brush' | 'katana' | 'rifle' | null;
+      held: 'brush' | WeaponKey | null;
       phase: number;
     },
   ): void {
@@ -82,7 +84,7 @@ export class FirstPersonPreview {
     // horizontal room than gameplay, so fit the same grip across the narrower canvas.
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     this.root.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight * Math.min(1, camera.aspect / 1.5)));
-    const drift = Math.sin(phase * Math.PI);
+    const aiming = held === 'rifle' || held === 'sniper';
     this.walk.update(
       dt,
       {
@@ -93,7 +95,7 @@ export class FirstPersonPreview {
         speed: TUNING.player.walkSpeed * stride,
         waterMode: swim ? 'swimming' : 'dry',
       },
-      { item: held, painting: held === 'brush', aiming: held === 'rifle' },
+      { item: held, painting: held === 'brush', aiming },
       true,
       glide ? 0.85 : air ? 0.34 : 0,
     );
@@ -110,15 +112,25 @@ export class FirstPersonPreview {
       mesh.visible = key === held && !swim;
       if (!mesh.visible) continue;
       if (key === 'katana') {
-        const arc = phase < 1 ? drift : 0;
-        mesh.position.set(0.27 - 0.1 * arc, -0.28 + 0.16 * arc, -0.48 - 0.14 * arc);
-        mesh.rotation.set(0.55 + 1.05 * arc * Math.cos(phase * Math.PI), 0.18, -0.04);
-        if (model) mesh.position.x -= 0.15;
+        // Mirror WeaponSlot.pose() raise -> cut -> recover smoothstep curve.
+        const t = THREE.MathUtils.clamp(phase, 0, 1);
+        const smooth = (v: number): number => v * v * (3 - 2 * v);
+        const raise = t < 0.2 ? smooth(t / 0.2) : 1;
+        const cut = t < 0.2 ? 0 : t < 0.48 ? smooth((t - 0.2) / 0.28) : 1;
+        const recover = t < 0.48 ? 1 : 1 - smooth((t - 0.48) / 0.52);
+        mesh.position.set(
+          0.27 + (-0.05 * raise - 0.08 * cut) * recover,
+          -0.28 + (0.18 * raise - 0.3 * cut) * recover,
+          -0.48 - 0.18 * cut * recover,
+        );
+        mesh.rotation.set(0.55 + (0.55 * raise - 1.65 * cut) * recover, 0.18, -0.04);
+        if (model) mesh.position.add(new THREE.Vector3(-0.15, 0, 0.12));
       } else {
-        const kick = Math.max(0, 1 - phase * 3);
-        mesh.position.set(0.22, -0.22, -0.42 + kick * 0.05);
-        mesh.rotation.set(kick * 0.13, 0, 0);
-        if (model) mesh.position.x -= 0.1;
+        const def: WeaponDef = WEAPONS.find((w) => w.key === key)!;
+        const kick = phase < 1 ? Math.exp(-phase * 5) * (def.shot?.recoil ?? 0.6) : 0;
+        mesh.position.set(0.22, -0.22 + kick * 0.006, -0.42 + kick * (model ? 0.012 : 0.035));
+        mesh.rotation.set(kick * 0.045 + (key === 'staff' ? 0.5 : 0), 0, 0);
+        if (model) mesh.position.add(new THREE.Vector3(-0.1, 0, 0.14));
       }
       if (model) {
         model.root.visible = true;

@@ -354,7 +354,7 @@ export class MonsterGroup implements TargetSource {
         const dealt = Math.min(amount, m.hp);
         m.hp -= amount;
         m.aggro = true;
-        m.hurtT = 0.12;
+        m.hurtT = opts.heavy ? 0.22 : 0.16;
         if (opts.heavy) m.freezeT = FEEL.hitstop;
         if (opts.knock) {
           const b = m.body;

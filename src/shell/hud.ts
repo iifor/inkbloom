@@ -424,7 +424,7 @@ export class Hud implements System {
     const cooldown = Math.ceil(localInk.get(this.ctx)?.skillCooldown ?? 0);
     const hud = this.ctx.state.observing ? undefined :
       this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(form?.kills)].name +
-      ` · 左键${kit.attack} · 1 投掷 · G ${kit.skill}${cooldown ? `（${cooldown} 秒）` : ''} · 已感染 ${infectionCount(form)} 人`],progress:null,swatch:null} :
+      ` · 左键${kit.attack} · 右键玄墨弹 · 1 墨球轰击 · 2 翻滚 · G ${kit.skill}${cooldown ? `（${cooldown} 秒）` : ''} · 已感染 ${infectionCount(form)} 人`],progress:null,swatch:null} :
       this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
     // the tool's own line (mode and pigment, weapon and ammo) is news when it changes; the rest
     // (what the brush is aimed at, a skill cooling down) shows for as long as it is there

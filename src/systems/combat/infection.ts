@@ -53,6 +53,9 @@ export class InfectionSystem implements System {
   private readonly preparing = new Map<string, { site: InkSite; steps: Generator<void, void> | null }>();
   private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
   private swing = 0;
+  private boltCooldown = 0;
+  private boltCastT = 0;
+  private readonly bolts: { mesh: THREE.Mesh; dir: THREE.Vector3; remaining: number }[] = [];
   private readonly cooldowns = [0, 0, 0];
   private pellet?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly flight = new THREE.Vector3();
@@ -249,6 +252,12 @@ export class InfectionSystem implements System {
 
   private resetAttack(): void {
     this.cooldowns.fill(0);
+    this.boltCooldown = 0;
+    for (const b of this.bolts) {
+      b.mesh.removeFromParent();
+      b.mesh.geometry.dispose();
+    }
+    this.bolts.length = 0;
     this.rolling = this.charging = this.remaining = 0;
     if (this.pellet) this.pellet.visible = false;
     this.swing = this.hitstop = this.hurt = 0;
@@ -264,7 +273,75 @@ export class InfectionSystem implements System {
     });
   }
 
+  private updateInkBolts(dt: number): void {
+    const { player, scenes, input, state } = this.ctx;
+    this.boltCooldown = Math.max(0, this.boltCooldown - dt);
+    this.boltCastT = Math.max(0, this.boltCastT - dt);
+    const physics = scenes.active.physics;
+    const battles = npcBattles(this.ctx);
+    const damage = Math.max(10, Math.round(inkStats(state.infectedAt!).damage * 0.9));
+    // Right-click fires rapid ranged ink bolts (55 m range, 0.34 s interval) so Ink players can duel archers & rifles.
+    if (
+      !player.resting &&
+      !player.gettingUp &&
+      this.boltCooldown === 0 &&
+      input.held('alt') &&
+      this.bolts.length < 6
+    ) {
+      this.boltCooldown = 0.34;
+      this.boltCastT = 0.28;
+      const g = new GeometryBuilder();
+      const sphere = new THREE.SphereGeometry(0.11, 8, 6);
+      g.meshSmooth(sphere, new THREE.Matrix4(), color('purple'), ALWAYS_COLOR);
+      sphere.dispose();
+      const mesh = new THREE.Mesh(g.build(), this.material);
+      mesh.position.copy(player.eye).addScaledVector(player.forward, 0.65);
+      mesh.position.y -= 0.14;
+      this.root.add(mesh);
+      this.bolts.push({ mesh, dir: player.forward.clone().normalize(), remaining: 55 });
+      this.ctx.events.emit('player:attack', { seconds: 0.22 });
+    }
+    const offset = this.pelletOffset;
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const bolt = this.bolts[i]!;
+      const origin = bolt.mesh.position;
+      const step = Math.min(bolt.remaining, 46 * dt);
+      const wall = physics.raycast(origin, bolt.dir, step);
+      let nearest = wall?.dist ?? step;
+      let victim: NpcFighter | undefined;
+      for (const npc of battles.people) {
+        if (!npc.alive || npc.physics !== physics) continue;
+        offset.copy(npc.position).sub(origin).y += 0.95;
+        const along = offset.dot(bolt.dir);
+        const radialSq = offset.lengthSq() - along * along;
+        if (radialSq > 0.55 ** 2) continue;
+        const half = Math.sqrt(0.55 ** 2 - radialSq);
+        const contact = Math.max(0, along - half);
+        if (along + half < 0 || contact >= nearest) continue;
+        nearest = contact;
+        victim = npc;
+      }
+      origin.addScaledVector(bolt.dir, nearest);
+      if (victim) {
+        const before = victim.hp;
+        victim.damage(damage, { ...this.foe!, thrown: true });
+        if (before > victim.hp)
+          this.ctx.events.emit('ink:impact', {
+            at: victim.position.clone().add(new THREE.Vector3(0, 1, 0)),
+            result: !victim.alive ? 'down' : before - victim.hp + 0.001 < damage ? 'blocked' : 'hit',
+          });
+      }
+      bolt.remaining = victim || wall ? 0 : bolt.remaining - step;
+      if (bolt.remaining <= 0) {
+        bolt.mesh.removeFromParent();
+        bolt.mesh.geometry.dispose();
+        this.bolts.splice(i, 1);
+      }
+    }
+  }
+
   private learnedMoves(dt: number, kills: number): void {
+    this.updateInkBolts(dt);
     const { player, scenes, input, state } = this.ctx;
     if (!player.grounded || player.flying || player.gliding) {
       for (let i = 0; i < this.cooldowns.length; i++) this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
@@ -300,6 +377,7 @@ export class InfectionSystem implements System {
         this.flight.copy(player.forward).normalize();
         this.remaining = INK_THROW_RANGE;
         this.pellet.visible = true;
+        this.boltCastT = 0.32;
         this.ctx.events.emit('player:attack', { seconds: TUNING.combat.feel.inkAttack.animation });
       } else if (i === 1) {
         this.rolling = 0.36;
@@ -330,7 +408,7 @@ export class InfectionSystem implements System {
     }
     if (!this.pellet || this.remaining <= 0) return;
     const origin = this.pellet.position;
-    const step = Math.min(this.remaining, 18 * dt);
+    const step = Math.min(this.remaining, 28 * dt);
     const wall = physics.raycast(origin, this.flight, step);
     let nearest = wall?.dist ?? step;
     let victim;
@@ -348,7 +426,15 @@ export class InfectionSystem implements System {
       victim = npc;
     }
     origin.addScaledVector(this.flight, nearest);
-    if (victim) impact(victim, true);
+    if (victim || wall) {
+      // Splash AOE (3.4 m radius) on ink-bomb impact so slot 1 feels like a true artillery burst.
+      const hitPos = origin.clone();
+      if (victim) impact(victim, true);
+      for (const npc of battles.people) {
+        if (!npc.alive || npc === victim || npc.physics !== physics) continue;
+        if (npc.position.distanceTo(hitPos) <= 3.4) impact(npc, true);
+      }
+    }
     this.remaining = victim || wall ? 0 : this.remaining - step;
     this.pellet.visible = this.remaining > 0;
   }
@@ -482,10 +568,10 @@ export class InfectionSystem implements System {
           (form.key === 'giant' || (player.grounded && player.waterMode !== 'swimming')) &&
           (form.key !== 'weasel' || this.swing === 0)) {
         morph.skillCooldown = inkKit(morph.kills).cooldown;
-        if (form.key === 'giant') combat.shield(35, 3);
+        if (form.key === 'giant') combat.shield(45, 4);
         else {
           pounce = form.key === 'weasel';
-          player.dash(player.forward, pounce ? 5 : 4, pounce ? 0.28 : 0.22);
+          player.dash(player.forward, pounce ? 6.5 : 5.5, pounce ? 0.28 : 0.22);
         }
       }
       this.hurt = Math.max(0, this.hurt - dt);
@@ -568,7 +654,12 @@ export class InfectionSystem implements System {
         stride: Math.min(1, player.speed / 3),
         t: state.clock,
         air: !player.grounded,
-        attack: this.attackAge < 0 ? -1 : this.attackAge / TUNING.combat.feel.inkAttack.animation,
+        attack: this.attackAge >= 0
+          ? this.attackAge / TUNING.combat.feel.inkAttack.animation
+          : this.boltCastT > 0
+            ? 1 - this.boltCastT / 0.32
+            : -1,
+        rangedAttack: this.attackAge < 0 && this.boltCastT > 0,
         hurt: this.hurt / 0.24,
         flash: this.hurt > 0.16,
         dying: -1,
