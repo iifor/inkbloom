@@ -8,6 +8,7 @@ import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
+import { classifySkinnedZones } from './garment-zones';
 import { SoleSupport } from './sole-support';
 import { canReuseSolePose, sampleSolePose } from './sole-pose';
 import { residentBounds } from './resident-bounds';
@@ -126,14 +127,15 @@ export class ResidentFigure {
       const surface = new Float32Array(count);
       const swatch = object.geometry.getAttribute('_swatch');
       const tiles = swatch ? Array.from({ length: 32 }, (_, tile) => kaykitDyeRole(object.name, tile)) : null;
-      const dyed = dyes && (mask || tiles) ? new Float32Array(count) : null;
+      const fallbackZones = dyes && !mask && !tiles ? classifySkinnedZones(object, pigment) : null;
+      const dyed = dyes && (mask || tiles || fallbackZones) ? new Float32Array(count) : null;
       for (let i = 0; i < count; i++) {
         const index = pigment.getX(i);
-        const role = mask?.getX(i) ?? (tiles ? tiles[swatch!.getX(i)]! : 0);
-        if (dyed) dyed[i] = role ? dyes![role]! : index;
+        const role = mask?.getX(i) ?? (tiles ? tiles[swatch!.getX(i)]! : (fallbackZones?.[i] ?? 0));
+        if (dyed) dyed[i] = role && dyes![role] !== undefined ? dyes![role]! : index;
         const hair = role === 3;
-        const leather = index === color('brown') || index === color('bark');
-        surface[i] = hair ? 3 : dyed && role ? 0 : characterMaterial(leather ? 'brown' : '', index);
+        const leather = role === 4 || index === color('brown') || index === color('bark');
+        surface[i] = hair ? 3 : dyed && role && role !== 5 ? 0 : characterMaterial(leather ? 'brown' : '', index);
       }
       object.geometry.setAttribute('aColor', dyed ? new THREE.Float32BufferAttribute(dyed, 1) : pigment);
       object.geometry.setAttribute('aCharacterMaterial', new THREE.Float32BufferAttribute(surface, 1));

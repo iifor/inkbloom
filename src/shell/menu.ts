@@ -7,9 +7,12 @@ import { inkKit } from '@/content/ink-player';
 import { ENEMIES } from '@/content/enemies';
 import { infectionCount, inkForm, inkLevel } from '@/world/infection';
 import {
+  BOOTS_COLORS,
   CHARACTERS,
+  COAT_COLORS,
   HAIR_COLORS,
   HAIR_NAMES,
+  PANTS_COLORS,
   type Look,
   SKIN_NAMES,
   SKIN_TONES,
@@ -564,17 +567,42 @@ export class Menu {
         const currentInk = d.inkModel ? WILD_MODELS.find((m) => m.key === d.inkModel) : null;
         const row = (label: string, swatches: string): string =>
           `<div class="swatches"><span>${label}</span>${swatches}</div>`;
+        const resetSwatch = (attr: 'coat' | 'pants' | 'boots', active: boolean): string =>
+          `<button type="button" class="swatch swatch-reset${active ? ' on' : ''}" data-${attr}="" aria-label="原色" title="恢复模型原色" aria-pressed="${active}">原</button>`;
+        const garmentRow = (
+          label: string,
+          attr: 'coat' | 'pants' | 'boots',
+          keys:
+            | readonly (typeof COAT_COLORS)[number][]
+            | readonly (typeof PANTS_COLORS)[number][]
+            | readonly (typeof BOOTS_COLORS)[number][],
+          selected: number | undefined,
+        ): string =>
+          row(
+            label,
+            resetSwatch(attr, selected === undefined) +
+              keys
+                .map((k) => {
+                  const idx = color(k);
+                  return swatch(attr, idx, idx, PALETTE[idx]!.name, selected === idx);
+                })
+                .join(''),
+          );
         const colors = inkMode
           ? `<section class="picker-colors"><h3>玄墨外观说明</h3>
               <p class="hint">踏足枕岚、落灯、赭泉后，将永久解锁对应大洲的玄墨形态。仅变更玄墨阵营外观，碰撞箱与战斗数值保持公平一致。</p>
             </section>`
-          : `<section class="picker-colors"><h3>外观配色</h3>
+          : `<section class="picker-colors">
+              <div class="picker-colors-head"><h3>外观配色</h3><button type="button" class="picker-random-btn" data-random-look>随机搭配</button></div>
               ${
                 playerPack(d.look.character) === 'classic'
                   ? `${row('肤色', SKIN_TONES.map((k, i) => swatch('skin', i, color(k), SKIN_NAMES[i]!, d.look.skin === i)).join(''))}
               ${row('发色', HAIR_COLORS.map((k, i) => swatch('hair', i, color(k), HAIR_NAMES[i]!, d.look.hair === i)).join(''))}`
                   : ''
               }
+              ${garmentRow('上衣', 'coat', COAT_COLORS, d.look.coat)}
+              ${garmentRow('裤装', 'pants', PANTS_COLORS, d.look.pants)}
+              ${garmentRow('鞋靴', 'boots', BOOTS_COLORS, d.look.boots)}
               ${row(playerPack(d.look.character) === 'classic' ? '强调色' : '画笔色', accents.map((c) => swatch('accent', c, c, PALETTE[c]!.name, d.look.accent === c)).join(''))}
             </section>`;
         const captionTitle = villager
@@ -851,6 +879,33 @@ export class Menu {
         edit({ accent: Number(b.dataset.accent) });
       };
     });
+    for (const part of ['coat', 'pants', 'boots'] as const) {
+      body.querySelectorAll<HTMLButtonElement>(`button[data-${part}]`).forEach((b) => {
+        b.onclick = () => {
+          const val = b.dataset[part];
+          edit({ [part]: val === '' ? undefined : Number(val) });
+        };
+      });
+    }
+    const randomBtn = body.querySelector<HTMLButtonElement>('[data-random-look]');
+    if (randomBtn) {
+      randomBtn.onclick = () => {
+        const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)]!;
+        const accents = this.actions.accents();
+        const coat = color(pick(COAT_COLORS));
+        let pants = color(pick(PANTS_COLORS));
+        if (pants === coat) pants = color(pick(PANTS_COLORS));
+        this.accentPicked = true;
+        edit({
+          skin: Math.floor(Math.random() * SKIN_TONES.length),
+          hair: Math.floor(Math.random() * HAIR_COLORS.length),
+          accent: accents.length ? pick(accents) : this.draft.look.accent,
+          coat,
+          pants,
+          boots: color(pick(BOOTS_COLORS)),
+        });
+      };
+    }
     const name = body.querySelector<HTMLInputElement>('input[data-name]');
     if (name) name.oninput = () => (this.draft.name = name.value);
     body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forEach((el) => {

@@ -137,6 +137,12 @@ export class PlayerFigures {
           return FACE.eye;
         case 'blush':
           return FACE.blush;
+        case 'coat':
+          return look.coat ?? fixed.get(part.paint) ?? INK;
+        case 'trousers':
+          return look.pants ?? fixed.get(part.paint) ?? INK;
+        case 'boots':
+          return look.boots ?? fixed.get(part.paint) ?? INK;
         default:
           return fixed.get(part.paint) ?? INK;
       }

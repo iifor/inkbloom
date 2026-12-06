@@ -1,28 +1,51 @@
 import { color, type ColorKey } from '@/content/palette';
 import { hashAt } from '@/world/math/hash';
 
-// Lining stays distinct from the main garment, including on the two-tone hoods.
-const outfits: readonly (readonly [ColorKey, ColorKey])[] = [
-  ['teal', 'cream'],
-  ['red', 'charcoal'],
-  ['blue', 'sand'],
-  ['green', 'bark'],
-  ['purple', 'sand'],
-  ['orange', 'charcoal'],
-  ['sky', 'blue'],
-  ['pink', 'purple'],
-  ['cream', 'teal'],
-  ['charcoal', 'red'],
-  ['yellow', 'glass'],
-  ['brown', 'green'],
+// Harmonious painterly garment palettes so every NPC gets a distinct, non-repetitive outfit.
+const coatPalette: readonly ColorKey[] = [
+  'teal',
+  'red',
+  'blue',
+  'green',
+  'purple',
+  'orange',
+  'sky',
+  'pink',
+  'cream',
+  'charcoal',
+  'yellow',
+  'brown',
+  'sand',
+  'glass',
 ];
-const hairColors = ['charcoal', 'bark', 'brown', 'sand', 'stone', 'cream'] as const;
+const pantsPalette: readonly ColorKey[] = [
+  'charcoal',
+  'blue',
+  'bark',
+  'brown',
+  'sand',
+  'cream',
+  'teal',
+  'green',
+  'purple',
+  'red',
+  'stone',
+];
+const hairColors: readonly ColorKey[] = ['charcoal', 'bark', 'brown', 'sand', 'stone', 'cream'];
+const bootColors: readonly ColorKey[] = ['bark', 'brown', 'charcoal', 'sand', 'cream', 'teal'];
+const skinColors: readonly ColorKey[] = ['skinLight', 'skinWarm', 'skinDeep'];
 
-// Index 0 keeps the original pigment. The other indices match the exported _INKDYE.
+// Index 0 keeps the original pigment.
+// 1 = upper garment (coat/shirt), 2 = lower garment/trim (pants), 3 = hair, 4 = boots, 5 = skin.
 export function residentDyes(seed: number): readonly number[] {
-  const [cloth, trim] = outfits[hashAt(seed, 'resident-outfit') % outfits.length]!;
+  const cloth = coatPalette[hashAt(seed, 'resident-outfit') % coatPalette.length]!;
+  let pantsIdx = hashAt(seed, 'resident-pants') % pantsPalette.length;
+  if (pantsPalette[pantsIdx] === cloth) pantsIdx = (pantsIdx + 1) % pantsPalette.length;
+  const trim = pantsPalette[pantsIdx]!;
   const hair = hairColors[hashAt(seed, 'resident-hair') % hairColors.length]!;
-  return [0, color(cloth), color(trim), color(hair)];
+  const boots = bootColors[hashAt(seed, 'resident-boots') % bootColors.length]!;
+  const skin = skinColors[hashAt(seed, 'resident-skin') % skinColors.length]!;
+  return [0, color(cloth), color(trim), color(hair), color(boots), color(skin)];
 }
 
 // KayKit ships separate head, body and equipment meshes plus the original atlas tile IDs.

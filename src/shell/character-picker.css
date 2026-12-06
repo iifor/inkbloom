@@ -532,3 +532,34 @@
     padding: 7px 9px;
   }
 }
+
+.picker-colors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.picker-random-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(58, 49, 40, 0.22);
+  background: rgba(255, 252, 244, 0.88);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.14s ease;
+}
+.picker-random-btn:hover {
+  background: rgba(48, 92, 66, 0.14);
+  transform: translateY(-1px);
+}
+#overlay .picker .swatch-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #3a3128;
+  background: linear-gradient(135deg, #f8f3e8 48%, #dfd6c5 52%);
+}

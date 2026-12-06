@@ -59,7 +59,18 @@ export function validLook(v: unknown): Look | null {
   const hair = index(l.hair, HAIR_COLORS.length);
   const accent = index(l.accent, PALETTE.length);
   if (skin === null || hair === null || accent === null || !PALETTE[accent]!.paintable) return null;
-  return { character: l.character as CharacterKey, skin, hair, accent };
+  const coat = l.coat === undefined ? undefined : (index(l.coat, PALETTE.length) ?? undefined);
+  const pants = l.pants === undefined ? undefined : (index(l.pants, PALETTE.length) ?? undefined);
+  const boots = l.boots === undefined ? undefined : (index(l.boots, PALETTE.length) ?? undefined);
+  return {
+    character: l.character as CharacterKey,
+    skin,
+    hair,
+    accent,
+    ...(coat !== undefined ? { coat } : {}),
+    ...(pants !== undefined ? { pants } : {}),
+    ...(boots !== undefined ? { boots } : {}),
+  };
 }
 
 export function saveProfile(kv: KeyValue, p: Profile): void {

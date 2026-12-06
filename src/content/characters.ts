@@ -10,6 +10,42 @@ export const SKIN_TONES = ['skinLight', 'skinWarm', 'skinDeep'] as const satisfi
 export const SKIN_NAMES = ['浅', '暖', '深'] as const;
 export const HAIR_COLORS = ['charcoal', 'brown', 'sand', 'cream'] as const satisfies readonly ColorKey[];
 export const HAIR_NAMES = ['炭灰', '栗棕', '沙土', '米白'] as const;
+export const COAT_COLORS = [
+  'cream',
+  'teal',
+  'red',
+  'blue',
+  'green',
+  'orange',
+  'purple',
+  'sky',
+  'pink',
+  'yellow',
+  'charcoal',
+  'brown',
+] as const satisfies readonly ColorKey[];
+export const PANTS_COLORS = [
+  'charcoal',
+  'blue',
+  'brown',
+  'bark',
+  'sand',
+  'cream',
+  'teal',
+  'green',
+  'purple',
+  'red',
+] as const satisfies readonly ColorKey[];
+export const BOOTS_COLORS = [
+  'bark',
+  'brown',
+  'charcoal',
+  'sand',
+  'cream',
+  'red',
+  'teal',
+  'yellow',
+] as const satisfies readonly ColorKey[];
 
 export type CharacterKey =
   | 'courier'
@@ -51,6 +87,10 @@ export interface Look {
   readonly hair: number;
   /** Palette index of the accent (a crayon the player has unlocked). */
   readonly accent: number;
+  /** Optional palette index overrides for upper garment, lower garment, and footwear. */
+  readonly coat?: number;
+  readonly pants?: number;
+  readonly boots?: number;
 }
 
 export interface CharacterDef {

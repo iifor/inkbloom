@@ -11,6 +11,7 @@ import {
 } from '@/content/characters';
 import { PALETTE, color, type ColorKey } from '@/content/palette';
 import { describeClips, type NativeClipInfo } from './clip-labels';
+import { classifySkinnedZones, slotDyeRole } from './garment-zones';
 import { buildProps } from './player-props';
 import { posePlayer, type PlayerPose } from './player-pose';
 import { alignGrips, heldIn } from './player-hold';
@@ -185,7 +186,12 @@ export class CourierActor {
     rest: THREE.Quaternion;
     wrist: boolean;
   }[] = [];
-  private readonly paints: { mesh: THREE.Mesh; slot: string }[] = [];
+  private readonly paints: {
+    mesh: THREE.Mesh;
+    slot: string;
+    original?: Float32Array;
+    zones?: Uint8Array;
+  }[] = [];
   private readonly fingers: {
     bone: THREE.Object3D;
     rest: THREE.Quaternion;
@@ -267,9 +273,11 @@ export class CourierActor {
       obj.geometry = obj.geometry.clone();
       const n = obj.geometry.getAttribute('position').count;
       const pigments = slot === 'ResidentPigments' ? obj.geometry.getAttribute('_inkcolor') : undefined;
+      const original = pigments ? Float32Array.from({ length: n }, (_, i) => pigments.getX(i)) : undefined;
+      const zones = pigments ? classifySkinnedZones(obj, pigments) : undefined;
       obj.geometry.setAttribute(
         'aColor',
-        pigments ?? new THREE.Float32BufferAttribute(new Float32Array(n), 1),
+        new THREE.Float32BufferAttribute(original ? original.slice() : new Float32Array(n), 1),
       );
       const surface = new Float32Array(n);
       if (pigments) {
@@ -289,7 +297,7 @@ export class CourierActor {
       obj.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
       obj.material = this.material;
       obj.frustumCulled = false;
-      this.paints.push({ mesh: obj, slot });
+      this.paints.push({ mesh: obj, slot, original, zones });
     });
     this.model.name = 'QuaterniusCourier';
   }
@@ -486,11 +494,35 @@ export class CourierActor {
   }
 
   applyLook(look: Look): void {
-    const key = `${look.skin}/${look.hair}/${look.accent}`;
+    const key = `${look.skin}/${look.hair}/${look.accent}/${look.coat ?? ''}/${look.pants ?? ''}/${look.boots ?? ''}`;
     if (key !== this.lookKey) {
       this.lookKey = key;
-      for (const { mesh, slot } of this.paints) {
-        if (slot === 'ResidentPigments') continue;
+      for (const { mesh, slot, original, zones } of this.paints) {
+        const attr = mesh.geometry.getAttribute('aColor') as THREE.BufferAttribute;
+        const arr = attr.array as Float32Array;
+        if (slot === 'ResidentPigments') {
+          if (!original || !zones) continue;
+          const hasCustom =
+            look.coat !== undefined || look.pants !== undefined || look.boots !== undefined;
+          if (!hasCustom) {
+            arr.set(original);
+          } else {
+            for (let i = 0; i < original.length; i++) {
+              const role = zones[i];
+              arr[i] =
+                role === 1 && look.coat !== undefined
+                  ? look.coat
+                  : role === 2 && look.pants !== undefined
+                    ? look.pants
+                    : role === 4 && look.boots !== undefined
+                      ? look.boots
+                      : original[i]!;
+            }
+          }
+          attr.needsUpdate = true;
+          continue;
+        }
+        const role = slotDyeRole(slot);
         const pigment =
           slot === 'skin'
             ? color(SKIN_TONES[look.skin] ?? SKIN_TONES[0])
@@ -498,11 +530,16 @@ export class CourierActor {
               ? color(HAIR_COLORS[look.hair] ?? HAIR_COLORS[0])
               : slot === 'accent'
                 ? look.accent
-                : FIXED[slot]
-                  ? color(FIXED[slot])
-                  : (paletteSlots.get(slot) ?? color('cream'));
-        const attr = mesh.geometry.getAttribute('aColor') as THREE.BufferAttribute;
-        (attr.array as Float32Array).fill(pigment);
+                : role === 1 && look.coat !== undefined
+                  ? look.coat
+                  : role === 2 && look.pants !== undefined
+                    ? look.pants
+                    : role === 4 && look.boots !== undefined
+                      ? look.boots
+                      : FIXED[slot]
+                        ? color(FIXED[slot])
+                        : (paletteSlots.get(slot) ?? color('cream'));
+        arr.fill(pigment);
         attr.needsUpdate = true;
       }
     }
