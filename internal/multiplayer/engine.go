@@ -32,7 +32,7 @@ func newEngine() (*engine, error) {
 		e.close()
 		return nil, err
 	}
-	for _, name := range []string{"init", "validate", "checkpoint", "join", "leave", "command", "tick", "beginPlan", "finishPlan"} {
+	for _, name := range []string{"init", "validate", "checkpoint", "join", "leave", "command", "tick", "beginPlan", "finishPlan", "aiPositions"} {
 		v, err := obj.Get(name)
 		if err != nil {
 			e.close()

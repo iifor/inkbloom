@@ -28,6 +28,7 @@ import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { npcSpawnPosition } from '@/systems/figures/npc-walking';
 import { NpcAttention, attentionYaw } from '@/world/npc-attention';
+import { modelResources } from '@/engine/render/resource-stream';
 import {
   loadResident,
   modelForResident,
@@ -413,10 +414,15 @@ export class Residents {
     return fighter;
   }
 
+  get startupReady(): boolean {
+    return !this.planning && !this.toPlan.length && !this.loading.size &&
+      [...this.wanted].every(spot => this.actors.has(spot));
+  }
+
   update(dt: number): void {
     if (typeof window === 'undefined') return;
     const player = this.ctx.player.position;
-    this.refreshIn -= dt;
+    this.refreshIn = dt === 0 ? 0 : this.refreshIn - dt;
     const spots = this.population();
     const clock = this.ctx.state.clock;
     this.calendar = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
@@ -533,6 +539,13 @@ export class Residents {
         Number(!!this.fighters.get(b.spot)?.expedition) - Number(!!this.fighters.get(a.spot)?.expedition) || a.d - b.d);
       near.length = Math.min(near.length, 24);
       this.wanted = new Set(near.map((s) => s.spot));
+      if (dt > 0) for (const { spot } of near) {
+        const key = this.modelFor(spot);
+        const pack = key.includes('/') ? 'quaternius' : 'kaykit';
+        modelResources.prefetch(`${import.meta.env.BASE_URL}models/${pack}/${key}.glb`, 1100);
+        if (key.startsWith('animated/'))
+          modelResources.prefetch(`${import.meta.env.BASE_URL}models/quaternius/animated/BaseCharacter.glb`, 1200);
+      }
       for (const [spot, actor] of this.actors) {
         if (!this.wanted.has(spot)) {
           if (!this.fighters.get(spot)?.busy && !this.recovery(spot)) {

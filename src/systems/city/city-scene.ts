@@ -247,6 +247,10 @@ export class CityScene implements GameScene {
     if (travelAltar(layout)) this.altar = new TravelAltar(ctx, layout, this.physics, this.root);
   }
 
+  get startupCharactersReady(): boolean {
+    return this.ready && (!this.residents || this.residents.startupReady);
+  }
+
   updateResidents(dt: number): void {
     if (!this.ready) return;
     if (this.peaceful || this.completed || this.ctx.state.rescueHomes.size || this.ctx.state.infectedPeople.size) {

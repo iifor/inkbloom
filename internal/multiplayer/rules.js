@@ -87,6 +87,7 @@ var Rules = (() => {
   // internal/multiplayer/rules.ts
   var rules_exports = {};
   __export(rules_exports, {
+    aiPositions: () => aiPositions,
     beginPlan: () => beginPlan,
     checkpoint: () => checkpoint,
     command: () => command,
@@ -97,6 +98,393 @@ var Rules = (() => {
     tick: () => tick,
     validate: () => validate
   });
+
+  // src/content/tuning.ts
+  var TUNING = {
+    world: {
+      /** Metres per chunk side. */
+      chunkSize: 128,
+      /** Terrain cell size in metres; a chunk is chunkSize / cellSize cells across. */
+      cellSize: 4,
+      /** Chunks loaded around the player (Chebyshev radius). */
+      loadRadius: 2,
+      /** Chunks beyond this radius are unloaded. */
+      unloadRadius: 3,
+      /** Decorative ground cover streams ahead of the visible field, within a per-frame CPU budget. */
+      grassStreaming: { buildMs: 1.5, ahead: 8 },
+      /** Per-frame CPU allowances and disposal limit for streamed world detail. */
+      streaming: { chunkMs: 2, riverMs: 0.8, sceneryMs: 0.5, unloads: 2 },
+      /** Visual-only terrain beyond the interactive chunks; no actors or colliders. */
+      landscape: { rootSize: 1024, radius: 3, cells: 8, far: 5e3, hazeStart: 1600, hazeEnd: 3e3 },
+      /** Spawn area is flattened grassland within this many metres. */
+      spawnCalmRadius: 220
+    },
+    structures: {
+      /** Towns: one per grid cell of this many chunks (design: one per 6–8 chunks). Each stands
+       * in the middle of its cell, so neighbouring towns are always a few hundred metres apart. */
+      cityGrid: 7,
+      /** The first town's id comes from this chunk (ids are kept stable for saves). */
+      firstCityChunk: [2, 1],
+      /** The first town's north-west corner, just across the river east of spawn. */
+      firstTownOrigin: [260, 60],
+      /** A town stands this far (metres, either way) from the middle of its grid cell. */
+      townJitter: 60,
+      /** Share of the land's rise and fall a town keeps: its hills, gentler. */
+      townRelief: 0.5,
+      /** Metres over which the land eases from a town's gentler hills back to the wild ones. */
+      townSkirt: 60,
+      /** Trees, pigment sources, ruins and wild monsters keep this far outside a town's wall. */
+      townClearance: 12,
+      /** Ruins: one chance per grid cell of this many chunks. design: every 4×4 chunks, 60% */
+      ruinGrid: 4,
+      ruinChance: 0.6,
+      /** Walk this close to a ruin's crayon to discover it. */
+      ruinRadius: 6,
+      /** Pigment given instead when a ruin's colour is already unlocked. */
+      ruinPigment: 8
+    },
+    drain: {
+      /** Wilderness within this distance of an unrestored town's wall is fully drained. Town
+       * walls are as little as ~140 m apart, so keep outerRadius near that or nothing between
+       * two grey towns ever has colour. */
+      innerRadius: 40,
+      /** Drain fades out completely by this distance from the wall. */
+      outerRadius: 170,
+      /** Shader uniform capacity for nearby cities. */
+      maxCities: 8
+    },
+    /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
+    villageAlarm: {
+      sightDistance: 8,
+      sightHalfAngle: Math.PI / 4,
+      searchSeconds: 20,
+      pursuitBeyondVillage: 120,
+      /** 声音和第一批援军的听见范围，米。 */
+      shoutRadius: 90,
+      /** 祭坛报信传遍村庄的范围，米。 */
+      altarRadius: 260,
+      runners: [1, 3],
+      runSpeed: 4.4,
+      helpSpeed: 3.6,
+      /** 一次警报处理的入侵范围；不追到很远的野外。 */
+      defenceRadius: 90,
+      /** 刚撤退的敌人在边界徘徊时不反复报警；再次遇袭会立即报警。 */
+      cooldownSeconds: 20
+    },
+    /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */
+    occupation: {
+      enabled: true,
+      monsters: 3,
+      dwellSeconds: 60,
+      radius: 24,
+      drainSeconds: 20,
+      recoverSeconds: 8
+    },
+    city: {
+      /** City side length in chunks (design: 5×5). */
+      chunks: 5,
+      /** The peaceful village next to spawn is smaller than other towns. */
+      firstCityChunks: 2,
+      /** Naturally peaceful share of other villages; the first village is always peaceful. */
+      legacyPeacefulChance: 0.2,
+      peacefulChanceRange: [0.4, 0.6],
+      settlements: {
+        /** Pyramid distribution: ~72% small villages, ~20% small towns, ~8% grand cities (chunks >= 4). */
+        smallShare: 0.72,
+        mediumShare: 0.2,
+        small: [1, 2],
+        medium: [3],
+        town: [4, 5],
+        /** Other rolls split equally between the other two materials and no boundary. */
+        typicalBoundary: 0.85
+      },
+      /** Paid once when every block of a city has colour again. */
+      completeReward: { generic: 60, ink: 40 },
+      /** Raster cell for road growth and lots, metres. */
+      cell: 4,
+      /** Street widths, metres. */
+      streets: { main: 7, side: 5, lane: 3.5 },
+      /** How much more a street costs per cell for each unit of (rise / run)²: streets bend
+       * round hills instead of climbing them. */
+      climbCost: 60,
+      /** Street cost added by a slow noise field, 0..this: streets wander a little. */
+      wander: 0.8,
+      /** Cost of a street crossing a cell of river, against 1 for open ground: streets bridge
+       * the river where they must, at its narrows, and not twice where once will do. */
+      bridgeCost: 30,
+      /** Cost of running along an existing street, against 1 for open ground: lanes join the
+       * nearest street and follow it, so they branch like a tree. */
+      reuse: 0.35,
+      /** Lanes reach out to points about this far apart (metres). */
+      reachSpacing: 36,
+      /** The town square's radius, metres. */
+      square: 9,
+      houses: {
+        /** Width along the street and depth, metres, for a cottage; barns and shops scale it. */
+        width: [7.5, 11],
+        depth: [6.5, 9],
+        /** Front garden between the street's edge and the house. */
+        setback: [1.6, 3.4],
+        /** Space between neighbouring houses along a street. */
+        gap: [2.5, 7],
+        /** Most the ground may rise across a house's footprint; its pad makes up the rest. */
+        maxRise: 2.2,
+        /** Chance of a house where there is room, from the square (first) to the wall. */
+        density: [0.95, 0.4],
+        floorHeight: 3.2
+      },
+      /** Yards are cut into paintable patches of at most this many cells per side. */
+      yardPatch: 6
+    },
+    player: {
+      eyeHeight: 1.65,
+      height: 1.8,
+      halfWidth: 0.35,
+      stepHeight: 0.55,
+      swimDepth: 1.15,
+      swimBodyDepth: 0.72,
+      swimStrokeRate: 4.2,
+      swimSpeed: 3,
+      walkSpeed: 6,
+      sprintSpeed: 10,
+      inkWalkSpeed: 6,
+      inkSprintSpeed: 10.2,
+      inkTurfSprintSpeed: 12.2,
+      inkJumpMultiplier: 1.2,
+      accelGround: 60,
+      accelAir: 14,
+      jumpSpeed: 7.6,
+      gravity: 22,
+      terminalFallSpeed: 48,
+      /** Impact speeds in m/s: ordinary jumps are safe; 32 costs 100 HP before protection. */
+      fallSafeSpeed: 12,
+      fallSevereSpeed: 32,
+      airJumps: 1,
+      /** Forgiving jumps (systems/player/jump-window.ts): seconds after leaving the ground a jump
+       * still counts as from the ground, and seconds a press is remembered before landing. */
+      coyoteTime: 0.1,
+      jumpBuffer: 0.12,
+      /** Head bob at walking pace, metres (presentation only; the aim does not move). */
+      bob: 0.035,
+      /** Deepest camera dip on a hard landing, metres. */
+      landDip: 0.22,
+      /** Paper plane: hold jump while falling. design: glide ratio about 1:4 */
+      glideFall: 2.6,
+      glideSpeed: 11,
+      mouseSensitivity: 22e-4,
+      flySpeed: 30,
+      flyCruiseSpeed: 120,
+      /** Free flight (F2) goes no higher than this, metres: the land seen as a map, still within
+       * the camera's reach. */
+      flyCeiling: 300,
+      /** New spherical worlds measure free flight above land or the sea surface. */
+      planetFlightHeight: 1e4
+    },
+    combat: {
+      playerHp: 100,
+      /** Seconds without damage before health comes back. */
+      regenDelay: 4.5,
+      /** Shorter regen delay for Xuanmo players standing on grey/ink turf. */
+      inkTurfRegenDelay: 2.5,
+      /** design: 11 per second while exploring */
+      regenPerSecond: 11,
+      /** Seconds of invulnerability after respawning. */
+      respawnGrace: 2,
+      /** Share of held ink dropped on death, recoverable where you fell. design: half */
+      deathInkShare: 0.5,
+      dropPickupRadius: 2.5,
+      /** Monsters per drained block's stronghold: [min, max] for the first city and the rest. */
+      stronghold: { first: [2, 3], other: [3, 6] },
+      /** Chance that a stronghold monster is a spitter rather than a blot. */
+      spitterChance: 0.35,
+      /** Chance that the first monster of a drained wilderness chunk is a 墨巨, and that an ink
+       * tide brings one along. */
+      giantChance: { wild: 0.15, tide: 0.35 },
+      /** Chance that a wild or tide monster that is not a spitter is a 墨鼬 rather than a blot. */
+      weaselChance: 0.3,
+      /** Upper end of the wild kind roll reserved for ink frogs. */
+      wildFrogChance: 0.12,
+      /** Share of wild rolls reserved for imported wilderness creatures other than frogs. */
+      wildCreatureChance: 0.23,
+      /** Monsters that come with each ink tide: [min, max]. */
+      tideMonsters: [2, 4],
+      /** A monster gives up and goes home beyond this distance from its post. */
+      leash: 45,
+      /** Highest ledge a monster jumps up onto, metres. Above the player's own jump (about
+       * 1.3 m), so a terrace the player can jump onto is no refuge. */
+      monsterJump: 1.6,
+      /** Highest drop a monster's path will step down, metres. */
+      monsterDrop: 4,
+      /** Wilderness monsters per chunk by how drained the land is (derived saturation below
+       * `drainedBelow` counts as drained, below `greyBelow` as grey): [min, max]. */
+      wild: { drainedBelow: 0.35, greyBelow: 0.75, drained: [4, 7], grey: [1, 3] },
+      /** Seconds of play before a defeated wilderness monster comes back. */
+      wildRespawnSeconds: 900,
+      /** Ink wells (墨泉) in grey land: the chance a chunk near an unrestored town has one, its
+       * guards ([min, max]), what cleansing it pays, metres round it the colour comes back
+       * (`bloom`), and how close a player must stand to cleanse it (`reach`). */
+      wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4, spawnSafeRadius: 60 },
+      /** How hits feel. design: docs/game-design.md section 8 */
+      feel: {
+        /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
+        inkAttack: { cycle: 0.42, animation: 0.3, slamContact: 0.38, lungeContact: 0.3, hitstop: 0.04 },
+        /** Hitting a monster while it winds up breaks the attack (破招), if the hit is at least
+         * this big: the katana, sniper, launcher and staff do it, the rifle's pellets do not. */
+        interruptMin: 30,
+        /** Seconds a broken attack leaves the monster reeling, and the hit's damage bonus. */
+        interruptStun: 0.5,
+        interruptBonus: 1.3,
+        /** Knockback, metres per second of shove: a katana hit, a shell's direct hit (less
+         * further out), and a monster's blow on the player. About a metre each. */
+        knockMelee: 6,
+        knockBlast: 7,
+        knockPlayer: 5,
+        /** Seconds the blade and the struck monster hold still on a heavy hit (presentation). */
+        hitstop: 0.05,
+        /** A monster's blow slows the player to this share of their speed for a moment. */
+        slowFactor: 0.7,
+        slowSeconds: 0.25,
+        /** A blow tips the view up this much (radians, about 1.5°); it eases back. */
+        aimPunch: 0.026,
+        /** Below this share of health the screen edges darken with ink. */
+        lowHealth: 0.3
+      }
+    },
+    marks: {
+      /** design: ink marks cost 10 pigment, at most 3 per world */
+      cost: 10,
+      max: 3
+    },
+    interaction: {
+      radius: 4
+    },
+    brush: {
+      /** Range and speed are per brush tier: content/brush-tiers.ts */
+      largeSurfaceArea: 260,
+      startingGeneric: 40
+    },
+    blocks: {
+      /** Share of coloured surfaces at which a block counts as cleared, coloured, thriving. */
+      clearedAt: 0.15,
+      coloredAt: 0.7,
+      thrivingAt: 1,
+      /** Cleared blocks next to a drained one lose this share of their surfaces per minute.
+       * design: 10% per 10 minutes */
+      erosionPerMinute: 0.01
+    },
+    tide: {
+      /** Seconds of play in a city between ink tides. design: 8–12 minutes */
+      intervalMin: 480,
+      intervalMax: 720,
+      /** First tide after entering a city comes sooner, so a short visit still sees one. */
+      firstDelay: 150,
+      warning: 30,
+      duration: 90,
+      /** A wave pushed back to its entry edge only counts as repelled after this many seconds. */
+      repelAfter: 3,
+      /** When no block can be struck, look again after this many seconds. */
+      retry: 60,
+      /** Share of the block an undefended wave sweeps in `duration`; what it leaves behind is the
+       * design's 30% for a lost block. */
+      reach: 0.7,
+      /** Metres per second the brush pushes it back while held on the wave. */
+      pushSpeed: 4,
+      /** Generic pigment spent per second of pushing. */
+      pushCostPerSecond: 1,
+      /** How far from the eye the brush reaches the wave. */
+      pushRange: 12,
+      /** Held when the block keeps at least this share of colour. design: 50% */
+      holdRatio: 0.5,
+      reward: { generic: 12, ink: 10 },
+      /** Metres the curtain falls back for each monster of the wave that is defeated. */
+      monsterKnockBack: 6
+    },
+    economy: {
+      /** Metres within which a wilderness pigment source is drawn (beyond it is a few pixels). */
+      sourceView: 140,
+      /** Ink from one city ink stain. Tuned so a city's own stains plus starting pigment cover
+       * about 90% of getting every block to 有色; the rest comes from one wilderness trip. */
+      inkPerStain: 10,
+      /** Ink stains scattered on the roads of each city chunk. */
+      stainsPerChunk: 14,
+      /** Walk within this many metres of a stain to soak it up. */
+      stainPickupRadius: 1.8,
+      /** Studio refining: this much ink makes one generic pigment. design: 2 ink = 1 */
+      inkPerGeneric: 2,
+      /** A thriving block's studio makes one generic pigment per this many seconds of play.
+       * design: every 5 minutes, nothing while offline */
+      studioStockSeconds: 300,
+      /** Most a studio holds before it is collected. */
+      studioStockCap: 12,
+      /** Seconds of play before a harvested wilderness source grows back. design: 10 min */
+      regrowSeconds: 600
+    },
+    /** Colour set free without pigment: a defeated stronghold monster gives back what it stole
+     * around its post. Nearest drained surfaces
+     * within `radius` metres, at most `max` of them. */
+    release: {
+      monster: { radius: 14, max: 10 }
+    },
+    /** The day cycle (presentation only: light, sky, lit windows). The hour follows the world
+     * clock, so it is saved with the world. */
+    day: {
+      /** Seconds of play for a full 24 hours. */
+      length: 1440,
+      /** Hour of day when a new world starts. */
+      startHour: 9
+    },
+    /** The year: the sun's path, plants and snow (presentation only). It follows the world
+     * clock too, so no time passes while the game is closed. */
+    season: {
+      /** Days in each season; four seasons make a year. */
+      days: 7,
+      /** Day of the year a new world starts on (0 = the first day of spring). */
+      startDay: 2,
+      /** Degrees north. Sets how far the sun's height and the length of the day swing. */
+      latitude: 35,
+      /** Daily mean temperature at ground level over the year, °C: `meanTemp ± tempSwing`,
+       * warmest at midsummer. */
+      meanTemp: 12,
+      tempSwing: 13,
+      /** °C colder per metre up. Game hills are short, so far steeper than the real 6.5 °C/km:
+       * peaks keep snow through spring and autumn, plains only get it in midwinter. */
+      lapse: 0.4,
+      /** How far apart in the year (0..1) places turn: woods change patch by patch, not at once. */
+      stagger: 0.05
+    },
+    /** Weather: a pure function of (seed, clock, position); see world/climate/weather.ts. */
+    weather: {
+      /** Metres across the two cloud fields that drift over the land and grow and fade where
+       * they overlap. */
+      fields: [1500, 900],
+      /** The small field drifts this much faster than the wind, turned this many radians. */
+      driftSpeed: 1.6,
+      driftTurn: 1,
+      /** Humidity (the cloud field, about -1..1) where cloud starts, and where it is overcast. */
+      cloudFrom: -0.15,
+      cloudFull: 0.1,
+      /** Humidity where rain or snow starts, and where it is at its heaviest. */
+      rainFrom: 0.13,
+      rainFull: 0.45,
+      /** How much the land's own moisture (forests, lakes) adds to humidity. */
+      landMoisture: 0.15,
+      /** °C: warmest in mid-afternoon, coldest before dawn; plus a slow wander (warm spells,
+       * cold snaps) over a couple of days. */
+      dayNight: 4,
+      wander: 3,
+      /** Gusts, as a share of the wind; and extra wind in heavy rain, metres per second. */
+      gust: 0.5,
+      stormWind: 6,
+      /** On blustery days the prevailing wind blows up to this much stronger (1 = double),
+       * rain or not; about one day in four. */
+      windyDays: 1.2,
+      /** Play-clock seconds: fair weather until the first, back to normal by the second. */
+      calmStart: [1440, 2160]
+    },
+    save: {
+      debounceMs: 1500
+    }
+  };
 
   // src/content/player-model-roster.ts
   var PLAYER_MODEL_ROSTER = {
@@ -450,17 +838,17 @@ var Rules = (() => {
 
   // src/content/role-combat.ts
   var ROLE_ATTACKS = {
-    rogue: { name: "\u8F7B\u88C5\u5288\u51FB", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 1.07 },
-    barbarian: { name: "\u91CD\u5288", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 115, damage: 34, range: 2.4, interval: 1.45 },
-    knight: { name: "\u5B88\u536B\u5288\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 130, damage: 24, range: 2.5, interval: 1.2 },
-    "animated/BaseCharacter": { name: "\u76F4\u62F3", clip: "Punch", kind: "melee", hp: 110, damage: 20, range: 1.7, interval: 0.8 },
+    rogue: { name: "\u6D41\u98CE\u6A2A\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 1.07 },
+    barbarian: { name: "\u64BC\u5730\u91CD\u5288", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 115, damage: 34, range: 2.4, interval: 1.45 },
+    knight: { name: "\u76FE\u536B\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 130, damage: 24, range: 2.5, interval: 1.2 },
+    "animated/BaseCharacter": { name: "\u9707\u9000\u62F3", clip: "Punch", kind: "melee", hp: 110, damage: 20, range: 1.7, interval: 0.8 },
     "rpg/Cleric": { name: "\u6CD5\u6756\u6572\u51FB", clip: "Staff_Attack", kind: "melee", hp: 105, damage: 21, range: 2.8, interval: 0.95 },
-    "rpg/Ranger": { name: "\u5C04\u7BAD", clip: "Bow_Shoot", kind: "ranged", hp: 85, damage: 22, range: 30, interval: 1.15 },
-    mage: { name: "\u5355\u624B\u5C04\u51FB", clip: "1H_Ranged_Shoot", kind: "ranged", hp: 90, damage: 17, range: 16, interval: 1.07 },
-    "rogue-hooded": { name: "\u8FD1\u8EAB\u5288\u780D", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 105, damage: 27, range: 2.1, interval: 1.07 },
-    "rpg/Rogue": { name: "\u5315\u9996\u7A81\u523A", clip: "Dagger_Attack", kind: "melee", hp: 95, damage: 20, range: 1.9, interval: 0.75 },
-    "rpg/Warrior": { name: "\u957F\u5251\u65A9\u51FB", clip: "Sword_Attack", kind: "melee", hp: 125, damage: 27, range: 2.7, interval: 1.15 },
-    "rpg/Wizard": { name: "\u6CD5\u6756\u65BD\u6CD5", clip: "Spell1", kind: "ranged", hp: 85, damage: 24, range: 24, interval: 1.35 }
+    "rpg/Ranger": { name: "\u9010\u98CE\u7BAD", clip: "Bow_Shoot", kind: "ranged", hp: 85, damage: 22, range: 30, interval: 1.15 },
+    mage: { name: "\u8FDE\u9501\u96F7\u5370", clip: "Interact", kind: "ranged", hp: 90, damage: 17, range: 16, interval: 1.07 },
+    "rogue-hooded": { name: "\u6C72\u5F71\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 105, damage: 27, range: 2.1, interval: 1.07 },
+    "rpg/Rogue": { name: "\u53CC\u95EA\u7A81\u523A", clip: "Dagger_Attack", kind: "melee", hp: 95, damage: 20, range: 1.9, interval: 0.75 },
+    "rpg/Warrior": { name: "\u70C8\u7130\u6A2A\u626B", clip: "Sword_Attack", kind: "melee", hp: 125, damage: 27, range: 2.7, interval: 1.15 },
+    "rpg/Wizard": { name: "\u661F\u9668\u6CD5\u9635", clip: "Spell1", kind: "ranged", hp: 85, damage: 24, range: 24, interval: 1.35 }
   };
   var HEAVY_POWER = 1.65;
   var MAX_CHARGE_SECONDS = 2;
@@ -482,14 +870,43 @@ var Rules = (() => {
     }
     if (variant === "follow") {
       const clip = followClips[model];
-      return clip ? __spreadProps(__spreadValues({}, main), { clip }) : void 0;
+      return clip ? __spreadProps(__spreadValues({}, main), { clip, damage: main.damage * (model === "rpg/Rogue" ? 1.3 : 1) }) : void 0;
     }
     if (model === "rpg/Cleric")
-      return __spreadProps(__spreadValues({}, main), { name: "\u6CD5\u6756\u65BD\u6CD5", clip: "Spell1", kind: "ranged", range: 16 });
+      return __spreadProps(__spreadValues({}, main), { name: "\u5723\u5149\u62A4\u5370", clip: "Spell1", kind: "ranged", range: 16 });
     if (model === "rpg/Wizard")
       return __spreadProps(__spreadValues({}, main), { name: "\u6CD5\u6756\u6572\u51FB", clip: "Staff_Attack", kind: "melee", range: 2.8 });
     return void 0;
   }
+  function meleeAngle(model, variant) {
+    switch (model) {
+      case "rogue":
+        return isHeavy(variant) ? 1.48 : 1.12;
+      case "barbarian":
+        return 0.65;
+      case "animated/BaseCharacter":
+        return 0.72;
+      case "rpg/Warrior":
+        return isHeavy(variant) ? 1.48 : 1.18;
+      case "rpg/Rogue":
+        return 0.78;
+      default:
+        return 0.85;
+    }
+  }
+  var ROLE_TRAITS = {
+    rogue: "\u5927\u8303\u56F4\u6A2A\u65A9\uFF0C\u84C4\u529B\u6269\u5927\u6247\u9762",
+    barbarian: "\u96C6\u4E2D\u91CD\u5288\uFF0C\u84C4\u529B\u5927\u5E45\u51FB\u9000\u602A\u7269",
+    knight: "\u84C4\u529B\u83B7\u5F97 18 \u70B9\u62A4\u76FE\uFF0C\u62B5\u6321\u602A\u7269\u4F24\u5BB3 2 \u79D2",
+    "animated/BaseCharacter": "\u5FEB\u901F\u51FA\u62F3\uFF0C\u8FD1\u8EAB\u9707\u9000\u602A\u7269",
+    "rpg/Cleric": "\u8FD1\u8EAB\u5FEB\u901F\u6572\u51FB",
+    "rpg/Ranger": `\u8FDC\u7A0B\u5355\u4F53\uFF0C\u6309\u4F4F\u62C9\u5F13\uFF0C\u677E\u5F00\u6216\u6EE1 ${MAX_CHARGE_SECONDS} \u79D2\u653E\u7BAD`,
+    mage: "\u96F7\u7535\u4F9D\u6B21\u8DF3\u5411\u9644\u8FD1\u654C\u4EBA\uFF0C\u6700\u591A\u547D\u4E2D 3 \u4EBA\uFF0C\u84C4\u529B 5 \u4EBA",
+    "rogue-hooded": "\u547D\u4E2D NPC \u83B7\u5F97 6 \u70B9\u62A4\u76FE\uFF0C\u84C4\u529B 12 \u70B9\uFF0C\u6301\u7EED 1.5 \u79D2",
+    "rpg/Rogue": "\u4E24\u6BB5\u8FDE\u51FB\uFF0C\u7B2C\u4E8C\u51FB\u4F24\u5BB3\u63D0\u9AD8 30%",
+    "rpg/Warrior": "\u4E24\u6BB5\u6A2A\u626B\uFF0C\u6700\u591A\u547D\u4E2D 3 \u4EBA\uFF0C\u84C4\u529B 5 \u4EBA",
+    "rpg/Wizard": "\u547D\u4E2D\u76EE\u6807\u6216\u5730\u9762\u5C55\u5F00\u6CD5\u9635\uFF0C\u534A\u5F84 2.6 \u7C73\uFF0C\u84C4\u529B 4 \u7C73"
+  };
 
   // src/content/enemies.ts
   var ENEMIES = [
@@ -839,9 +1256,10 @@ var Rules = (() => {
   function loseInkGrowth(form) {
     const level = inkLevel(form.kills);
     const strength = inkStrength(form);
+    const keep = Math.floor(strength / 2);
     return __spreadProps(__spreadValues({}, form), {
       kills: level === 3 ? 2 : 0,
-      lostStacks: infectionCount(form) - Math.max(0, strength - 1)
+      lostStacks: infectionCount(form) - keep
     });
   }
   var INFECTION_RADIUS = 36;
@@ -893,388 +1311,6 @@ var Rules = (() => {
     cityRestored: 3
   };
 
-  // src/content/tuning.ts
-  var TUNING = {
-    world: {
-      /** Metres per chunk side. */
-      chunkSize: 128,
-      /** Terrain cell size in metres; a chunk is chunkSize / cellSize cells across. */
-      cellSize: 4,
-      /** Chunks loaded around the player (Chebyshev radius). */
-      loadRadius: 2,
-      /** Chunks beyond this radius are unloaded. */
-      unloadRadius: 3,
-      /** Decorative ground cover streams ahead of the visible field, within a per-frame CPU budget. */
-      grassStreaming: { buildMs: 1.5, ahead: 8 },
-      /** Per-frame CPU allowances and disposal limit for streamed world detail. */
-      streaming: { chunkMs: 2, riverMs: 0.8, sceneryMs: 0.5, unloads: 2 },
-      /** Visual-only terrain beyond the interactive chunks; no actors or colliders. */
-      landscape: { rootSize: 1024, radius: 3, cells: 8, far: 5e3, hazeStart: 1600, hazeEnd: 3e3 },
-      /** Spawn area is flattened grassland within this many metres. */
-      spawnCalmRadius: 220
-    },
-    structures: {
-      /** Towns: one per grid cell of this many chunks (design: one per 6–8 chunks). Each stands
-       * in the middle of its cell, so neighbouring towns are always a few hundred metres apart. */
-      cityGrid: 7,
-      /** The first town's id comes from this chunk (ids are kept stable for saves). */
-      firstCityChunk: [2, 1],
-      /** The first town's north-west corner, just across the river east of spawn. */
-      firstTownOrigin: [260, 60],
-      /** A town stands this far (metres, either way) from the middle of its grid cell. */
-      townJitter: 60,
-      /** Share of the land's rise and fall a town keeps: its hills, gentler. */
-      townRelief: 0.5,
-      /** Metres over which the land eases from a town's gentler hills back to the wild ones. */
-      townSkirt: 60,
-      /** Trees, pigment sources, ruins and wild monsters keep this far outside a town's wall. */
-      townClearance: 12,
-      /** Ruins: one chance per grid cell of this many chunks. design: every 4×4 chunks, 60% */
-      ruinGrid: 4,
-      ruinChance: 0.6,
-      /** Walk this close to a ruin's crayon to discover it. */
-      ruinRadius: 6,
-      /** Pigment given instead when a ruin's colour is already unlocked. */
-      ruinPigment: 8
-    },
-    drain: {
-      /** Wilderness within this distance of an unrestored town's wall is fully drained. Town
-       * walls are as little as ~140 m apart, so keep outerRadius near that or nothing between
-       * two grey towns ever has colour. */
-      innerRadius: 40,
-      /** Drain fades out completely by this distance from the wall. */
-      outerRadius: 170,
-      /** Shader uniform capacity for nearby cities. */
-      maxCities: 8
-    },
-    /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
-    villageAlarm: {
-      sightDistance: 8,
-      sightHalfAngle: Math.PI / 4,
-      searchSeconds: 20,
-      pursuitBeyondVillage: 120,
-      /** 声音和第一批援军的听见范围，米。 */
-      shoutRadius: 90,
-      /** 祭坛报信传遍村庄的范围，米。 */
-      altarRadius: 260,
-      runners: [1, 3],
-      runSpeed: 4.4,
-      helpSpeed: 3.6,
-      /** 一次警报处理的入侵范围；不追到很远的野外。 */
-      defenceRadius: 90,
-      /** 刚撤退的敌人在边界徘徊时不反复报警；再次遇袭会立即报警。 */
-      cooldownSeconds: 20
-    },
-    /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */
-    occupation: {
-      enabled: true,
-      monsters: 3,
-      dwellSeconds: 60,
-      radius: 24,
-      drainSeconds: 20,
-      recoverSeconds: 8
-    },
-    city: {
-      /** City side length in chunks (design: 5×5). */
-      chunks: 5,
-      /** The peaceful village next to spawn is smaller than other towns. */
-      firstCityChunks: 2,
-      /** Naturally peaceful share of other villages; the first village is always peaceful. */
-      legacyPeacefulChance: 0.2,
-      peacefulChanceRange: [0.4, 0.6],
-      settlements: {
-        /** Pyramid distribution: ~72% small villages, ~20% small towns, ~8% grand cities (chunks >= 4). */
-        smallShare: 0.72,
-        mediumShare: 0.2,
-        small: [1, 2],
-        medium: [3],
-        town: [4, 5],
-        /** Other rolls split equally between the other two materials and no boundary. */
-        typicalBoundary: 0.85
-      },
-      /** Paid once when every block of a city has colour again. */
-      completeReward: { generic: 60, ink: 40 },
-      /** Raster cell for road growth and lots, metres. */
-      cell: 4,
-      /** Street widths, metres. */
-      streets: { main: 7, side: 5, lane: 3.5 },
-      /** How much more a street costs per cell for each unit of (rise / run)²: streets bend
-       * round hills instead of climbing them. */
-      climbCost: 60,
-      /** Street cost added by a slow noise field, 0..this: streets wander a little. */
-      wander: 0.8,
-      /** Cost of a street crossing a cell of river, against 1 for open ground: streets bridge
-       * the river where they must, at its narrows, and not twice where once will do. */
-      bridgeCost: 30,
-      /** Cost of running along an existing street, against 1 for open ground: lanes join the
-       * nearest street and follow it, so they branch like a tree. */
-      reuse: 0.35,
-      /** Lanes reach out to points about this far apart (metres). */
-      reachSpacing: 36,
-      /** The town square's radius, metres. */
-      square: 9,
-      houses: {
-        /** Width along the street and depth, metres, for a cottage; barns and shops scale it. */
-        width: [7.5, 11],
-        depth: [6.5, 9],
-        /** Front garden between the street's edge and the house. */
-        setback: [1.6, 3.4],
-        /** Space between neighbouring houses along a street. */
-        gap: [2.5, 7],
-        /** Most the ground may rise across a house's footprint; its pad makes up the rest. */
-        maxRise: 2.2,
-        /** Chance of a house where there is room, from the square (first) to the wall. */
-        density: [0.95, 0.4],
-        floorHeight: 3.2
-      },
-      /** Yards are cut into paintable patches of at most this many cells per side. */
-      yardPatch: 6
-    },
-    player: {
-      eyeHeight: 1.65,
-      height: 1.8,
-      halfWidth: 0.35,
-      stepHeight: 0.55,
-      swimDepth: 1.15,
-      swimBodyDepth: 0.72,
-      swimStrokeRate: 4.2,
-      swimSpeed: 3,
-      walkSpeed: 6,
-      sprintSpeed: 10,
-      inkSprintMultiplier: 3,
-      accelGround: 60,
-      accelAir: 14,
-      jumpSpeed: 7.6,
-      gravity: 22,
-      terminalFallSpeed: 48,
-      /** Impact speeds in m/s: ordinary jumps are safe; 32 costs 100 HP before protection. */
-      fallSafeSpeed: 12,
-      fallSevereSpeed: 32,
-      airJumps: 1,
-      /** Forgiving jumps (systems/player/jump-window.ts): seconds after leaving the ground a jump
-       * still counts as from the ground, and seconds a press is remembered before landing. */
-      coyoteTime: 0.1,
-      jumpBuffer: 0.12,
-      /** Head bob at walking pace, metres (presentation only; the aim does not move). */
-      bob: 0.035,
-      /** Deepest camera dip on a hard landing, metres. */
-      landDip: 0.22,
-      /** Paper plane: hold jump while falling. design: glide ratio about 1:4 */
-      glideFall: 2.6,
-      glideSpeed: 11,
-      mouseSensitivity: 22e-4,
-      flySpeed: 30,
-      flyCruiseSpeed: 120,
-      /** Free flight (F2) goes no higher than this, metres: the land seen as a map, still within
-       * the camera's reach. */
-      flyCeiling: 300,
-      /** New spherical worlds measure free flight above land or the sea surface. */
-      planetFlightHeight: 1e4
-    },
-    combat: {
-      playerHp: 100,
-      /** Seconds without damage before health comes back. */
-      regenDelay: 4.5,
-      /** design: 11 per second while exploring */
-      regenPerSecond: 11,
-      /** Seconds of invulnerability after respawning. */
-      respawnGrace: 2,
-      /** Share of held ink dropped on death, recoverable where you fell. design: half */
-      deathInkShare: 0.5,
-      dropPickupRadius: 2.5,
-      /** Monsters per drained block's stronghold: [min, max] for the first city and the rest. */
-      stronghold: { first: [2, 3], other: [3, 6] },
-      /** Chance that a stronghold monster is a spitter rather than a blot. */
-      spitterChance: 0.35,
-      /** Chance that the first monster of a drained wilderness chunk is a 墨巨, and that an ink
-       * tide brings one along. */
-      giantChance: { wild: 0.15, tide: 0.35 },
-      /** Chance that a wild or tide monster that is not a spitter is a 墨鼬 rather than a blot. */
-      weaselChance: 0.3,
-      /** Upper end of the wild kind roll reserved for ink frogs. */
-      wildFrogChance: 0.12,
-      /** Share of wild rolls reserved for imported wilderness creatures other than frogs. */
-      wildCreatureChance: 0.23,
-      /** Monsters that come with each ink tide: [min, max]. */
-      tideMonsters: [2, 4],
-      /** A monster gives up and goes home beyond this distance from its post. */
-      leash: 45,
-      /** Highest ledge a monster jumps up onto, metres. Above the player's own jump (about
-       * 1.3 m), so a terrace the player can jump onto is no refuge. */
-      monsterJump: 1.6,
-      /** Highest drop a monster's path will step down, metres. */
-      monsterDrop: 4,
-      /** Wilderness monsters per chunk by how drained the land is (derived saturation below
-       * `drainedBelow` counts as drained, below `greyBelow` as grey): [min, max]. */
-      wild: { drainedBelow: 0.35, greyBelow: 0.75, drained: [4, 7], grey: [1, 3] },
-      /** Seconds of play before a defeated wilderness monster comes back. */
-      wildRespawnSeconds: 900,
-      /** Ink wells (墨泉) in grey land: the chance a chunk near an unrestored town has one, its
-       * guards ([min, max]), what cleansing it pays, metres round it the colour comes back
-       * (`bloom`), and how close a player must stand to cleanse it (`reach`). */
-      wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4, spawnSafeRadius: 60 },
-      /** How hits feel. design: docs/game-design.md section 8 */
-      feel: {
-        /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
-        inkAttack: { cycle: 0.42, animation: 0.3, slamContact: 0.38, lungeContact: 0.3, hitstop: 0.04 },
-        /** Hitting a monster while it winds up breaks the attack (破招), if the hit is at least
-         * this big: the katana, sniper, launcher and staff do it, the rifle's pellets do not. */
-        interruptMin: 30,
-        /** Seconds a broken attack leaves the monster reeling, and the hit's damage bonus. */
-        interruptStun: 0.5,
-        interruptBonus: 1.3,
-        /** Knockback, metres per second of shove: a katana hit, a shell's direct hit (less
-         * further out), and a monster's blow on the player. About a metre each. */
-        knockMelee: 6,
-        knockBlast: 7,
-        knockPlayer: 5,
-        /** Seconds the blade and the struck monster hold still on a heavy hit (presentation). */
-        hitstop: 0.05,
-        /** A monster's blow slows the player to this share of their speed for a moment. */
-        slowFactor: 0.7,
-        slowSeconds: 0.25,
-        /** A blow tips the view up this much (radians, about 1.5°); it eases back. */
-        aimPunch: 0.026,
-        /** Below this share of health the screen edges darken with ink. */
-        lowHealth: 0.3
-      }
-    },
-    marks: {
-      /** design: ink marks cost 10 pigment, at most 3 per world */
-      cost: 10,
-      max: 3
-    },
-    interaction: {
-      radius: 4
-    },
-    brush: {
-      /** Range and speed are per brush tier: content/brush-tiers.ts */
-      largeSurfaceArea: 260,
-      startingGeneric: 40
-    },
-    blocks: {
-      /** Share of coloured surfaces at which a block counts as cleared, coloured, thriving. */
-      clearedAt: 0.15,
-      coloredAt: 0.7,
-      thrivingAt: 1,
-      /** Cleared blocks next to a drained one lose this share of their surfaces per minute.
-       * design: 10% per 10 minutes */
-      erosionPerMinute: 0.01
-    },
-    tide: {
-      /** Seconds of play in a city between ink tides. design: 8–12 minutes */
-      intervalMin: 480,
-      intervalMax: 720,
-      /** First tide after entering a city comes sooner, so a short visit still sees one. */
-      firstDelay: 150,
-      warning: 30,
-      duration: 90,
-      /** A wave pushed back to its entry edge only counts as repelled after this many seconds. */
-      repelAfter: 3,
-      /** When no block can be struck, look again after this many seconds. */
-      retry: 60,
-      /** Share of the block an undefended wave sweeps in `duration`; what it leaves behind is the
-       * design's 30% for a lost block. */
-      reach: 0.7,
-      /** Metres per second the brush pushes it back while held on the wave. */
-      pushSpeed: 4,
-      /** Generic pigment spent per second of pushing. */
-      pushCostPerSecond: 1,
-      /** How far from the eye the brush reaches the wave. */
-      pushRange: 12,
-      /** Held when the block keeps at least this share of colour. design: 50% */
-      holdRatio: 0.5,
-      reward: { generic: 12, ink: 10 },
-      /** Metres the curtain falls back for each monster of the wave that is defeated. */
-      monsterKnockBack: 6
-    },
-    economy: {
-      /** Metres within which a wilderness pigment source is drawn (beyond it is a few pixels). */
-      sourceView: 140,
-      /** Ink from one city ink stain. Tuned so a city's own stains plus starting pigment cover
-       * about 90% of getting every block to 有色; the rest comes from one wilderness trip. */
-      inkPerStain: 10,
-      /** Ink stains scattered on the roads of each city chunk. */
-      stainsPerChunk: 14,
-      /** Walk within this many metres of a stain to soak it up. */
-      stainPickupRadius: 1.8,
-      /** Studio refining: this much ink makes one generic pigment. design: 2 ink = 1 */
-      inkPerGeneric: 2,
-      /** A thriving block's studio makes one generic pigment per this many seconds of play.
-       * design: every 5 minutes, nothing while offline */
-      studioStockSeconds: 300,
-      /** Most a studio holds before it is collected. */
-      studioStockCap: 12,
-      /** Seconds of play before a harvested wilderness source grows back. design: 10 min */
-      regrowSeconds: 600
-    },
-    /** Colour set free without pigment: a defeated stronghold monster gives back what it stole
-     * around its post. Nearest drained surfaces
-     * within `radius` metres, at most `max` of them. */
-    release: {
-      monster: { radius: 14, max: 10 }
-    },
-    /** The day cycle (presentation only: light, sky, lit windows). The hour follows the world
-     * clock, so it is saved with the world. */
-    day: {
-      /** Seconds of play for a full 24 hours. */
-      length: 1440,
-      /** Hour of day when a new world starts. */
-      startHour: 9
-    },
-    /** The year: the sun's path, plants and snow (presentation only). It follows the world
-     * clock too, so no time passes while the game is closed. */
-    season: {
-      /** Days in each season; four seasons make a year. */
-      days: 7,
-      /** Day of the year a new world starts on (0 = the first day of spring). */
-      startDay: 2,
-      /** Degrees north. Sets how far the sun's height and the length of the day swing. */
-      latitude: 35,
-      /** Daily mean temperature at ground level over the year, °C: `meanTemp ± tempSwing`,
-       * warmest at midsummer. */
-      meanTemp: 12,
-      tempSwing: 13,
-      /** °C colder per metre up. Game hills are short, so far steeper than the real 6.5 °C/km:
-       * peaks keep snow through spring and autumn, plains only get it in midwinter. */
-      lapse: 0.4,
-      /** How far apart in the year (0..1) places turn: woods change patch by patch, not at once. */
-      stagger: 0.05
-    },
-    /** Weather: a pure function of (seed, clock, position); see world/climate/weather.ts. */
-    weather: {
-      /** Metres across the two cloud fields that drift over the land and grow and fade where
-       * they overlap. */
-      fields: [1500, 900],
-      /** The small field drifts this much faster than the wind, turned this many radians. */
-      driftSpeed: 1.6,
-      driftTurn: 1,
-      /** Humidity (the cloud field, about -1..1) where cloud starts, and where it is overcast. */
-      cloudFrom: -0.15,
-      cloudFull: 0.1,
-      /** Humidity where rain or snow starts, and where it is at its heaviest. */
-      rainFrom: 0.13,
-      rainFull: 0.45,
-      /** How much the land's own moisture (forests, lakes) adds to humidity. */
-      landMoisture: 0.15,
-      /** °C: warmest in mid-afternoon, coldest before dawn; plus a slow wander (warm spells,
-       * cold snaps) over a couple of days. */
-      dayNight: 4,
-      wander: 3,
-      /** Gusts, as a share of the wind; and extra wind in heavy rain, metres per second. */
-      gust: 0.5,
-      stormWind: 6,
-      /** On blustery days the prevailing wind blows up to this much stronger (1 = double),
-       * rain or not; about one day in four. */
-      windyDays: 1.2,
-      /** Play-clock seconds: fair weather until the first, back to normal by the second. */
-      calmStart: [1440, 2160]
-    },
-    save: {
-      debounceMs: 1500
-    }
-  };
-
   // src/world/progression.ts
   function createGrowth() {
     return { xp: 0, points: 0, attrs: { health: 0, weapon: 0, skill: 0, armor: 0 }, milestones: [] };
@@ -1286,12 +1322,9 @@ var Rules = (() => {
   }
   function loseHumanGrowth(g) {
     const { level, into, need } = levelProgress(g.xp);
-    const previous = LEVEL_XP[Math.max(0, level - 2)];
-    const width = LEVEL_XP[level - 1] - previous;
-    g.xp = previous + (need ? Math.floor(into / need * width) : 0);
-    const highest = ATTRIBUTES.reduce((best, a) => g.attrs[a.key] > g.attrs[best.key] ? a : best);
-    if (g.attrs[highest.key] > 0) g.attrs[highest.key]--;
-    else if (g.points > 0) g.points--;
+    if (!need || into <= 0) return;
+    const base = LEVEL_XP[level - 1];
+    g.xp = base + Math.floor(into / 2);
   }
   function levelProgress(xp) {
     const level = levelOf(xp);
@@ -1318,55 +1351,6 @@ var Rules = (() => {
     return g;
   }
 
-  // src/world/faction-combat.ts
-  function factionCombatScale(growth, infection) {
-    if (infection) {
-      const stacks = inkStrength(infection);
-      return stacks >= 5 ? 1.1 : stacks >= 2 ? 1.05 : 1;
-    }
-    const level = levelOf(growth.xp);
-    return level >= 7 ? 1.1 : level >= 4 ? 1.05 : 1;
-  }
-
-  // src/world/role-sight.ts
-  var ROLE_BODY_HEIGHT = 1.1;
-  function bodyRayDistance(distanceSquared, ahead, limit) {
-    const chord = 0.8 ** 2 - Math.max(0, distanceSquared - ahead * ahead);
-    if (chord < 0) return null;
-    const half = Math.sqrt(chord);
-    if (ahead + half <= 0) return null;
-    const entry = Math.max(0, ahead - half);
-    return entry < limit ? entry : null;
-  }
-
-  // src/content/attack-motion.ts
-  function stroke(shape, pigment, tilt, width, beat) {
-    return { shape, tint: color(pigment), tilt, width, beat };
-  }
-  var ATTACK_MOTION = {
-    rogue: stroke("cut", "teal", -0.54, 0.044, 0.49),
-    barbarian: stroke("chop", "orange", -1.2, 0.095, 0.58),
-    knight: stroke("sweep", "sky", 0.18, 0.063, 0.53),
-    "animated/BaseCharacter": stroke("jab", "cream", 0, 0.06, 0.43),
-    "rpg/Cleric": stroke("staff", "yellow", -0.93, 0.062, 0.54),
-    "rpg/Ranger": stroke("arrow", "sprout", 0, 0.027, 0.27),
-    mage: stroke("bolt", "purple", 0, 0.047, 0.46),
-    "rogue-hooded": stroke("cut", "slateTile", 0.64, 0.05, 0.47),
-    "rpg/Rogue": stroke("daggers", "pink", -0.63, 0.032, 0.44),
-    "rpg/Warrior": stroke("sweep", "red", -0.3, 0.082, 0.56),
-    "rpg/Wizard": stroke("spell", "purple", 0, 0.072, 0.6)
-  };
-  var CONTACT_PHASE = 0.38;
-  var DRAW_PHASE = 0.3;
-  function releaseStart(model, variant) {
-    if (model === "rpg/Ranger") return CONTACT_PHASE;
-    return isHeavy(variant) ? DRAW_PHASE : 0;
-  }
-  function contactPhase(model, variant) {
-    const start = releaseStart(model, variant);
-    return (CONTACT_PHASE - start) / (1 - start);
-  }
-
   // src/world/math/hash.ts
   function hashString(text) {
     let h = 2166136261;
@@ -1388,53 +1372,109 @@ var Rules = (() => {
   }
   var unit = (h) => (h >>> 0) / 4294967296;
 
-  // src/world/wilderness/water-level.ts
-  var WATER_LEVEL = -0.75;
-
-  // src/content/names.ts
-  var CITY_PREFIX = ["\u9752", "\u767D", "\u58A8", "\u7EB8", "\u6674", "\u96FE", "\u6A58", "\u677E", "\u9E6D", "\u4E91", "\u781A", "\u67F3"];
-  var CITY_SUFFIX = ["\u5DDD\u57CE", "\u6865\u9547", "\u6E2F", "\u77F3\u57CE", "\u5761\u9547", "\u6E7E", "\u539F\u57CE", "\u6EAA\u9547"];
-  var RESIDENT_NAMES = [
-    "\u8001\u9648",
-    "\u963F\u6885",
-    "\u5C0F\u6797",
-    "\u5468\u5976\u5976",
-    "\u5927\u5218",
-    "\u963F\u9752",
-    "\u5434\u8001\u5E08",
-    "\u5C0F\u6EE1",
-    "\u8001\u8BB8",
-    "\u79E6\u59D0",
-    "\u963F\u798F",
-    "\u5C0F\u96E8",
-    "\u4F55\u5E08\u5085",
-    "\u8C46\u8C46",
-    "\u65B9\u5A76",
-    "\u8001\u6768",
-    "\u963F\u67DA",
-    "\u77F3\u5934",
-    "\u5B8B\u5148\u751F",
-    "\u5C0F\u67A3"
-  ];
-
-  // src/world/city/settlement.ts
-  function settlementSize(chunks) {
-    return chunks <= 2 ? "small" : chunks <= 3 ? "medium" : "town";
+  // src/world/wilderness/traveller-options.ts
+  var MEMORY_LIMIT = 12;
+  function validPlace(p) {
+    return typeof p === "string" && /^(?:c-?\d{1,9}_-?\d{1,9}|bridge:\d{1,5}|spawn|ruin|roadside)$/.test(p);
   }
-  function settlementChunks(seed, cx, cz, terrainVersion = 8) {
-    const roll2 = unit(hashAt(seed, "settlement-size", cx, cz));
-    const sizes = TUNING.city.settlements;
-    const smallShare = terrainVersion < 8 ? 0.45 : sizes.smallShare;
-    const mediumShare = terrainVersion < 8 ? 0.35 : sizes.mediumShare;
-    const range = roll2 < smallShare ? sizes.small : roll2 < smallShare + mediumShare ? sizes.medium : sizes.town;
-    return range[hashAt(seed, "settlement-size-variant", cx, cz) % range.length];
+  function validSightings(value) {
+    return Array.isArray(value) && value.length <= MEMORY_LIMIT && value.every(
+      (s) => s && validPlace(s.place) && Number.isFinite(s.at) && s.at >= 0 && (s.place.startsWith("c") ? ["peaceful", "infected", "restored"].includes(s.kind) : s.place.startsWith("bridge:") ? s.kind === "bridge" : s.place === s.kind && s.kind !== "roadside")
+    );
   }
-  function settlementBoundary(seed, chunks) {
-    const typical = { small: "fence", medium: "wall", town: "stone" };
-    const main = typical[settlementSize(chunks)];
-    if (unit(hashAt(seed, "settlement-boundary")) < TUNING.city.settlements.typicalBoundary) return main;
-    const others = ["fence", "wall", "stone", "none"].filter((kind) => kind !== main);
-    return others[hashAt(seed, "settlement-boundary-other") % others.length];
+
+  // src/world/wilderness/travellers.ts
+  function journeysOn(seed, trail) {
+    const first = journeyOn(seed, trail);
+    if (!first) return [];
+    const key = hashInts(seed, hashString(trail.id), 2);
+    const period = 2 * (first.lengths.at(-1) / first.speed + first.rest);
+    const second = __spreadProps(__spreadValues({}, first), {
+      trail: __spreadProps(__spreadValues({}, trail), { id: trail.id + ":second" }),
+      offset: first.offset + period * (0.25 + unit(key) * 0.5)
+    });
+    return [first, second];
+  }
+  function journeyOn(seed, trail) {
+    var _a2;
+    const key = hashInts(seed, hashString(trail.id));
+    if (trail.id.startsWith("r") && unit(key) >= 0.42) return null;
+    const p = trail.pts;
+    const lengths = new Float64Array(p.length / 2);
+    for (let i = 1; i < lengths.length; i++) {
+      const k = 2 * i;
+      lengths[i] = lengths[i - 1] + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+    }
+    const distance = (_a2 = lengths.at(-1)) != null ? _a2 : 0;
+    if (distance < 1) return null;
+    const speed = 1.45 + unit(hashInts(key, 1)) * 0.4;
+    const rest = 12 + unit(hashInts(key, 2)) * 12;
+    const phase = unit(hashInts(key, 3));
+    const offset = trail.id === "spawn" ? Math.min(distance / 2, 24 + phase * 22) / speed : phase * 2 * (distance / speed + rest);
+    return { trail, lengths, speed, rest, offset };
+  }
+  var homeLegs = /* @__PURE__ */ new WeakMap();
+  function activeTravelLeg(state, j) {
+    var _a2;
+    const planned = state.travellerLegs.get(j.trail.id);
+    const returned = (_a2 = state.infectedPeople.get("traveller:" + hashString(j.trail.id))) == null ? void 0 : _a2.returnedAt;
+    if (returned === void 0 || planned && planned.at > returned) return planned;
+    let home = homeLegs.get(j);
+    if ((home == null ? void 0 : home.at) !== returned) {
+      home = { at: returned, from: 0, origin: 0, to: j.lengths.at(-1), memory: planned == null ? void 0 : planned.memory };
+      homeLegs.set(j, home);
+    }
+    return home;
+  }
+  function validTravelLeg(value) {
+    if (!value || typeof value !== "object") return false;
+    const p = value;
+    return [p.at, p.from, p.to, p.origin].every((n) => Number.isFinite(n) && n >= 0) && p.from !== p.to && (p.memory === void 0 || validSightings(p.memory));
+  }
+  function journeyTiming(j, clock, plan) {
+    var _a2, _b, _c, _d;
+    const length = j.lengths.at(-1);
+    const active = plan && clock >= plan.at && Math.max(plan.from, plan.to) <= length ? plan : void 0;
+    const first = (_a2 = active == null ? void 0 : active.from) != null ? _a2 : 0, last = (_b = active == null ? void 0 : active.to) != null ? _b : length;
+    const span = Math.abs(last - first);
+    return {
+      first,
+      last,
+      span,
+      begin: (_c = active == null ? void 0 : active.at) != null ? _c : -j.offset,
+      leg: span / j.speed + j.rest,
+      origin: (_d = active == null ? void 0 : active.origin) != null ? _d : first
+    };
+  }
+  function travellerPose(j, clock, plan) {
+    const length = j.lengths.at(-1);
+    const { first, last, span, begin, leg, origin } = journeyTiming(j, clock, plan);
+    const time = (clock - begin) % (2 * leg);
+    const back = time >= leg;
+    const elapsed = back ? time - leg : time;
+    const from = back ? last : first, to = back ? first : last;
+    const direction = Math.sign(to - from);
+    const travelled = Math.min(span, elapsed * j.speed);
+    const distance = travelled === span ? to : from + direction * travelled;
+    let lo = 0, hi = j.lengths.length - 1;
+    while (hi - lo > 1) {
+      const mid = lo + hi >>> 1;
+      if (j.lengths[mid] < distance || j.lengths[mid] === 0) lo = mid;
+      else hi = mid;
+    }
+    const k = lo * 2, p = j.trail.pts;
+    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1];
+    const f = (distance - j.lengths[lo]) / (j.lengths[hi] - j.lengths[lo]);
+    return {
+      x: p[k] + dx * f,
+      z: p[k + 1] + dz * f,
+      from,
+      to,
+      distance,
+      origin: from === 0 || from === length ? from : origin,
+      angle: Math.atan2(direction * dx, direction * dz),
+      motion: travelled < span ? "walk" : "idle"
+    };
   }
 
   // src/content/biomes.ts
@@ -1487,6 +1527,26 @@ var Rules = (() => {
   ];
   function climateBiome(s) {
     return RULES.find((rule) => rule.when(s)).biome;
+  }
+
+  // src/world/city/settlement.ts
+  function settlementSize(chunks) {
+    return chunks <= 2 ? "small" : chunks <= 3 ? "medium" : "town";
+  }
+  function settlementChunks(seed, cx, cz, terrainVersion = 8) {
+    const roll2 = unit(hashAt(seed, "settlement-size", cx, cz));
+    const sizes = TUNING.city.settlements;
+    const smallShare = terrainVersion < 8 ? 0.45 : sizes.smallShare;
+    const mediumShare = terrainVersion < 8 ? 0.35 : sizes.mediumShare;
+    const range = roll2 < smallShare ? sizes.small : roll2 < smallShare + mediumShare ? sizes.medium : sizes.town;
+    return range[hashAt(seed, "settlement-size-variant", cx, cz) % range.length];
+  }
+  function settlementBoundary(seed, chunks) {
+    const typical = { small: "fence", medium: "wall", town: "stone" };
+    const main = typical[settlementSize(chunks)];
+    if (unit(hashAt(seed, "settlement-boundary")) < TUNING.city.settlements.typicalBoundary) return main;
+    const others = ["fence", "wall", "stone", "none"].filter((kind) => kind !== main);
+    return others[hashAt(seed, "settlement-boundary-other") % others.length];
   }
 
   // src/world/math/rng.ts
@@ -1603,6 +1663,9 @@ var Rules = (() => {
     return t * t * (3 - 2 * t);
   }
   var lerp = (a, b, t) => a + (b - a) * t;
+
+  // src/world/wilderness/water-level.ts
+  var WATER_LEVEL = -0.75;
 
   // src/world/city/site.ts
   var ROAD_NONE = 0;
@@ -3762,934 +3825,6 @@ var Rules = (() => {
     return world;
   }
 
-  // src/world/paint/surfaces.ts
-  var DRAINED = 0;
-  var ORIGINAL = 1;
-  var GRAFFITI_BASE = 2;
-  var graffiti = (color2) => GRAFFITI_BASE + color2;
-  var isColored = (state) => state !== DRAINED;
-  function surfaceCost(info) {
-    return info.area >= TUNING.brush.largeSurfaceArea ? 2 : 1;
-  }
-  var KIND_CODE = { wall: 1, roof: 2, door: 3, ground: 4 };
-  var fingerprints = /* @__PURE__ */ new WeakMap();
-  function surfaceFingerprint(infos) {
-    let f = fingerprints.get(infos);
-    if (f !== void 0) return f;
-    f = hashInts(24301, infos.length);
-    for (const s of infos) f = hashInts(f, KIND_CODE[s.kind], s.chunk, Math.round(s.area * 10));
-    fingerprints.set(infos, f);
-    return f;
-  }
-  function coloredRatio(states, infos, chunk) {
-    let total = 0;
-    let colored = 0;
-    for (let i = 0; i < infos.length; i++) {
-      if (chunk !== void 0 && infos[i].chunk !== chunk) continue;
-      total++;
-      if (isColored(states[i])) colored++;
-    }
-    return total === 0 ? 0 : colored / total;
-  }
-
-  // src/world/city/features.ts
-  var BLOT = enemyIndex("blot");
-  var SPITTER = enemyIndex("spitter");
-  function placeFeatures(c) {
-    var _a2;
-    const { n, cell, roads } = c;
-    const side = c.chunks;
-    const chunkCells = n / side;
-    const chunkOfCell = (ix, iz) => Math.min(side - 1, Math.floor(iz / chunkCells)) * side + Math.min(side - 1, Math.floor(ix / chunkCells));
-    const rng = new Rng(hashInts(c.seed, 22433));
-    const roadCells = Array.from({ length: side * side }, () => []);
-    for (let iz = 2; iz < n - 2; iz++)
-      for (let ix = 2; ix < n - 2; ix++)
-        if (roads[iz * n + ix] !== 0 && !((_a2 = c.water) == null ? void 0 : _a2[iz * n + ix]))
-          roadCells[chunkOfCell(ix, iz)].push(iz * n + ix);
-    const stains = [];
-    roadCells.forEach((cells, chunk) => {
-      const pool = [...cells];
-      for (let k = 0; k < TUNING.economy.stainsPerChunk && pool.length; k++) {
-        const i = pool.splice(Math.floor(rng.next() * pool.length), 1)[0];
-        const ix = i % n;
-        const iz = (i - ix) / n;
-        stains.push({
-          x: (ix + 0.2 + 0.6 * rng.next()) * cell,
-          z: (iz + 0.2 + 0.6 * rng.next()) * cell,
-          chunk,
-          size: 0.8 + 0.7 * rng.next()
-        });
-      }
-    });
-    const per = n * cell / side;
-    const studios = [];
-    for (let chunk = 0; chunk < side * side; chunk++) {
-      const ccx = (chunk % side + 0.5) * per;
-      const ccz = (Math.floor(chunk / side) + 0.5) * per;
-      let best = null;
-      let bestD = Infinity;
-      for (const b of c.buildings) {
-        if (c.surfaces[b.roof].chunk !== chunk) continue;
-        const door = doorFront(b, 1.6);
-        const d = Math.hypot(door.x - ccx, door.z - ccz);
-        if (d < bestD) {
-          bestD = d;
-          best = { building: b.id, chunk, door };
-        }
-      }
-      if (best) studios.push(best);
-    }
-    let homeStudio = -1;
-    let homeD = Infinity;
-    studios.forEach((s, i) => {
-      const d = Math.hypot(s.door.x - c.spawn.x, s.door.z - c.spawn.z);
-      if (d < homeD) {
-        homeD = d;
-        homeStudio = i;
-      }
-    });
-    const mrng = new Rng(hashInts(c.seed, 57630));
-    const [lo, hi] = side <= TUNING.city.firstCityChunks ? TUNING.combat.stronghold.first : TUNING.combat.stronghold.other;
-    const monsters = [];
-    roadCells.forEach((cells, chunk) => {
-      if (!cells.length) return;
-      const count = mrng.int(lo, hi);
-      const post = cells[Math.floor(mrng.next() * cells.length)];
-      const near2 = cells.map((i) => ({ i, d: Math.hypot(i % n - post % n, Math.floor(i / n) - Math.floor(post / n)) })).sort((a, b) => a.d - b.d).slice(0, Math.max(count * 3, 6));
-      for (let k = 0; k < count; k++) {
-        const i = near2[Math.floor(mrng.next() * near2.length)].i;
-        monsters.push({
-          type: mrng.chance(TUNING.combat.spitterChance) ? SPITTER : BLOT,
-          x: (i % n + 0.5) * cell,
-          z: (Math.floor(i / n) + 0.5) * cell,
-          chunk
-        });
-      }
-    });
-    const spawnChunk = chunkOfCell(Math.floor(c.spawn.x / cell), Math.floor(c.spawn.z / cell));
-    const residentsRng = new Rng(hashInts(c.seed, 24213));
-    const studioBuildings = new Set(studios.map((s) => s.building));
-    const residents = [];
-    for (let chunk = 0; chunk < side * side; chunk++) {
-      const homes2 = c.buildings.filter(
-        (b) => c.surfaces[b.roof].chunk === chunk && !studioBuildings.has(b.id)
-      );
-      const want = residentsRng.int(1, 2);
-      for (let k = 0; k < want && homes2.length; k++) {
-        const b = homes2.splice(Math.floor(residentsRng.next() * homes2.length), 1)[0];
-        for (let draw = 0; draw < 4; draw++) residentsRng.next();
-        residents.push({ building: b.id, chunk, name: residentsRng.pick(RESIDENT_NAMES) });
-      }
-    }
-    const guards = monsters.filter((m) => m.chunk !== spawnChunk);
-    const density = new Rng(hashInts(c.seed, 32478));
-    const houses = c.buildings.length;
-    const targetGuards = density.int(houses, Math.floor(houses * 1.5));
-    const occupied = new Set(guards.map((m) => Math.floor(m.z / cell) * n + Math.floor(m.x / cell)));
-    const streets = roadCells.flatMap((cells, chunk) => {
-      if (side > 1 && chunk === spawnChunk) return [];
-      return cells.filter(
-        (i) => !occupied.has(i) && Math.hypot((i % n + 0.5) * cell - c.spawn.x, (Math.floor(i / n) + 0.5) * cell - c.spawn.z) > 12
-      );
-    });
-    guards.length = Math.min(guards.length, targetGuards);
-    while (guards.length < targetGuards && streets.length) {
-      const k = density.int(0, streets.length - 1);
-      const i = streets[k];
-      streets[k] = streets[streets.length - 1];
-      streets.pop();
-      const ix = i % n, iz = Math.floor(i / n);
-      guards.push({
-        x: (ix + 0.5) * cell,
-        z: (iz + 0.5) * cell,
-        chunk: chunkOfCell(ix, iz),
-        type: density.chance(TUNING.combat.spitterChance) ? SPITTER : BLOT
-      });
-    }
-    const families = new Rng(hashInts(c.seed, 29212));
-    const originalResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
-    const targetResidents = originalResidents + Math.ceil(houses * 0.5);
-    const occupiedHomes = new Set(residents.map((r) => r.building));
-    let homes = c.buildings.filter((b) => !studioBuildings.has(b.id));
-    if (!homes.length) homes = [...c.buildings];
-    let available = homes.filter((b) => !occupiedHomes.has(b.id));
-    while (residents.length < targetResidents) {
-      if (!available.length) available = [...homes];
-      const k = families.int(0, available.length - 1);
-      const b = available[k];
-      available[k] = available[available.length - 1];
-      available.pop();
-      residents.push({ building: b.id, chunk: c.surfaces[b.roof].chunk, name: families.pick(RESIDENT_NAMES) });
-    }
-    return { stains, studios, homeStudio, monsters: guards, residents };
-  }
-  function doorFront(b, out) {
-    return { x: b.x + Math.sin(b.angle) * (b.hd + out), z: b.z + Math.cos(b.angle) * (b.hd + out) };
-  }
-  function studioOpen(skel, states, index2) {
-    const s = skel.studios[index2];
-    if (!s) return false;
-    if (index2 === skel.homeStudio) return true;
-    return coloredRatio(states, skel.surfaces, s.chunk) >= TUNING.blocks.coloredAt;
-  }
-  function stainFingerprint(stains, ox = 0, oz = 0) {
-    let f = hashInts(22433, stains.length);
-    for (const s of stains) f = hashInts(f, Math.round((s.x - ox) * 10), Math.round((s.z - oz) * 10));
-    return f;
-  }
-  function monsterFingerprint(monsters, ox = 0, oz = 0) {
-    let f = hashInts(57630, monsters.length);
-    for (const m of monsters) f = hashInts(f, m.type, Math.round((m.x - ox) * 10), Math.round((m.z - oz) * 10));
-    return f;
-  }
-  function standingMonsters(skel, defeated, chunk) {
-    return skel.monsters.flatMap((m, i) => m.chunk === chunk && !defeated[i] ? [i] : []);
-  }
-
-  // src/world/city/streets.ts
-  var BUCKET2 = 16;
-  var bucketKey = (bx, bz) => bz * 4096 + bx;
-  var NEIGHBOURS = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [-1, -1, Math.SQRT2]
-  ];
-  function smooth(points, rounds) {
-    let p = points.slice();
-    for (let r = 0; r < rounds && p.length > 2; r++) {
-      const out = [p[0]];
-      for (let i = 0; i < p.length - 1; i++) {
-        const a = p[i];
-        const b = p[i + 1];
-        if (i > 0) out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
-        if (i < p.length - 2) out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
-      }
-      out.push(p[p.length - 1]);
-      p = out;
-    }
-    return p;
-  }
-  function layStreets(site, gates, gateCell, square, sq) {
-    const cfg = TUNING.city;
-    const { n, cell, rng, idx, inside, water, slope, centreOf } = site;
-    const sqx = sq % n;
-    const sqz = (sq - sqx) / n;
-    const roads = new Uint8Array(n * n);
-    const wander = createNoise2D(hashInts(site.seed, 39550));
-    const cost = new Float32Array(n * n);
-    for (let iz = 0; iz < n; iz++)
-      for (let ix = 0; ix < n; ix++) {
-        const i = idx(ix, iz);
-        const s = slope[i];
-        cost[i] = inside(ix, iz) || gateCell[i] ? 1 + cfg.climbCost * s * s + cfg.wander * (0.5 + 0.5 * wander(ix / 9, iz / 9)) + (water[i] ? cfg.bridgeCost : 0) : Infinity;
-      }
-    const g = new Float32Array(n * n);
-    const came = new Int32Array(n * n);
-    const cheapest = (from, done, to) => {
-      const tx = to % n;
-      const tz = (to - tx) / n;
-      g.fill(Infinity);
-      came.fill(-1);
-      const open2 = new Heap();
-      g[from] = 0;
-      open2.push(from, 0);
-      while (open2.size) {
-        const i = open2.pop();
-        if (done(i)) {
-          const path = [i];
-          for (let k = i; k !== from; ) path.push(k = came[k]);
-          return path.reverse();
-        }
-        const x = i % n;
-        const z = (i - x) / n;
-        for (const [dx, dz, len] of NEIGHBOURS) {
-          const x2 = x + dx;
-          const z2 = z + dz;
-          if (x2 < 0 || z2 < 0 || x2 >= n || z2 >= n) continue;
-          const j = idx(x2, z2);
-          const step = (cost[i] + cost[j]) / 2 * len;
-          if (!Number.isFinite(step) || g[i] + step >= g[j]) continue;
-          g[j] = g[i] + step;
-          came[j] = i;
-          open2.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
-        }
-      }
-      return null;
-    };
-    const streets = [];
-    const roadCells = [];
-    const segments = /* @__PURE__ */ new Map();
-    const lay = (points, cls, width) => {
-      streets.push({ cls, width, points });
-      for (let k = 0; k < points.length; k++) {
-        const a = points[k];
-        const b = points[Math.min(k + 1, points.length - 1)];
-        const seg = { a, b, half: width / 2 };
-        for (let bz = Math.floor(Math.min(a.z, b.z) / BUCKET2); bz <= Math.floor(Math.max(a.z, b.z) / BUCKET2); bz++)
-          for (let bx = Math.floor(Math.min(a.x, b.x) / BUCKET2); bx <= Math.floor(Math.max(a.x, b.x) / BUCKET2); bx++) {
-            const key = bucketKey(bx, bz);
-            let list = segments.get(key);
-            if (!list) segments.set(key, list = []);
-            list.push(seg);
-          }
-      }
-      const r = Math.max(width / 2 + 0.8, 3);
-      for (let k = 0; k < Math.max(1, points.length - 1); k++) {
-        const a = points[k];
-        const b = points[Math.min(k + 1, points.length - 1)];
-        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / cell));
-        const ix1 = Math.min(n - 1, Math.floor((Math.max(a.x, b.x) + r) / cell));
-        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - r) / cell));
-        const iz1 = Math.min(n - 1, Math.floor((Math.max(a.z, b.z) + r) / cell));
-        const ux = b.x - a.x;
-        const uz = b.z - a.z;
-        const len2 = ux * ux + uz * uz || 1;
-        for (let iz = iz0; iz <= iz1; iz++)
-          for (let ix = ix0; ix <= ix1; ix++) {
-            const i = idx(ix, iz);
-            if (!inside(ix, iz) && !gateCell[i]) continue;
-            const cx = (ix + 0.5) * cell;
-            const cz = (iz + 0.5) * cell;
-            const t = Math.max(0, Math.min(1, ((cx - a.x) * ux + (cz - a.z) * uz) / len2));
-            if (Math.hypot(cx - a.x - ux * t, cz - a.z - uz * t) > r) continue;
-            if (roads[i] === ROAD_NONE) roadCells.push(i);
-            if (roads[i] < cls) roads[i] = cls;
-            cost[i] = Math.min(cost[i], cfg.reuse);
-          }
-      }
-    };
-    lay([square], ROAD_MAIN, cfg.square * 2);
-    for (const gate of gates) {
-      const start = idx(gate.ix + DX[gate.dir] * 3, gate.iz + DZ[gate.dir] * 3);
-      const path = cheapest(start, (i) => i === sq, sq);
-      if (!path) continue;
-      const outside = {
-        x: (gate.ix + 0.5 - DX[gate.dir] * 0.5) * cell,
-        z: (gate.iz + 0.5 - DZ[gate.dir] * 0.5) * cell
-      };
-      const cells = [
-        outside,
-        centreOf(idx(gate.ix + DX[gate.dir], gate.iz + DZ[gate.dir])),
-        ...path.map(centreOf)
-      ];
-      lay(smooth(cells, 2), ROAD_MAIN, cfg.streets.main);
-    }
-    const spacing = cfg.reachSpacing / cell;
-    const reaches = [];
-    for (let tries = 0; tries < n * n * 3 / (spacing * spacing); tries++) {
-      const ix = rng.int(3, n - 4);
-      const iz = rng.int(3, n - 4);
-      const i = idx(ix, iz);
-      if (slope[i] > 0.4 || site.nearWater(ix, iz, 2)) continue;
-      if (reaches.some((j) => Math.hypot(j % n - ix, Math.floor(j / n) - iz) < spacing)) continue;
-      reaches.push(i);
-    }
-    const fromSquare = (i) => Math.hypot(i % n - sqx, Math.floor(i / n) - sqz);
-    reaches.sort((a, b) => fromSquare(a) - fromSquare(b));
-    for (const target of reaches) {
-      const tx = target % n;
-      const tz = (target - tx) / n;
-      let near2 = -1;
-      let nearD = Infinity;
-      for (const r of roadCells) {
-        const d = Math.hypot(r % n - tx, Math.floor(r / n) - tz);
-        if (d < nearD) {
-          nearD = d;
-          near2 = r;
-        }
-      }
-      if (near2 < 0 || nearD < 4.5) continue;
-      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near2);
-      if (!path || path.length < 3) continue;
-      const long = path.length >= 16;
-      lay(
-        smooth(path.reverse().map(centreOf), 2),
-        long ? ROAD_SIDE : ROAD_ALLEY,
-        long ? cfg.streets.side : cfg.streets.lane
-      );
-    }
-    return { roads, streets, segments };
-  }
-
-  // src/world/city/houses.ts
-  var GARDEN_MIN = 1.1;
-  function rectsOverlap(a, b) {
-    const corners = (r) => {
-      const c = Math.cos(r.angle);
-      const s = Math.sin(r.angle);
-      return [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1]
-      ].map(([u, v2]) => ({ x: r.x + c * u * r.hw + s * v2 * r.hd, z: r.z - s * u * r.hw + c * v2 * r.hd }));
-    };
-    const ca = corners(a);
-    const cb = corners(b);
-    for (const r of [a, b]) {
-      const c = Math.cos(r.angle);
-      const s = Math.sin(r.angle);
-      for (const [ax, az] of [
-        [c, -s],
-        [s, c]
-      ]) {
-        const span = (pts) => {
-          const d = pts.map((p) => p.x * ax + p.z * az);
-          return [Math.min(...d), Math.max(...d)];
-        };
-        const [a0, a1] = span(ca);
-        const [b0, b1] = span(cb);
-        if (a1 <= b0 || b1 <= a0) return false;
-      }
-    }
-    return true;
-  }
-  function placeHouses(site, plan, square) {
-    const cfg = TUNING.city;
-    const H = cfg.houses;
-    const { n, cell, size, rng, idx, inside, water, ground } = site;
-    const { roads, streets, segments } = plan;
-    const buildingOf = new Uint16Array(n * n);
-    const buildings = [];
-    const pickTemplate = (centrality) => {
-      const weight = (t) => {
-        const key = BUILDINGS[t].key;
-        return BUILDINGS[t].weight * (key === "barn" ? 1.6 - centrality : key === "shop" ? 0.4 + centrality : 1);
-      };
-      const weights = BUILDINGS.map((_, t) => weight(t));
-      let r = rng.next() * weights.reduce((a, b) => a + b, 0);
-      for (let t = 0; t < BUILDINGS.length; t++) if ((r -= weights[t]) <= 0) return t;
-      return 0;
-    };
-    const range = (r) => r[0] + (r[1] - r[0]) * rng.next();
-    const cellsUnder = (x, z, angle, hw, hd, margin) => {
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      const ex = Math.abs(c) * (hw + margin) + Math.abs(s) * (hd + margin);
-      const ez = Math.abs(s) * (hw + margin) + Math.abs(c) * (hd + margin);
-      const out = [];
-      for (let iz = Math.floor((z - ez) / cell); iz <= Math.floor((z + ez) / cell); iz++)
-        for (let ix = Math.floor((x - ex) / cell); ix <= Math.floor((x + ex) / cell); ix++) {
-          const dx = (ix + 0.5) * cell - x;
-          const dz = (iz + 0.5) * cell - z;
-          const lx = dx * c - dz * s;
-          const lz = dx * s + dz * c;
-          if (Math.abs(lx) > hw + margin || Math.abs(lz) > hd + margin) continue;
-          out.push(ix < 0 || iz < 0 || ix >= n || iz >= n ? -1 : idx(ix, iz));
-        }
-      return out;
-    };
-    const placed = /* @__PURE__ */ new Map();
-    const clearOfHouses = (x, z, angle, hw, hd, gap) => {
-      var _a2;
-      const reach = 2 * (Math.hypot(hw, hd) + 12);
-      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
-        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
-          for (const o of (_a2 = placed.get(bucketKey(bx, bz))) != null ? _a2 : [])
-            if (rectsOverlap({ x, z, angle, hw: hw + gap, hd: hd + gap }, o)) return false;
-      return true;
-    };
-    const clearOfStreets = (x, z, c, s, hw, hd) => {
-      var _a2;
-      const reach = Math.hypot(hw, hd) + cfg.square;
-      const local = (p) => ({
-        x: (p.x - x) * c - (p.z - z) * s,
-        z: (p.x - x) * s + (p.z - z) * c
-      });
-      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
-        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
-          for (const seg of (_a2 = segments.get(bucketKey(bx, bz))) != null ? _a2 : []) {
-            const a = local(seg.a);
-            const b = local(seg.b);
-            const ex = hw + seg.half + 0.5;
-            const ez = hd + seg.half + 0.5;
-            const len = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
-            for (let k = 0; k <= len; k++) {
-              const px = a.x + (b.x - a.x) * k / len;
-              const pz = a.z + (b.z - a.z) * k / len;
-              if (Math.abs(px) < ex && Math.abs(pz) < ez) return false;
-            }
-          }
-      return true;
-    };
-    const tryHouse = (p, out, roadHalf) => {
-      const fromSq = Math.min(1, Math.hypot(p.x - square.x, p.z - square.z) / (size * 0.6));
-      if (!rng.chance(H.density[0] + (H.density[1] - H.density[0]) * fromSq)) return 0;
-      const t = pickTemplate(1 - fromSq);
-      const tpl = BUILDINGS[t];
-      const scale = tpl.key === "barn" ? 1.3 : tpl.key === "shop" ? 1.1 : 1;
-      const hw = range(H.width) * scale / 2;
-      const hd = range(H.depth) * scale / 2;
-      const setback = range(H.setback);
-      const back = roadHalf + setback + hd;
-      const x = p.x + out.x * back;
-      const z = p.z + out.z * back;
-      const angle = Math.atan2(-out.x, -out.z);
-      const under = cellsUnder(x, z, angle, hw, hd, 0.4);
-      const blocked = (i) => i < 0 || !inside(i % n, Math.floor(i / n)) || roads[i] !== ROAD_NONE || buildingOf[i] !== 0;
-      if (!under.length || under.some(blocked)) return 0;
-      if (cellsUnder(x, z, angle, hw, hd, 1.6).some((i) => i >= 0 && (buildingOf[i] !== 0 || water[i] !== 0)))
-        return 0;
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      if (!clearOfStreets(x, z, c, s, hw, hd) || !clearOfHouses(x, z, angle, hw, hd, 1.2)) return 0;
-      const at = (u, v2) => ({ x: x + c * u + s * v2, z: z - s * u + c * v2 });
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (const [u, v2] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-        [0, 0]
-      ]) {
-        const q = at(u * hw, v2 * hd);
-        const h = ground(q.x, q.z);
-        lo = Math.min(lo, h);
-        hi = Math.max(hi, h);
-      }
-      if (hi - lo > H.maxRise) return 0;
-      for (const [u, v2] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1]
-      ]) {
-        const q = at(u * (hw + 1), v2 * (hd + 1));
-        const ix = Math.floor(q.x / cell);
-        const iz = Math.floor(q.z / cell);
-        if (ix < 0 || iz < 0 || ix >= n || iz >= n || water[idx(ix, iz)]) return 0;
-      }
-      const id = buildings.length;
-      for (const i of under) buildingOf[i] = id + 1;
-      const floors = rng.int(tpl.paintFloors.min, tpl.paintFloors.max);
-      const paintHeight = floors * H.floorHeight;
-      const chunk = site.chunkOf(x, z);
-      const wall = rng.pick(tpl.walls);
-      const side = (u, v2, len) => {
-        const f = at(u, v2);
-        return site.addSurface("wall", chunk, wall, len * paintHeight, f.x, f.z);
-      };
-      const walls = {
-        px: side(hw, 0, 2 * hd),
-        nx: side(-hw, 0, 2 * hd),
-        pz: side(0, hd, 2 * hw),
-        nz: side(0, -hd, 2 * hw)
-      };
-      const roof = site.addSurface("roof", chunk, rng.pick(tpl.roofs), 4 * hw * hd, x, z);
-      const front = at(0, hd);
-      const door = site.addSurface("door", chunk, rng.pick(tpl.doors), 1.6 * 2.4, front.x, front.z);
-      const stepAt = at(0, hd + 1.2);
-      const depth = setback - 0.6;
-      const plot = at(0, hd + depth / 2);
-      const garden = depth >= GARDEN_MIN && rng.chance(tpl.key === "cottage" ? 0.6 : 0.3) && clearOfStreets(plot.x, plot.z, c, s, hw + 0.5, depth / 2) ? depth : 0;
-      const key = bucketKey(Math.floor(x / BUCKET2), Math.floor(z / BUCKET2));
-      let near2 = placed.get(key);
-      if (!near2) placed.set(key, near2 = []);
-      buildings.push({
-        id,
-        x,
-        z,
-        hw,
-        hd,
-        angle,
-        base: hi + 0.12,
-        foot: lo,
-        step: ground(stepAt.x, stepAt.z),
-        height: tpl.eaves + (floors - tpl.paintFloors.min) * 0.35,
-        template: t,
-        garden,
-        walls,
-        roof,
-        door
-      });
-      near2.push(buildings[id]);
-      return 2 * hw;
-    };
-    for (const st of streets) {
-      if (st.points.length < 2) continue;
-      for (const sideSign of [1, -1]) {
-        let carry = 4 + rng.next() * 4;
-        for (let k = 0; k < st.points.length - 1; k++) {
-          const a = st.points[k];
-          const b = st.points[k + 1];
-          const len = Math.hypot(b.x - a.x, b.z - a.z);
-          if (len < 1e-6) continue;
-          const tx = (b.x - a.x) / len;
-          const tz = (b.z - a.z) / len;
-          const out = { x: -tz * sideSign, z: tx * sideSign };
-          let s = carry;
-          while (s < len) {
-            const width = tryHouse({ x: a.x + tx * s, z: a.z + tz * s }, out, st.width / 2);
-            s += width ? width + range(H.gap) : 3;
-          }
-          carry = s - len;
-        }
-      }
-    }
-    return { buildings, buildingOf };
-  }
-
-  // src/world/city/yards.ts
-  var TREE_SPACING = 9;
-  var TOWN_GREAT = { height: 14, crown: 7 };
-  function fillYards(site, roads, buildingOf) {
-    const { n, cell, rng, idx, inside, water } = site;
-    const blockOf = new Uint16Array(n * n);
-    const groundOf = new Int32Array(n * n).fill(-1);
-    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
-    const yardColors = [color("grass"), color("sand"), color("green")];
-    let regions = 0;
-    for (let i0 = 0; i0 < n * n; i0++) {
-      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
-        continue;
-      const region = ++regions;
-      const cells = [];
-      const stack = [i0];
-      blockOf[i0] = region;
-      while (stack.length) {
-        const j = stack.pop();
-        cells.push(j);
-        const x = j % n;
-        const z = (j - x) / n;
-        for (let d = 0; d < 4; d++) {
-          const x2 = x + DX[d];
-          const z2 = z + DZ[d];
-          if (!inside(x2, z2)) continue;
-          const k = idx(x2, z2);
-          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
-            blockOf[k] = region;
-            stack.push(k);
-          }
-        }
-      }
-      const patches = /* @__PURE__ */ new Map();
-      for (const j of cells) {
-        if (buildingOf[j] !== 0) continue;
-        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
-        let list = patches.get(key);
-        if (!list) patches.set(key, list = []);
-        list.push(j);
-      }
-      const yardColor = rng.pick(yardColors);
-      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
-        const list = patches.get(key);
-        if (list.length < 3) continue;
-        let sx = 0;
-        let sz = 0;
-        for (const j of list) {
-          sx += (j % n + 0.5) * cell;
-          sz += (Math.floor(j / n) + 0.5) * cell;
-        }
-        const surface = site.addSurface(
-          "ground",
-          district(list[0]),
-          yardColor,
-          list.length * cell * cell,
-          sx / list.length,
-          sz / list.length
-        );
-        for (const j of list) groundOf[j] = surface;
-      }
-    }
-    return { blockOf, groundOf };
-  }
-  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
-    const { n, cell, size, idx } = site;
-    const trees = [];
-    const treeRng = new Rng(hashInts(site.seed, 32485));
-    const spacing2 = TREE_SPACING * TREE_SPACING;
-    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
-      const x = treeRng.range(cell, size - cell);
-      const z = treeRng.range(cell, size - cell);
-      const ix = Math.floor(x / cell);
-      const iz = Math.floor(z / cell);
-      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
-      let clear2 = true;
-      for (let dz = -1; dz <= 1 && clear2; dz++)
-        for (let dx = -1; dx <= 1 && clear2; dx++) {
-          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
-          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
-        }
-      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
-      if (!treeRng.chance(0.55)) continue;
-      trees.push({
-        x,
-        z,
-        y: site.ground(x, z) - 0.2,
-        height: treeRng.range(4.5, 7.5),
-        crown: treeRng.range(1.5, 2.4),
-        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
-      });
-    }
-    let greatAt = -1;
-    let greatD = Infinity;
-    trees.forEach((t, i) => {
-      const d = Math.hypot(t.x - square.x, t.z - square.z);
-      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
-      const room = buildings.every(
-        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
-      );
-      if (!room) return;
-      greatAt = i;
-      greatD = d;
-    });
-    if (greatAt >= 0) {
-      const t = trees[greatAt];
-      for (let i = trees.length - 1; i >= 0; i--)
-        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
-          trees.splice(i, 1);
-      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
-    }
-    return trees;
-  }
-
-  // src/world/city/outline.ts
-  var SECTORS = 96;
-  var TAU = Math.PI * 2;
-  var SHOULDER2 = 0.26;
-  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU * SECTORS);
-
-  // src/world/city/layout.ts
-  var WHEEL_RADIUS = 2.4;
-  var WHEEL_DEPTH = 0.8;
-  var WHEEL_REACH = 12;
-  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
-    const site = surveySite(seed, chunks, height);
-    const { n, cell, size, heights, water, surfaces, rng } = site;
-    const { gates, gateCell } = placeGates(site, main);
-    const { square, at: sq } = placeSquare(site);
-    const plan = layStreets(site, gates, gateCell, square, sq);
-    const { roads, streets } = plan;
-    const { buildings, buildingOf } = placeHouses(site, plan, square);
-    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
-    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
-    const wheel = placeWheel(site, roads, buildings, square);
-    const spawn = spawnPoint(streets, square);
-    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
-    return __spreadValues({
-      id,
-      boundary: settlementBoundary(seed, chunks),
-      ox: 0,
-      oz: 0,
-      chunks,
-      seed,
-      name,
-      n,
-      cell,
-      size,
-      heights,
-      roads,
-      water,
-      blockOf,
-      buildingOf,
-      groundOf,
-      gates,
-      streets,
-      square,
-      trees,
-      wheel,
-      buildings,
-      surfaces,
-      spawn
-    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
-  }
-  function placeWheel(site, roads, buildings, square) {
-    const { cell, idx, inside, water, ground } = site;
-    let wheel = null;
-    let wheelD = Infinity;
-    for (const b of buildings) {
-      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
-      const bx = Math.floor(b.x / cell);
-      const bz = Math.floor(b.z / cell);
-      let near2 = -1;
-      let nearD = Infinity;
-      for (let dz = -reach; dz <= reach; dz++)
-        for (let dx = -reach; dx <= reach; dx++) {
-          const x = bx + dx;
-          const z = bz + dz;
-          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
-          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
-          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
-          if (d2 < nearD) {
-            nearD = d2;
-            near2 = idx(x, z);
-          }
-        }
-      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
-      const d = Math.hypot(b.x - square.x, b.z - square.z);
-      if (d < wheelD) {
-        wheelD = d;
-        const c = site.centreOf(near2);
-        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
-      }
-    }
-    return wheel;
-  }
-  function spawnPoint(streets, square) {
-    let spawn = { x: square.x, z: square.z, yaw: 0 };
-    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
-    if (entry) {
-      let walked = 0;
-      for (let k = 0; k < entry.points.length - 1; k++) {
-        const a = entry.points[k];
-        const b = entry.points[k + 1];
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        if (walked + len < 16 && k < entry.points.length - 2) {
-          walked += len;
-          continue;
-        }
-        const t = Math.min(1, (16 - walked) / (len || 1));
-        spawn = {
-          x: a.x + (b.x - a.x) * t,
-          z: a.z + (b.z - a.z) * t,
-          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
-        };
-        break;
-      }
-    }
-    return spawn;
-  }
-  function placeCity(c, at) {
-    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
-    return __spreadProps(__spreadValues({}, c), {
-      ox: c.ox + at.x,
-      oz: c.oz + at.z,
-      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
-      square: move(c.square),
-      wheel: c.wheel && move(c.wheel),
-      trees: c.trees.map(move),
-      buildings: c.buildings.map(move),
-      surfaces: c.surfaces.map(move),
-      stains: c.stains.map(move),
-      studios: c.studios.map((s) => __spreadProps(__spreadValues({}, s), { door: move(s.door) })),
-      monsters: c.monsters.map(move),
-      spawn: move(c.spawn)
-    });
-  }
-  function townLayout(e, w) {
-    var _a2, _b, _c;
-    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-    const city = placeCity(local, { x: e.ox, z: e.oz });
-    const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(e.x, e.z)) == null ? void 0 : _b.name;
-    if ((_c = w.planet) == null ? void 0 : _c.dryClimate(e.x, e.z)) {
-      const cover = (p) => riverbedMeadow(w.climate(p.x, p.z));
-      const sand = color("sand"), grass = color("grass"), clay = color("clayTile");
-      const surfaces = city.surfaces.map((s, index2) => {
-        let pigment = s.color;
-        if (s.kind === "ground") pigment = cover(s) > 0.55 ? grass : sand;
-        if (s.kind === "wall" && pigment !== color("cream")) {
-          pigment = pigment === color("yellow") || pigment === color("orange") ? sand : color("limewash");
-        }
-        if (s.kind === "roof" && unit(hashInts(e.seed, 49575, index2)) < 0.7) pigment = clay;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.filter((tree, i) => unit(hashInts(e.seed, 32485, i)) < cover(tree)).map(
-        (tree, i) => unit(hashInts(e.seed, 39441, i)) < 0.78 ? __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") }) : tree
-      );
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    if (continent === "\u6795\u5C9A") {
-      const stone = color("stone"), rock = color("rock"), cream = color("cream");
-      const slate = color("slateTile"), charcoal = color("charcoal"), red = color("red"), bark = color("bark");
-      const surfaces = city.surfaces.map((s, index2) => {
-        const r = unit(hashInts(e.seed, 41393, index2));
-        let pigment = s.color;
-        if (s.kind === "wall") pigment = r < 0.45 ? stone : r < 0.75 ? cream : rock;
-        else if (s.kind === "roof") pigment = r < 0.65 ? slate : r < 0.88 ? charcoal : red;
-        else if (s.kind === "door") pigment = bark;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.map((tree, i) => {
-        const r = unit(hashInts(e.seed, 23613, i));
-        if (r < 0.72) return __spreadProps(__spreadValues({}, tree), { color: color("cedar") });
-        if (r < 0.9) return __spreadProps(__spreadValues({}, tree), { color: r < 0.81 ? color("red") : color("orange") });
-        return tree;
-      });
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    if (continent === "\u843D\u706F") {
-      const limewash = color("limewash"), cream = color("cream"), sky = color("sky");
-      const blue = color("blue"), teal = color("teal"), pink = color("pink"), clay = color("clayTile");
-      const surfaces = city.surfaces.map((s, index2) => {
-        const r = unit(hashInts(e.seed, 4307, index2));
-        let pigment = s.color;
-        if (s.kind === "wall") pigment = r < 0.52 ? limewash : r < 0.82 ? cream : sky;
-        else if (s.kind === "roof") pigment = r < 0.36 ? blue : r < 0.66 ? teal : r < 0.84 ? clay : pink;
-        else if (s.kind === "door") pigment = r < 0.5 ? blue : teal;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.map((tree, i) => {
-        const r = unit(hashInts(e.seed, 27408, i));
-        if (r < 0.45) return __spreadProps(__spreadValues({}, tree), { kind: "blossom", color: r < 0.3 ? pink : cream });
-        if (r < 0.7) return __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") });
-        return tree;
-      });
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    return city;
-  }
-
-  // src/world/city/travel-altar.ts
-  var ALTAR_RADIUS = 2.3;
-  var ALTAR_SURFACE = 0.21;
-  var cache = /* @__PURE__ */ new WeakMap();
-  function atTravelAltar(altar, point) {
-    return Math.hypot(point.x - altar.x, point.y - (altar.y + ALTAR_SURFACE), point.z - altar.z) <= ALTAR_RADIUS;
-  }
-  function hasTravelAltar(_seed, chunks) {
-    return chunks > 0;
-  }
-  function travelAltar(l) {
-    if (cache.has(l)) return cache.get(l);
-    let best = null;
-    let score = Infinity;
-    if (hasTravelAltar(l.seed, l.chunks)) {
-      const phase = unit(hashAt(l.seed, "travel-altar-side")) * Math.PI * 2;
-      for (let i = 0; i < 64; i++) {
-        if (i % 16 === 0 && best) break;
-        const a = phase + i * Math.PI / 8;
-        const radius = 6.1 + Math.floor(i / 16) * 4;
-        const x = l.square.x + Math.cos(a) * radius;
-        const z = l.square.z + Math.sin(a) * radius;
-        const clear2 = ALTAR_RADIUS + 0.8;
-        if (l.buildings.some((b) => {
-          const dx = x - b.x, dz = z - b.z;
-          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
-          const v2 = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
-          return Math.abs(u) < b.hw + clear2 && Math.abs(v2) < b.hd + b.garden + clear2;
-        }))
-          continue;
-        if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
-        let lo = Infinity, hi = -Infinity, dry = true;
-        for (let k = 0; k <= 8; k++) {
-          const r = k === 8 ? 0 : clear2;
-          const sx = x + Math.cos(k * Math.PI / 4) * r;
-          const sz = z + Math.sin(k * Math.PI / 4) * r;
-          const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
-          if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
-          const y = groundAt(l, sx, sz);
-          lo = Math.min(lo, y);
-          hi = Math.max(hi, y);
-        }
-        if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
-        const cost = hi - lo + i * 1e-3;
-        if (cost < score) {
-          score = cost;
-          best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
-        }
-      }
-    }
-    cache.set(l, best);
-    return best;
-  }
-
   // src/world/wilderness/landmarks.ts
   var SIZE2 = TUNING.world.chunkSize;
   var SPRING_GRID = 5;
@@ -5217,7 +4352,7 @@ var Rules = (() => {
     return Math.hypot(x - well.x, z - well.z) <= WELL_POOL_RADIUS && Math.abs(y - well.y) < 1.5;
   }
   var GUARD_BASE = 50;
-  var cache2 = /* @__PURE__ */ new WeakMap();
+  var cache = /* @__PURE__ */ new WeakMap();
   function near9(cx, cz, of) {
     const out = [];
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) out.push(...of(cx + dx, cz + dz));
@@ -5227,8 +4362,8 @@ var Rules = (() => {
     return finishSteps(inkWellInChunkSteps(w, cx, cz));
   }
   function* inkWellInChunkSteps(w, cx, cz) {
-    let m = cache2.get(w);
-    if (!m) cache2.set(w, m = new StepCache());
+    let m = cache.get(w);
+    if (!m) cache.set(w, m = new StepCache());
     const key = `${cx},${cz}`;
     return yield* __yieldStar(m.prepare(key, () => findWell(w, cx, cz)));
   }
@@ -5293,111 +4428,6 @@ var Rules = (() => {
       out.push({ id: `${well.cx},${well.cz}:${GUARD_BASE + k}`, type, x, y, z });
     }
     return out;
-  }
-
-  // src/world/wilderness/traveller-options.ts
-  var MEMORY_LIMIT = 12;
-  function validPlace(p) {
-    return typeof p === "string" && /^(?:c-?\d{1,9}_-?\d{1,9}|bridge:\d{1,5}|spawn|ruin|roadside)$/.test(p);
-  }
-  function validSightings(value) {
-    return Array.isArray(value) && value.length <= MEMORY_LIMIT && value.every(
-      (s) => s && validPlace(s.place) && Number.isFinite(s.at) && s.at >= 0 && (s.place.startsWith("c") ? ["peaceful", "infected", "restored"].includes(s.kind) : s.place.startsWith("bridge:") ? s.kind === "bridge" : s.place === s.kind && s.kind !== "roadside")
-    );
-  }
-
-  // src/world/wilderness/travellers.ts
-  function journeysOn(seed, trail) {
-    const first = journeyOn(seed, trail);
-    if (!first) return [];
-    const key = hashInts(seed, hashString(trail.id), 2);
-    const period = 2 * (first.lengths.at(-1) / first.speed + first.rest);
-    const second = __spreadProps(__spreadValues({}, first), {
-      trail: __spreadProps(__spreadValues({}, trail), { id: trail.id + ":second" }),
-      offset: first.offset + period * (0.25 + unit(key) * 0.5)
-    });
-    return [first, second];
-  }
-  function journeyOn(seed, trail) {
-    var _a2;
-    const key = hashInts(seed, hashString(trail.id));
-    if (trail.id.startsWith("r") && unit(key) >= 0.42) return null;
-    const p = trail.pts;
-    const lengths = new Float64Array(p.length / 2);
-    for (let i = 1; i < lengths.length; i++) {
-      const k = 2 * i;
-      lengths[i] = lengths[i - 1] + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
-    }
-    const distance = (_a2 = lengths.at(-1)) != null ? _a2 : 0;
-    if (distance < 1) return null;
-    const speed = 1.45 + unit(hashInts(key, 1)) * 0.4;
-    const rest = 12 + unit(hashInts(key, 2)) * 12;
-    const phase = unit(hashInts(key, 3));
-    const offset = trail.id === "spawn" ? Math.min(distance / 2, 24 + phase * 22) / speed : phase * 2 * (distance / speed + rest);
-    return { trail, lengths, speed, rest, offset };
-  }
-  var homeLegs = /* @__PURE__ */ new WeakMap();
-  function activeTravelLeg(state, j) {
-    var _a2;
-    const planned = state.travellerLegs.get(j.trail.id);
-    const returned = (_a2 = state.infectedPeople.get("traveller:" + hashString(j.trail.id))) == null ? void 0 : _a2.returnedAt;
-    if (returned === void 0 || planned && planned.at > returned) return planned;
-    let home = homeLegs.get(j);
-    if ((home == null ? void 0 : home.at) !== returned) {
-      home = { at: returned, from: 0, origin: 0, to: j.lengths.at(-1), memory: planned == null ? void 0 : planned.memory };
-      homeLegs.set(j, home);
-    }
-    return home;
-  }
-  function validTravelLeg(value) {
-    if (!value || typeof value !== "object") return false;
-    const p = value;
-    return [p.at, p.from, p.to, p.origin].every((n) => Number.isFinite(n) && n >= 0) && p.from !== p.to && (p.memory === void 0 || validSightings(p.memory));
-  }
-  function journeyTiming(j, clock, plan) {
-    var _a2, _b, _c, _d;
-    const length = j.lengths.at(-1);
-    const active = plan && clock >= plan.at && Math.max(plan.from, plan.to) <= length ? plan : void 0;
-    const first = (_a2 = active == null ? void 0 : active.from) != null ? _a2 : 0, last = (_b = active == null ? void 0 : active.to) != null ? _b : length;
-    const span = Math.abs(last - first);
-    return {
-      first,
-      last,
-      span,
-      begin: (_c = active == null ? void 0 : active.at) != null ? _c : -j.offset,
-      leg: span / j.speed + j.rest,
-      origin: (_d = active == null ? void 0 : active.origin) != null ? _d : first
-    };
-  }
-  function travellerPose(j, clock, plan) {
-    const length = j.lengths.at(-1);
-    const { first, last, span, begin, leg, origin } = journeyTiming(j, clock, plan);
-    const time = (clock - begin) % (2 * leg);
-    const back = time >= leg;
-    const elapsed = back ? time - leg : time;
-    const from = back ? last : first, to = back ? first : last;
-    const direction = Math.sign(to - from);
-    const travelled = Math.min(span, elapsed * j.speed);
-    const distance = travelled === span ? to : from + direction * travelled;
-    let lo = 0, hi = j.lengths.length - 1;
-    while (hi - lo > 1) {
-      const mid = lo + hi >>> 1;
-      if (j.lengths[mid] < distance || j.lengths[mid] === 0) lo = mid;
-      else hi = mid;
-    }
-    const k = lo * 2, p = j.trail.pts;
-    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1];
-    const f = (distance - j.lengths[lo]) / (j.lengths[hi] - j.lengths[lo]);
-    return {
-      x: p[k] + dx * f,
-      z: p[k + 1] + dz * f,
-      from,
-      to,
-      distance,
-      origin: from === 0 || from === length ? from : origin,
-      angle: Math.atan2(direction * dx, direction * dz),
-      motion: travelled < span ? "walk" : "idle"
-    };
   }
 
   // src/content/brush-tiers.ts
@@ -5510,6 +4540,36 @@ var Rules = (() => {
     }
   ];
 
+  // src/world/paint/surfaces.ts
+  var DRAINED = 0;
+  var ORIGINAL = 1;
+  var GRAFFITI_BASE = 2;
+  var graffiti = (color2) => GRAFFITI_BASE + color2;
+  var isColored = (state) => state !== DRAINED;
+  function surfaceCost(info) {
+    return info.area >= TUNING.brush.largeSurfaceArea ? 2 : 1;
+  }
+  var KIND_CODE = { wall: 1, roof: 2, door: 3, ground: 4 };
+  var fingerprints = /* @__PURE__ */ new WeakMap();
+  function surfaceFingerprint(infos) {
+    let f = fingerprints.get(infos);
+    if (f !== void 0) return f;
+    f = hashInts(24301, infos.length);
+    for (const s of infos) f = hashInts(f, KIND_CODE[s.kind], s.chunk, Math.round(s.area * 10));
+    fingerprints.set(infos, f);
+    return f;
+  }
+  function coloredRatio(states, infos, chunk) {
+    let total = 0;
+    let colored = 0;
+    for (let i = 0; i < infos.length; i++) {
+      if (chunk !== void 0 && infos[i].chunk !== chunk) continue;
+      total++;
+      if (isColored(states[i])) colored++;
+    }
+    return total === 0 ? 0 : colored / total;
+  }
+
   // src/world/city/origin.ts
   function peacefulChanceForSeed(seed) {
     const [min, max] = TUNING.city.peacefulChanceRange;
@@ -5524,9 +4584,190 @@ var Rules = (() => {
     return cx === firstX && cz === firstZ || unit(hashAt(seed, "peaceful-village", cx, cz)) < chance;
   }
 
+  // src/content/names.ts
+  var CITY_PREFIX = ["\u9752", "\u767D", "\u58A8", "\u7EB8", "\u6674", "\u96FE", "\u6A58", "\u677E", "\u9E6D", "\u4E91", "\u781A", "\u67F3"];
+  var CITY_SUFFIX = ["\u5DDD\u57CE", "\u6865\u9547", "\u6E2F", "\u77F3\u57CE", "\u5761\u9547", "\u6E7E", "\u539F\u57CE", "\u6EAA\u9547"];
+  var RESIDENT_NAMES = [
+    "\u8001\u9648",
+    "\u963F\u6885",
+    "\u5C0F\u6797",
+    "\u5468\u5976\u5976",
+    "\u5927\u5218",
+    "\u963F\u9752",
+    "\u5434\u8001\u5E08",
+    "\u5C0F\u6EE1",
+    "\u8001\u8BB8",
+    "\u79E6\u59D0",
+    "\u963F\u798F",
+    "\u5C0F\u96E8",
+    "\u4F55\u5E08\u5085",
+    "\u8C46\u8C46",
+    "\u65B9\u5A76",
+    "\u8001\u6768",
+    "\u963F\u67DA",
+    "\u77F3\u5934",
+    "\u5B8B\u5148\u751F",
+    "\u5C0F\u67A3"
+  ];
+
+  // src/world/city/features.ts
+  var BLOT = enemyIndex("blot");
+  var SPITTER = enemyIndex("spitter");
+  function placeFeatures(c) {
+    var _a2;
+    const { n, cell, roads } = c;
+    const side = c.chunks;
+    const chunkCells = n / side;
+    const chunkOfCell = (ix, iz) => Math.min(side - 1, Math.floor(iz / chunkCells)) * side + Math.min(side - 1, Math.floor(ix / chunkCells));
+    const rng = new Rng(hashInts(c.seed, 22433));
+    const roadCells = Array.from({ length: side * side }, () => []);
+    for (let iz = 2; iz < n - 2; iz++)
+      for (let ix = 2; ix < n - 2; ix++)
+        if (roads[iz * n + ix] !== 0 && !((_a2 = c.water) == null ? void 0 : _a2[iz * n + ix]))
+          roadCells[chunkOfCell(ix, iz)].push(iz * n + ix);
+    const stains = [];
+    roadCells.forEach((cells, chunk) => {
+      const pool = [...cells];
+      for (let k = 0; k < TUNING.economy.stainsPerChunk && pool.length; k++) {
+        const i = pool.splice(Math.floor(rng.next() * pool.length), 1)[0];
+        const ix = i % n;
+        const iz = (i - ix) / n;
+        stains.push({
+          x: (ix + 0.2 + 0.6 * rng.next()) * cell,
+          z: (iz + 0.2 + 0.6 * rng.next()) * cell,
+          chunk,
+          size: 0.8 + 0.7 * rng.next()
+        });
+      }
+    });
+    const per = n * cell / side;
+    const studios = [];
+    for (let chunk = 0; chunk < side * side; chunk++) {
+      const ccx = (chunk % side + 0.5) * per;
+      const ccz = (Math.floor(chunk / side) + 0.5) * per;
+      let best = null;
+      let bestD = Infinity;
+      for (const b of c.buildings) {
+        if (c.surfaces[b.roof].chunk !== chunk) continue;
+        const door = doorFront(b, 1.6);
+        const d = Math.hypot(door.x - ccx, door.z - ccz);
+        if (d < bestD) {
+          bestD = d;
+          best = { building: b.id, chunk, door };
+        }
+      }
+      if (best) studios.push(best);
+    }
+    let homeStudio = -1;
+    let homeD = Infinity;
+    studios.forEach((s, i) => {
+      const d = Math.hypot(s.door.x - c.spawn.x, s.door.z - c.spawn.z);
+      if (d < homeD) {
+        homeD = d;
+        homeStudio = i;
+      }
+    });
+    const mrng = new Rng(hashInts(c.seed, 57630));
+    const [lo, hi] = side <= TUNING.city.firstCityChunks ? TUNING.combat.stronghold.first : TUNING.combat.stronghold.other;
+    const monsters = [];
+    roadCells.forEach((cells, chunk) => {
+      if (!cells.length) return;
+      const count = mrng.int(lo, hi);
+      const post = cells[Math.floor(mrng.next() * cells.length)];
+      const near2 = cells.map((i) => ({ i, d: Math.hypot(i % n - post % n, Math.floor(i / n) - Math.floor(post / n)) })).sort((a, b) => a.d - b.d).slice(0, Math.max(count * 3, 6));
+      for (let k = 0; k < count; k++) {
+        const i = near2[Math.floor(mrng.next() * near2.length)].i;
+        monsters.push({
+          type: mrng.chance(TUNING.combat.spitterChance) ? SPITTER : BLOT,
+          x: (i % n + 0.5) * cell,
+          z: (Math.floor(i / n) + 0.5) * cell,
+          chunk
+        });
+      }
+    });
+    const spawnChunk = chunkOfCell(Math.floor(c.spawn.x / cell), Math.floor(c.spawn.z / cell));
+    const residentsRng = new Rng(hashInts(c.seed, 24213));
+    const studioBuildings = new Set(studios.map((s) => s.building));
+    const residents = [];
+    for (let chunk = 0; chunk < side * side; chunk++) {
+      const homes2 = c.buildings.filter(
+        (b) => c.surfaces[b.roof].chunk === chunk && !studioBuildings.has(b.id)
+      );
+      const want = residentsRng.int(1, 2);
+      for (let k = 0; k < want && homes2.length; k++) {
+        const b = homes2.splice(Math.floor(residentsRng.next() * homes2.length), 1)[0];
+        for (let draw = 0; draw < 4; draw++) residentsRng.next();
+        residents.push({ building: b.id, chunk, name: residentsRng.pick(RESIDENT_NAMES) });
+      }
+    }
+    const guards = monsters.filter((m) => m.chunk !== spawnChunk);
+    const density = new Rng(hashInts(c.seed, 32478));
+    const houses = c.buildings.length;
+    const targetGuards = density.int(houses, Math.floor(houses * 1.5));
+    const occupied = new Set(guards.map((m) => Math.floor(m.z / cell) * n + Math.floor(m.x / cell)));
+    const streets = roadCells.flatMap((cells, chunk) => {
+      if (side > 1 && chunk === spawnChunk) return [];
+      return cells.filter(
+        (i) => !occupied.has(i) && Math.hypot((i % n + 0.5) * cell - c.spawn.x, (Math.floor(i / n) + 0.5) * cell - c.spawn.z) > 12
+      );
+    });
+    guards.length = Math.min(guards.length, targetGuards);
+    while (guards.length < targetGuards && streets.length) {
+      const k = density.int(0, streets.length - 1);
+      const i = streets[k];
+      streets[k] = streets[streets.length - 1];
+      streets.pop();
+      const ix = i % n, iz = Math.floor(i / n);
+      guards.push({
+        x: (ix + 0.5) * cell,
+        z: (iz + 0.5) * cell,
+        chunk: chunkOfCell(ix, iz),
+        type: density.chance(TUNING.combat.spitterChance) ? SPITTER : BLOT
+      });
+    }
+    const families = new Rng(hashInts(c.seed, 29212));
+    const originalResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
+    const targetResidents = originalResidents + Math.ceil(houses * 0.5);
+    const occupiedHomes = new Set(residents.map((r) => r.building));
+    let homes = c.buildings.filter((b) => !studioBuildings.has(b.id));
+    if (!homes.length) homes = [...c.buildings];
+    let available = homes.filter((b) => !occupiedHomes.has(b.id));
+    while (residents.length < targetResidents) {
+      if (!available.length) available = [...homes];
+      const k = families.int(0, available.length - 1);
+      const b = available[k];
+      available[k] = available[available.length - 1];
+      available.pop();
+      residents.push({ building: b.id, chunk: c.surfaces[b.roof].chunk, name: families.pick(RESIDENT_NAMES) });
+    }
+    return { stains, studios, homeStudio, monsters: guards, residents };
+  }
+  function doorFront(b, out) {
+    return { x: b.x + Math.sin(b.angle) * (b.hd + out), z: b.z + Math.cos(b.angle) * (b.hd + out) };
+  }
+  function studioOpen(skel, states, index2) {
+    const s = skel.studios[index2];
+    if (!s) return false;
+    if (index2 === skel.homeStudio) return true;
+    return coloredRatio(states, skel.surfaces, s.chunk) >= TUNING.blocks.coloredAt;
+  }
+  function stainFingerprint(stains, ox = 0, oz = 0) {
+    let f = hashInts(22433, stains.length);
+    for (const s of stains) f = hashInts(f, Math.round((s.x - ox) * 10), Math.round((s.z - oz) * 10));
+    return f;
+  }
+  function monsterFingerprint(monsters, ox = 0, oz = 0) {
+    let f = hashInts(57630, monsters.length);
+    for (const m of monsters) f = hashInts(f, m.type, Math.round((m.x - ox) * 10), Math.round((m.z - oz) * 10));
+    return f;
+  }
+  function standingMonsters(skel, defeated, chunk) {
+    return skel.monsters.flatMap((m, i) => m.chunk === chunk && !defeated[i] ? [i] : []);
+  }
+
   // src/world/planet/footprints.ts
   var BANDS = 8192;
-  var TAU2 = 2 * Math.PI;
+  var TAU = 2 * Math.PI;
   var latitudeOf = (band, bands) => (band / bands - 0.5) * Math.PI;
   var columnsIn = (band, bands) => Math.max(1, Math.round(2 * bands * Math.cos(latitudeOf(band, bands))));
   function cellOf2(n, bands) {
@@ -5534,7 +4775,7 @@ var Rules = (() => {
     const band = Math.round((latitude / Math.PI + 0.5) * bands);
     const columns = columnsIn(band, bands);
     const lon = Math.atan2(n.x, n.z);
-    const column = (Math.round(lon / TAU2 * columns) + columns) % columns;
+    const column = (Math.round(lon / TAU * columns) + columns) % columns;
     return band * (2 * bands) + column;
   }
   function recordFootprint(visited, planet, at) {
@@ -5920,6 +5161,817 @@ var Rules = (() => {
       ),
       drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
     });
+  }
+
+  // src/world/faction-combat.ts
+  function factionCombatScale(growth, infection) {
+    if (infection) {
+      const stacks = inkStrength(infection);
+      return stacks >= 6 ? 1.1 : stacks >= 3 ? 1.05 : 1;
+    }
+    const level = levelOf(growth.xp);
+    return level >= 6 ? 1.1 : level >= 3 ? 1.05 : 1;
+  }
+
+  // src/world/role-sight.ts
+  var ROLE_BODY_HEIGHT = 1.1;
+  function bodyRayDistance(distanceSquared, ahead, limit) {
+    const chord = 0.8 ** 2 - Math.max(0, distanceSquared - ahead * ahead);
+    if (chord < 0) return null;
+    const half = Math.sqrt(chord);
+    if (ahead + half <= 0) return null;
+    const entry = Math.max(0, ahead - half);
+    return entry < limit ? entry : null;
+  }
+
+  // src/content/role-area.ts
+  function roleArea(model, variant) {
+    const heavy = isHeavy(variant);
+    switch (model) {
+      case "mage":
+        return { kind: "chain", radius: 4, factors: heavy ? [0.65, 0.5, 0.35, 0.25] : [0.55, 0.35] };
+      case "rpg/Wizard":
+        return isAlternate(variant) ? void 0 : { kind: "field", radius: heavy ? 4 : 2.6, factors: [0.7, 0.7, 0.7, 0.7] };
+      case "rpg/Warrior":
+        return {
+          kind: "sweep",
+          radius: ROLE_ATTACKS[model].range,
+          factors: heavy ? [0.85, 0.85, 0.85, 0.85] : [0.75, 0.75]
+        };
+      default:
+        return void 0;
+    }
+  }
+
+  // src/content/attack-motion.ts
+  function stroke(shape, pigment, tilt, width, beat) {
+    return { shape, tint: color(pigment), tilt, width, beat };
+  }
+  var ATTACK_MOTION = {
+    rogue: stroke("cut", "teal", -0.54, 0.044, 0.49),
+    barbarian: stroke("chop", "orange", -1.2, 0.095, 0.58),
+    knight: stroke("sweep", "sky", 0.18, 0.063, 0.53),
+    "animated/BaseCharacter": stroke("jab", "cream", 0, 0.06, 0.43),
+    "rpg/Cleric": stroke("staff", "yellow", -0.93, 0.062, 0.54),
+    "rpg/Ranger": stroke("arrow", "sprout", 0, 0.027, 0.27),
+    mage: stroke("bolt", "purple", 0, 0.047, 0.46),
+    "rogue-hooded": stroke("cut", "slateTile", 0.64, 0.05, 0.47),
+    "rpg/Rogue": stroke("daggers", "pink", -0.63, 0.032, 0.44),
+    "rpg/Warrior": stroke("sweep", "red", -0.3, 0.082, 0.56),
+    "rpg/Wizard": stroke("spell", "purple", 0, 0.072, 0.6)
+  };
+  var CONTACT_PHASE = 0.38;
+  var DRAW_PHASE = 0.3;
+  function releaseStart(model, variant) {
+    if (model === "rpg/Ranger") return CONTACT_PHASE;
+    return isHeavy(variant) ? DRAW_PHASE : 0;
+  }
+  function contactPhase(model, variant) {
+    const start = releaseStart(model, variant);
+    return (CONTACT_PHASE - start) / (1 - start);
+  }
+
+  // src/world/city/streets.ts
+  var BUCKET2 = 16;
+  var bucketKey = (bx, bz) => bz * 4096 + bx;
+  var NEIGHBOURS = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2]
+  ];
+  function smooth(points, rounds) {
+    let p = points.slice();
+    for (let r = 0; r < rounds && p.length > 2; r++) {
+      const out = [p[0]];
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i];
+        const b = p[i + 1];
+        if (i > 0) out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 });
+        if (i < p.length - 2) out.push({ x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+      }
+      out.push(p[p.length - 1]);
+      p = out;
+    }
+    return p;
+  }
+  function layStreets(site, gates, gateCell, square, sq) {
+    const cfg = TUNING.city;
+    const { n, cell, rng, idx, inside, water, slope, centreOf } = site;
+    const sqx = sq % n;
+    const sqz = (sq - sqx) / n;
+    const roads = new Uint8Array(n * n);
+    const wander = createNoise2D(hashInts(site.seed, 39550));
+    const cost = new Float32Array(n * n);
+    for (let iz = 0; iz < n; iz++)
+      for (let ix = 0; ix < n; ix++) {
+        const i = idx(ix, iz);
+        const s = slope[i];
+        cost[i] = inside(ix, iz) || gateCell[i] ? 1 + cfg.climbCost * s * s + cfg.wander * (0.5 + 0.5 * wander(ix / 9, iz / 9)) + (water[i] ? cfg.bridgeCost : 0) : Infinity;
+      }
+    const g = new Float32Array(n * n);
+    const came = new Int32Array(n * n);
+    const cheapest = (from, done, to) => {
+      const tx = to % n;
+      const tz = (to - tx) / n;
+      g.fill(Infinity);
+      came.fill(-1);
+      const open2 = new Heap();
+      g[from] = 0;
+      open2.push(from, 0);
+      while (open2.size) {
+        const i = open2.pop();
+        if (done(i)) {
+          const path = [i];
+          for (let k = i; k !== from; ) path.push(k = came[k]);
+          return path.reverse();
+        }
+        const x = i % n;
+        const z = (i - x) / n;
+        for (const [dx, dz, len] of NEIGHBOURS) {
+          const x2 = x + dx;
+          const z2 = z + dz;
+          if (x2 < 0 || z2 < 0 || x2 >= n || z2 >= n) continue;
+          const j = idx(x2, z2);
+          const step = (cost[i] + cost[j]) / 2 * len;
+          if (!Number.isFinite(step) || g[i] + step >= g[j]) continue;
+          g[j] = g[i] + step;
+          came[j] = i;
+          open2.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
+        }
+      }
+      return null;
+    };
+    const streets = [];
+    const roadCells = [];
+    const segments = /* @__PURE__ */ new Map();
+    const lay = (points, cls, width) => {
+      streets.push({ cls, width, points });
+      for (let k = 0; k < points.length; k++) {
+        const a = points[k];
+        const b = points[Math.min(k + 1, points.length - 1)];
+        const seg = { a, b, half: width / 2 };
+        for (let bz = Math.floor(Math.min(a.z, b.z) / BUCKET2); bz <= Math.floor(Math.max(a.z, b.z) / BUCKET2); bz++)
+          for (let bx = Math.floor(Math.min(a.x, b.x) / BUCKET2); bx <= Math.floor(Math.max(a.x, b.x) / BUCKET2); bx++) {
+            const key = bucketKey(bx, bz);
+            let list = segments.get(key);
+            if (!list) segments.set(key, list = []);
+            list.push(seg);
+          }
+      }
+      const r = Math.max(width / 2 + 0.8, 3);
+      for (let k = 0; k < Math.max(1, points.length - 1); k++) {
+        const a = points[k];
+        const b = points[Math.min(k + 1, points.length - 1)];
+        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / cell));
+        const ix1 = Math.min(n - 1, Math.floor((Math.max(a.x, b.x) + r) / cell));
+        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - r) / cell));
+        const iz1 = Math.min(n - 1, Math.floor((Math.max(a.z, b.z) + r) / cell));
+        const ux = b.x - a.x;
+        const uz = b.z - a.z;
+        const len2 = ux * ux + uz * uz || 1;
+        for (let iz = iz0; iz <= iz1; iz++)
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const i = idx(ix, iz);
+            if (!inside(ix, iz) && !gateCell[i]) continue;
+            const cx = (ix + 0.5) * cell;
+            const cz = (iz + 0.5) * cell;
+            const t = Math.max(0, Math.min(1, ((cx - a.x) * ux + (cz - a.z) * uz) / len2));
+            if (Math.hypot(cx - a.x - ux * t, cz - a.z - uz * t) > r) continue;
+            if (roads[i] === ROAD_NONE) roadCells.push(i);
+            if (roads[i] < cls) roads[i] = cls;
+            cost[i] = Math.min(cost[i], cfg.reuse);
+          }
+      }
+    };
+    lay([square], ROAD_MAIN, cfg.square * 2);
+    for (const gate of gates) {
+      const start = idx(gate.ix + DX[gate.dir] * 3, gate.iz + DZ[gate.dir] * 3);
+      const path = cheapest(start, (i) => i === sq, sq);
+      if (!path) continue;
+      const outside = {
+        x: (gate.ix + 0.5 - DX[gate.dir] * 0.5) * cell,
+        z: (gate.iz + 0.5 - DZ[gate.dir] * 0.5) * cell
+      };
+      const cells = [
+        outside,
+        centreOf(idx(gate.ix + DX[gate.dir], gate.iz + DZ[gate.dir])),
+        ...path.map(centreOf)
+      ];
+      lay(smooth(cells, 2), ROAD_MAIN, cfg.streets.main);
+    }
+    const spacing = cfg.reachSpacing / cell;
+    const reaches = [];
+    for (let tries = 0; tries < n * n * 3 / (spacing * spacing); tries++) {
+      const ix = rng.int(3, n - 4);
+      const iz = rng.int(3, n - 4);
+      const i = idx(ix, iz);
+      if (slope[i] > 0.4 || site.nearWater(ix, iz, 2)) continue;
+      if (reaches.some((j) => Math.hypot(j % n - ix, Math.floor(j / n) - iz) < spacing)) continue;
+      reaches.push(i);
+    }
+    const fromSquare = (i) => Math.hypot(i % n - sqx, Math.floor(i / n) - sqz);
+    reaches.sort((a, b) => fromSquare(a) - fromSquare(b));
+    for (const target of reaches) {
+      const tx = target % n;
+      const tz = (target - tx) / n;
+      let near2 = -1;
+      let nearD = Infinity;
+      for (const r of roadCells) {
+        const d = Math.hypot(r % n - tx, Math.floor(r / n) - tz);
+        if (d < nearD) {
+          nearD = d;
+          near2 = r;
+        }
+      }
+      if (near2 < 0 || nearD < 4.5) continue;
+      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near2);
+      if (!path || path.length < 3) continue;
+      const long = path.length >= 16;
+      lay(
+        smooth(path.reverse().map(centreOf), 2),
+        long ? ROAD_SIDE : ROAD_ALLEY,
+        long ? cfg.streets.side : cfg.streets.lane
+      );
+    }
+    return { roads, streets, segments };
+  }
+
+  // src/world/city/houses.ts
+  var GARDEN_MIN = 1.1;
+  function rectsOverlap(a, b) {
+    const corners = (r) => {
+      const c = Math.cos(r.angle);
+      const s = Math.sin(r.angle);
+      return [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1]
+      ].map(([u, v2]) => ({ x: r.x + c * u * r.hw + s * v2 * r.hd, z: r.z - s * u * r.hw + c * v2 * r.hd }));
+    };
+    const ca = corners(a);
+    const cb = corners(b);
+    for (const r of [a, b]) {
+      const c = Math.cos(r.angle);
+      const s = Math.sin(r.angle);
+      for (const [ax, az] of [
+        [c, -s],
+        [s, c]
+      ]) {
+        const span = (pts) => {
+          const d = pts.map((p) => p.x * ax + p.z * az);
+          return [Math.min(...d), Math.max(...d)];
+        };
+        const [a0, a1] = span(ca);
+        const [b0, b1] = span(cb);
+        if (a1 <= b0 || b1 <= a0) return false;
+      }
+    }
+    return true;
+  }
+  function placeHouses(site, plan, square) {
+    const cfg = TUNING.city;
+    const H = cfg.houses;
+    const { n, cell, size, rng, idx, inside, water, ground } = site;
+    const { roads, streets, segments } = plan;
+    const buildingOf = new Uint16Array(n * n);
+    const buildings = [];
+    const pickTemplate = (centrality) => {
+      const weight = (t) => {
+        const key = BUILDINGS[t].key;
+        return BUILDINGS[t].weight * (key === "barn" ? 1.6 - centrality : key === "shop" ? 0.4 + centrality : 1);
+      };
+      const weights = BUILDINGS.map((_, t) => weight(t));
+      let r = rng.next() * weights.reduce((a, b) => a + b, 0);
+      for (let t = 0; t < BUILDINGS.length; t++) if ((r -= weights[t]) <= 0) return t;
+      return 0;
+    };
+    const range = (r) => r[0] + (r[1] - r[0]) * rng.next();
+    const cellsUnder = (x, z, angle, hw, hd, margin) => {
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const ex = Math.abs(c) * (hw + margin) + Math.abs(s) * (hd + margin);
+      const ez = Math.abs(s) * (hw + margin) + Math.abs(c) * (hd + margin);
+      const out = [];
+      for (let iz = Math.floor((z - ez) / cell); iz <= Math.floor((z + ez) / cell); iz++)
+        for (let ix = Math.floor((x - ex) / cell); ix <= Math.floor((x + ex) / cell); ix++) {
+          const dx = (ix + 0.5) * cell - x;
+          const dz = (iz + 0.5) * cell - z;
+          const lx = dx * c - dz * s;
+          const lz = dx * s + dz * c;
+          if (Math.abs(lx) > hw + margin || Math.abs(lz) > hd + margin) continue;
+          out.push(ix < 0 || iz < 0 || ix >= n || iz >= n ? -1 : idx(ix, iz));
+        }
+      return out;
+    };
+    const placed = /* @__PURE__ */ new Map();
+    const clearOfHouses = (x, z, angle, hw, hd, gap) => {
+      var _a2;
+      const reach = 2 * (Math.hypot(hw, hd) + 12);
+      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
+        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
+          for (const o of (_a2 = placed.get(bucketKey(bx, bz))) != null ? _a2 : [])
+            if (rectsOverlap({ x, z, angle, hw: hw + gap, hd: hd + gap }, o)) return false;
+      return true;
+    };
+    const clearOfStreets = (x, z, c, s, hw, hd) => {
+      var _a2;
+      const reach = Math.hypot(hw, hd) + cfg.square;
+      const local = (p) => ({
+        x: (p.x - x) * c - (p.z - z) * s,
+        z: (p.x - x) * s + (p.z - z) * c
+      });
+      for (let bz = Math.floor((z - reach) / BUCKET2); bz <= Math.floor((z + reach) / BUCKET2); bz++)
+        for (let bx = Math.floor((x - reach) / BUCKET2); bx <= Math.floor((x + reach) / BUCKET2); bx++)
+          for (const seg of (_a2 = segments.get(bucketKey(bx, bz))) != null ? _a2 : []) {
+            const a = local(seg.a);
+            const b = local(seg.b);
+            const ex = hw + seg.half + 0.5;
+            const ez = hd + seg.half + 0.5;
+            const len = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+            for (let k = 0; k <= len; k++) {
+              const px = a.x + (b.x - a.x) * k / len;
+              const pz = a.z + (b.z - a.z) * k / len;
+              if (Math.abs(px) < ex && Math.abs(pz) < ez) return false;
+            }
+          }
+      return true;
+    };
+    const tryHouse = (p, out, roadHalf) => {
+      const fromSq = Math.min(1, Math.hypot(p.x - square.x, p.z - square.z) / (size * 0.6));
+      if (!rng.chance(H.density[0] + (H.density[1] - H.density[0]) * fromSq)) return 0;
+      const t = pickTemplate(1 - fromSq);
+      const tpl = BUILDINGS[t];
+      const scale = tpl.key === "barn" ? 1.3 : tpl.key === "shop" ? 1.1 : 1;
+      const hw = range(H.width) * scale / 2;
+      const hd = range(H.depth) * scale / 2;
+      const setback = range(H.setback);
+      const back = roadHalf + setback + hd;
+      const x = p.x + out.x * back;
+      const z = p.z + out.z * back;
+      const angle = Math.atan2(-out.x, -out.z);
+      const under = cellsUnder(x, z, angle, hw, hd, 0.4);
+      const blocked = (i) => i < 0 || !inside(i % n, Math.floor(i / n)) || roads[i] !== ROAD_NONE || buildingOf[i] !== 0;
+      if (!under.length || under.some(blocked)) return 0;
+      if (cellsUnder(x, z, angle, hw, hd, 1.6).some((i) => i >= 0 && (buildingOf[i] !== 0 || water[i] !== 0)))
+        return 0;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      if (!clearOfStreets(x, z, c, s, hw, hd) || !clearOfHouses(x, z, angle, hw, hd, 1.2)) return 0;
+      const at = (u, v2) => ({ x: x + c * u + s * v2, z: z - s * u + c * v2 });
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const [u, v2] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+        [0, 0]
+      ]) {
+        const q = at(u * hw, v2 * hd);
+        const h = ground(q.x, q.z);
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      if (hi - lo > H.maxRise) return 0;
+      for (const [u, v2] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1]
+      ]) {
+        const q = at(u * (hw + 1), v2 * (hd + 1));
+        const ix = Math.floor(q.x / cell);
+        const iz = Math.floor(q.z / cell);
+        if (ix < 0 || iz < 0 || ix >= n || iz >= n || water[idx(ix, iz)]) return 0;
+      }
+      const id = buildings.length;
+      for (const i of under) buildingOf[i] = id + 1;
+      const floors = rng.int(tpl.paintFloors.min, tpl.paintFloors.max);
+      const paintHeight = floors * H.floorHeight;
+      const chunk = site.chunkOf(x, z);
+      const wall = rng.pick(tpl.walls);
+      const side = (u, v2, len) => {
+        const f = at(u, v2);
+        return site.addSurface("wall", chunk, wall, len * paintHeight, f.x, f.z);
+      };
+      const walls = {
+        px: side(hw, 0, 2 * hd),
+        nx: side(-hw, 0, 2 * hd),
+        pz: side(0, hd, 2 * hw),
+        nz: side(0, -hd, 2 * hw)
+      };
+      const roof = site.addSurface("roof", chunk, rng.pick(tpl.roofs), 4 * hw * hd, x, z);
+      const front = at(0, hd);
+      const door = site.addSurface("door", chunk, rng.pick(tpl.doors), 1.6 * 2.4, front.x, front.z);
+      const stepAt = at(0, hd + 1.2);
+      const depth = setback - 0.6;
+      const plot = at(0, hd + depth / 2);
+      const garden = depth >= GARDEN_MIN && rng.chance(tpl.key === "cottage" ? 0.6 : 0.3) && clearOfStreets(plot.x, plot.z, c, s, hw + 0.5, depth / 2) ? depth : 0;
+      const key = bucketKey(Math.floor(x / BUCKET2), Math.floor(z / BUCKET2));
+      let near2 = placed.get(key);
+      if (!near2) placed.set(key, near2 = []);
+      buildings.push({
+        id,
+        x,
+        z,
+        hw,
+        hd,
+        angle,
+        base: hi + 0.12,
+        foot: lo,
+        step: ground(stepAt.x, stepAt.z),
+        height: tpl.eaves + (floors - tpl.paintFloors.min) * 0.35,
+        template: t,
+        garden,
+        walls,
+        roof,
+        door
+      });
+      near2.push(buildings[id]);
+      return 2 * hw;
+    };
+    for (const st of streets) {
+      if (st.points.length < 2) continue;
+      for (const sideSign of [1, -1]) {
+        let carry = 4 + rng.next() * 4;
+        for (let k = 0; k < st.points.length - 1; k++) {
+          const a = st.points[k];
+          const b = st.points[k + 1];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len < 1e-6) continue;
+          const tx = (b.x - a.x) / len;
+          const tz = (b.z - a.z) / len;
+          const out = { x: -tz * sideSign, z: tx * sideSign };
+          let s = carry;
+          while (s < len) {
+            const width = tryHouse({ x: a.x + tx * s, z: a.z + tz * s }, out, st.width / 2);
+            s += width ? width + range(H.gap) : 3;
+          }
+          carry = s - len;
+        }
+      }
+    }
+    return { buildings, buildingOf };
+  }
+
+  // src/world/city/yards.ts
+  var TREE_SPACING = 9;
+  var TOWN_GREAT = { height: 14, crown: 7 };
+  function fillYards(site, roads, buildingOf) {
+    const { n, cell, rng, idx, inside, water } = site;
+    const blockOf = new Uint16Array(n * n);
+    const groundOf = new Int32Array(n * n).fill(-1);
+    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
+    const yardColors = [color("grass"), color("sand"), color("green")];
+    let regions = 0;
+    for (let i0 = 0; i0 < n * n; i0++) {
+      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
+        continue;
+      const region = ++regions;
+      const cells = [];
+      const stack = [i0];
+      blockOf[i0] = region;
+      while (stack.length) {
+        const j = stack.pop();
+        cells.push(j);
+        const x = j % n;
+        const z = (j - x) / n;
+        for (let d = 0; d < 4; d++) {
+          const x2 = x + DX[d];
+          const z2 = z + DZ[d];
+          if (!inside(x2, z2)) continue;
+          const k = idx(x2, z2);
+          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
+            blockOf[k] = region;
+            stack.push(k);
+          }
+        }
+      }
+      const patches = /* @__PURE__ */ new Map();
+      for (const j of cells) {
+        if (buildingOf[j] !== 0) continue;
+        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
+        let list = patches.get(key);
+        if (!list) patches.set(key, list = []);
+        list.push(j);
+      }
+      const yardColor = rng.pick(yardColors);
+      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
+        const list = patches.get(key);
+        if (list.length < 3) continue;
+        let sx = 0;
+        let sz = 0;
+        for (const j of list) {
+          sx += (j % n + 0.5) * cell;
+          sz += (Math.floor(j / n) + 0.5) * cell;
+        }
+        const surface = site.addSurface(
+          "ground",
+          district(list[0]),
+          yardColor,
+          list.length * cell * cell,
+          sx / list.length,
+          sz / list.length
+        );
+        for (const j of list) groundOf[j] = surface;
+      }
+    }
+    return { blockOf, groundOf };
+  }
+  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
+    const { n, cell, size, idx } = site;
+    const trees = [];
+    const treeRng = new Rng(hashInts(site.seed, 32485));
+    const spacing2 = TREE_SPACING * TREE_SPACING;
+    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
+      const x = treeRng.range(cell, size - cell);
+      const z = treeRng.range(cell, size - cell);
+      const ix = Math.floor(x / cell);
+      const iz = Math.floor(z / cell);
+      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
+      let clear2 = true;
+      for (let dz = -1; dz <= 1 && clear2; dz++)
+        for (let dx = -1; dx <= 1 && clear2; dx++) {
+          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
+          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
+        }
+      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
+      if (!treeRng.chance(0.55)) continue;
+      trees.push({
+        x,
+        z,
+        y: site.ground(x, z) - 0.2,
+        height: treeRng.range(4.5, 7.5),
+        crown: treeRng.range(1.5, 2.4),
+        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
+      });
+    }
+    let greatAt = -1;
+    let greatD = Infinity;
+    trees.forEach((t, i) => {
+      const d = Math.hypot(t.x - square.x, t.z - square.z);
+      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
+      const room = buildings.every(
+        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
+      );
+      if (!room) return;
+      greatAt = i;
+      greatD = d;
+    });
+    if (greatAt >= 0) {
+      const t = trees[greatAt];
+      for (let i = trees.length - 1; i >= 0; i--)
+        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
+          trees.splice(i, 1);
+      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
+    }
+    return trees;
+  }
+
+  // src/world/city/outline.ts
+  var SECTORS = 96;
+  var TAU2 = Math.PI * 2;
+  var SHOULDER2 = 0.26;
+  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU2 * SECTORS);
+
+  // src/world/city/layout.ts
+  var WHEEL_RADIUS = 2.4;
+  var WHEEL_DEPTH = 0.8;
+  var WHEEL_REACH = 12;
+  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
+    const site = surveySite(seed, chunks, height);
+    const { n, cell, size, heights, water, surfaces, rng } = site;
+    const { gates, gateCell } = placeGates(site, main);
+    const { square, at: sq } = placeSquare(site);
+    const plan = layStreets(site, gates, gateCell, square, sq);
+    const { roads, streets } = plan;
+    const { buildings, buildingOf } = placeHouses(site, plan, square);
+    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
+    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
+    const wheel = placeWheel(site, roads, buildings, square);
+    const spawn = spawnPoint(streets, square);
+    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
+    return __spreadValues({
+      id,
+      boundary: settlementBoundary(seed, chunks),
+      ox: 0,
+      oz: 0,
+      chunks,
+      seed,
+      name,
+      n,
+      cell,
+      size,
+      heights,
+      roads,
+      water,
+      blockOf,
+      buildingOf,
+      groundOf,
+      gates,
+      streets,
+      square,
+      trees,
+      wheel,
+      buildings,
+      surfaces,
+      spawn
+    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
+  }
+  function placeWheel(site, roads, buildings, square) {
+    const { cell, idx, inside, water, ground } = site;
+    let wheel = null;
+    let wheelD = Infinity;
+    for (const b of buildings) {
+      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
+      const bx = Math.floor(b.x / cell);
+      const bz = Math.floor(b.z / cell);
+      let near2 = -1;
+      let nearD = Infinity;
+      for (let dz = -reach; dz <= reach; dz++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          const x = bx + dx;
+          const z = bz + dz;
+          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
+          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
+          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
+          if (d2 < nearD) {
+            nearD = d2;
+            near2 = idx(x, z);
+          }
+        }
+      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
+      const d = Math.hypot(b.x - square.x, b.z - square.z);
+      if (d < wheelD) {
+        wheelD = d;
+        const c = site.centreOf(near2);
+        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
+      }
+    }
+    return wheel;
+  }
+  function spawnPoint(streets, square) {
+    let spawn = { x: square.x, z: square.z, yaw: 0 };
+    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
+    if (entry) {
+      let walked = 0;
+      for (let k = 0; k < entry.points.length - 1; k++) {
+        const a = entry.points[k];
+        const b = entry.points[k + 1];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (walked + len < 16 && k < entry.points.length - 2) {
+          walked += len;
+          continue;
+        }
+        const t = Math.min(1, (16 - walked) / (len || 1));
+        spawn = {
+          x: a.x + (b.x - a.x) * t,
+          z: a.z + (b.z - a.z) * t,
+          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
+        };
+        break;
+      }
+    }
+    return spawn;
+  }
+  function placeCity(c, at) {
+    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
+    return __spreadProps(__spreadValues({}, c), {
+      ox: c.ox + at.x,
+      oz: c.oz + at.z,
+      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
+      square: move(c.square),
+      wheel: c.wheel && move(c.wheel),
+      trees: c.trees.map(move),
+      buildings: c.buildings.map(move),
+      surfaces: c.surfaces.map(move),
+      stains: c.stains.map(move),
+      studios: c.studios.map((s) => __spreadProps(__spreadValues({}, s), { door: move(s.door) })),
+      monsters: c.monsters.map(move),
+      spawn: move(c.spawn)
+    });
+  }
+  function townLayout(e, w) {
+    var _a2, _b, _c;
+    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
+    const city = placeCity(local, { x: e.ox, z: e.oz });
+    const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(e.x, e.z)) == null ? void 0 : _b.name;
+    if ((_c = w.planet) == null ? void 0 : _c.dryClimate(e.x, e.z)) {
+      const cover = (p) => riverbedMeadow(w.climate(p.x, p.z));
+      const sand = color("sand"), grass = color("grass"), clay = color("clayTile");
+      const surfaces = city.surfaces.map((s, index2) => {
+        let pigment = s.color;
+        if (s.kind === "ground") pigment = cover(s) > 0.55 ? grass : sand;
+        if (s.kind === "wall" && pigment !== color("cream")) {
+          pigment = pigment === color("yellow") || pigment === color("orange") ? sand : color("limewash");
+        }
+        if (s.kind === "roof" && unit(hashInts(e.seed, 49575, index2)) < 0.7) pigment = clay;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.filter((tree, i) => unit(hashInts(e.seed, 32485, i)) < cover(tree)).map(
+        (tree, i) => unit(hashInts(e.seed, 39441, i)) < 0.78 ? __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") }) : tree
+      );
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    if (continent === "\u6795\u5C9A") {
+      const stone = color("stone"), rock = color("rock"), cream = color("cream");
+      const slate = color("slateTile"), charcoal = color("charcoal"), red = color("red"), bark = color("bark");
+      const surfaces = city.surfaces.map((s, index2) => {
+        const r = unit(hashInts(e.seed, 41393, index2));
+        let pigment = s.color;
+        if (s.kind === "wall") pigment = r < 0.45 ? stone : r < 0.75 ? cream : rock;
+        else if (s.kind === "roof") pigment = r < 0.65 ? slate : r < 0.88 ? charcoal : red;
+        else if (s.kind === "door") pigment = bark;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.map((tree, i) => {
+        const r = unit(hashInts(e.seed, 23613, i));
+        if (r < 0.72) return __spreadProps(__spreadValues({}, tree), { color: color("cedar") });
+        if (r < 0.9) return __spreadProps(__spreadValues({}, tree), { color: r < 0.81 ? color("red") : color("orange") });
+        return tree;
+      });
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    if (continent === "\u843D\u706F") {
+      const limewash = color("limewash"), cream = color("cream"), sky = color("sky");
+      const blue = color("blue"), teal = color("teal"), pink = color("pink"), clay = color("clayTile");
+      const surfaces = city.surfaces.map((s, index2) => {
+        const r = unit(hashInts(e.seed, 4307, index2));
+        let pigment = s.color;
+        if (s.kind === "wall") pigment = r < 0.52 ? limewash : r < 0.82 ? cream : sky;
+        else if (s.kind === "roof") pigment = r < 0.36 ? blue : r < 0.66 ? teal : r < 0.84 ? clay : pink;
+        else if (s.kind === "door") pigment = r < 0.5 ? blue : teal;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.map((tree, i) => {
+        const r = unit(hashInts(e.seed, 27408, i));
+        if (r < 0.45) return __spreadProps(__spreadValues({}, tree), { kind: "blossom", color: r < 0.3 ? pink : cream });
+        if (r < 0.7) return __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") });
+        return tree;
+      });
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    return city;
+  }
+
+  // src/world/city/travel-altar.ts
+  var ALTAR_RADIUS = 2.3;
+  var ALTAR_SURFACE = 0.21;
+  var cache2 = /* @__PURE__ */ new WeakMap();
+  function atTravelAltar(altar, point) {
+    return Math.hypot(point.x - altar.x, point.y - (altar.y + ALTAR_SURFACE), point.z - altar.z) <= ALTAR_RADIUS;
+  }
+  function hasTravelAltar(_seed, chunks) {
+    return chunks > 0;
+  }
+  function travelAltar(l) {
+    if (cache2.has(l)) return cache2.get(l);
+    let best = null;
+    let score = Infinity;
+    if (hasTravelAltar(l.seed, l.chunks)) {
+      const phase = unit(hashAt(l.seed, "travel-altar-side")) * Math.PI * 2;
+      for (let i = 0; i < 64; i++) {
+        if (i % 16 === 0 && best) break;
+        const a = phase + i * Math.PI / 8;
+        const radius = 6.1 + Math.floor(i / 16) * 4;
+        const x = l.square.x + Math.cos(a) * radius;
+        const z = l.square.z + Math.sin(a) * radius;
+        const clear2 = ALTAR_RADIUS + 0.8;
+        if (l.buildings.some((b) => {
+          const dx = x - b.x, dz = z - b.z;
+          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
+          const v2 = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
+          return Math.abs(u) < b.hw + clear2 && Math.abs(v2) < b.hd + b.garden + clear2;
+        }))
+          continue;
+        if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
+        let lo = Infinity, hi = -Infinity, dry = true;
+        for (let k = 0; k <= 8; k++) {
+          const r = k === 8 ? 0 : clear2;
+          const sx = x + Math.cos(k * Math.PI / 4) * r;
+          const sz = z + Math.sin(k * Math.PI / 4) * r;
+          const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
+          if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
+          const y = groundAt(l, sx, sz);
+          lo = Math.min(lo, y);
+          hi = Math.max(hi, y);
+        }
+        if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
+        const cost = hi - lo + i * 1e-3;
+        if (cost < score) {
+          score = cost;
+          best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
+        }
+      }
+    }
+    cache2.set(l, best);
+    return best;
   }
 
   // src/world/wilderness/traveller-memory.ts
@@ -8462,7 +8514,9 @@ var Rules = (() => {
         if (m.rest !== void 0 && !rest) return null;
         const prep = m.prep;
         if (prep !== void 0 && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
-        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues({}, prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
+        const health = m.aiHealth;
+        if (health !== void 0 && (!Array.isArray(health) || health.length !== 2 || !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) || health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1e6)) return null;
+        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues({}, health ? { aiHealth: [health[0], health[1]] } : {}), prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
           t: "move",
           p,
           v: v2,
@@ -8481,8 +8535,8 @@ var Rules = (() => {
         if (!validVariant(m.variant)) return null;
         return typeof m.target === "number" && Number.isSafeInteger(m.target) && m.target > 0 ? __spreadValues({ t: "roleHit", target: m.target }, m.variant && { variant: m.variant }) : null;
       case "inkTouch":
-        if (!validVariant(m.variant)) return null;
-        return typeof m.target === "number" && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === "boolean" ? __spreadValues({ t: "inkTouch", target: m.target, cure: m.cure }, m.variant && { variant: m.variant }) : null;
+        if (!validVariant(m.variant) || m.extras !== void 0 && (!Array.isArray(m.extras) || m.extras.length > 4 || !m.extras.every((id) => Number.isSafeInteger(id) && id > 0))) return null;
+        return typeof m.target === "number" && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === "boolean" ? __spreadValues(__spreadValues({ t: "inkTouch", target: m.target, cure: m.cure }, m.extras && { extras: m.extras }), m.variant && { variant: m.variant }) : null;
       case "inkReceipt":
         return Number.isSafeInteger(m.serial) && m.serial > 0 && [m.amount, m.absorbed, m.hp].every((v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 >= 0) && m.hp <= 1 ? { t: "inkReceipt", serial: m.serial, amount: m.amount, absorbed: m.absorbed, hp: m.hp } : null;
       case "gesture":
@@ -9112,12 +9166,12 @@ var Rules = (() => {
       if (role && ((_c = m.roleCharge) == null ? void 0 : _c.model) !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && m.motion.f & GROUNDED && !m.slice.observing && !this.arena.has(id))
         m.roleCharge = { model: role.key, at: this.uptime };
     }
-    inkTouch(id, target, cure, variant) {
+    inkTouch(id, target, cure, variant, extras) {
       if (cure) return [];
-      return this.roleHit(id, target, true, variant);
+      return this.roleHit(id, target, true, variant, extras);
     }
-    roleHit(id, target, ink, variant) {
-      var _a2, _b, _c;
+    roleHit(id, target, ink, variant, extras) {
+      var _a2, _b;
       const a = this.members.get(id), b = this.members.get(target);
       if (!(a == null ? void 0 : a.motion) || a.motion.h || !(a.motion.f & GROUNDED) || a.motion.f & (FLYING | GLIDING | DASHING)) return [];
       const model = inkPlayerModel((_a2 = a.motion.inkModel) != null ? _a2 : STARTING_INK_MODEL);
@@ -9143,20 +9197,50 @@ var Rules = (() => {
       const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch) + dy * Math.sin(a.motion.pitch);
       if (attack.kind === "ranged") {
         if (bodyRayDistance(d * d, forward, attack.range) === null) return [];
-      } else if (d > attack.range || forward < d * 0.5) return [];
+      } else if (d > attack.range || forward < d * Math.cos(meleeAngle(role.key, variant))) return [];
       a.roleCharge = void 0;
+      const bonus = a.lastComboOpener === role.key && this.uptime <= a.nextRoleHitAt + 0.45;
+      const power = role.key === "rpg/Rogue" && variant === "follow" && !bonus ? ROLE_ATTACKS[role.key].damage : attack.damage;
+      a.lastComboOpener = !variant ? role.key : void 0;
       a.nextRoleHitAt = this.uptime + attack.interval;
+      const damage = power * factionCombatScale(a.slice.growth, a.slice.infectedAt);
+      const hits = this.issueRoleHit(id, a.motion.p, b, role.key, variant, ink, damage, attack.kind === "ranged");
+      const area = ink && roleArea(role.key, variant);
+      if (!area || !(extras == null ? void 0 : extras.length)) return hits;
+      const seen = /* @__PURE__ */ new Set([id, target]);
+      let origin = area.kind === "sweep" ? a.motion.p : b.motion.p;
+      for (const [index2, factor] of area.factors.entries()) {
+        const next = extras[index2];
+        if (next === void 0 || seen.has(next)) break;
+        const peer = this.members.get(next);
+        if (!(peer == null ? void 0 : peer.motion) || peer.slice.infectedAt || peer.slice.observing || peer.town !== a.town || this.arena.has(next) || peer.motion.f & DOWNED || this.uptime - peer.motionAt > 1) break;
+        const [x, y, z] = peer.motion.p;
+        const delta = planet ? planet.offset({ x: origin[0], z: origin[2] }, { x, z }) : { x: x - origin[0], z: z - origin[2] };
+        const distance = Math.hypot(delta.x, y - origin[1], delta.z);
+        if (distance > area.radius) break;
+        if (area.kind === "sweep") {
+          const along = -(delta.x * Math.sin(a.motion.yaw) + delta.z * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch) + (y - ay) * Math.sin(a.motion.pitch);
+          if (along < distance * Math.cos(meleeAngle(role.key, variant))) break;
+        }
+        hits.push(...this.issueRoleHit(id, a.motion.p, peer, role.key, variant, ink, damage * factor, attack.kind === "ranged"));
+        seen.add(next);
+        if (area.kind === "chain") origin = peer.motion.p;
+      }
+      return hits;
+    }
+    issueRoleHit(id, from, b, model, variant, ink, damage, ranged) {
+      var _a2;
+      if (!b.motion) return [];
       for (const [key, blow] of b.blows)
         if (this.uptime - blow.at > 3) b.blows.delete(key);
       const serial = ++this.blowSerial;
       if (ink) b.blows.set(serial, { attacker: id, at: this.uptime });
-      const damage = attack.damage * factionCombatScale(a.slice.growth, a.slice.infectedAt);
-      const defender = b.slice.infectedAt ? inkPlayerModel((_c = b.motion.inkModel) != null ? _c : STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
+      const defender = b.slice.infectedAt ? inkPlayerModel((_a2 = b.motion.inkModel) != null ? _a2 : STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
       const baseHp = defender ? ROLE_ATTACKS[defender.key].hp : TUNING.combat.playerHp;
       const duelMaxHp = baseHp * factionCombatScale(b.slice.growth, b.slice.infectedAt);
       for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
-      b.inkReceipts.set(serial, { model: role.key, variant, attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
-      return [{ to: target, m: { t: "inkBlow", human: !ink, ranged: attack.kind === "ranged", from: this.positionFor(a.motion.p, b.motion.p), damage, duelMaxHp, serial } }];
+      b.inkReceipts.set(serial, { model, variant, attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
+      return [{ to: b.id, m: { t: "inkBlow", human: !ink, ranged, from: this.positionFor(from, b.motion.p), damage, duelMaxHp, serial } }];
     }
     /** An effect on the other side of an ocean chart edge must use its viewer's coordinates. */
     positionFor(position, viewer) {
@@ -9524,6 +9608,7 @@ var Rules = (() => {
     }));
   }
   var leave = (id) => host.leave(id);
+  var aiPositions = () => JSON.stringify(host.locations(0));
   function arena(out) {
     return out.map(({ to, m }) => ({
       ids: to === "all" ? host.everyone().map((p) => p.id) : to === "arena" ? [...host.arena.members()] : [to],
@@ -9574,7 +9659,7 @@ var Rules = (() => {
       case "roleHit":
         return JSON.stringify(arena(host.roleHit(id, m.target, false, m.variant)));
       case "inkTouch":
-        return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant)));
+        return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant, m.extras)));
       case "inkReceipt":
         return JSON.stringify(arena(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp)));
       case "act":

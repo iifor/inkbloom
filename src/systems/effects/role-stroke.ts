@@ -7,7 +7,8 @@ import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
 import type { GameEvents, Point3 } from '@/game/events';
 import { bladeRelease, chargePoint, contactMark } from './role-stroke-patterns';
-import { roleReleasePoint } from '@/systems/player/aim-point';
+import { blessing, lightning, starfall } from './role-spells';
+import type { PoseSocket } from '@/systems/player/aim-point';
 
 type Stroke = GameEvents['role:stroke'];
 
@@ -23,15 +24,17 @@ export function roleStroke(ctx: GameContext, model: ModelKey, stage: Stroke['sta
     ? ctx.scenes.active.physics.raycast(origin, dir, attack.range) : undefined;
   const limit = wall?.dist ?? attack.range;
   const end = endpoint ? new THREE.Vector3().copy(endpoint) : origin.clone().addScaledVector(dir, limit);
-  const muzzle = stage === 'release' && attack.kind === 'ranged' && at === ctx.player.eye
-    ? roleReleasePoint(ctx, model) : undefined;
-  ctx.events.emit('role:stroke', { model, stage, at: origin, muzzle, direction: dir, end, variant });
+  // A cast into open sky or a vertical wall dissipates at the hand, without a fake floor target.
+  const missedField = model === 'rpg/Wizard' && !endpoint && (!wall || wall.normal.y <= 0.35);
+  ctx.events.emit('role:stroke', { model, stage, at: origin, local: at === ctx.player.eye, direction: dir, end, variant, missedField });
   if (wall) ctx.events.emit('shot:impact', { at: end });
 }
 
 interface Trail { points: THREE.Vector3[]; tint: number; width: number; age: number; life: number }
 const SEGMENTS = 28;
-const MAX_TRAILS = 64;
+const MAX_TRAILS = 80;
+const MAX_FLIGHTS = 16;
+interface Flight { start: THREE.Vector3; end: THREE.Vector3; beside: THREE.Vector3; age: number; life: number; heavy: boolean }
 const MAX_TIP_MARKS = 128;
 const up = new THREE.Vector3(0, 1, 0);
 const axis = new THREE.Vector3(0, 0, 1);
@@ -39,12 +42,14 @@ const axis = new THREE.Vector3(0, 0, 1);
 /** Tapered brush marks drawn with the game's palette and depth buffer. */
 export class RoleStrokes {
   private readonly trails: Trail[] = [];
+  private readonly flights: Flight[] = [];
   private readonly tips: { a: THREE.Vector3; b: THREE.Vector3; tint: number; width: number; age: number }[] = [];
   private readonly mesh: THREE.InstancedMesh;
   private readonly transform = new THREE.Object3D();
   private readonly segment = new THREE.Vector3();
   private readonly chargeRight = new THREE.Vector3();
   private readonly chargeUp = new THREE.Vector3();
+  private readonly chargeOrigin = new THREE.Vector3();
   private readonly pointA = new THREE.Vector3();
   private readonly pointB = new THREE.Vector3();
   private clock = 0;
@@ -56,7 +61,7 @@ export class RoleStrokes {
     nib.dispose();
     const material = makeInkMaterial();
     material.defines.ATTACK_STROKE = '';
-    this.mesh = new THREE.InstancedMesh(g.build(), material, (MAX_TRAILS + 3) * SEGMENTS + MAX_TIP_MARKS);
+    this.mesh = new THREE.InstancedMesh(g.build(), material, (MAX_TRAILS + 5) * SEGMENTS + MAX_TIP_MARKS + MAX_FLIGHTS * 4);
     this.mesh.name = 'role-attack-strokes';
     this.mesh.layers.set(NO_SHADOW_LAYER);
     this.mesh.count = 0;
@@ -121,29 +126,22 @@ export class RoleStrokes {
       const above = beside.clone().cross(shot);
       const atHand = (x: number, y: number, z: number) => start.clone()
         .addScaledVector(beside, x * scale).addScaledVector(above, y * scale).addScaledVector(shot, z * scale);
-      // The moving tip soon shrinks in perspective. Keep a short, recognizable release at the hand.
-      const radius = heavy ? 0.27 : 0.17;
-      if (shape === 'spell') {
-        for (const sign of [-1, 1]) add(t => {
-          const a = sign * Math.PI + t * Math.PI * 1.12;
-          return atHand(radius * Math.cos(a), radius * Math.sin(a), 0.30 + t * 0.36);
-        }, sign === 1 ? tint : cream, heavy ? 0.037 : 0.024, 0.25);
-      } else {
-        for (const sign of [-1, 1]) add(t => atHand(sign * radius * (1 - t),
-          (shape === 'arrow' ? -0.07 : 0.10) * (1 - t), 0.27 + t * (shape === 'arrow' ? 0.48 : 0.26)),
-          sign === 1 ? tint : cream, heavy ? 0.042 : 0.025, 0.17);
-      }
-      if (simulatedProjectile) return;
-      add(t => start.clone().lerp(end, t * t), shape === 'arrow' ? cream : tint, width * 1.18, heavy ? 0.29 : 0.21);
       if (shape === 'arrow') {
-        for (const side of [-1, 1]) add(t => start.clone().lerp(end, t * t)
-          .addScaledVector(right, side * Math.sin(Math.PI * t) * (heavy ? 0.15 : 0.055)), tint, width * 0.60, 0.21);
+        for (const side of [-1, 1]) add(t => atHand(side * 0.14 * (1-t), -0.07 * (1-t), 0.26 + t*0.5),
+          tint, heavy ? 0.033 : 0.02, 0.14);
+        if (!simulatedProjectile) {
+          if (this.flights.length >= MAX_FLIGHTS) this.flights.shift();
+          this.flights.push({ start, end, beside, age: 0, life: Math.max(0.12, Math.min(0.36, start.distanceTo(end)/75)), heavy });
+        }
+        return;
       }
-      if (shape !== 'arrow') add(t => {
-        const a = t * Math.PI * (shape === 'spell' ? 8 : 4) * (event.variant === 'follow' || heavy ? -1 : 1);
-        const r = Math.sin(Math.PI * t) * (shape === 'spell' ? 0.22 : 0.09) * (heavy ? 1.6 : 1);
-        return start.clone().lerp(end, t * t).addScaledVector(right, r * Math.cos(a)).addScaledVector(vertical, r * Math.sin(a));
-      }, shape === 'spell' ? event.model === 'rpg/Cleric' ? cream : color('pink') : color('sky'), width * 0.5, 0.24);
+      const radius = heavy ? 0.34 : 0.22;
+      for (const sign of [-1, 1]) add(t => atHand(radius * Math.cos(Math.PI*t),
+        sign * radius * Math.sin(Math.PI*t), 0.12 + t*0.18), sign === 1 ? tint : cream, 0.034, 0.26);
+      if (simulatedProjectile) return;
+      if (shape === 'bolt') lightning(add, start, end, beside, above, heavy);
+      else if (event.model === 'rpg/Cleric') blessing(add, end, beside, above, heavy);
+      else if (!event.missedField) starfall(add, end, event.variant);
       return;
     }
     if (shape === 'daggers') {
@@ -166,7 +164,7 @@ export class RoleStrokes {
     this.tips.push({ a: new THREE.Vector3().copy(from), b: new THREE.Vector3().copy(to), tint, width, age: 0 });
   }
 
-  clear(): void { this.trails.length = 0; this.tips.length = 0; this.mesh.count = 0; }
+  clear(): void { this.flights.length = 0; this.trails.length = 0; this.tips.length = 0; this.mesh.count = 0; }
   private drawSegment(i: number, a: THREE.Vector3, b: THREE.Vector3, width: number): void {
     this.segment.subVectors(b, a);
     const length = this.segment.length();
@@ -178,11 +176,49 @@ export class RoleStrokes {
     this.mesh.setColorAt(i, this.pigment);
   }
 
+  private drawString(count: number, grip: THREE.Object3D, hand: THREE.Object3D, fraction: number): number {
+    const nock = hand.getWorldPosition(this.chargeOrigin);
+    const center = grip.getWorldPosition(this.pointA);
+    this.pigment.setRGB(color('cream'), 0, 0);
+    // Endpoints of Ranger_Bow in its animated WeaponR local frame.
+    for (const x of [-1.10, 1.057]) {
+      this.pointB.set(x, -0.168, -0.07).applyMatrix4(grip.matrixWorld);
+      this.drawSegment(count++, this.pointB, nock, 0.004 + fraction * 0.003);
+    }
+    this.pointB.lerpVectors(nock, center, 1.35);
+    this.pigment.setRGB(color('sprout'), 0, 0);
+    this.drawSegment(count++, nock, this.pointB, 0.009 + fraction * 0.007);
+    return count;
+  }
+
   update(dt: number, charge?: {
     model: ModelKey; variant?: MoveVariant; fraction: number; eye: THREE.Vector3; forward: THREE.Vector3;
-  }): void {
+    socket?: PoseSocket;
+  }, ward?: THREE.Vector3): void {
     this.clock += dt;
     let count = 0;
+    // Short moving silhouette. Damage still resolves on the calibrated release frame.
+    for (let i = this.flights.length - 1; i >= 0; i--) {
+      const f = this.flights[i]!;
+      f.age += dt;
+      const t = f.age / f.life;
+      if (t >= 1) { this.flights.splice(i, 1); continue; }
+      const length = Math.max(0.001, f.start.distanceTo(f.end));
+      const tail = Math.max(0, t - 0.93/length);
+      const head = this.pointA.lerpVectors(f.start, f.end, t);
+      const back = this.pointB.lerpVectors(f.start, f.end, tail);
+      this.pigment.setRGB(color('cream'), 0, 0);
+      this.drawSegment(count++, head, back, f.heavy ? 0.035 : 0.023);
+      this.pigment.setRGB(color('sprout'), 0, 0);
+      for (const sign of [-1, 1]) {
+        head.lerpVectors(f.start, f.end, tail + (t-tail)*0.32);
+        back.lerpVectors(f.start, f.end, tail).addScaledVector(f.beside, 0.095 * sign);
+        this.drawSegment(count++, head, back, 0.027);
+      }
+      head.lerpVectors(f.start, f.end, tail);
+      back.lerpVectors(f.start, f.end, Math.max(0, tail - (f.heavy ? 3.5 : 1.6)/length));
+      this.drawSegment(count++, head, back, f.heavy ? 0.023 : 0.012);
+    }
     for (let i = this.tips.length - 1; i >= 0; i--) {
       const tip = this.tips[i]!;
       tip.age += dt;
@@ -210,20 +246,35 @@ export class RoleStrokes {
         this.drawSegment(count++, this.pointA.copy(a).lerp(b, lo), this.pointB.copy(a).lerp(b, hi), w);
       }
     }
-    if (charge) {
-      const { fraction: f, forward, eye } = charge;
+    if (ward) {
+      // Visible for precisely as long as the shield can still absorb damage.
+      for (const side of [-1, 1]) {
+        this.pigment.setRGB(side > 0 ? color('sky') : color('cream'), 0, 0);
+        for (let j = 0; j <= SEGMENTS; j++) {
+          const t = j / SEGMENTS, a = this.clock * 2.7 + t * 2.65;
+          this.pointB.set(ward.x + side * 0.67 * Math.cos(a), ward.y + 0.32 + t * 0.63,
+            ward.z + side * 0.67 * Math.sin(a));
+          if (j) this.drawSegment(count++, this.pointA, this.pointB, 0.006 + 0.014 * Math.sin(t * Math.PI));
+          this.pointA.copy(this.pointB);
+        }
+      }
+    }
+    if (charge?.socket?.drawHand) {
+      count = this.drawString(count, charge.socket.node, charge.socket.drawHand, charge.fraction);
+    } else if (charge) {
+      const { fraction: f, forward, eye, socket } = charge;
+      const origin = socket ? socket.node.getWorldPosition(this.chargeOrigin) : eye;
       const motion = strokeMotion(charge.model, charge.variant);
       const right = this.chargeRight.crossVectors(forward, up);
       if (right.lengthSq() < 0.0001) right.set(1, 0, 0);
       right.normalize();
       const vertical = this.chargeUp.crossVectors(right, forward);
-      // Keep the weapon signature below the sight line throughout the aiming window.
       for (let arc = 0; arc < 2; arc++) {
         this.pigment.setRGB(arc ? color('cream') : motion.tint, 0, 0);
         for (let j = 0; j <= SEGMENTS; j++) {
           const t = j / SEGMENTS;
-          const local = chargePoint(this.segment, motion, arc ? -1 : 1, t, f, this.clock);
-          this.pointB.copy(eye).addScaledVector(forward, local.z)
+          const local = chargePoint(this.segment, motion, arc ? -1 : 1, t, f, this.clock, !!socket);
+          this.pointB.copy(origin).addScaledVector(forward, local.z)
             .addScaledVector(right, local.x).addScaledVector(vertical, local.y);
           if (j) this.drawSegment(count++, this.pointA, this.pointB, (0.008 + f * 0.009) * (0.35 + Math.sin(t * Math.PI)));
           this.pointA.copy(this.pointB);

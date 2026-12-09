@@ -16,13 +16,14 @@ type packet struct {
 	last bool
 }
 type peer struct {
-	ws          *websocket.Conn
-	ctx         context.Context
-	cancel      context.CancelFunc
-	out         chan packet
-	motion      chan packet
-	playerToken [32]byte
-	playerName  string
+	ws                 *websocket.Conn
+	ctx                context.Context
+	cancel             context.CancelFunc
+	out                chan packet
+	motion             chan packet
+	playerToken        [32]byte
+	playerName         string
+	aiProfile, aiParty string
 }
 
 func (p *peer) queue(m any, last bool) {
@@ -79,7 +80,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	s.mu.Lock()
-	if s.closing || s.addresses[ip] >= 4 {
+	// Allow a human client plus up to four AI clients and room-list connections.
+	if s.closing || s.addresses[ip] >= 8 {
 		s.mu.Unlock()
 		http.Error(w, "unavailable", 503)
 		return

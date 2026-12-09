@@ -320,7 +320,8 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
       hit: VILLAGER_MOTIONS.hit,
       down: VILLAGER_MOTIONS.down,
       interact: { clip: 'Wave', label: '招呼' },
-      slash: { clip: 'Punch', label: '出拳' },
+      // The cyber rig leads with the left hand, then extends the right.
+      slash: { clip: 'Punch', label: '出拳', beat: key === 'cyber/Character' ? 0.67 : key.startsWith('cube/') ? 0.28 : 0.55 },
     };
   if (key === 'animated/BaseCharacter') return { ...sharedMotions, ...WATER_AIR_MOTIONS };
   if (key.startsWith('animated/')) return sharedVillageMotions;
@@ -338,7 +339,7 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
     walk: sharedMotions.walk,
     run: sharedMotions.run,
     interact: { clip: 'PickUp', label: '拾取' },
-    slash: { clip: rpgAttacks[name], label: '出招' },
+    slash: { clip: rpgAttacks[name], label: '出招', beat: name === 'Monk' ? 0.60 : name === 'Cleric' ? 0.54 : undefined },
     ...(ranged ? { shoot: ranged } : {}),
     ...nativeMotions(rpgExtraMotions[name]),
   };
@@ -347,7 +348,7 @@ const pending = new Map<ResidentModel, Promise<GLTF>>();
 const sharedVillageMotions = {
   idle: sharedMotions.idle, walk: sharedMotions.walk, run: sharedMotions.run,
   jump: sharedMotions.jump, interact: sharedMotions.interact,
-  slash: { clip: 'Punch', label: '出拳' },
+  slash: { clip: 'Punch', label: '出拳', beat: 0.60 },
   hit: VILLAGER_MOTIONS.hit, down: VILLAGER_MOTIONS.down,
   ...nativeMotions(['Jump_Start', 'Jump_End']),
   'native-Sword_Slash': sharedMotions.slash,

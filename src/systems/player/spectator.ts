@@ -1,22 +1,24 @@
 import * as THREE from 'three';
+import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import { localInk } from '@/systems/figures/ink-transition';
 import { FlightMotion } from '@/systems/figures/flight-motion';
-import { swimPoseY } from '@/systems/figures/player-swim';
+import { strokeEmitter, swimPoseY } from '@/systems/figures/player-swim';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { windups } from '@/systems/tools/role-trigger';
 import type { Gesture, HeldItem } from '@/world/net/protocol';
 import type { ToolBelt } from '@/systems/tools/tool';
 import type { PlayerSystem } from './player';
-import { playerAimPoint, recordReleaseSocket } from './aim-point';
+import { followOffset, playerAimPoint, recordReleaseSocket } from './aim-point';
 import { humanPlayerModel } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
 
 export class PlayerFollowView implements System {
   readonly id = 'player-follow-view';
-  private readonly camera: THREE.PerspectiveCamera;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly head = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly root = new THREE.Group();
   private readonly material = makeInkMaterial({ cloth: true });
@@ -24,10 +26,12 @@ export class PlayerFollowView implements System {
   private readonly flight = new FlightMotion();
   private readonly release: (() => void)[];
   private distance = 4;
+  private swimCamera = 0;
   private lastFrame = 0;
   private walk = 0;
   private lastFeet?: THREE.Vector3;
   private gaitYaw?: number;
+  private readonly onStroke: ReturnType<typeof strokeEmitter>;
   private dying = -1;
   private gesture: { kind: Gesture; variant?: import('@/content/role-combat').MoveVariant; item: HeldItem | null; elapsed: number; duration: number } | null = null;
 
@@ -42,6 +46,7 @@ export class PlayerFollowView implements System {
     this.root.name = 'local-player-body';
     this.root.visible = false;
     ctx.renderer.scene.add(this.root);
+    this.onStroke = strokeEmitter(ctx);
     this.release = [
       ctx.events.on('player:attack', ({role, seconds, variant}) => {
         if (role) this.gesture = { kind: 'attack', variant, item: null, elapsed: 0, duration: seconds };
@@ -62,6 +67,7 @@ export class PlayerFollowView implements System {
     const { state, combat } = ctx;
     const physics = ctx.scenes.active.physics;
     const rest = player.restMotion;
+    this.swimCamera = THREE.MathUtils.damp(this.swimCamera, player.waterMode === 'swimming' ? 1 : 0, 10, dt);
     const transition = localInk.get(ctx);
     const yaw = rest?.yaw ?? player.yaw;
     // The existing local bodies handle infection, standing aside and getting in and out of a rest pose.
@@ -86,12 +92,13 @@ export class PlayerFollowView implements System {
       this.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
       this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
-      if (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration) this.gesture = null;
+      if (swim || (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration)) this.gesture = null;
       const action = this.gesture;
       const role = (action || hands.aiming) && humanPlayerModel(player.currentLook.character);
       const prep = windups.get(ctx);
       const move = role && !hands.item ? roleMove(role.key, prep?.variant ?? action?.variant) : undefined;
-      if (swim || player.flying || player.gliding || hands.aiming || hands.painting || action)
+      if (swim) this.gaitYaw = player.walkYaw;
+      else if (player.flying || player.gliding || hands.aiming || hands.painting || action)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
         this.gaitYaw = Math.atan2(-dx, -dz);
@@ -103,7 +110,7 @@ export class PlayerFollowView implements System {
         yaw: this.gaitYaw,
         pitch: player.pitch,
         aimTarget: action || hands.aiming ? playerAimPoint(ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,
-        releaseSocket: role ? node => recordReleaseSocket(ctx, role.key, node) : undefined,
+        releaseSocket: role ? (node, drawHand) => recordReleaseSocket(ctx, role.key, node, drawHand) : undefined,
         walk: this.walk,
         groundSteps: player.groundSteps,
         stride,
@@ -111,6 +118,7 @@ export class PlayerFollowView implements System {
         glide: player.gliding,
         flight: this.flight,
         swim,
+        onStroke: this.onStroke,
         hurt: 0,
         dying: this.dying,
         t: state.clock,
@@ -118,8 +126,19 @@ export class PlayerFollowView implements System {
         aim: Number(hands.aiming), prep,
         paint: Number(hands.painting),
         action: action && { kind: action.kind, variant: action.variant, t: action.elapsed / action.duration },
-      });
-    } else this.lastFeet = undefined;
+      }, this.head);
+      this.head.y += 0.4;
+    } else {
+      this.lastFeet = undefined;
+      if (!combat.infected && (rest || player.pilotBoat) && player.restHead) {
+        this.head.copy(player.restHead);
+        this.head.y += 0.4;
+      } else {
+        this.head.copy(player.position);
+        this.head.y += (combat.infected && transition
+          ? ENEMIES[enemyIndex(transition.model)]!.height : TUNING.player.height) + 0.35;
+      }
+    }
     this.figures.end();
   }
 
@@ -138,7 +157,13 @@ export class PlayerFollowView implements System {
     }
     // Follow the interpolated eye; game interactions continue to originate at the actor.
     const physics = scenes.active.physics;
-    this.direction.set(0.55, 0.42, 3.8).applyQuaternion(eye.quaternion);
+    const model = this.ctx.combat.infected ? localInk.get(this.ctx)?.model : this.player.currentLook?.character;
+    // The over-shoulder offset makes a straight crawl look diagonal. Ease the
+    // view onto the swimmer's centre line, leaving some room for the wake.
+    followOffset(this.direction, model);
+    this.direction.x *= 1 - this.swimCamera;
+    this.direction.z += 0.45 * this.swimCamera;
+    this.direction.applyQuaternion(eye.quaternion);
     const reach = this.direction.length();
     this.direction.divideScalar(reach);
     const halfHeight = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);

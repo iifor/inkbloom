@@ -3,6 +3,7 @@ import { localInk } from '@/systems/figures/ink-transition';
 // Composition root for the open world. This is the only file that knows every system; to add
 // a feature, write a system and add one line in the list below.
 import { Input } from '@/engine/input/input';
+import { ModelStreaming } from '@/engine/render/model-streaming';
 import { InkRenderer } from '@/engine/render/renderer';
 import { warmShaders } from '@/engine/render/warm-up';
 import { EventBus, type GameEvents } from '@/game/events';
@@ -15,8 +16,9 @@ import { AtmosphereSystem } from '@/systems/atmosphere/atmosphere';
 import { AudioSystem } from '@/systems/audio/audio-system';
 import { EffectsSystem } from '@/systems/effects/effects';
 import { loadCourier } from '@/systems/figures/quaternius-courier';
-import { loadVillager, VILLAGER_MODELS } from '@/systems/figures/kaykit-villager';
-import { preloadAnimal, type InkAnimalKey } from '@/systems/combat/ink-animal';
+import { loadResident, residentModelForCharacter } from '@/systems/figures/resident-models';
+import { modelLoading, prepareModelFrame } from '@/engine/render/model-loading';
+import { preloadAnimal } from '@/systems/combat/ink-animal';
 import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
 import { inkPlayerModel } from '@/content/player-model-roster';
 import { CombatOverlay } from '@/shell/combat-overlay';
@@ -78,6 +80,7 @@ export interface OpenWorld {
   readonly arena: ArenaSystem | null;
   /** Set the player's chosen 3D Ink Monster appearance (undefined = default evolution form). */
   setInkModel(key?: WildModelKey): void;
+  prepareFirstFrame(): Promise<void>;
   dispose(): void;
 }
 
@@ -91,7 +94,10 @@ export async function startOpenWorld(opts: {
   kv?: KeyValue | null;
   /** Joined to a world server (multiplayer); absent when playing alone. */
   net?: Connection;
+  /** AI controls the actor instead of physical input; both use a third-person camera. */
   spectate?: boolean;
+  /** Includes external AI clients that can also accept local input. */
+  aiPlayer?: boolean;
   onError: (e: unknown) => void;
   loading: LoadingProgress;
   look: Look;
@@ -99,12 +105,13 @@ export async function startOpenWorld(opts: {
 }): Promise<OpenWorld> {
   const loading = opts.loading;
   // Start the selected character request before synchronous world construction.
-  const characterReady = (
+  const nativeCharacter = residentModelForCharacter(opts.look.character);
+  const characterReady = Promise.all([
     characterModel(opts.look.character)
       ? loadCourier(opts.look.character, (fraction) => loading.report('character', fraction))
-      : Promise.resolve()
-  )
-    .catch((e) => console.warn('使用备用角色模型：', e))
+      : Promise.resolve(),
+    nativeCharacter ? loadResident(nativeCharacter) : Promise.resolve(),
+  ])
     .then(() => loading.report('character', 1));
   const lifetime = new AbortController();
   const ctx = {} as Mutable<GameContext>;
@@ -168,8 +175,7 @@ export async function startOpenWorld(opts: {
   ctx.combat = combat;
   const interactions = new InteractionSystem(ctx);
   ctx.interactions = interactions;
-  const thirdPerson = !opts.spectate;
-  const player = new PlayerSystem(ctx, opts.spectate, thirdPerson);
+  const player = new PlayerSystem(ctx, opts.spectate, true);
   ctx.player = player;
   const homecomings = new Homecomings(ctx.wilderness, ctx.state);
   const wild = new WildScene(ctx, homecomings, opts.spawnSeed);
@@ -249,7 +255,7 @@ export async function startOpenWorld(opts: {
       },
       correct,
     };
-    net = new NetSystem(ctx, opts.net, remote, remotePatches, () => belt.inHand());
+    net = new NetSystem(ctx, opts.net, remote, remotePatches, () => belt.inHand(), opts.aiPlayer);
     ctx.net = net;
     arena = new ArenaSystem(ctx, net, remote, wild, weapons);
     ctx.arena = arena;
@@ -259,7 +265,7 @@ export async function startOpenWorld(opts: {
   // Order matters: movement, then the scene streams around the new position, then
   // interaction/tools read the settled camera, then HUD and save observe the result.
 
-  const followView = thirdPerson ? new PlayerFollowView(ctx, player, belt) : undefined;
+  const followView = new PlayerFollowView(ctx, player, belt);
   const systems: System[] = [
     clock,
     ...(net ? [net] : []),
@@ -268,12 +274,12 @@ export async function startOpenWorld(opts: {
     scenes,
     npcBattles(ctx),
     panel,
-    new InfectionSystem(ctx, () => player.currentLook, thirdPerson, () => inkModel),
+    new InfectionSystem(ctx, () => player.currentLook, true, () => inkModel),
     ...(remote ? [remote] : []),
     ...(arena ? [arena] : []),
     interactions,
     belt,
-    followView ?? { id: 'walking-hands', update: (dt) => player.updateHands(dt, belt.inHand()) },
+    followView,
     inkDrop,
     objectives,
     hud,
@@ -296,13 +302,6 @@ export async function startOpenWorld(opts: {
       console.warn('使用备用音效：', e);
       loading.report('sounds', 1);
     }),
-  ]);
-  // Preload core starter village and nearby wilderness GLB models in parallel during loading
-  // so first encounters avoid mid-frame fetches and GLB parse hitches.
-  const starterAnimals: readonly InkAnimalKey[] = ['frog', 'rat', 'snake', 'spider', 'wasp'];
-  const warmupModels = Promise.allSettled([
-    ...VILLAGER_MODELS.map((key) => loadVillager(key)),
-    ...starterAnimals.map((key) => preloadAnimal(key)),
   ]);
   loading.report('world', 1);
   loading.focus('terrain');
@@ -328,18 +327,11 @@ export async function startOpenWorld(opts: {
   await nextFrame();
   // Compile the variants a city or effect will need before they are drawn.
   await warmShaders(ctx.renderer, loading.track('shaders'), loadingFrame);
-  // Allow fast/cached model preloads to settle before entering the world, without blocking slow links.
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 1200);
-    void warmupModels.finally(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 
   const resize = (): void => ctx.renderer.resize();
   window.addEventListener('resize', resize, { signal: lifetime.signal });
 
+  const streaming = new ModelStreaming();
   const loop = new Loop(
     systems,
     () => ctx.input.update(),
@@ -348,8 +340,13 @@ export async function startOpenWorld(opts: {
       ctx.renderer.flightAltitude = ctx.player.flying
         ? Math.max(0, p.y - Math.max(0, ctx.wilderness.heightAt(p.x, p.z)))
         : 0;
-      if (followView && ctx.renderer.camera.visible) followView.render();
+      if (ctx.renderer.camera.visible) followView.render();
       else ctx.renderer.renderFrame(p);
+      remote?.renderTags(
+        ctx.renderer.camera.visible ? followView.camera : ctx.renderer.camera,
+        opts.aiPlayer && ctx.renderer.camera.visible && !ctx.state.observing ? followView.head : undefined,
+      );
+      streaming.frame();
     },
     opts.onError,
   );
@@ -372,7 +369,23 @@ export async function startOpenWorld(opts: {
       const morph = localInk.get(ctx);
       if (morph) morph.model = inkModel;
     },
+    async prepareFirstFrame() {
+      // The saved faction/model has been applied by main before this point.
+      if (ctx.state.infectedAt) await preloadAnimal(inkModel);
+      loading.focus('frame');
+      await prepareModelFrame(modelLoading, () => {
+        // Zero elapsed time: build/draw actors without advancing the world clock.
+        loop.step(0);
+        return scenes.startupCharactersReady;
+      }, loadingFrame);
+      // All cached actors and animation poses are now installed; compile their actual materials.
+      await ctx.renderer.prepareShaders(() => {}, loadingFrame);
+      loop.step(0);
+      await ctx.renderer.waitForFrame(loadingFrame);
+      streaming.enabled = true;
+    },
     dispose() {
+      streaming.dispose();
       net?.leave();
       loop.stop();
       void save.flush();

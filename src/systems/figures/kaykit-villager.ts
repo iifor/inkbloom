@@ -1,3 +1,4 @@
+import { modelLoading } from '@/engine/render/model-loading';
 import * as THREE from 'three';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -7,17 +8,20 @@ import { characterAlbedoMaterial, characterMaterial, enableCharacterPaint } from
 import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
+import { npcTargetPoint } from '@/systems/combat/npc-projectiles';
+import { CONTACT_PHASE } from '@/content/attack-motion';
 import { NPC_SWINGS } from '@/content/npc-jobs';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { classifySkinnedZones } from './garment-zones';
 import { SoleSupport } from './sole-support';
-import { canReuseSolePose, sampleSolePose } from './sole-pose';
+import { canReuseSolePose, fallenLift, sampleSolePose } from './sole-pose';
 import { residentBounds } from './resident-bounds';
 import { shareResidentSkeletons } from './resident-skeletons';
 import { AnimationCadence } from './animation-cadence';
 import { npcEquipment } from './npc-equipment';
 import { AttackFootwork, type GroundSteps } from './attack-footwork';
 import { AttackAim } from './attack-aim';
+import { SwimRig } from './player-swim';
 
 import { ResidentWork } from './resident-work';
 import { NativeOutfit } from './native-outfit';
@@ -46,7 +50,7 @@ export const VILLAGER_MOTIONS = {
   cheer: { label: '欢呼', clip: 'Cheer' },
 } as const;
 export type VillagerMotion = keyof typeof VILLAGER_MOTIONS | `native-${string}`;
-type Motion = { readonly clip: string; readonly label: string };
+type Motion = { readonly clip: string; readonly label: string; readonly beat?: number };
 export type ResidentMotions = Record<ResidentMotion, Motion> & Partial<Record<VillagerMotion, Motion>>;
 export const VILLAGER_ROLES: Record<
   VillagerModel,
@@ -86,6 +90,7 @@ export class ResidentFigure {
     (this.outfit ??= new NativeOutfit(this.meshes)).apply(look);
   }
   private groundLift = 0;
+  private settledFall?: number;
   private groundedOnce = false;
   private shadowCast = true;
   readonly root = new THREE.Group();
@@ -115,6 +120,7 @@ export class ResidentFigure {
   }
   private attackPhase = -1;
   private head?: THREE.Bone;
+  private headOffset = 0;
   private readonly headBase = new THREE.Quaternion();
   private gazeApplied = false;
   private gazeYaw = 0;
@@ -126,7 +132,7 @@ export class ResidentFigure {
   private readonly gazeRotation = new THREE.Quaternion();
   private readonly pitchRotation = new THREE.Quaternion();
 
-  private readonly pelvis?: THREE.Object3D;
+  private swimRig?: SwimRig;
   constructor(
     source: Pick<GLTF, 'scene' | 'animations'>,
     phase = 0,
@@ -134,13 +140,13 @@ export class ResidentFigure {
     identitySeed?: number,
     private readonly ground?: (x: number, z: number) => number,
   ) {
+    modelLoading.revision++;
     this.cadence = new AnimationCadence(identitySeed ?? phase);
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     this.model = clone(source.scene);
     // The unarmed rogue rests both wrists below the weapon-carrying rigs.
     this.handViewHeight = this.model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
-    this.pelvis = this.model.getObjectByName('Body') ?? this.model.getObjectByName('hips');
     shareResidentSkeletons(this.model);
     this.root.name = this.motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
     this.root.add(this.model);
@@ -203,9 +209,17 @@ export class ResidentFigure {
     // skeletons and non-normalized skin weights need the fitted pose measured again.
     this.soles = new SoleSupport(this.model, reuse ? pose : undefined);
     residentBounds(this.root, this.model);
+    // The head joint can be at the neck or inside the skull, depending on the rig.
+    if (this.head) this.headOffset = 1.52 - this.head.getWorldPosition(new THREE.Vector3()).y;
     this.mixer.addEventListener('finished', () => {
       if (!this.preview) this.play('Idle');
     });
+  }
+
+  headPosition(out: THREE.Vector3): void {
+    if (!this.head) return;
+    this.head.getWorldPosition(out);
+    out.y += this.headOffset;
   }
 
   private action(name: string): THREE.AnimationAction {
@@ -290,19 +304,28 @@ export class ResidentFigure {
     if (freshSwing && this.clips.has(clip)) this.action(clip).reset();
     this.attackPhase = fighter.swing;
     this.play(clip, swinging ? 0.065 : 0.14);
-    if (swinging && this.current && this.current.getClip().name === clip && clip !== this.motions.idle.clip) {
+    const striking = swinging && clip !== this.motions.idle.clip;
+    const beat = clip === slash ? this.motions.slash?.beat ?? timing.beat : timing.beat;
+    let aimPhase = 0;
+    if (striking && this.current && this.current.getClip().name === clip) {
       // Sample authored poses on the simulation clock, including when a distant actor skips frames.
       const windup = Math.min(1, fighter.swing / timing.contact);
       const follow = Math.max(0, (fighter.swing - timing.contact) / (timing.end - timing.contact));
-      const phase = drawing ? windup : bowDraw ? timing.beat + follow * (1 - timing.beat)
-        : timing.beat * windup * windup + (1 - timing.beat) * (1 - (1 - follow) ** 2);
+      const phase = drawing ? windup : bowDraw ? beat + follow * (1 - beat)
+        : beat * windup * windup + (1 - beat) * (1 - (1 - follow) ** 2);
+      aimPhase = drawing ? windup : CONTACT_PHASE * windup + (1 - CONTACT_PHASE) * follow;
       this.current.time = Math.min(0.9999, phase) * this.current.getClip().duration;
       this.current.paused = true;
     }
     this.mixer.update(dt);
-    if (swinging && this.current && clip !== this.motions.idle.clip) this.current.paused = false;
+    if (striking && this.current) this.current.paused = false;
     this.root.rotation.z = 0;
     if (doGround) this.groundFeet();
+    else if (fighter.down > 0) this.groundFall();
+    if (striking && fighter.target) {
+      const target = npcTargetPoint(fighter.target, this.headAt);
+      this.attackAim.apply(target, !!fighter.job.projectile, aimPhase, drawing, this.current?.getClip(), beat);
+    }
   }
 
   /** Keep the shoulder line behind the eye and the forearms reaching forward. */
@@ -362,10 +385,13 @@ export class ResidentFigure {
     return parts;
   }
   private lastTime?: number;
-  alignSwimmingHips(height: number): void {
-    if (this.pelvis) this.root.position.y += height - this.pelvis.getWorldPosition(this.headAt).y;
+  swimming(active: boolean): SwimRig | undefined {
+    if (active) this.swimRig ??= new SwimRig(this.model);
+    this.swimRig?.stow(active);
+    return this.swimRig;
   }
-  poseAttack(name: string, phase: number, steps?: GroundSteps): void {
+  poseAttack(name: string, phase: number, steps?: GroundSteps): THREE.AnimationClip | undefined {
+    this.resetGrounding();
     this.aim?.reset();
     const clip = this.clips.get(name);
     if (!clip) return;
@@ -377,7 +403,7 @@ export class ResidentFigure {
         this.footwork ??= new AttackFootwork(this.mixer);
         this.footwork.sample(clip, phase, gait, steps);
         this.current = undefined;
-        return;
+        return clip;
       }
     }
     this.footwork?.stop();
@@ -389,15 +415,18 @@ export class ResidentFigure {
     }
     action.time = Math.min(0.9999, Math.max(0, phase)) * action.getClip().duration;
     this.mixer.update(0);
+    return clip;
   }
 
   poseAt(names: readonly string[], time: number): void {
+    this.resetGrounding();
     this.preview = true; // Keep one-shot actions at their final pose until gameplay changes state.
     const dt = Math.min(0.1, Math.max(0, time - (this.lastTime ?? time)));
     this.lastTime = time;
     const name = names.find(clip => this.clips.has(clip));
     if (name) this.play(name);
     this.mixer.update(dt);
+    if (name === 'Death') this.groundFall();
   }
 
   previewMotion(motion: VillagerMotion, firstPerson: boolean, dt: number): void {
@@ -406,10 +435,12 @@ export class ResidentFigure {
     this.preview = true;
     this.setArmsOnly(firstPerson);
     const name = this.motions[motion]!.clip;
+    this.swimming(name === 'Swim' || name === 'TreadWater');
     if (!this.clips.has(name)) return;
     this.action(name).setLoop(THREE.LoopRepeat, Infinity);
     this.play(name);
     this.mixer.update(dt);
+    if (!firstPerson && name === 'Death') this.groundFall();
     if (!firstPerson && (motion === 'idle' || motion === 'walk' || motion === 'run')) this.groundFeet();
   }
 
@@ -449,6 +480,22 @@ export class ResidentFigure {
   private resetGrounding(): void {
     this.model.position.y -= this.groundLift;
     this.groundLift = 0;
+  }
+
+  private groundFall(): void {
+    const action = this.current;
+    if (!action) return;
+    const phase = action.time / action.getClip().duration;
+    if (phase < 0.35) {
+      this.groundFeet();
+      return;
+    }
+    // A held fall uses body contact. Recompute foot support on recovery even at a distance.
+    this.groundedOnce = false;
+    if (!action.paused) this.settledFall = undefined;
+    this.groundLift = this.settledFall ?? fallenLift(this.model, 0, phase);
+    if (action.paused) this.settledFall = this.groundLift;
+    this.model.position.y += this.groundLift;
   }
 
   private groundFeet(): void {

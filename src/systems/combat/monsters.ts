@@ -123,6 +123,7 @@ interface Monster {
   /** Seconds its drawn pose holds still after a heavy hit, and the pose held. */
   freezeT: number;
   pose: Pose | null;
+  aimTarget?: THREE.Vector3;
   dead: boolean;
   canSee: boolean;
   seeT: number;
@@ -1108,10 +1109,18 @@ export class MonsterGroup implements TargetSource {
       const reel = m.stunT > 0 ? 0.55 + 0.35 * Math.sin(t * 30) : 0;
       const site = emergence < 1 && m.key ? this.ctx.state.infectedPeople.get(m.key) : undefined;
       let attack = m.act ? Math.min(1, m.act.t) : -1;
+      let aimTarget: THREE.Vector3 | undefined;
       if (m.act && inkPlayerModel(m.def.key)) {
         const beat = m.act.kind === 'spit' ? SPIT_LEAVES : m.act.kind === 'lunge' ? LUNGE_GOES : MELEE_LANDS;
         attack = attack <= beat ? CONTACT_PHASE * attack / beat
           : CONTACT_PHASE + (1 - CONTACT_PHASE) * (attack - beat) / (1 - beat);
+        aimTarget = m.aimTarget ??= new THREE.Vector3();
+        if (m.def.attack.kind === 'spit') {
+          this.spitTarget(m, m.def.attack.speed, aimTarget);
+        } else {
+          const victim = m.victim ?? this.ctx.player;
+          aimTarget.lerpVectors(victim.position, victim.eye, 0.6);
+        }
       }
       m.pose = {
         worldActor: m.id,
@@ -1122,6 +1131,7 @@ export class MonsterGroup implements TargetSource {
         walk: m.walk,
         stride: m.dead ? 0 : Math.min(1, m.travelSpeed / m.def.speed),
         attack,
+        aimTarget,
         rangedAttack: m.act?.kind === 'spit',
         hurt: Math.max(Math.max(0, m.hurtT) / 0.12, reel),
         air: !m.dead && !b.onGround,
@@ -1140,13 +1150,17 @@ export class MonsterGroup implements TargetSource {
     this.figures.end();
   }
 
+  private spitTarget(m: Monster, speed: number, target: THREE.Vector3): THREE.Vector3 {
+    const from = m.body.pos;
+    target.copy(m.victim?.eye ?? this.ctx.player.eye);
+    const flight = Math.hypot(target.x - from.x, target.y - from.y - m.def.height * 0.8, target.z - from.z) / speed;
+    target.y += 0.5 * SPIT_GRAVITY * flight * flight - 0.3;
+    return target;
+  }
+
   private spit(m: Monster, speed: number, damage: number): void {
     const from = new THREE.Vector3(m.body.pos.x, m.body.pos.y + m.def.height * 0.8, m.body.pos.z);
-    // aim a little high to make up for the drop
-    const target = (m.victim?.eye ?? this.ctx.player.eye).clone();
-    const flight = from.distanceTo(target) / speed;
-    target.y += 0.5 * SPIT_GRAVITY * flight * flight - 0.3;
-    const vel = target.sub(from).normalize().multiplyScalar(speed);
+    const vel = this.spitTarget(m, speed, new THREE.Vector3()).sub(from).normalize().multiplyScalar(speed);
     let mesh = this.freeSpits.pop();
     if (!mesh) {
       mesh = new THREE.Mesh(spitGeo(), this.material);
@@ -1184,7 +1198,7 @@ export class MonsterGroup implements TargetSource {
       const hitPlayer = (!!s.victim || !this.ctx.state.observing) && Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
       if (hitPlayer && !wall) {
         if (s.victim) s.victim.damage(s.damage, s.attacker);
-        else combat.damagePlayer(s.damage, s.pos, { inkMonster: true });
+        else combat.damagePlayer(s.damage, s.attacker?.position, { inkMonster: true });
       }
       if (hitPlayer || wall || s.life <= 0) {
         if (hitPlayer || wall) this.ctx.events.emit('monster:stroke', { at: wall?.point ?? s.pos, forward: _dir.clone(),

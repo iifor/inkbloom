@@ -31,6 +31,71 @@ function setup(job: NpcJobKey = 'villager', kills = 0, model?: WildModelKey) {
   return { h, npc, sys, draw, tick, attack, impacts };
 }
 
+function extraPerson(h: ReturnType<typeof headless>, x: number, z: number) {
+  const other = inkFighter(h.ctx, h.physics, new Vector3(x, 0, z), 'resident:extra-' + x + '-' + z, 'villager');
+  cleanup.push(() => other.dispose());
+  return other;
+}
+
+it('chains lightning from each previous victim once, attenuating and stopping at two jumps', () => {
+  const { h, npc, attack, tick } = setup('villager', 0, 'mage');
+  const others = [3,6,9].map(x => extraPerson(h, x, -1.5));
+  attack(); tick(0.8);
+  expect(npc.hp).toBe(43);
+  expect(others[0]!.hp).toBeCloseTo(60 - 17*0.55);
+  expect(others[1]!.hp).toBeCloseTo(60 - 17*0.35);
+  expect(others[2]!.hp).toBe(60);
+  expect(h.count('role:arc')).toBe(2);
+});
+
+it.each(['mage','rpg/Wizard'] as const)('does not apply secondary %s damage through cover', model => {
+  const { h, npc, attack, tick } = setup('villager', 0, model);
+  const other = extraPerson(h, 2, -1.5);
+  h.physics.addBox('cover', new Vector3(0.9,0,-3), new Vector3(1.1,3,0));
+  attack(); tick(0.8);
+  expect(npc.hp).toBeLessThan(60);
+  expect(other.hp).toBe(60);
+  expect(h.count('role:arc')).toBe(0);
+});
+
+it('centres starfall on the target, without chaining or damaging the centre twice', () => {
+  const { h, npc, attack, tick } = setup('villager', 0, 'rpg/Wizard');
+  const near = extraPerson(h, 2.5, -1.5), far = extraPerson(h, 3, -1.5);
+  attack(); tick(0.8);
+  expect(npc.hp).toBe(36);
+  expect(near.hp).toBeCloseTo(60 - 24*0.7);
+  expect(far.hp).toBe(60);
+  expect(h.count('role:arc')).toBe(0);
+});
+
+it('resolves the area on terrain even when the centre ray misses every NPC', () => {
+  const { h, npc, attack, tick } = setup('villager', 0, 'rpg/Wizard');
+  h.physics.ground = () => 0;
+  npc.position.set(1.7, 0, -5);
+  h.place(0, 0, 0, new Vector3(0, -1.6, -5));
+  attack(); tick(0.8);
+  expect(npc.hp).toBeLessThan(60);
+});
+
+it('only sweeps visible targets in front of the warrior', () => {
+  const { h, npc, attack, tick } = setup('villager', 0, 'rpg/Warrior');
+  const side = extraPerson(h, 1.8, -1.2), behind = extraPerson(h, 0, 1.3);
+  attack(); tick(0.8);
+  expect(npc.hp).toBe(33);
+  expect(side.hp).toBeCloseTo(60 - 27*0.75);
+  expect(behind.hp).toBe(60);
+});
+
+it('gives a ward on a confirmed shadow hit only', () => {
+  const { h, npc, attack, tick } = setup('villager', 0, 'rogue-hooded');
+  npc.position.z = -6;
+  attack(); tick(1.2);
+  expect(h.combat.shieldLeft).toBe(0);
+  npc.position.z = -1.5;
+  attack(); tick(0.8);
+  expect(h.combat.shieldLeft).toBe(6);
+});
+
 const duration = clips[STARTING_INK_MODEL].Attack!;
 const contact = duration * TUNING.combat.feel.inkAttack.slamContact;
 

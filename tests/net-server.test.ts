@@ -74,6 +74,21 @@ async function start(max = 10): Promise<number> {
 }
 
 describe('world server over WebSockets', () => {
+  it('allows a human and four independent AI clients from one address', async () => {
+    const port = await start();
+    const ids = new Set<number>();
+    for (let i = 0; i < 5; i++) {
+      const c = await client(port, `同游${i}`, `ai-party-${i}`);
+      clients.push(c);
+      const welcome = await c.waitFor('welcome');
+      if (welcome.t !== 'welcome') throw Error('welcome');
+      ids.add(welcome.id);
+    }
+    expect(ids.size).toBe(5);
+    clients[0]!.ws.close();
+    clients[4]!.send({ t: 'move', p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED, scene: { kind: 'wild' }, town: null });
+    expect((await clients[4]!.waitFor('snap')).t).toBe('snap');
+  });
   it('delivers an infected player swing and one authorized blow to a real second client', async () => {
     const host = new WorldHost(createWorldState('ink-wire', SEED));
     server = await serve(host, { port: 0, bind: '127.0.0.1' });

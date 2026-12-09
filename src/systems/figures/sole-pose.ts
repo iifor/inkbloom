@@ -1,5 +1,31 @@
 import * as THREE from 'three';
 
+const fallPoint = new THREE.Vector3();
+
+/** In a fall the support can be a shoulder, hood or back instead of a boot.
+ * Measure only the visible skin, in the parent's units even during a dissolve. */
+export function fallenLift(model: THREE.Object3D, floor: number, phase: number): number {
+  model.updateWorldMatrix(true, false);
+  model.updateMatrixWorld(true);
+  const parent = model.parent;
+  const scale = parent ? parent.matrixWorld.elements[5]! : 1;
+  if (scale < 1e-5) return 0;
+  const ground = (parent?.matrixWorld.elements[13] ?? 0) + floor * scale;
+  let bottom = Infinity;
+  model.traverseVisible(mesh => {
+    if (!(mesh instanceof THREE.Mesh)) return;
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, fallPoint).applyMatrix4(mesh.matrixWorld);
+      bottom = Math.min(bottom, fallPoint.y);
+    }
+  });
+  if (!Number.isFinite(bottom)) return 0;
+  const lift = (ground - bottom) / scale;
+  // Keep airborne frames during the fall, then settle any remaining gap.
+  return lift < 0 ? lift * THREE.MathUtils.smoothstep(phase, 0.75, 1) : lift;
+}
+
 export interface SolePose {
   readonly bounds: THREE.Box3;
   readonly meshes: readonly { mesh: THREE.Mesh; heights: Float64Array }[];

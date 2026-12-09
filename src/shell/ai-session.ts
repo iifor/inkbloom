@@ -4,6 +4,7 @@ export interface AiRun {
   id: string;
   nickname: string;
   room: string;
+  invitation?: string;
 }
 
 export class AiRequestError extends Error {
@@ -16,9 +17,12 @@ export class AiRequestError extends Error {
 }
 
 export async function aiRequest<T>(
-  path: 'profiles' | 'decide',
+  path: 'profiles' | 'decide' | 'invite',
   signal: AbortSignal,
-  body?: { id: string; token: string; observation: unknown },
+  body?:
+    | { id: string; token: string; room?: string; observation: unknown; invitation?: string }
+    | { token: string; name: string; room: string; profiles: string[] },
+  onAction?: (action: T) => void,
 ): Promise<T> {
   const response = await fetch('/api/ai-players/v1/' + path, {
     signal,
@@ -26,7 +30,7 @@ export async function aiRequest<T>(
     credentials: 'omit',
     ...(body && {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(onAction && { Accept: 'application/x-ndjson' }) },
       body: JSON.stringify(body),
     }),
   });
@@ -35,98 +39,66 @@ export async function aiRequest<T>(
     const trace = response.headers.get('X-Trace-ID');
     throw new AiRequestError(response.status, trace ? message + ' · 调用 ' + trace : message);
   }
+  if (onAction && response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+    return readDecision(response, signal, onAction);
+  }
+  signal.throwIfAborted();
   return response.json();
 }
 
-export function mountAiSetup(
-  root: HTMLElement,
-  start: (profile: AiRun, signal: AbortSignal) => Promise<void>,
-  lastId?: string,
-  room?: string,
-  notice?: string,
-): () => void {
-  root.innerHTML = `
-    <form hidden>
-      <fieldset>
-        <legend>可观战的 AI 玩家</legend>
-        <div class="ai-roster-list"></div>
-      </fieldset>
-      <button type="submit" class="primary">开始观战</button>
-    </form>
-    <p class="ai-setup-status" role="status"></p>
-    <button type="button" data-ai-retry hidden>重新加载名单</button>`;
-  const form = root.querySelector('form')!;
-  const list = root.querySelector('.ai-roster-list')!;
-  const status = root.querySelector<HTMLElement>('[role="status"]')!;
-  const retry = root.querySelector<HTMLButtonElement>('[data-ai-retry]')!;
-  const submit = form.querySelector('button')!;
-  const lifetime = new AbortController();
-  const { signal } = lifetime;
-  let profiles: AiRun[] = [];
-
-  function failure(error: unknown) {
-    if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
-  }
-
-  async function load() {
-    form.hidden = true;
-    retry.hidden = true;
-    status.textContent = '正在加载 AI 玩家…';
-    try {
-      const entries = await aiRequest<AiRun[]>('profiles', signal);
-      signal.throwIfAborted();
-      profiles = room === undefined ? entries : entries.filter((profile) => profile.room === room);
-      list.replaceChildren(
-        ...profiles.map((profile) => {
-          const label = document.createElement('label');
-          const option = document.createElement('input');
-          option.type = 'radio';
-          option.name = 'profile';
-          option.value = profile.id;
-          const copy = document.createElement('span');
-          const name = document.createElement('strong');
-          name.textContent = profile.nickname;
-          const world = document.createElement('small');
-          world.textContent = profile.room ? '联机房间 ' + profile.room : '持久世界';
-          copy.append(name, world);
-          label.append(option, copy);
-          return label;
-        }),
-      );
-      const options = [...list.querySelectorAll('input')];
-      const current = options.find((option) => option.value === lastId) ?? options[0];
-      if (current) current.checked = true;
-      form.hidden = !current;
-      retry.hidden = !!current;
-      status.textContent = current
-        ? (notice ?? '')
-        : room === undefined
-          ? '管理员还没有启用可观战的 AI 玩家。'
-          : '管理员还没有为当前世界启用 AI 玩家。';
-    } catch (error) {
-      failure(error);
-      retry.hidden = false;
-    }
-  }
-
-  retry.onclick = () => void load();
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    const id = new FormData(form).get('profile');
-    const selected = profiles.find((profile) => profile.id === id);
-    if (!selected) return;
-    submit.disabled = true;
-    status.textContent = '正在准备观战…';
-    try {
-      await start(selected, signal);
-    } catch (error) {
-      failure(error);
-    } finally {
-      submit.disabled = false;
-    }
+/** Only the server's verified action frame may start input. The final frame is metadata, never a second action. */
+async function readDecision<T>(
+  response: Response,
+  signal: AbortSignal,
+  onAction: (data: T) => void,
+): Promise<T> {
+  const invalid = () => new AiRequestError(502, 'AI 决策流不完整或格式异常');
+  if (!response.body) throw invalid();
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let id: string | undefined;
+  let epoch: number | undefined;
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
   };
-
-  void load();
-  return () => lifetime.abort();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) throw invalid();
+      buffer += value;
+      if (buffer.length > 256 * 1024) throw invalid();
+      let end: number;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (!line) continue;
+        let frame;
+        try {
+          frame = JSON.parse(line);
+        } catch {
+          throw invalid();
+        }
+        signal.throwIfAborted();
+        if (frame?.type === 'error')
+          throw new AiRequestError(frame.status || 502, frame.message || '决策流中断');
+        const data = frame?.data;
+        if (!data || typeof data.id !== 'string' || !data.id || !Number.isInteger(data.contextEpoch))
+          throw invalid();
+        if (frame.type === 'action' && !id && typeof data.action === 'string' && data.action) {
+          id = data.id;
+          epoch = data.contextEpoch;
+          onAction(data);
+        } else if (frame.type === 'done' && id === data.id && epoch === data.contextEpoch) {
+          return data;
+        } else throw invalid();
+      }
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+    reader.releaseLock();
+  }
 }

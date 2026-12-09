@@ -24,6 +24,12 @@ export class PlayerFigures {
   }
   begin(): void { this.planes.begin(); this.originals.begin(); this.outfits.begin(); }
   draw(look: Look, pose: PlayerPose, head?: THREE.Vector3): Rig | undefined {
+    // Approximate the head while the rig streams in, including rest transitions.
+    if (head) {
+      const sitting = pose.rest?.sitting ?? 0, lying = pose.rest?.lying ?? 0;
+      const back = 0.8 * lying;
+      head.set(pose.x + back * Math.sin(pose.yaw), pose.y + 1.52 - 0.65 * sitting - 1.15 * lying, pose.z + back * Math.cos(pose.yaw));
+    }
     this.planes.draw(pose);
     if (this.originals.draw(look, pose, head)) return;
     const rig = this.outfits.draw(look, pose);

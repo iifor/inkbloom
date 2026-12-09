@@ -11,10 +11,11 @@ export class AiWalking {
   private direction?: WalkDirection;
   private timer?: ReturnType<typeof setInterval>;
   interrupted = false;
+  onStop?: (interrupted: boolean) => void;
 
   constructor(private readonly input: { setHeld(key: Action, on: boolean): void }) {}
 
-  start(direction: WalkDirection, duration: number, safe: () => boolean): void {
+  start(direction: WalkDirection, duration: number, safe: () => boolean, grace = 3000): void {
     if (direction !== this.direction) {
       this.stop();
       this.input.setHeld(direction, true);
@@ -22,21 +23,30 @@ export class AiWalking {
     }
     clearInterval(this.timer);
     this.interrupted = false;
-    const deadline = performance.now() + Math.min(12000, duration + 3000);
+    const deadline = performance.now() + Math.min(12000, duration + grace);
     this.timer = setInterval(() => {
-      const changed = !safe();
+      let changed = true;
+      try {
+        changed = !safe();
+      } catch {
+        /* An unloading scene cannot be traversed. */
+      }
       if (changed || performance.now() >= deadline) {
-        this.stop();
-        this.interrupted = changed;
+        this.stop(changed);
       }
     }, 80);
   }
 
-  stop(): void {
+  stop(interrupted = false): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    const wasActive = !!this.direction;
     if (this.direction) this.input.setHeld(this.direction, false);
     this.direction = undefined;
+    if (wasActive) {
+      this.interrupted = interrupted;
+      this.onStop?.(interrupted);
+    }
   }
 
   get active(): boolean {

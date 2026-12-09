@@ -9,7 +9,7 @@ const takes = (stem: string): readonly string[] => kenney([0, 1, 2, 3, 4].map((i
 
 export const SOUNDS = {
   swimStroke: ['sounds/swimming/stroke-1.ogg', 'sounds/swimming/stroke-2.ogg', 'sounds/swimming/stroke-3.ogg'],
-  waterEntry: ['sounds/swimming/entry.ogg'],
+  waterEntry: ['sounds/swimming/splash.ogg'],
   // footsteps (Kenney, Impact Sounds)
   stepGrass: takes('footstep_grass'),
   stepSnow: takes('footstep_snow'),

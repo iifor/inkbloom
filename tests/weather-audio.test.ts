@@ -115,10 +115,16 @@ describe('recorded weather ambience', () => {
     expect(sample.mock.lastCall![0]).toBe('swimStroke');
     expect(sample.mock.lastCall![1]!.pos).toEqual({ x: 1.5, y: 0, z: 5 });
     expect(sample.mock.lastCall![1]!.gain).toBeGreaterThan(soft.gain!);
+    sample.mockClear();
+    h.emit('player:land', { impact: 0.2, water: true });
     h.emit('player:land', { impact: 0.7, water: true });
-    expect(sample.mock.lastCall![0]).toBe('waterEntry');
+    expect(sample.mock.calls.map(([key]) => key)).toEqual(['waterEntry', 'waterEntry']);
+    expect(sample.mock.calls[1]![1]!.gain).toBeGreaterThan(sample.mock.calls[0]![1]!.gain!);
     expect(noise).not.toHaveBeenCalled();
     sample.mockReturnValue(false);
+    h.emit('player:land', { impact: 0.7, water: true });
+    expect(noise).toHaveBeenCalledTimes(1);
+    noise.mockClear();
     h.emit('player:stroke', { hands, power: 0.5 });
     expect(noise).toHaveBeenCalled();
     h.audio.dispose();

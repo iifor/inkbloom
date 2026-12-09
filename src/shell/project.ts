@@ -11,8 +11,8 @@ export function projectToScreen(
   p: THREE.Vector3,
   maxDist: number,
   viewport?: { readonly width: number; readonly height: number },
+  cam = renderer.camera,
 ): { x: number; y: number } | null {
-  const cam = renderer.camera;
   if (p.distanceToSquared(cam.position) > maxDist * maxDist) return null;
   v.copy(p).project(cam);
   if (v.z > 1 || v.z < -1) return null;

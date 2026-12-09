@@ -33,6 +33,9 @@ export function shortClipName(raw: string): string {
   return trimmed;
 }
 
+// Match a motion name, never the "hop" at the end of a melee Chop.
+export const JUMP_CLIP = /^(?:jump|hop|leap)/i;
+
 const CLIP_LABELS: readonly [RegExp, string][] = [
   [/^idle[_\s-]?attack|combat[_\s-]?idle/i, '戒备'],
   [/^idle[_\s-]?2|idle[_\s-]?b/i, '闲立'],
@@ -45,11 +48,11 @@ const CLIP_LABELS: readonly [RegExp, string][] = [
   [/^run|sprint|gallop|fast|charge/i, '疾驰'],
   [/^jump[_\s-]?idle|fall/i, '滞空'],
   [/^jump[_\s-]?land|land/i, '落地'],
-  [/^jump|hop|leap/i, '跳跃'],
+  [JUMP_CLIP, '跳跃'],
   [/^roll|dodge|tumble/i, '翻滚'],
   [/^bite|chomp/i, '撕咬'],
   [/^punch|fist/i, '挥拳'],
-  [/^sword|slash|cleave|swing/i, '挥斩'],
+  [/^sword|slash|cleave|swing|chop/i, '挥斩'],
   [/^headbutt|ram|gore/i, '冲撞'],
   [/^spell|cast|magic|chant/i, '施法'],
   [/^shoot|spit|fire|throw|breath/i, '喷射'],

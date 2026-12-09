@@ -45,6 +45,9 @@ function nearestBreakers(sites: Breaker[], x: number, z: number, limit: number):
 
 /** Local breaking crests, with the same survey and clock as the moving water. */
 export class RiverSpray {
+  private ringIn = 0;
+  private kickIn = 0;
+  private kickSide = 1;
   private sites: SpraySite[] = [];
   private readonly heights = new Map<string, number>();
   private readonly tiles = new Map<string, SurveyTile>();
@@ -168,10 +171,44 @@ export class RiverSpray {
     }
   }
 
+  /** Continuous displacement is independent of hand splashes and model loading. */
+  playerWake(dt: number, dx: number, dz: number): void {
+    const { player, renderer, wilderness } = this.ctx;
+    const { x, z } = player.position;
+    if (player.waterMode === 'dry' || !this.ctx.combat.alive) {
+      this.ringIn = this.kickIn = 0;
+      return;
+    }
+    const swim = player.waterMode === 'swimming';
+    const moving = player.speed > 0.25;
+    this.ringIn -= dt;
+    if (this.ringIn <= 0) {
+      renderer.ripple(x, z, true, moving ? (swim ? 0.32 : 0.75) : 0.49);
+      this.ringIn = moving ? (swim ? 0.72 : 0.41) : 1.1;
+    }
+    if (!swim) return;
+    const flow = waterCurrentsOf(wilderness).at(x, z);
+    const distance = Math.hypot(dx, dz);
+    const valid = distance > 0.0001 && distance < 2;
+    const fx = valid ? dx / distance : -Math.sin(player.walkYaw);
+    const fz = valid ? dz / distance : -Math.cos(player.walkYaw);
+    renderer.swimmerWake(x, z, fx * player.speed, fz * player.speed, flow.x, flow.z);
+    // A small alternating kick behind the hips, drifting with the water.
+    this.kickIn -= dt;
+    if (moving && this.kickIn <= 0) {
+      const power = Math.min(1, player.speed / TUNING.player.swimSpeed);
+      const side = (this.kickSide *= -1) * 0.13;
+      const px = x - 0.48 * fx - side * fz, pz = z - 0.48 * fz + side * fx;
+      if (wilderness.heightAt(px, pz) < WATER_LEVEL - 0.04)
+        renderer.waterSplash(px, pz, 0.19 + power * 0.22, flow.x - fx * 0.65, flow.z - fz * 0.65);
+      this.kickIn = 0.48 - 0.23 * power;
+    }
+  }
+
   impact(x: number, z: number, strength: number): void {
     if (this.ctx.wilderness.heightAt(x, z) >= WATER_LEVEL - 0.04) return;
     const v = waterCurrentsOf(this.ctx.wilderness).at(x, z);
-    this.ctx.renderer.ripple(x, z, true, Math.min(1, 0.45 + strength));
+    this.ctx.renderer.ripple(x, z, true, Math.min(1, strength));
     this.ctx.renderer.waterSplash(x, z, strength, v.x, v.z);
   }
 

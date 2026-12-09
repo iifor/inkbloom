@@ -24,7 +24,8 @@ const MESSAGE_RATE = 60;
 /** A connection over budget this many times is closed. */
 const STRIKES = 200;
 /** Connections at once from one address. */
-const PER_ADDRESS = 4;
+// A human plus four AI clients, with room for directory/reconnect requests.
+const PER_ADDRESS = 8;
 
 export interface ServeOptions {
   readonly port: number;
@@ -300,7 +301,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           deliver(host.roleHit(id, m.target, false, m.variant));
           break;
         case 'inkTouch':
-          deliver(host.inkTouch(id, m.target, m.cure, m.variant));
+          deliver(host.inkTouch(id, m.target, m.cure, m.variant, m.extras));
           break;
         case 'inkReceipt':
           deliver(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp));

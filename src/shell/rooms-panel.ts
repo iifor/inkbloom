@@ -47,6 +47,7 @@ export function mountRooms(
   };
 
   function update(rooms: readonly RoomInfo[]) {
+    status.classList.remove('inkling-busy');
     status.textContent = rooms.length ? '' : '暂无房间，可以创建一个。';
     for (const [code, row] of rows) {
       if (!rooms.some((r) => r.code === code)) {
@@ -73,6 +74,7 @@ export function mountRooms(
     }
   }
   function failed(message: string, needsPassword: boolean) {
+    status.classList.remove('inkling-busy');
     rows.clear();
     list.replaceChildren();
     selected = null;
@@ -86,6 +88,7 @@ export function mountRooms(
     form.hidden = true;
     input.value = '';
     retry.hidden = true;
+    status.classList.add('inkling-busy');
     status.textContent = '正在获取房间列表…';
     try {
       stop = watch(password, update, failed);

@@ -9,9 +9,10 @@ const ignoreTransparent = (box: { data: { seeThrough?: boolean } }) => box.data.
 /** Sample the active camera and gameplay registries at decision time. */
 export function engineView(ctx: GameContext) {
   const ids = new WeakMap<object, number>();
+  const peerKeys = new Map<number, object>();
   const camera = new PerspectiveCamera();
   let nextId = 1;
-  return () => {
+  return (combatOnly = false) => {
     const { player, scenes, renderer, interactions } = ctx;
     const scene = scenes.active;
     // The spectator can orbit independently. Sample the controlled character's eyes.
@@ -31,10 +32,12 @@ export function engineView(ctx: GameContext) {
       position: number[];
       meters: number;
       rightDeg: number;
+      hostile?: boolean;
+      aimPosition: number[];
     }[] = [];
-    function add(key: object, kind: string, pos: Vector3, height: number, name: () => string | null) {
+    function add(key: object, kind: string, pos: Vector3, height: number, name: () => string | null, ink?: boolean) {
       const distance = pos.distanceTo(player.position);
-      if (distance > 80) return;
+      if (distance > (combatOnly ? 40 : 80)) return;
       aim.copy(pos).y += height;
       projected.copy(aim).project(camera);
       if (Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z)) > 1) return;
@@ -60,19 +63,29 @@ export function engineView(ctx: GameContext) {
         kind,
         name: label.slice(0, 64),
         position: coords(pos),
+        aimPosition: coords(aim),
+        ...(ink === undefined ? {} : { hostile: ink !== !!ctx.combat.infected }),
         meters: round(distance),
         rightDeg: round(MathUtils.radToDeg(Math.atan2(Math.sin(angle), Math.cos(angle)))),
       });
     }
     const battles = npcBattles(ctx);
     for (const npc of battles.people) {
-      if (npc.physics === scene.physics && npc.alive) add(npc, 'npc', npc.position, 1, () => npc.job.name);
+      if (npc.physics === scene.physics && npc.alive) add(npc, 'npc', npc.position, 1, () => npc.job.name, false);
     }
     for (const enemy of battles.enemies) {
       if (enemy.physics === scene.physics && !enemy.localPlayer && enemy.alive())
-        add(enemy, 'enemy', enemy.position, (enemy.height ?? 1) * 0.5, () => '墨怪');
+        add(enemy, 'enemy', enemy.position, (enemy.height ?? 1) * 0.5, () => '墨怪', true);
     }
-    for (const item of interactions.registered ?? []) {
+    const peers = ctx.net?.visiblePeers?.() ?? [];
+    for (const id of peerKeys.keys()) if (!peers.some(peer => peer.id === id)) peerKeys.delete(id);
+    for (const peer of peers) {
+      let key = peerKeys.get(peer.id);
+      if (!key) { key = {}; peerKeys.set(peer.id, key); }
+      add(key, 'player', new Vector3(peer.x, peer.y, peer.z), 1,
+        () => `${peer.name} · ${peer.ink ? '玄墨' : '明澜'}`, peer.ink);
+    }
+    for (const item of combatOnly ? [] : interactions.registered ?? []) {
       if (
         item.scene !== sceneKey(scene.ref) ||
         (ctx.state.observing && !item.availableToObserver) ||
@@ -83,7 +96,7 @@ export function engineView(ctx: GameContext) {
     }
     objects.sort((a, b) => a.meters - b.meters || a.id - b.id);
     // Sample physical surfaces as well: an empty field still has terrain to navigate.
-    const surfaces = [-0.7, 0, 0.7].map((x) => {
+    const surfaces = (combatOnly ? [] : [-0.7, 0, 0.7]).map((x) => {
       ray.set(x, -0.45, 0.5).unproject(camera).sub(eye).normalize();
       const hit = scene.physics.raycast(eye, ray, 80, ignoreTransparent);
       return hit

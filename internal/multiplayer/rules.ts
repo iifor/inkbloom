@@ -47,6 +47,8 @@ export function join(key: string, raw: string, room: string, ai = false) {
   });
 }
 export const leave = (id: number) => host.leave(id);
+// Only the Go host reads this; it is not a client command or public directory.
+export const aiPositions = () => JSON.stringify(host.locations(0));
 type Delivery = { ids: number[]; message: unknown };
 function arena(out: ReturnType<WorldHost['tick']>): Delivery[] {
   return out.map(({ to, m }) => ({
@@ -109,7 +111,7 @@ export function command(id: number, raw: string) {
     case 'roleHit':
       return JSON.stringify(arena(host.roleHit(id, m.target, false, m.variant)));
     case 'inkTouch':
-      return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant)));
+      return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant, m.extras)));
     case 'inkReceipt':
       return JSON.stringify(arena(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp)));
     case 'act':

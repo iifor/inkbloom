@@ -60,8 +60,9 @@ export function inkStrength(form: PlayerInfection | null): number {
 export function loseInkGrowth(form: PlayerInfection): PlayerInfection {
   const level = inkLevel(form.kills);
   const strength = inkStrength(form);
+  const keep = Math.floor(strength / 2);
   return { ...form, kills: level === 3 ? 2 : 0,
-    lostStacks: infectionCount(form) - Math.max(0, strength - 1) };
+    lostStacks: infectionCount(form) - keep };
 }
 export function inkForm(kills = 0) {
   const forms = [0, 3, 2] as const;

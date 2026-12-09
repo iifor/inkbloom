@@ -4,7 +4,8 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
-  'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; muzzle?: Point3; direction: Point3; end: Point3 };
+  'role:arc': { from: Point3; to: Point3 };
+  'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; local?: boolean; muzzle?: Point3; missedField?: boolean; direction: Point3; end: Point3 };
   'monster:trail': { from: Point3; to: Point3; width: number; tint: number };
   'player:attack': { readonly seconds: number; readonly role?: boolean; readonly variant?: import('@/content/role-combat').MoveVariant };
   'ink:attack': { readonly at: Point3; readonly yaw: number; readonly color: number; readonly size: number; readonly stage: 'windup' | 'swing'; readonly remote?: boolean; readonly variant?: import('@/content/role-combat').MoveVariant; readonly modelAttack?: boolean };
@@ -91,6 +92,7 @@ export interface GameEvents {
   /** In the arena, the server says another player was hit (by anyone): `hp` is what they have
    * left, 0..1; `anchor` follows them each frame. */
   'rival:hit': {
+    readonly overheadHealth?: boolean;
     readonly at: Point3;
     readonly id: number;
     readonly amount: number;

@@ -1,9 +1,69 @@
 import type { Rig } from './player-rig';
+import { Mesh, Vector3, type Object3D } from 'three';
 import { TUNING } from '@/content/tuning';
+import type { GameContext } from '@/game/types';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
+
+const HIP_DEPTH = 0.22;
 
 /** Set the hips just below the surface while the swimmer's head clears it. */
 export function swimPoseY(feetY: number, swimming: boolean): number {
-  return swimming ? feetY + TUNING.player.swimBodyDepth - 0.22 : feetY;
+  return swimming ? feetY + TUNING.player.swimBodyDepth - HIP_DEPTH : feetY;
+}
+
+export function strokeEmitter(ctx: GameContext) {
+  return (x: number, z: number) => ctx.events.emit('player:stroke', {
+    hands: [{ x, y: WATER_LEVEL, z }],
+    power: Math.min(1, ctx.player.speed / TUNING.player.swimSpeed),
+  });
+}
+
+/** Bound once per swimmer. The head pivot sits at the neck on both player rigs. */
+export class SwimRig {
+  private readonly gear: Mesh[] = [];
+  private readonly hands: Object3D[] = [];
+  private readonly at = new Vector3();
+  private head?: Object3D;
+  private raised = 0;
+  private readonly hidden: Mesh[] = [];
+
+  constructor(model: Object3D) {
+    model.traverse(part => {
+      if (part instanceof Mesh && /^(?:1H_|2H_|Badge_Shield)|_(Staff|Bow|Dagger|Sword)$/i.test(part.name))
+        this.gear.push(part);
+      if (/^head$/i.test(part.name) && !(part instanceof Mesh)) this.head = part;
+      if (/^(hand|fist)[._]?[lr]$/i.test(part.name)) this.hands.push(part);
+    });
+  }
+
+  stow(swimming: boolean): void {
+    if (swimming) {
+      for (const mesh of this.gear) if (mesh.visible) {
+        this.hidden.push(mesh);
+        mesh.visible = false;
+      }
+    } else {
+      for (const mesh of this.hidden) mesh.visible = true;
+      this.hidden.length = this.raised = 0;
+    }
+  }
+
+  align(root: Object3D, hipY: number, time: number, moving: boolean, stroke?: ReturnType<typeof strokeEmitter>): void {
+    if (!this.head) return;
+    const surface = hipY + HIP_DEPTH;
+    const bob = moving ? 0.016 * Math.sin(time * 10) : 0.027 * Math.sin(time * 3.5);
+    root.position.y += surface + (moving ? 0.015 : 0.055) + bob - this.head.getWorldPosition(this.at).y;
+    if (!moving || !stroke) { this.raised = 0; return; }
+    for (let i = 0; i < this.hands.length; i++) {
+      const bit = 1 << i;
+      const p = this.hands[i]!.getWorldPosition(this.at);
+      if (p.y > surface + 0.035) this.raised |= bit;
+      else if ((this.raised & bit) && p.y <= surface) {
+        this.raised &= ~bit;
+        stroke(p.x, p.z);
+      }
+    }
+  }
 }
 
 // Entry, catch, pull, push, bent-elbow recovery, and entry again. Shoulder angles

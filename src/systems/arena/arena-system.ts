@@ -168,6 +168,7 @@ export class ArenaSystem implements System, ArenaApi {
             id: m.to,
             amount: m.amount,
             hp: m.hp / ARENA.hp,
+            overheadHealth: this.remote.hasAiHealth?.(m.to),
             head: m.head,
             anchor: at,
           });

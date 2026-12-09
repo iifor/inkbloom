@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Bone, Scene, Vector3, InstancedMesh } from 'three';
+import { Bone, Matrix4, Scene, Vector3, InstancedMesh } from 'three';
 import { NativeAttackTrail } from '@/systems/figures/native-attack-trail';
 import { roleMove, type MoveVariant } from '@/content/role-combat';
 import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
@@ -22,6 +22,28 @@ it('follows a moving hand in world space and resets when the skin is reused', ()
 });
 
 const roles = [...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink];
+it('keeps both string segments attached to the animated grip and drawing hand', () => {
+  const scene = new Scene(), strokes = new RoleStrokes(scene);
+  const node = new Bone(), drawHand = new Bone();
+  const mesh = scene.getObjectByName('role-attack-strokes') as InstancedMesh;
+  const matrix = new Matrix4();
+  for (const shift of [0, 2]) {
+    node.position.set(4 + shift, 2, -2);
+    node.rotation.set(0, shift, 1);
+    drawHand.position.set(4 + shift, 1.9, -1.5);
+    strokes.update(1 / 60, { model: 'rpg/Ranger', fraction: 1, eye: new Vector3(),
+      forward: new Vector3(0, 0, -1), socket: { node, drawHand } });
+    expect(mesh.count).toBe(3);
+    for (const [index, x] of [-1.10, 1.057].entries()) {
+      mesh.getMatrixAt(index, matrix);
+      const midpoint = node.localToWorld(new Vector3(x, -0.168, -0.07)).lerp(drawHand.position, 0.5);
+      expect(new Vector3().setFromMatrixPosition(matrix).distanceTo(midpoint)).toBeLessThan(1e-5);
+    }
+  }
+  strokes.update(1 / 60);
+  expect(mesh.count).toBe(0);
+  strokes.dispose();
+});
 const variants: (MoveVariant | undefined)[] = [undefined, 'follow', 'alternate', 'heavy', 'alternateHeavy'];
 it('keeps the arc in the same place at the same elapsed time at 30, 60 and 120 Hz', () => {
   const sample = (fps: number) => {

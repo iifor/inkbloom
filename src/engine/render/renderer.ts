@@ -484,6 +484,10 @@ export class InkRenderer {
     this.wakes.add(x, z, performance.now() / 1000, fromPlayer, strength, v?.x, v?.z);
   }
 
+  swimmerWake(x: number, z: number, vx: number, vz: number, flowX: number, flowZ: number): void {
+    this.wakes.swimmer(x, z, performance.now() / 1000, vx, vz, flowX, flowZ);
+  }
+
   waterSplash(
     x: number,
     z: number,

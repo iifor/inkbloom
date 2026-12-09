@@ -197,32 +197,32 @@ it.each([false, true])('revives where the player fell with their current form (i
   if (infected) expect(inkLevel(h.ctx.state.infectedAt?.kills)).toBe(1);
 });
 
-it('charges human death only once through respawn without changing faction', () => {
+it('charges human death only once through respawn without stripping earned levels or attributes', () => {
   const h = headless();
   const g = h.ctx.state.growth;
-  g.xp = 450;
+  g.xp = 450; // Lv3 (base 300, into 150)
   g.attrs.armor = 3;
   g.points = 1;
   h.combat.damagePlayer(999, undefined, { inkMonster: true });
   expect(h.combat.infected).toBe(false);
-  expect(g.xp).toBe(200);
-  expect(g.attrs.armor).toBe(2);
+  expect(g.xp).toBe(375);
+  expect(g.attrs.armor).toBe(3);
   h.combat.damagePlayer(999);
   h.run(3, dt => h.combat.update(dt));
-  expect([levelOf(g.xp), g.attrs.armor, g.points]).toEqual([2, 2, 1]);
+  expect([levelOf(g.xp), g.attrs.armor, g.points]).toEqual([3, 3, 1]);
 });
 
-it('loses ink evolution and one earned stack per death without erasing infection history', () => {
+it('loses ink evolution and half of earned stacks per death without erasing infection history', () => {
   const h = headless();
   h.ctx.state.growth.xp = 700;
-  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 2, y: 0, z: 3, kills: 8, infections: 2 };
-  for (const [level, stacks] of [[2, 1], [1, 0], [1, 0]]) {
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 2, y: 0, z: 3, kills: 8, infections: 6 };
+  for (const [level, stacks] of [[2, 3], [1, 1], [1, 0]] as const) {
     h.combat.damagePlayer(999);
     h.run(6, dt => h.combat.update(dt));
     const { infectedAt, growth } = deserializeWorld(serializeWorld(h.ctx.state));
     expect(inkLevel(infectedAt?.kills)).toBe(level);
     expect(inkStrength(infectedAt)).toBe(stacks);
-    expect(infectedAt?.infections).toBe(2);
+    expect(infectedAt?.infections).toBe(6);
     expect(growth.xp).toBe(700);
   }
 });

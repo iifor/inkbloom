@@ -101,7 +101,7 @@ export class CombatOverlay implements System {
       // other players in the arena (ids apart from monsters'): a head hit reads big
       on('rival:hit', (e) => {
         if (e.amount > 0) this.number(e.at, e.amount, e.hp === 0 ? 'kill' : e.head ? 'big' : '');
-        if (e.hp > 0) this.bar(RIVAL - e.id, e.anchor, PLAYER_HEIGHT, e.hp);
+        if (e.hp > 0 && !e.overheadHealth) this.bar(RIVAL - e.id, e.anchor, PLAYER_HEIGHT, e.hp);
         else this.dropBar(RIVAL - e.id);
       }),
       on('rival:down', (e) => {

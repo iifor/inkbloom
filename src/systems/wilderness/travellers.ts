@@ -91,7 +91,7 @@ export class WildTravellers {
     const clock = this.ctx.state.clock;
     const player = this.ctx.player.position;
     this.visitors.update();
-    this.refreshIn -= dt;
+    this.refreshIn = dt === 0 ? 0 : this.refreshIn - dt;
     if (this.refreshIn <= 0) {
       this.refreshIn = 0.4;
       const trails = new Set<Trail>();

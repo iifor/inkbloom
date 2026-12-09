@@ -1,9 +1,11 @@
 # Sound credits
 
-The three swimming strokes and the water-entry effect in `swimming/` are excerpts from
+The three swimming strokes in `swimming/` are excerpts from
 craigsmith's [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/),
 released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 The excerpts were filtered, levelled, faded and encoded as mono Ogg Vorbis.
+The water-entry effect `swimming/splash.ogg` layers filtered excerpts of
+`stroke-3.ogg` and `stroke-2.ogg` at different speeds.
 
 The recordings listed in the table below are public domain (CC0 1.0): free to use, change and ship, with no
 attribution required. We credit the authors anyway, with thanks. Downloaded 2026-11-16.

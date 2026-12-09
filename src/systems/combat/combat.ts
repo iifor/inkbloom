@@ -7,6 +7,7 @@ import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
 import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetSource } from '@/game/types';
 import { afterArmor, levelOf, stats } from '@/world/progression';
+import { inInkTurf } from '@/world/faction-combat';
 import { inkLevel, inkStrength } from '@/world/infection';
 import { ATTRIBUTES } from '@/content/progression';
 import { inkStats } from '@/content/ink-player';
@@ -270,7 +271,8 @@ export class CombatSystem implements System, CombatApi {
     const currentLevel = infectedAt ? inkLevel(this.ctx.state.infectedAt?.kills) : levelOf(growth.xp);
     if (currentLevel < oldLevel) losses.push(`等级 ${oldLevel} → ${currentLevel}`);
     else if (!infectedAt && growth.xp < oldXp) losses.push(`经验 −${oldXp - growth.xp}`);
-    if (infectedAt && inkStrength(this.ctx.state.infectedAt) < inkStrength(infectedAt)) losses.push('感染强化 −1 层');
+    const lostStacks = infectedAt ? inkStrength(infectedAt) - inkStrength(this.ctx.state.infectedAt) : 0;
+    if (lostStacks > 0) losses.push(`感染强化 −${lostStacks} 层`);
     const attr = ATTRIBUTES.find(a => growth.attrs[a.key] < oldAttrs[a.key]);
     if (attr) losses.push(`${attr.name}加点 −1`);
     if (growth.points < oldPoints) losses.push('可用属性点 −1');
@@ -303,7 +305,11 @@ export class CombatSystem implements System, CombatApi {
     }
     this.sinceHurt += dt;
     if (this.byServer) return;
-    if (this.sinceHurt >= C.regenDelay && this.hp < this.maxHp)
+    const regenDelay =
+      this.infected && inInkTurf(this.ctx.state, this.ctx.wilderness, this.ctx.scenes.active.ref, this.ctx.player.position)
+        ? C.inkTurfRegenDelay
+        : C.regenDelay;
+    if (this.sinceHurt >= regenDelay && this.hp < this.maxHp)
       this.hp = Math.min(this.maxHp, this.hp + C.regenPerSecond * dt);
   }
 }

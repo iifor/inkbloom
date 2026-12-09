@@ -384,6 +384,7 @@
 }
 .startup-meter {
   position: relative;
+  padding-top: clamp(16px, 3.4vh, 28px);
   display: flex;
   align-items: center;
   gap: 16px;
@@ -401,6 +402,7 @@
 }
 .startup-trail {
   position: relative;
+  margin-inline: 10px;
   flex: 1;
   min-width: 0;
 }
@@ -418,17 +420,22 @@
   position: absolute;
   top: 50%;
   left: clamp(2%, var(--startup-progress), 98%);
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(circle at 35% 35%, #fffaf0, var(--miralan-teal) 72%, var(--miralan-ink-deep));
-  box-shadow: 0 0 10px rgba(76, 141, 134, 0.65);
+  width: clamp(32px, 5.3vh, 48px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -91%);
   pointer-events: none;
 }
-#startup[data-phase='ink'] .startup-crest {
-  background: radial-gradient(circle at 35% 35%, #b6b1c8, #343045 72%, #1d1a29);
-  box-shadow: 0 0 8px rgba(52, 48, 69, 0.45);
+.startup-crest::before {
+  content: '';
+  position: absolute;
+  inset: 84% 6% -3%;
+  background: radial-gradient(ellipse, #37283859, transparent 70%);
+}
+.startup-crest img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 #startup-percent {
   min-width: 3.4ch;
@@ -658,6 +665,32 @@
   .startup-tip {
     font-size: 13px;
     margin-top: 8px;
+  }
+}
+/* On short screens the globe sits beside the wordmark and the progress trail. */
+@media (max-height: 450px) and (min-width: 540px) {
+  .startup-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    justify-items: center;
+    width: min(100%, 880px);
+    margin-inline: auto;
+    padding: 24px 38px;
+    column-gap: 24px;
+  }
+  .startup-stage {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    width: min(90%, 62vh);
+  }
+  .startup-copy {
+    width: 100%;
+  }
+  #startup-title {
+    font-size: 52px;
+  }
+  .startup-brand {
+    margin-bottom: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

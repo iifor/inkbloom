@@ -25,6 +25,7 @@ export interface Pose {
   readonly nativeOnly?: boolean;
   readonly flying?: boolean;
   readonly swimming?: boolean;
+  readonly onStroke?: (x: number, z: number) => void;
   readonly localEyes?: boolean;
   readonly x: number;
   readonly y: number;

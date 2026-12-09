@@ -59,14 +59,18 @@ function joined(h: WorldHost, i: number, x = 0, z = 0): number {
 }
 
 it('keeps infection personal and rejects district colour loss while a nearby peer is healthy', () => {
-  const h=host(), a=joined(h,1), b=joined(h,2);
-  const site={scene:wild,x:0,y:0,z:0};
-  const death={kind:'death',...site,inkMonster:true} as const;
-  expect(h.patch(a,death).ok).toBe(true);
+  const h = host();
+  const well = inkWellsNear(land, 0, 0, 1800).find(w => wellGuards(land, w,
+    chunkSaturation(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
+  const a = joined(h, 1, well.x, well.z), b = joined(h, 2, well.x, well.z);
+  const {x, y, z} = well;
+  for (const id of [a,b]) h.move(id, { ...at(x,z), p: [x,y,z] }, wild, null);
+  const enter = {kind:'enterInkWell', well: well.id} as const;
+  expect(h.patch(a,enter).ok).toBe(true);
   expect(deserializeSlice(h.sliceOf(b)!).infectedAt).toBeNull();
-  const overrun={kind:'overrun',person:'player',site} as const;
+  const overrun = {kind:'overrun', person:'player', site:{scene:wild,x,y,z}} as const;
   expect(h.patch(a,overrun).ok).toBe(false);
-  expect(h.patch(b,death).ok).toBe(true);
+  expect(h.patch(b,enter).ok).toBe(true);
   expect(h.patch(b,overrun)).toMatchObject({ok:true,shared:true});
   expect(WorldHost.load(h.save()).state.inkAreas.size).toBe(1);
 });

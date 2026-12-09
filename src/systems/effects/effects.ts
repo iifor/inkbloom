@@ -1,4 +1,6 @@
 import { windups } from '@/systems/tools/role-trigger';
+import { rolePoseSocket, roleReleasePoint } from '@/systems/player/aim-point';
+import { roleMove } from '@/content/role-combat';
 import { RoleStrokes } from './role-stroke';
 // Visual feedback: ink and colour flecks, and camera shake. Listens to game events only, like
 // the audio system, so effects can be removed or restyled without touching gameplay.
@@ -8,7 +10,7 @@ import { TUNING } from '@/content/tuning';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { dropGeometry } from '@/engine/render/soft-shapes';
 import { makeInkMaterial } from '@/engine/render/ink-material';
-import type { Point3 } from '@/game/events';
+import type { GameEvents, Point3 } from '@/game/events';
 import type { GameContext, System } from '@/game/types';
 import { npcStrokeModel, NpcBattleFx } from './npc-battle-fx';
 import { inkPlayerModel } from '@/content/player-model-roster';
@@ -66,6 +68,7 @@ export class EffectsSystem implements System {
   private readonly c = new THREE.Color();
   private dirty = false;
   private readonly strokes: RoleStrokes;
+  private pendingRelease?: GameEvents['role:stroke'];
   private readonly npc: NpcBattleFx;
 
   constructor(private readonly ctx: GameContext) {
@@ -98,7 +101,20 @@ export class EffectsSystem implements System {
       if (d < reach) ctx.player.shake(amount * (1 - d / reach));
     };
     this.release.push(
-      on('role:stroke', event => this.strokes.add(event)),
+      on('role:stroke', event => {
+        // Held attacks already have a continuously updated, hand-bound effect.
+        if (event.local && (event.stage === 'ready' || event.stage === 'charged') &&
+            windups.get(ctx)?.model === event.model) return;
+        // Tools emit before the visible pose updates. Sample this frame's
+        // hand on release, especially when the player only tapped the button.
+        if (event.local && event.stage === 'release' && roleMove(event.model, event.variant)?.kind === 'ranged')
+          this.pendingRelease = event;
+        else this.strokes.add(event);
+      }),
+      on('role:arc', ({ from, to }) => this.strokes.add({
+        model: 'mage', stage: 'release', at: from, muzzle: from, end: to,
+        direction: new THREE.Vector3().subVectors(to, from).normalize(),
+      }, 0.72)),
       on('monster:trail', event => this.strokes.addTip(event)),
       on('npc:strike', ({ origin, target, job, model, stage }) => {
         const at = stage === 'impact' ? target : origin;
@@ -106,7 +122,7 @@ export class EffectsSystem implements System {
         const direction = new THREE.Vector3().subVectors(target, origin).normalize();
         this.strokes.add({ model: model ?? npcStrokeModel[job], stage, at, end: target, direction }, 0.82, true);
       }),
-      on('scene:entered', () => this.strokes.clear()),
+      on('scene:entered', () => { this.pendingRelease = undefined; this.strokes.clear(); }),
       on('ink:attack', ({ at, yaw, color: tint, size, stage, modelAttack }) => {
         if (stage !== 'swing' || modelAttack) return;
         // A short crescent of wet ink follows the hands across the front of the body.
@@ -293,8 +309,16 @@ export class EffectsSystem implements System {
 
   update(dt: number): void {
     this.npc.update();
+    if (this.pendingRelease) {
+      const event = this.pendingRelease;
+      this.pendingRelease = undefined;
+      this.strokes.add({ ...event, muzzle: roleReleasePoint(this.ctx, event.model) });
+    }
     const winding = windups.get(this.ctx);
-    this.strokes.update(dt, winding && { ...winding, eye: this.ctx.player.eye, forward: this.ctx.player.forward });
+    this.strokes.update(dt, winding && {
+      ...winding, eye: this.ctx.player.eye, forward: this.ctx.player.forward,
+      socket: rolePoseSocket(this.ctx, winding.model),
+    }, this.ctx.combat.shieldLeft > 0 && this.ctx.combat.alive ? this.ctx.player.position : undefined);
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i]!;
       r.t += dt;

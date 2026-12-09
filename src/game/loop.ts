@@ -11,6 +11,8 @@ export class Loop {
   private accumulator = 0;
   private running = false;
   private paused = false;
+  private simulationOnly = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   /** Completed simulation updates, separate from the renderer's submitted frames. */
   steps = 0;
   /** While profiling (dev tools): milliseconds spent in each system and in drawing, summed. */
@@ -31,6 +33,15 @@ export class Loop {
     return this.paused;
   }
 
+  /** Unwatched AI clients must simulate even when their iframe is not being painted. */
+  setSimulationOnly(value: boolean): void {
+    if (this.simulationOnly === value) return;
+    const restart = this.running;
+    if (restart) this.stop();
+    this.simulationOnly = value;
+    if (restart) this.start();
+  }
+
   /** Pause or resume simulation without stopping the render loop (single-player pause menu). */
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
@@ -48,13 +59,17 @@ export class Loop {
       if (!this.running) return;
       try {
         this.step();
-        this.frame = requestAnimationFrame(tick);
+        schedule();
       } catch (e) {
         this.running = false;
         this.onError(e);
       }
     };
-    this.frame = requestAnimationFrame(tick);
+    const schedule = () => {
+      if (this.simulationOnly) this.timer = setTimeout(tick, 1000 / 30);
+      else this.frame = requestAnimationFrame(tick);
+    };
+    schedule();
   }
 
   private runSubstep(dt: number): void {
@@ -97,6 +112,7 @@ export class Loop {
       const alpha = this.accumulator / FIXED_DT;
       for (const s of this.systems) s.interpolate?.(alpha);
     }
+    if (this.simulationOnly) return;
     if (!profile) {
       this.after();
       return;
@@ -109,5 +125,7 @@ export class Loop {
   stop(): void {
     this.running = false;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 }

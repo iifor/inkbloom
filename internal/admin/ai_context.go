@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"inkbloom/internal/playeragent"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -70,52 +70,15 @@ func gamePromptSettings(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	respond(w, p)
 }
 
-type aiMemory struct {
-	Note    string    `json:"note"`
-	World   string    `json:"world"`
-	Room    string    `json:"room"`
-	Time    time.Time `json:"time"`
-	TraceID string    `json:"traceId"`
-}
+type aiMemory = playeragent.Memory
 
-// Each profile keeps its latest 24 distinct notes. Recall only notes from
-// the current world, newest first. previous in the observation covers the last action.
 func recallAI(raw []byte, world string) ([]string, error) {
-	var saved []aiMemory
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		return nil, err
-	}
-	notes := []string{}
-	for _, m := range saved {
-		if m.World == world {
-			notes = append(notes, m.Note)
-			if len(notes) == 8 {
-				break
-			}
-		}
-	}
-	return notes, nil
+	return playeragent.Recall(raw, world, "")
 }
 
 func rememberAI(ctx context.Context, db *sql.DB, id string, epoch int64, m aiMemory) error {
-	m.Note = strings.TrimSpace(m.Note)
-	if m.Note == "" || utf8.RuneCountInString(m.Note) > 120 {
-		return nil
-	}
-	entry, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	// A clear also invalidates any decisions that were already at the model.
-	_, err = db.ExecContext(ctx, `UPDATE ai_player_profiles SET memories =
-		(SELECT jsonb_agg(item ORDER BY n) FROM jsonb_array_elements(jsonb_build_array($4::jsonb) || memories)
-		 WITH ORDINALITY AS e(item,n) WHERE n<=24)
-		WHERE id=$1 AND enabled AND room=$2 AND memory_epoch=$3
-		AND NOT memories @> jsonb_build_array(jsonb_build_object('note',$5::text,'world',$6::text))`,
-		id, m.Room, epoch, string(entry), m.Note, m.World)
-	return err
+	return playeragent.Remember(ctx, db, id, epoch, m)
 }
-
 func profileMemory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	id := r.URL.Query().Get("id")
 	if !aiProfileID.MatchString(id) {
@@ -124,7 +87,31 @@ func profileMemory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	query := "SELECT memories FROM ai_player_profiles WHERE id=$1"
 	if r.Method == http.MethodPost {
-		query = "UPDATE ai_player_profiles SET memory_epoch=memory_epoch+1,memories='[]' WHERE id=$1 RETURNING memories"
+		// Lock the profile before deleting context, matching Store.Save lock order.
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			http.Error(w, "玩家记忆暂不可用", 503)
+			return
+		}
+		defer tx.Rollback()
+		var raw json.RawMessage
+		err = tx.QueryRowContext(r.Context(), "UPDATE ai_player_profiles SET memory_epoch=memory_epoch+1,memories='[]' WHERE id=$1 RETURNING memories", id).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if err == nil {
+			_, err = tx.ExecContext(r.Context(), "DELETE FROM ai_player_agent_state WHERE profile_id=$1", id)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			http.Error(w, "玩家记忆暂不可用", 503)
+			return
+		}
+		respond(w, raw)
+		return
 	}
 	var raw json.RawMessage
 	err := db.QueryRowContext(r.Context(), query, id).Scan(&raw)

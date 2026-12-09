@@ -88,6 +88,14 @@ export class WildScene implements GameScene {
   private readonly worker: WildernessWorkerClient;
   private readonly landscape: DistantTerrain;
   private readonly households = new Set<Residents>();
+  get startupCharactersReady(): boolean {
+    const p = this.ctx.player.position;
+    const cx = Math.floor(p.x / W.chunkSize), cz = Math.floor(p.z / W.chunkSize);
+    for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
+      for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++)
+        if (!this.loaded.has(chunkKey(cx + dx, cz + dz))) return false;
+    return this.ambientLife.startupReady && [...this.households].every(household => household.startupReady);
+  }
   private readonly loaded = new Map<string, Loaded>();
   /** The chunk being built a little each frame, if any; see update(). */
   private building: {
@@ -114,7 +122,6 @@ export class WildScene implements GameScene {
   private readonly weed = new Waterweed(this.root);
   private readonly lakeFlora: LakeFlora;
   private readonly riverDrift: RiverDrift;
-  private nextWake = 0;
   /** Towns near by that were laid out when the grass was last laid (see update). */
   private lawns = '';
   private readonly offStroke: () => void;
@@ -385,11 +392,7 @@ export class WildScene implements GameScene {
     this.lakeFlora.update(p);
     this.riverDrift.update(t, p);
     this.riverSpray.update();
-    // a swimmer's wake comes from the strokes (see the constructor); a wader's from each step
-    if (this.ctx.player.waterMode === 'wading' && this.ctx.player.speed > 0.45 && t >= this.nextWake) {
-      this.ctx.renderer.ripple(p.x, p.z, true);
-      this.nextWake = t + 0.41;
-    }
+    this.riverSpray.playerWake(dt, vx, vz);
     this.updateRivers(p);
     this.sources.update(dt);
     this.countryside.update(this.ctx.state.clock, p);

@@ -1,6 +1,7 @@
 import { factionCombatScale } from '../faction-combat';
 import { ROLE_BODY_HEIGHT, bodyRayDistance } from '../role-sight';
-import { ROLE_ATTACKS, MAX_CHARGE_SECONDS, chargeSeconds, isHeavy, roleMove, type MoveVariant, type ModelKey } from '@/content/role-combat';
+import { roleArea } from '@/content/role-area';
+import { ROLE_ATTACKS, meleeAngle, MAX_CHARGE_SECONDS, chargeSeconds, isHeavy, roleMove, type MoveVariant, type ModelKey } from '@/content/role-combat';
 import { contactPhase } from '@/content/attack-motion';
 import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
 // The world server's rules, without the sockets: who is in, each player's own things, judging
@@ -94,6 +95,7 @@ interface Member {
   motionAt: number;
   visitAt: number;
   nextRoleHitAt: number;
+  lastComboOpener?: ModelKey;
   roleCharge?: { model: ModelKey; at: number };
   blows: Map<number, { attacker: number; at: number }>;
   inkReceipts: Map<number, { model: ModelKey; variant?: MoveVariant; attacker: number; at: number; damage: number; position: Vec3 }>;
@@ -427,12 +429,12 @@ export class WorldHost {
       m.roleCharge = { model: role.key, at: this.uptime };
   }
 
-  inkTouch(id: number, target: number, cure: boolean, variant?: MoveVariant): Outgoing[] {
+  inkTouch(id: number, target: number, cure: boolean, variant?: MoveVariant, extras?: number[]): Outgoing[] {
     if (cure) return [];
-    return this.roleHit(id, target, true, variant);
+    return this.roleHit(id, target, true, variant, extras);
   }
 
-  roleHit(id: number, target: number, ink: boolean, variant?: MoveVariant): Outgoing[] {
+  roleHit(id: number, target: number, ink: boolean, variant?: MoveVariant, extras?: number[]): Outgoing[] {
     const a = this.members.get(id), b = this.members.get(target);
     if (!a?.motion || a.motion.h || !(a.motion.f & GROUNDED) || (a.motion.f & (FLYING | GLIDING | DASHING))) return [];
     const model = inkPlayerModel(a.motion.inkModel ?? STARTING_INK_MODEL);
@@ -460,20 +462,55 @@ export class WorldHost {
       + dy * Math.sin(a.motion.pitch);
     if (attack.kind === 'ranged') {
       if (bodyRayDistance(d * d, forward, attack.range) === null) return [];
-    } else if (d > attack.range || forward < d * 0.5) return [];
+    } else if (d > attack.range || forward < d * Math.cos(meleeAngle(role.key, variant))) return [];
     a.roleCharge = undefined;
+    // A packet claiming a follow-up alone must not grant the Rogue's combo multiplier.
+    const bonus = a.lastComboOpener === role.key && this.uptime <= a.nextRoleHitAt + 0.45;
+    const power = role.key === 'rpg/Rogue' && variant === 'follow' && !bonus ? ROLE_ATTACKS[role.key].damage : attack.damage;
+    a.lastComboOpener = !variant ? role.key : undefined;
     a.nextRoleHitAt = this.uptime + attack.interval;
+    const damage = power * factionCombatScale(a.slice.growth, a.slice.infectedAt);
+    const hits = this.issueRoleHit(id, a.motion.p, b, role.key, variant, ink, damage, attack.kind === 'ranged');
+    const area = ink && roleArea(role.key, variant);
+    if (!area || !extras?.length) return hits;
+    // The client excludes occluded paths. Recheck every hop, never trusting client damage or radius.
+    const seen = new Set([id, target]);
+    let origin = area.kind === 'sweep' ? a.motion.p : b.motion.p;
+    for (const [index, factor] of area.factors.entries()) {
+      const next = extras[index];
+      if (next === undefined || seen.has(next)) break;
+      const peer = this.members.get(next);
+      if (!peer?.motion || peer.slice.infectedAt || peer.slice.observing || peer.town !== a.town ||
+          this.arena.has(next) || peer.motion.f & DOWNED || this.uptime - peer.motionAt > 1) break;
+      const [x, y, z] = peer.motion.p;
+      const delta = planet ? planet.offset({x: origin[0], z: origin[2]}, {x, z}) : {x: x-origin[0], z: z-origin[2]};
+      const distance = Math.hypot(delta.x, y-origin[1], delta.z);
+      if (distance > area.radius) break;
+      if (area.kind === 'sweep') {
+        const along = -(delta.x*Math.sin(a.motion.yaw) + delta.z*Math.cos(a.motion.yaw))*Math.cos(a.motion.pitch)
+          + (y-ay)*Math.sin(a.motion.pitch);
+        if (along < distance * Math.cos(meleeAngle(role.key, variant))) break;
+      }
+      hits.push(...this.issueRoleHit(id, a.motion.p, peer, role.key, variant, ink, damage*factor, attack.kind === 'ranged'));
+      seen.add(next);
+      if (area.kind === 'chain') origin = peer.motion.p;
+    }
+    return hits;
+  }
+
+  private issueRoleHit(id: number, from: Vec3, b: Member, model: ModelKey, variant: MoveVariant | undefined,
+    ink: boolean, damage: number, ranged: boolean): Outgoing[] {
+    if (!b.motion) return [];
     for (const [key, blow] of b.blows)
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
     if (ink) b.blows.set(serial, { attacker: id, at: this.uptime });
-    const damage = attack.damage * factionCombatScale(a.slice.growth, a.slice.infectedAt);
     const defender = b.slice.infectedAt ? inkPlayerModel(b.motion.inkModel ?? STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
     const baseHp = defender ? ROLE_ATTACKS[defender.key].hp : TUNING.combat.playerHp;
     const duelMaxHp = baseHp * factionCombatScale(b.slice.growth, b.slice.infectedAt);
     for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
-    b.inkReceipts.set(serial, { model: role!.key, variant, attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
-    return [{ to: target, m: { t: 'inkBlow', human: !ink, ranged: attack.kind === 'ranged', from: this.positionFor(a.motion.p, b.motion.p), damage, duelMaxHp, serial } }];
+    b.inkReceipts.set(serial, { model, variant, attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
+    return [{ to: b.id, m: { t: 'inkBlow', human: !ink, ranged, from: this.positionFor(from, b.motion.p), damage, duelMaxHp, serial } }];
   }
 
   /** An effect on the other side of an ocean chart edge must use its viewer's coordinates. */

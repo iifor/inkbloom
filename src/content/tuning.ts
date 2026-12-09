@@ -149,7 +149,10 @@ export const TUNING = {
     swimSpeed: 3,
     walkSpeed: 6,
     sprintSpeed: 10,
-    inkSprintMultiplier: 3,
+    inkWalkSpeed: 6,
+    inkSprintSpeed: 10.2,
+    inkTurfSprintSpeed: 12.2,
+    inkJumpMultiplier: 1.2,
     accelGround: 60,
     accelAir: 14,
     jumpSpeed: 7.6,
@@ -183,6 +186,8 @@ export const TUNING = {
     playerHp: 100,
     /** Seconds without damage before health comes back. */
     regenDelay: 4.5,
+    /** Shorter regen delay for Xuanmo players standing on grey/ink turf. */
+    inkTurfRegenDelay: 2.5,
     /** design: 11 per second while exploring */
     regenPerSecond: 11,
     /** Seconds of invulnerability after respawning. */

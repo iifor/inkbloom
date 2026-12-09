@@ -7,12 +7,13 @@ export function prepareOffline(persistent: boolean): void {
   const label = panel.querySelector('span')!;
   const retry = panel.querySelector('button')!;
   panel.hidden = false;
-  const show = (text: string, again = false) => {
+  const show = (text: string, state: 'ready' | 'retry' | 'loading' = 'ready') => {
+    label.classList.toggle('inkling-busy', state === 'loading');
     label.textContent = text;
-    retry.hidden = !again;
+    retry.hidden = state !== 'retry';
   };
   if (!persistent) {
-    show('本机存档不可写，无法准备离线单机', true);
+    show('本机存档不可写，无法准备离线单机', 'retry');
     retry.onclick = () => location.reload();
     return;
   }
@@ -32,23 +33,23 @@ export function prepareOffline(persistent: boolean): void {
     if (m.state === 'ready' && worker === sw.controller) {
       if (!browserKeyValue().persistent) {
         ready = false;
-        show('本机存档不可写，无法继续保存进度', true);
+        show('本机存档不可写，无法继续保存进度', 'retry');
         return;
       }
       ready = true;
       show('已可离线游玩');
     } else if (m.state === 'progress' && !ready) {
-      show('正在缓存离线资源 · ' + Math.floor((100 * m.done) / m.total) + '%');
+      show('正在缓存离线资源 · ' + Math.floor((100 * m.done) / m.total) + '%', 'loading');
     } else if (m.state === 'error') {
       if (worker === sw.controller) ready = false;
       show(
         (ready ? '已可离线游玩 · 更新未完成' : '离线资源未就绪') + (m.quota ? '，浏览器空间不足' : ''),
-        true,
+        'retry',
       );
     }
   });
   async function register(forceUpdate = false) {
-    if (!ready) show('正在检查离线资源…');
+    if (!ready) show('正在检查离线资源…', 'loading');
     check();
     try {
       const reg = await sw.register(workerURL, { updateViaCache: 'none' });
@@ -56,7 +57,7 @@ export function prepareOffline(persistent: boolean): void {
       if (reg.waiting && ready) show('已可离线游玩 · 关闭所有游戏标签后启用新版');
       check();
     } catch {
-      if (!sw.controller) show('无法准备离线资源，请联网后重试', true);
+      if (!sw.controller) show('无法准备离线资源，请联网后重试', 'retry');
     }
   }
   retry.onclick = () => void register(true);

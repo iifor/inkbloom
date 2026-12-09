@@ -1,83 +1,9 @@
-#overlay:has([data-ai-setup]) {
-  justify-content: safe center;
-}
-
-.menu-body:has([data-ai-setup]) {
-  width: min(480px, 100%);
-  flex-shrink: 0;
-}
-
-[data-ai-setup] form:not([hidden]),
-.ai-roster-list {
-  display: grid;
-  gap: 8px;
-}
-
-[data-ai-setup] fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-[data-ai-setup] legend {
-  margin-bottom: 8px;
-  padding: 0;
-  font-size: 14px;
-  text-align: left;
-}
-
-#overlay .ai-roster-list label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 11px;
-  margin: 0;
-  padding: 10px 13px;
-  border: 1px solid #b99473;
-  border-radius: 9px;
-  background: #fff8e662;
-  text-align: left;
-  cursor: pointer;
-}
-
-#overlay .ai-roster-list label:has(input:checked) {
-  border-color: var(--wood);
-  background: var(--paper);
-}
-
-#overlay .ai-roster-list input[type='radio'] {
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  accent-color: var(--wood);
-}
-
-.ai-roster-list strong,
-.ai-roster-list small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.ai-roster-list small {
-  margin-top: 2px;
-  font-size: 12px;
-}
-
-.menu-body .ai-setup-status:not(:empty) {
-  margin: 10px 0 3px;
-  overflow-wrap: anywhere;
-}
-
-.ai-setup-status:empty,
-html #overlay [data-ai-setup] [hidden] {
-  display: none;
-}
 
 .ai-spectating #hud {
   visibility: hidden;
 }
-.ai-spectating #hud .hud-cross:not([hidden]) {
+.ai-spectating #hud .hud-cross:not([hidden]),
+.ai-spectating #hud .name-tag.has-ai-health {
   visibility: visible;
 }
 
@@ -91,7 +17,11 @@ html #overlay [data-ai-setup] [hidden] {
   position: absolute;
   z-index: 1;
   left: calc(18px + env(safe-area-inset-left));
-  top: calc(20px + env(safe-area-inset-top));
+  --watch-top: calc(20px + env(safe-area-inset-top));
+  top: var(--watch-top);
+  max-height: calc(100dvh - var(--watch-top) - 18px - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
   opacity: .7;
   box-sizing: border-box;
   width: min(354px, calc(100vw - 36px - env(safe-area-inset-left) - env(safe-area-inset-right)));
@@ -104,6 +34,7 @@ html #overlay [data-ai-setup] [hidden] {
   font: 14px/1.4 Georgia, 'Songti SC', SimSun, serif;
   overflow-wrap: anywhere;
 }
+.ai-watch > * { flex: none; }
 .ai-watch::before {
   content: '';
   position: absolute;
@@ -163,16 +94,10 @@ html #overlay [data-ai-setup] [hidden] {
 }
 .ai-watch button:hover { background: #963720; }
 .ai-watch button:focus-visible { outline: 2px solid #5c733d; outline-offset: 2px; }
-.ai-watch-info { margin: 4px 0 0 34px; color: #867658; font-size: 12px; }
-.ai-watch-info progress {
-  width: min(95px, 24vw); height: 7px; margin: 0 5px;
-  vertical-align: middle; appearance: none; border: 0; border-radius: 8px; overflow: hidden;
-}
-.ai-watch-info progress::-webkit-progress-bar { background: #dcd5bf; }
-.ai-watch-info progress::-webkit-progress-value { background: linear-gradient(90deg,#628e45,#a6c973); }
-.ai-watch-info b, .ai-watch-meter b { color: #322c20; font-family: system-ui,sans-serif; font-variant-numeric: tabular-nums; }
+.ai-watch-meter b { color: #322c20; font-family: system-ui,sans-serif; font-variant-numeric: tabular-nums; }
 .ai-watch [role=status]:not(:empty) { margin-top: 6px; color: #963720; font-size: 12px; }
 .ai-watch-decision {
+  display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
   margin-top: 12px; padding: 13px 14px 9px;
   background: #fffcf1b8; border: 1px solid #d7cdb5; border-radius: 16px;
 }
@@ -180,17 +105,22 @@ html #overlay [data-ai-setup] [hidden] {
   margin: 0 0 7px; padding-left: 18px; background: url('/ui/watch-clock.png') left center/12px auto no-repeat;
   color: #8c795b; font-size: 12px; font-weight: normal;
 }
-.ai-watch-action { position: relative; height: 99px; overflow: clip; list-style: none; margin: 0; padding: 0; }
+.ai-watch-action {
+  position: relative; display: flex; flex-direction: column;
+  min-height: 0; overflow: clip; list-style: none; margin: 0; padding: 0;
+}
 .ai-watch-decision:has(.ai-watch-action:empty) { display: none; }
-.ai-watch-action li { position: absolute; inset: 0; overflow: hidden; }
+/* Only the outgoing entry is layered. The current one determines the card height. */
+.ai-watch-action li { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ai-watch-action li[aria-hidden='true'] { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 .ai-watch-heading { display: flex; gap: 12px; align-items: center; min-height: 53px; font-weight: bold; font-size: 17px; }
 .ai-watch-heading i { flex: none; width: 45px; aspect-ratio: 1; border-radius: 50%; background: url('/ui/watch-compass.png') center/cover; }
 .ai-watch-heading small { display: block; color: #587342; font-size: 11px; margin-top: 2px; font-weight: normal; }
 .ai-watch-intent {
   margin-top: 6px; padding: 6px 0 0 23px; border-top: 1px dashed #d9cdb5;
   background: url('/ui/watch-quill.png') left 9px/15px auto no-repeat;
-  color: #73654d; font-size: 13px; line-height: 1.4;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: #584a34; font-size: 14px; line-height: 1.55;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .ai-watch-meter {
   margin-top: 12px; padding: 10px 12px; background: #e7dbbd8c;
@@ -206,19 +136,30 @@ html #overlay [data-ai-setup] [hidden] {
 @media (prefers-reduced-motion: no-preference) {
   .ai-watch { animation: watch-card-enter 340ms ease-out; }
   .ai-watch::after { animation: watch-seal-enter 360ms 70ms ease-out both; }
-  .ai-watch-info progress::-webkit-progress-value,
   .ai-watch-ratio i { transition: width 340ms ease-out; }
   .ai-watch button { transition: background-color 140ms, transform 140ms; }
   .ai-watch button:active { transform: translateY(1px); }
   @keyframes watch-card-enter {
     from { opacity: 0; transform: translateY(-6px); }
   }
+  .ai-watch .ai-watch-instinct {
+    margin-top: 10px; padding: 8px 10px; border-radius: 10px;
+    background: #f4e4c7; border: 1px solid #be9761; color: #634925; font-size: 13px;
+  }
+  .ai-watch-decision.is-interrupted h2::after { content: ' · 暂由本能接管'; color: #936131; }
   @keyframes watch-seal-enter {
     from { opacity: 0; transform: rotate(-10deg) scale(1.1); }
     to { opacity: 1; transform: none; }
   }
 }
 @media (max-width: 560px) { .ai-setup-columns { grid-template-columns: 1fr; } }
-@media (max-height: 420px) {
-  .ai-watch { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+@media (max-height: 600px) {
+  .ai-watch { padding: 10px; }
+  .ai-watch-eyebrow, .ai-watch-decision h2, .ai-watch-ratio { display: none; }
+  .ai-watch-decision, .ai-watch-meter { margin-top: 6px; padding: 6px 10px; }
+  .ai-watch-heading { min-height: 36px; font-size: 15px; }
+  .ai-watch-heading i { width: 32px; }
+  .ai-watch-usage { margin: 3px 0 0; }
+  .ai-watch-usage > span { padding: 1px 6px; }
+  .ai-watch-intent { margin-top: 3px; font-size: 13px; }
 }

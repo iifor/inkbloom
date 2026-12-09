@@ -8,7 +8,7 @@ const TASKS = {
   landscape: [12, '正在准备远景'],
   grass: [12, '正在铺设草地与花丛'],
   shaders: [8, '正在预热画面效果'],
-  frame: [6, '正在准备进入游戏'],
+  frame: [6, '正在准备首屏角色与画面'],
 } as const;
 
 export type LoadingTask = keyof typeof TASKS;

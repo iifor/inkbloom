@@ -24,6 +24,7 @@ import {
   type ClientMessage,
   DASHING,
   DOWNED,
+  displayHealth,
   type FriendLocation,
   validFriendLocation,
   FLYING,
@@ -69,9 +70,9 @@ export class NetSystem implements System, NetApi {
     if (this.down || this.ctx.arena?.inside) return false;
     const { player } = this.ctx;
     const limit = ranged ? this.ctx.combat.aimDistance(player.eye, player.forward, range, false) : range;
-    const target = this.remote.inkTarget(true, limit, ranged);
-    if (target === null) return false;
     const role = humanPlayerModel(player.currentLook?.character ?? '');
+    const target = this.remote.inkTarget(true, limit, ranged, role?.key, variant);
+    if (target === null) return false;
     if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
       ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
     this.send({ t: 'roleHit', target: target.id, variant });
@@ -82,12 +83,14 @@ export class NetSystem implements System, NetApi {
     if (this.down || this.ctx.arena?.inside) return false;
     const role = inkPlayerModel(localInk.get(this.ctx)?.model);
     const ranged = role && roleMove(role.key, variant)?.kind === 'ranged';
-    const target = this.remote.inkTarget(cure, range, ranged);
+    const target = this.remote.inkTarget(cure, range, ranged, role?.key, variant);
     if (target === null) return false;
     const { player } = this.ctx;
     if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
-      ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
-    this.send({ t: 'inkTouch', target: target.id, cure, variant });
+      ranged && role.key === 'rpg/Wizard' ? this.remote.anchor(target.id) :
+        ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
+    const extras = role && this.remote.roleExtras(target.id, role.key, variant);
+    this.send({ t: 'inkTouch', target: target.id, cure, variant, ...(extras?.length && { extras }) });
     return true;
   }
   private seq = 0;
@@ -118,6 +121,7 @@ export class NetSystem implements System, NetApi {
     },
     /** What this player has in hand (the tool belt). */
     private readonly inHand: () => InHand,
+    private readonly aiPlayer = false,
   ) {
     for (const p of conn.welcome.players) remote.add(p);
     this.last.copy(ctx.player.position);
@@ -177,6 +181,10 @@ export class NetSystem implements System, NetApi {
 
   peerFactions(): readonly FactionPeer[] {
     return this.remote.peerFactions();
+  }
+
+  visiblePeers() {
+    return this.remote.visiblePeers();
   }
 
   get down(): string | null {
@@ -366,6 +374,7 @@ export class NetSystem implements System, NetApi {
           this.remote.flinch(m.target);
           if (m.hp === 0) this.remote.fall(m.target);
           this.ctx.events.emit('rival:hit', { at, id: m.target, amount: m.amount, hp: m.hp, head: false,
+            overheadHealth: this.remote.hasAiHealth?.(m.target),
             anchor: this.remote.anchor(m.target) ?? at.clone().add(new THREE.Vector3(0, -1.1, 0)) });
         }
         break;
@@ -516,6 +525,7 @@ export class NetSystem implements System, NetApi {
     const rest = player.restMotion;
     this.conn.send({
       t: 'move',
+      ...(this.aiPlayer && { aiHealth: displayHealth(this.ctx.combat) }),
       ...(windup && { prep: { fraction: windup.fraction, variant: windup.variant } }),
       ...(inkModel ? { inkModel } : {}),
       ...(rest ? { rest } : {}),

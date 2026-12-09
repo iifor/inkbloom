@@ -1,4 +1,5 @@
-import { attackClipPhase } from '@/content/attack-motion';
+import { modelLoading } from '@/engine/render/model-loading';
+import { attackClipPhase, strokeMotion } from '@/content/attack-motion';
 import { AttackAim } from '@/systems/figures/attack-aim';
 import { ROLE_ATTACKS, roleMove } from '@/content/role-combat';
 import { inkPlayerModel } from '@/content/player-model-roster';
@@ -14,8 +15,9 @@ import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { characterAlbedoMaterial } from '@/engine/render/character-paint';
 import { AnimationCadence } from '@/systems/figures/animation-cadence';
 import { AttackFootwork } from '@/systems/figures/attack-footwork';
-import { swimPoseY } from '@/systems/figures/player-swim';
-import { describeClips, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
+import { SwimRig, swimPoseY } from '@/systems/figures/player-swim';
+import { fallenLift } from '@/systems/figures/sole-pose';
+import { describeClips, JUMP_CLIP, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
 import type { Pose } from './monster-figure';
 
 const INK = color('ink');
@@ -46,6 +48,13 @@ const parentRotation = new THREE.Quaternion(), pitchCorrection = new THREE.Quate
 const retryAt = new Map<InkAnimalKey, number>();
 let nextAnimalSeed = 1;
 
+export function animalModelUrl(key: InkAnimalKey): string {
+  const file = inkPlayerModel(key) ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`) : countryKeys.has(key)
+    ? `countryside/${key}.glb`
+    : imported.has(key) ? `wild/${key}.glb` : `quaternius/ink-${key}.glb`;
+  return `${import.meta.env.BASE_URL}models/${file}`;
+}
+
 export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   const source = templates.get(key);
   if (source) return Promise.resolve(source);
@@ -53,13 +62,8 @@ export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   const inFlight = pending.get(key);
   if (inFlight) return inFlight;
   if (performance.now() < (retryAt.get(key) ?? 0)) return Promise.resolve(undefined);
-  const file = inkPlayerModel(key) ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`) : countryKeys.has(key)
-    ? `countryside/${key}.glb`
-    : imported.has(key)
-      ? `wild/${key}.glb`
-      : `quaternius/ink-${key}.glb`;
   const request = sharedGltfLoader
-    .loadAsync(`${import.meta.env.BASE_URL}models/${file}`)
+    .loadAsync(animalModelUrl(key))
     .then(
       (gltf) => {
         templates.set(key, gltf);
@@ -199,8 +203,7 @@ export class InkAnimal {
   private readonly hurtClip?: string;
   private readonly deathClip?: string;
   private readonly airborne: boolean;
-  private readonly swimHips?: THREE.Object3D;
-  private readonly swimAt = new THREE.Vector3();
+  private swimRig?: SwimRig;
   private readonly idle: string;
   readonly root = new THREE.Group();
   private readonly cadence = new AnimationCadence(nextAnimalSeed++);
@@ -237,6 +240,7 @@ export class InkAnimal {
     private readonly material: THREE.Material,
     appearance?: { slots?: Readonly<Record<string, number>>; tint?: { from: number; to: number } },
   ) {
+    modelLoading.revision++;
     const model = clone(gltf.scene);
     if (key === 'cute/Chicken') this.chickHead = model.getObjectByName('Head');
     this.root.name = `ink-${key}`;
@@ -260,7 +264,6 @@ export class InkAnimal {
       matchClip(rawNames, [/^run|sprint|gallop|fast|charge/i, /^fly.*fast/i, /^fly/i, /^walk/i, /^jump/i]) ??
       this.walkClip;
     const role = inkPlayerModel(key);
-    if (role) this.swimHips = model.getObjectByName('Body') ?? model.getObjectByName('hips');
     this.meleeClip = role ? ROLE_ATTACKS[role.key].clip : matchClip(rawNames, [
       /melee_attack|dagger_attack|sword_attack|staff_attack/i, /^bite|punch|slash|claw|headbutt|sword/i,
       /^attack$/i,
@@ -271,7 +274,7 @@ export class InkAnimal {
     this.rangedClip =
       matchClip(rawNames, [/ranged_shoot|^spell|cast|magic|spit|shoot|throw|breath/i, /^attack[_\s-]?2|special/i]) ??
       this.meleeClip;
-    this.jumpClip = matchClip(rawNames, [/^jump|hop|leap/i]);
+    this.jumpClip = matchClip(rawNames, [JUMP_CLIP]);
     this.hurtClip = matchClip(rawNames, [/^hit|hurt|damage|flinch|recievehit/i]);
     this.deathClip = matchClip(rawNames, [/^death|die/i]);
     this.current = this.actionsByRaw.get(this.idle) ?? this.actions.values().next().value;
@@ -374,6 +377,7 @@ export class InkAnimal {
     const rawDt = Math.max(0, Math.min(0.2, p.t - (this.lastPoseTime ?? p.t)));
     const firstFrame = this.lastPoseTime === undefined;
     this.lastPoseTime = p.t;
+    if (this.worldActor !== p.worldActor) this.jumpStartedAt = undefined;
     if (p.nativeOnly && p.air && !p.flying) this.jumpStartedAt ??= p.t;
     else this.jumpStartedAt = undefined;
     let clip = this.idle;
@@ -387,24 +391,26 @@ export class InkAnimal {
       clip = this.deathClip ?? this.idle;
       phase = p.dying;
       oneShot = !!this.deathClip;
+    } else if (p.swimming && this.actionsByRaw.has('Swim')) {
+      clip = p.stride > 0.05 ? 'Swim' : 'TreadWater';
+      phase = p.t / this.actionsByRaw.get(clip)!.getClip().duration;
     } else if (p.hurt > 0 && this.hurtClip) {
       clip = this.hurtClip;
       phase = 1 - Math.min(1, p.hurt);
       oneShot = true;
     } else if (p.attack >= 0) {
       const role = inkPlayerModel(this.key);
-      const chosen = role && p.variant ? roleMove(role.key, p.variant)?.clip : p.rangedAttack ? this.rangedClip : this.meleeClip;
+      const chosen = role && (p.nativeOnly || p.variant) ? roleMove(role.key, p.variant)?.clip : p.rangedAttack ? this.rangedClip : this.meleeClip;
       clip = chosen ?? this.idle;
       phase = role ? attackClipPhase(role.key, p.attack, p.variant) : p.attack;
       oneShot = !!chosen;
-    } else if (p.swimming && this.actionsByRaw.has('Swim')) {
-      clip = p.stride > 0.05 ? 'Swim' : 'TreadWater';
-      phase = p.t / this.actionsByRaw.get(clip)!.getClip().duration;
     } else if (p.flying && this.actionsByRaw.has('Flying')) {
       clip = p.stride <= 0.05 && this.actionsByRaw.has('Hover') ? 'Hover' : 'Flying';
       phase = p.t / this.actionsByRaw.get(clip)!.getClip().duration;
     } else if (p.stride > 0.1 || p.air) {
-      const running = p.stride > (p.nativeOnly ? 1.15 : 0.8);
+      // Wild actors report a fraction of top speed. Player stride can exceed 1.
+      const playerStride = p.nativeOnly && p.worldActor === undefined;
+      const running = p.stride > (playerStride ? 1.15 : 0.8);
       clip = p.air && !p.flying && this.jumpClip ? this.jumpClip : running ? this.runClip : this.walkClip;
       oneShot = p.nativeOnly === true && clip === this.jumpClip && this.jumpStartedAt !== undefined;
       phase = p.nativeOnly ? (p.t - (oneShot ? this.jumpStartedAt! : 0)) / (this.actionsByRaw.get(clip)?.getClip().duration || 1)
@@ -447,7 +453,9 @@ export class InkAnimal {
         if (changed || reassigned) {
           this.fadingFrom?.stop();
           this.fadingFrom = undefined;
-          if (changed && !reassigned && p.worldActor !== undefined) {
+          const waterTransition = p.swimming || this.current?.getClip().name === 'Swim' ||
+            this.current?.getClip().name === 'TreadWater';
+          if (changed && !reassigned && (p.worldActor !== undefined || (waterTransition && p.dying < 0))) {
             this.fadingFrom = this.current;
             this.transitionAt = p.t;
           } else if (changed) this.current?.stop();
@@ -499,19 +507,28 @@ export class InkAnimal {
       this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
     }
     this.root.scale.set(fit * sxz, fit * sy, fit * sxz);
-    if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes &&
+    if (p.nativeOnly && clip === this.deathClip && fall > 0.35 && distanceSquared < 32 ** 2) {
+      this.root.position.y += fallenLift(this.root, p.y, fall);
+    }
+    if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes && !p.swimming &&
         p.attack >= 0 && p.hurt <= 0 && p.dying < 0 && !p.clipName) {
       const role = inkPlayerModel(this.key);
       const move = role && roleMove(role.key, p.variant);
-      if (move) {
+      if (role && move) {
         const aim = this.attackAim ??= new AttackAim(this.mixer.getRoot() as THREE.Object3D);
+        const attackClip = this.actionsByRaw.get(clip)?.getClip();
         aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.aimPitch ?? 0),
-          move.kind === 'ranged', p.aimDraw ?? p.attack, p.aimDraw !== undefined);
-        if (move.kind === 'ranged' && aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket);
+          move.kind === 'ranged', p.aimDraw ?? p.attack, p.aimDraw !== undefined,
+          attackClip, strokeMotion(role.key, p.variant).beat, this.current ? undefined : p.groundSteps?.turn);
+        if (aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket);
       }
     }
-    if (this.swimHips && p.swimming && p.dying < 0 && !p.localEyes)
-      this.root.position.y += swimPoseY(p.y, true) - this.swimHips.getWorldPosition(this.swimAt).y;
+    const swimming = !!p.swimming || clip === 'Swim' || clip === 'TreadWater';
+    if (swimming && !this.swimRig && inkPlayerModel(this.key))
+      this.swimRig = new SwimRig(this.mixer.getRoot() as THREE.Object3D);
+    this.swimRig?.stow(swimming);
+    if (p.swimming && p.dying < 0)
+      this.swimRig?.align(this.root, swimPoseY(p.y, true), p.t, p.stride > 0.05, p.onStroke);
     if (foodY !== undefined && this.feedRig) {
       const { head, neck, lip } = this.feedRig;
       head.localToWorld(mouth.copy(lip));

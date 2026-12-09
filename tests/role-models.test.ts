@@ -75,6 +75,19 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name resolves one native hit at contact wit
   expect(h.count('player:attack')).toBe(1);
 });
 
+it.each([['knight', true, 18], ['rpg/Cleric', false, 7], ['rpg/Cleric', true, 14]] as const)(
+  '%s grants its ward at contact (charged %s)', (look, heavy, amount) => {
+    const h = headless();
+    const tool = new RoleAttackTool(h.ctx, () => look);
+    if (look === 'rpg/Cleric') h.held.add('roleRanged');
+    h.held.add(heavy ? 'alt' : 'use');
+    tool.update(1.3);
+    expect(h.combat.shieldLeft).toBe(0);
+    h.held.clear(); tool.update();
+    tool.tick(0.55); tool.update();
+    expect(h.combat.shieldLeft).toBe(amount);
+  });
+
 it.each(PLAYER_MODEL_ROSTER.human)('$name retains hand geometry and restores the original meshes after switching views', async ({ key }) => {
   const source = await read(key);
   const actor = new ResidentFigure(source, 0, residentMotions(key));

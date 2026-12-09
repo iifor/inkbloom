@@ -1,4 +1,4 @@
-import { attackClipPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
+import { attackClipPhase, releasePhase, DRAW_PHASE, strokeMotion } from '@/content/attack-motion';
 import { humanPlayerModel } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
 import * as THREE from 'three';
@@ -18,7 +18,6 @@ function clipsForPose(p: PlayerPose): string[] {
   if (p.paint) return ['Interact', 'PickUp', 'Pickup', 'Idle'];
   if (p.rest?.sitting) return ['Sit_Down', 'Idle'];
   if (p.rest?.lying || p.rowing) return ['Idle'];
-  if (p.swim) return [p.stride > 0.05 ? 'Swim' : 'TreadWater'];
   if (p.glide || p.flight?.blend) return [p.stride > 0.05 ? 'Flying' : 'Hover'];
   if (p.air) return ['Jump_Loop', 'Jump_Full_Short', 'Jump', 'Idle'];
   if (p.stride > 1.15) return ['Run', 'Running_A', 'Walk', 'Walking_A', 'Idle'];
@@ -43,7 +42,6 @@ export class NativeModelActors {
       if (typeof window !== 'undefined') void loadResident(key).then(source => { target.source = source; })
         .catch(() => { if (this.pools.get(key) === target) this.pools.delete(key); });
     }
-    head?.set(p.x, p.y + 1.52, p.z);
     if (!pool.source) return true;
     let actor = pool.actors[pool.used++];
     if (!actor) {
@@ -64,23 +62,30 @@ export class NativeModelActors {
     const attack = role && roleMove(role.key, p.action?.variant);
     const steps = !this.armsOnly && !p.air && !p.swim && !p.glide && !p.flight?.blend && !p.rest ? p.groundSteps : undefined;
     const canAim = !this.armsOnly && p.dying < 0 && p.hurt <= 0;
-    const steer = (ranged: boolean, phase: number, drawing = false) => {
+    const steer = (ranged: boolean, phase: number, drawing = false, clip?: THREE.AnimationClip) => {
       if (!canAim) return;
       const aim = actor.attackAim;
-      aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.pitch), ranged, phase, drawing);
-      if (ranged && aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket);
+      const beat = role && strokeMotion(role.key, p.prep?.variant ?? p.action?.variant).beat;
+      aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.pitch), ranged, phase, drawing,
+        clip, beat, steps?.moving ? steps.turn : undefined);
+      if (aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket, aim.drawHand);
     };
-    if (role && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
+    const swimRig = actor.swimming(!!p.swim);
+    if (p.swim && p.dying < 0) {
+      const moving = p.stride > 0.05;
+      actor.poseAt([moving ? 'Swim' : 'TreadWater'], p.t);
+      if (!this.armsOnly) swimRig?.align(actor.root, p.y, p.t, moving, p.onStroke);
+    } else if (role && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
       const move = roleMove(role.key, p.prep.variant);
       if (move) {
-        actor.poseAttack(role.key === 'rpg/Ranger' ? 'Bow_Draw' : move.clip,
+        const clip = actor.poseAttack(role.key === 'rpg/Ranger' ? 'Bow_Draw' : move.clip,
           role.key === 'rpg/Ranger' ? p.prep.fraction : attackClipPhase(role.key, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps);
-        steer(move.kind === 'ranged', p.prep.fraction, true);
+        steer(move.kind === 'ranged', p.prep.fraction, true, clip);
       }
     } else if (role && !p.held && p.dying < 0 && p.hurt <= 0 && p.action?.kind === 'attack' && attack) {
       const phase = releasePhase(role.key, p.action.variant, p.action.t);
-      actor.poseAttack(attack.clip, attackClipPhase(role.key, phase, p.action.variant), steps);
-      steer(attack.kind === 'ranged', phase);
+      const clip = actor.poseAttack(attack.clip, attackClipPhase(role.key, phase, p.action.variant), steps);
+      steer(attack.kind === 'ranged', phase, false, clip);
     } else if (role && p.action && p.dying < 0 && p.hurt <= 0) {
       const clips = pool.source.animations;
       const name = clipsForPose(p).find(option => clips.some(clip => clip.name === option));
@@ -90,7 +95,7 @@ export class NativeModelActors {
       }
     }
     else actor.poseAt(clipsForPose(p), p.t);
-    if (p.swim && !this.armsOnly && p.dying < 0) actor.alignSwimmingHips(p.y);
+    if (head && (p.rest || p.swim)) actor.headPosition(head);
     return true;
   }
   end(): void {

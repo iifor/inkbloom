@@ -82,7 +82,17 @@ function auth(user: string) {
     el('sample').textContent = '';
   }
 }
+let pendingRequests = 0;
 async function api<T>(path: string, body?: unknown, headers?: (h: Headers) => void): Promise<T> {
+  if (++pendingRequests === 1) document.body.classList.add('inkling-loading');
+  try {
+    return await request<T>(path, body, headers);
+  } finally {
+    if (--pendingRequests === 0) document.body.classList.remove('inkling-loading');
+  }
+}
+
+async function request<T>(path: string, body?: unknown, headers?: (h: Headers) => void): Promise<T> {
   const res = await fetch(
     '/api/admin/v1/' + path,
     body === undefined

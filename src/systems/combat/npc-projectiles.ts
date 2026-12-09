@@ -1,6 +1,12 @@
 import { Vector3 } from 'three';
 import type { NpcBattles, NpcEnemy, NpcFighter } from './npc-combat';
 
+export function npcTargetPoint(target: NpcEnemy, point: Vector3): Vector3 {
+  point.copy(target.position);
+  point.y += (target.height ?? 1.4) * 0.55;
+  return point;
+}
+
 export interface NpcProjectile {
   readonly owner: NpcFighter;
   readonly kind: 'arrow' | 'magic';
@@ -22,8 +28,7 @@ export class NpcProjectiles {
     const job = owner.job;
     if (!job.projectile || this.shots.size >= 128) return;
     const position = owner.position.clone().add(new Vector3(0, 1.2, 0));
-    const aim = target.position.clone();
-    aim.y += (target.height ?? 1.4) * 0.55;
+    const aim = npcTargetPoint(target, new Vector3());
     this.shots.add({
       owner,
       kind: job.projectile,
@@ -63,9 +68,7 @@ export class NpcProjectiles {
       }
       for (const enemy of this.battles.enemies) {
         if (!enemy.alive() || enemy.physics !== owner.physics) continue;
-        this.offset.copy(enemy.position);
-        this.offset.y += (enemy.height ?? 1.4) * 0.55;
-        this.offset.sub(position);
+        npcTargetPoint(enemy, this.offset).sub(position);
         const along = this.offset.dot(direction);
         const radius = Math.max(0.3, enemy.radius);
         const side = this.offset.lengthSq() - along * along;

@@ -1,8 +1,72 @@
 import { readFileSync } from 'node:fs';
-import { AnimationMixer, Object3D, Vector3 } from 'three';
+import { AnimationMixer, Box3, Group, Mesh, Object3D, Vector3 } from 'three';
 import { expect, it } from 'vitest';
+import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { previewStage } from '@/systems/figures/preview-stage';
+import { isKayKit } from '@/systems/figures/resident-models';
+import { SwimRig, swimPoseY } from '@/systems/figures/player-swim';
+import { TUNING } from '@/content/tuning';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
+
+const equipment: Record<string, string[]> = {
+  barbarian: ['1H_Axe'], knight: ['1H_Sword', 'Badge_Shield'], mage: ['2H_Staff'],
+  'rpg/Cleric': ['Cleric_Staff'], 'rpg/Ranger': ['Ranger_Bow'], 'rpg/Rogue': ['Rogue_Dagger'],
+  'rpg/Warrior': ['Warrior_Sword'], 'rpg/Wizard': ['Wizard_Staff'],
+};
+
+it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+  '$key swims straight, treads upright and restores equipment on leaving water', async ({ key }) => {
+    const folder = isKayKit(key) ? 'kaykit' : 'quaternius';
+    const bytes = readFileSync(new URL(`../public/models/${folder}/${key}.glb`, import.meta.url));
+    const { scene, animations } = await sharedGltfLoader.parseAsync(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '',
+    );
+    const root = new Group();
+    root.add(scene);
+    const rig = new SwimRig(scene);
+    const bones = new Map<string, Object3D>();
+    const visible: Mesh[] = [];
+    scene.traverse(node => {
+      if (node instanceof Mesh && node.visible) visible.push(node);
+      else bones.set(node.name.toLowerCase().replace(/[_.]/g, ''), node);
+    });
+    const position = (name: string) => bones.get(name)!.getWorldPosition(new Vector3());
+    const mixer = new AnimationMixer(scene);
+    mixer.clipAction(animations.find(c => c.name === 'Idle')!).play();
+    mixer.update(0);
+    scene.scale.multiplyScalar(1.65 / new Box3().setFromObject(scene, true).getSize(new Vector3()).y);
+    const hipY = swimPoseY(WATER_LEVEL - TUNING.player.swimBodyDepth, true);
+    for (const motion of ['TreadWater', 'Swim']) {
+      const moving = motion === 'Swim';
+      mixer.stopAllAction();
+      const clip = animations.find(c => c.name === motion)!;
+      mixer.clipAction(clip).play();
+      const hits: number[] = [];
+      for (let frame = 0; frame < 64; frame++) {
+        const time = clip.duration * frame / 32;
+        mixer.setTime(time);
+        rig.stow(true);
+        rig.align(root, hipY, time, moving, x => hits.push(x));
+        const head = position('head');
+        const feet = position('footl').lerp(position('footr'), 0.5);
+        const forward = head.clone().sub(feet).normalize();
+        expect(Math.abs(forward.x)).toBeLessThan(0.06);
+        expect(moving ? forward.z : forward.y).toBeGreaterThan(0.96);
+        expect(head.y - WATER_LEVEL).toBeGreaterThan(-0.005);
+        expect(head.y - WATER_LEVEL).toBeLessThan(0.09);
+        expect(Math.abs(position('upperarml').y - position('upperarmr').y)).toBeLessThan(0.08);
+      }
+      expect(visible.filter(m => !m.visible).map(m => m.name).sort()).toEqual(equipment[key] ?? []);
+      if (moving) {
+        expect(hits.some(x => x < 0)).toBe(true);
+        expect(hits.some(x => x > 0)).toBe(true);
+      } else expect(hits).toHaveLength(0);
+    }
+    rig.stow(false);
+    expect(visible.every(mesh => mesh.visible)).toBe(true);
+  },
+);
 
 it.each(['quaternius/animated/BaseCharacter', 'quaternius/rpg/Ranger', 'quaternius/rpg/Wizard'])(
   '%s keeps the boot on the lower leg through a swim stroke and flight',

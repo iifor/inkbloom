@@ -7,7 +7,10 @@ import type { GameContext } from '@/game/types';
 import { PlayerSystem } from '@/systems/player/player';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 
-it.each([false, true])('crosses both banks through wading and swimming with sprint=%s', (sprint) => {
+it.each([
+  { sprint: false, thirdPerson: false }, { sprint: true, thirdPerson: false },
+  { sprint: false, thirdPerson: true }, { sprint: true, thirdPerson: true },
+])('crosses both banks through wading and swimming with sprint=$sprint, third person=$thirdPerson', ({ sprint, thirdPerson }) => {
   const heightAt = (x: number) => Math.min(0.4, Math.abs(x) * 0.25 - 3.2);
   const physics = new PhysicsWorld(4);
   physics.ground = heightAt;
@@ -16,7 +19,7 @@ it.each([false, true])('crosses both banks through wading and swimming with spri
     scenes: { active: { ref: { kind: 'wild' }, physics } },
     input: {
       takeLook: () => ({ yaw: 0, pitch: 0 }),
-      held: (key: string) => key === 'forward' || (key === 'sprint' && sprint),
+      held: (key: string) => key === (thirdPerson ? 'back' : 'forward') || (key === 'sprint' && sprint),
       pressed: () => false,
     },
     combat: { alive: true },
@@ -24,12 +27,17 @@ it.each([false, true])('crosses both banks through wading and swimming with spri
     events: new EventBus<GameEvents>(),
     renderer: { camera: new THREE.PerspectiveCamera() },
   };
-  const p = new PlayerSystem(ctx as unknown as GameContext);
-  p.teleport(new THREE.Vector3(-16, heightAt(-16), 0), -Math.PI / 2);
+  const p = new PlayerSystem(ctx as unknown as GameContext, false, thirdPerson);
+  const yaw = thirdPerson ? Math.PI / 2 : -Math.PI / 2;
+  p.teleport(new THREE.Vector3(-16, heightAt(-16), 0), yaw);
   const transitions: string[] = [];
   let checkedDeep = false;
   for (let i = 0; i < 1000 && p.position.x < 16; i++) {
     p.update(1 / 60);
+    if (thirdPerson && p.waterMode === 'swimming') {
+      expect(-Math.sin(p.walkYaw)).toBeCloseTo(1);
+      expect(p.yaw).toBe(yaw);
+    }
     if (transitions.at(-1) !== p.waterMode) transitions.push(p.waterMode);
     if (Math.abs(p.position.x) < 0.1) {
       expect(p.speed).toBeCloseTo(TUNING.player.swimSpeed * (sprint ? 1.25 : 1));

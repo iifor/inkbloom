@@ -22,6 +22,7 @@ type Trace struct {
 	ID, Parent, World, Trail, Mode, Model, Status, Applied string
 	Started                                                time.Time
 	DurationMS                                             int64
+	FirstActionMS                                          int64 `json:",omitempty"`
 	HTTP                                                   int
 	Input                                                  json.RawMessage
 	Prompt, Reply                                          string

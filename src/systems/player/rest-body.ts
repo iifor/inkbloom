@@ -44,7 +44,7 @@ export class RestBody {
   private readonly root = new THREE.Group();
   private readonly material = restMaterial();
   private readonly figures: PlayerFigures;
-  private readonly head = new THREE.Vector3();
+  readonly head = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private time = 0;
   private rowing = false;

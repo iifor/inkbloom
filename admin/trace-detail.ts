@@ -10,6 +10,7 @@ export interface TraceSummary {
   World: string;
   Trail: string;
   DurationMS: number;
+  FirstActionMS?: number;
   HTTP: number;
   Status: string;
   Issue?: boolean;
@@ -68,6 +69,7 @@ export function renderTraceFacts(t: TraceDetail): HTMLElement {
     ['来源', [t.Mode, t.World, t.Trail].filter(Boolean).join(' · ')],
     ['模型', t.Model],
     ['总耗时', t.DurationMS + ' ms'],
+    ...(t.FirstActionMS != null ? [['首个动作下发', t.FirstActionMS + ' ms']] : []),
     ['HTTP', t.HTTP ? String(t.HTTP) : '无响应'],
     [
       'Token 输入 / 输出',

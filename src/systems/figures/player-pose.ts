@@ -12,7 +12,7 @@ import { rowHands, type RowingStroke } from './rowing';
 
 /** What a player's figure is doing this frame. */
 export interface PlayerPose {
-  readonly releaseSocket?: (node: import('three').Object3D) => void;
+  readonly releaseSocket?: (node: import('three').Object3D, drawHand?: import('three').Object3D) => void;
   readonly aimTarget?: Vector3;
   readonly groundSteps?: import('./attack-footwork').GroundSteps;
   readonly rowing?: RowingStroke;
@@ -34,6 +34,7 @@ export interface PlayerPose {
   readonly flight?: { readonly blend: number; readonly bank: number; readonly pitch: number };
   /** Swimming in deep water: lying along the surface, arms stroking, legs kicking. */
   readonly swim?: boolean;
+  readonly onStroke?: (x: number, z: number) => void;
   /** Blend from standing into the two resting poses. */
   readonly rest?: {
     readonly sitting: number;

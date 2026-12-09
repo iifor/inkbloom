@@ -26,7 +26,7 @@ describe('recorded sounds', () => {
       ...Object.values(MUSIC_BEDS),
       LOADING_MUSIC,
     ]);
-    for (const dir of ['kenney', 'ambience', 'music'])
+    for (const dir of ['kenney', 'ambience', 'music', 'swimming'])
       for (const file of readdirSync(join(PUBLIC, 'sounds', dir)))
         expect(used.has(`sounds/${dir}/${file}`), file).toBe(true);
   });

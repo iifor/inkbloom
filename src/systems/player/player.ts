@@ -5,6 +5,7 @@ import { NativeModelActors } from '@/systems/figures/native-model-actors';
 // separate modules that adjust velocity here, not as branches inside this file.
 import { localInk } from '@/systems/figures/ink-transition';
 import { ENEMIES } from '@/content/enemies';
+import { inInkTurf } from '@/world/faction-combat';
 import { inkForm } from '@/world/infection';
 import clips from '@/content/ink-clips';
 import { STARTING_INK_MODEL } from '@/content/wild-models';
@@ -172,6 +173,10 @@ export class PlayerSystem implements System, PlayerApi {
 
   get gettingUp(): boolean {
     return !this.resting && this.restTransition.time < 1;
+  }
+
+  get restHead(): THREE.Vector3 | undefined {
+    return this.restBody?.head;
   }
 
   get restMotion(): RestMotion | undefined {
@@ -456,7 +461,8 @@ export class PlayerSystem implements System, PlayerApi {
     const depth = wet ? WATER_LEVEL - this.ctx.wilderness.heightAt(p.x, p.z) : 0;
     const wasSwimming = this.waterMode === 'swimming';
     const swim = p.y < WATER_LEVEL - 0.35 && this.canSwimAt(p.x, p.z, depth, wasSwimming);
-    this.waterMode = swim ? 'swimming' : wet && depth > 0 ? 'wading' : 'dry';
+    if (swim) this.startSwimming();
+    else this.waterMode = wet && depth > 0 ? 'wading' : 'dry';
     const requested = this.ctx.state.observing || this.ctx.combat.infected ? null : input.pressed('lieDown') ? 'lying' : input.pressed('sit') ? 'sitting' : null;
     if (this.resting || requested) {
       const canStay =
@@ -500,10 +506,13 @@ export class PlayerSystem implements System, PlayerApi {
     } else if (this.ctx.combat.alive) this.walk(dt, turnToWalk,
       striking && this.grounded && !swim ? combatStepSpeed(role.key, input.held('sprint')) : Infinity);
     this.groundSteps.advance(p.x - startX, p.z - startZ, dt, this.yaw, role?.key);
-    if (!turnToWalk && this.grounded && dt > 0 && !swim && !this.resting && !this.dashing && this.knockT <= 0 && this.wish.lengthSq()) {
+    // A fall can enter deep water during moveBody, after the initial depth check.
+    if (this.waterMode === 'swimming') {
+      if (!this.thirdPerson) this.walkYaw = this.yaw;
+    } else if (!turnToWalk && this.grounded && dt > 0 && !this.resting && !this.dashing && this.knockT <= 0 && this.wish.lengthSq()) {
       const dx = p.x - startX, dz = p.z - startZ;
       if (Math.hypot(dx, dz) < 2) this.walkYaw = walkHeading(this.walkYaw, dx / dt, dz / dt, dt);
-    } else if (!this.grounded || this.resting || swim) this.walkYaw = this.yaw;
+    } else if (!this.grounded || this.resting) this.walkYaw = this.yaw;
     if (this.flying || this.waterMode === 'swimming') this.stepOffset = 0;
     else {
       this.stepOffset =
@@ -525,6 +534,14 @@ export class PlayerSystem implements System, PlayerApi {
     }
   }
 
+  private startSwimming(): void {
+    if (this.waterMode === 'swimming') return;
+    this.waterMode = 'swimming';
+    if (this.thirdPerson && this.knockT <= 0 && this.speed > 0.12) {
+      this.walkYaw = Math.atan2(-this.body.vel.x, -this.body.vel.z);
+    }
+  }
+
   private canSwimAt(x: number, z: number, depth: number, alreadySwimming = false): boolean {
     if (depth < P.swimDepth - (alreadySwimming ? 0.25 : 0)) return false;
     const ground = this.ctx.wilderness.heightAt;
@@ -543,17 +560,33 @@ export class PlayerSystem implements System, PlayerApi {
     const drag = wade ? THREE.MathUtils.clamp(1 - (WATER_LEVEL - b.pos.y) * 0.42, 0.52, 0.86) : 1;
     const ink = this.ctx.combat.infected ? this.ctx.state.infectedAt : null;
     const sprint = input.held('sprint');
-    const landSpeed = ink ? ENEMIES[inkForm(ink.kills)].speed : P.walkSpeed;
+    const inkOnTurf = !!ink && inInkTurf(this.ctx.state, this.ctx.wilderness, this.ctx.scenes.active.ref, b.pos);
+    const landSpeed = ink ? P.inkWalkSpeed : P.walkSpeed;
     const basePace = swim ? P.swimSpeed : landSpeed * drag;
-    const sprintFactor = ink ? P.inkSprintMultiplier : swim ? 1.25 : P.sprintSpeed / P.walkSpeed;
+    const inkSprint = inkOnTurf ? P.inkTurfSprintSpeed : P.inkSprintSpeed;
+    const sprintFactor = ink ? inkSprint / P.inkWalkSpeed : swim ? 1.25 : P.sprintSpeed / P.walkSpeed;
     const pace = Math.min(attackPace, basePace * (sprint ? sprintFactor : 1));
     const speed = pace * (this.slowT > 0 ? this.slowFactor : 1);
     // while shoved the body slides with the push; the player can't steer against it
     const accel = this.knockT > 0 ? 0 : b.onGround ? P.accelGround : P.accelAir;
-    const tx = this.wish.x * speed;
-    const tz = this.wish.z * speed;
-    b.vel.x += THREE.MathUtils.clamp(tx - b.vel.x, -accel * dt, accel * dt);
-    b.vel.z += THREE.MathUtils.clamp(tz - b.vel.z, -accel * dt, accel * dt);
+    if (swim && this.thirdPerson && this.knockT <= 0) {
+      // Steer the body independently of the camera. Coast through a turn, then
+      // resume thrust as the swimmer faces the requested direction.
+      const next = walkHeading(this.walkYaw, this.wish.x, this.wish.z, dt);
+      const turn = 4 * Math.PI * dt;
+      this.walkYaw += THREE.MathUtils.clamp(next - this.walkYaw, -turn, turn);
+      const fx = -Math.sin(this.walkYaw), fz = -Math.cos(this.walkYaw);
+      const thrust = speed * Math.max(0, this.wish.x * fx + this.wish.z * fz);
+      const current = Math.min(speed, this.speed);
+      const along = current + THREE.MathUtils.clamp(thrust - current, -accel * dt, accel * dt);
+      b.vel.x = along * fx;
+      b.vel.z = along * fz;
+    } else {
+      const tx = this.wish.x * speed;
+      const tz = this.wish.z * speed;
+      b.vel.x += THREE.MathUtils.clamp(tx - b.vel.x, -accel * dt, accel * dt);
+      b.vel.z += THREE.MathUtils.clamp(tz - b.vel.z, -accel * dt, accel * dt);
+    }
     if (turnToWalk) {
       // Turn before stepping. A sharp reversal plants the feet until the hips catch up.
       const vx = this.wish.x, vz = this.wish.z;
@@ -580,7 +613,7 @@ export class PlayerSystem implements System, PlayerApi {
     const canJump = !ink || !!clips[localInk.get(this.ctx)?.model ?? STARTING_INK_MODEL].Jump;
     const pressed = input.pressed('jump') && canJump;
     if (this.jump.update(dt, b.onGround, pressed) && canJump) {
-      b.vel.y = P.jumpSpeed;
+      b.vel.y = P.jumpSpeed * (ink ? P.inkJumpMultiplier : 1);
       this.ctx.events.emit('player:jump', { air: false });
     } else if (pressed && this.jump.airborne && this.airJumps > 0) {
       this.jump.consume();
@@ -631,7 +664,7 @@ export class PlayerSystem implements System, PlayerApi {
       b.pos.y = WATER_LEVEL - TUNING.player.swimBodyDepth;
       b.vel.y = -2;
       b.onGround = false;
-      this.waterMode = 'swimming';
+      this.startSwimming();
       this.flightDrop = false;
       this.landRecovery = 0;
       this.ctx.events.emit('player:land', { impact: Math.min(1, down / 20), water: true });
@@ -751,7 +784,9 @@ export class PlayerSystem implements System, PlayerApi {
     this.eye.y += P.eyeHeight * standing + this.stepOffset - this.swimBlend * 0.74;
     const ink = localInk.get(this.ctx);
     if (ink?.view && this.ctx.combat.infected) {
-      const blend = ink.camera * standing;
+      // Swimming already places the eye just above the surface. Fade out the
+      // standing model's eye offset so a shorter model cannot submerge the camera.
+      const blend = ink.camera * standing * (1 - this.swimBlend);
       this.eye.y += (ink.view.height - P.eyeHeight) * blend;
       const direction = this.restEyeOffset.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const ahead = this.ctx.scenes.active.physics.cameraTravel(this.eye, direction, ink.view.forward * blend, cam.near);

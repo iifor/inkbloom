@@ -230,19 +230,8 @@ input::placeholder {
   font-weight: 750;
   line-height: 1.13;
 }
-.seal {
-  display: grid;
+.brand .inkling-mark {
   flex: none;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid #3c2a52;
-  border-radius: 8px;
-  background: #3c2a52;
-  color: #fff5e7;
-  font-size: 20px;
-  font-family: 'Noto Serif SC', 'Songti SC', SimSun, serif;
-  font-weight: 700;
 }
 .brand small {
   display: block;

@@ -6,7 +6,8 @@ import { PALETTE } from './content/palette';
 import { startOpenWorld, type OpenWorld } from './modes/open-world';
 import { prepareOffline } from './shell/offline';
 import { Menu } from './shell/menu';
-import { aiRequest, mountAiSetup, type AiRun } from './shell/ai-session';
+import { aiRequest, type AiRun } from './shell/ai-session';
+import { aiEntryUrl, claimAiPage, gatherAiParty } from './shell/ai-party';
 import { installDevTools } from './shell/dev-tools';
 import { CharacterPreview } from './systems/figures/preview';
 import { StartupScreen } from './shell/startup';
@@ -46,12 +47,18 @@ const loading = new LoadingProgress((fraction, label) => startupScreen.update(fr
 /** Once the game has failed, the only way forward is a fresh page. */
 function showFatal(e: unknown): void {
   console.error(e);
+  reportAiStatus(e instanceof Error ? e.message : String(e), 'error');
   if (document.pointerLockElement) document.exitPointerLock();
   startupScreen.hide();
   overlay.hidden = false;
   overlay.querySelector('.menu-body')!.innerHTML = '<h2>出错了</h2><button id="reload">重新加载</button>';
   overlay.querySelector<HTMLButtonElement>('#reload')!.onclick = () => location.reload();
   errorText.textContent = e instanceof Error ? e.message : String(e);
+}
+
+function reportAiStatus(status: string, phase?: 'error'): void {
+  if (window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1')
+    window.parent.postMessage({ type: 'miralan:ai-status', status, phase }, location.origin);
 }
 
 /** Reload into a server world, or (null) back to playing alone. */
@@ -68,11 +75,10 @@ function openServer(address: string | null): void {
 const passwordKey = (url: string): string => `inkbloom:pw:${url}`;
 const aiRoomPasswordKey = (code: string): string => `inkbloom:ai-room-pw:${code}`;
 
-function openAiPage(state: { aiId?: string; aiDraft?: string }): void {
-  const url = new URL(location.href);
-  for (const key of ['ai', 'server', 'aiPlayer', 'aiServer', 'preview']) url.searchParams.delete(key);
-  url.pathname = '/ai';
-  history.replaceState(state, '', url);
+function openAiPage(mode: 'invite' | 'watch' = 'watch'): void {
+  const url = aiEntryUrl(location.href, mode);
+  const back = { url: location.pathname + location.search, state: history.state };
+  history.replaceState(mode === 'watch' ? { watchReturn: back } : null, '', url);
   location.reload();
 }
 
@@ -132,7 +138,7 @@ function showJoinFailed(kv: KeyValue, url: string, e: unknown, room?: RoomReques
   };
   overlay.querySelector<HTMLButtonElement>('#alone')!.onclick = () => {
     pending.abort();
-    if (aiRun) openAiPage({ aiDraft: aiRun.id });
+    if (aiRun) openAiPage();
     else openServer(null);
   };
 }
@@ -143,22 +149,62 @@ async function boot(): Promise<void> {
   const { kv, persistent } = browserKeyValue();
   let settings = loadSettings(kv);
   let profile = loadProfile(kv);
-  const aiPage = location.pathname === '/ai' || params.has('ai');
-  const aiRoomFilter = aiPage ? params.get('room')?.trim().toUpperCase() : undefined;
-  const aiId: unknown = aiPage ? history.state?.aiId : undefined;
+  const aiEntry = location.pathname === '/ai' || params.has('ai');
+  const aiEmbedded = aiEntry && params.get('embedded') === '1' && window.parent !== window;
+  const inviteOnStart = !aiEmbedded && params.has('inviteAi');
+  const aiRoomFilter = params.get('room')?.trim().toUpperCase();
+  const aiId = aiEmbedded ? params.get('profile') : undefined;
+  if (aiEntry && !aiEmbedded && !inviteOnStart) {
+    startupScreen.hide();
+    document.querySelector<HTMLElement>('#app')!.hidden = true;
+    const { mountAiWatchPage } = await import('./shell/ai-watch-page');
+    mountAiWatchPage(kv, aiRoomFilter, () => {
+      const back = history.state?.watchReturn;
+      const url = new URL(back?.url ?? '/', location.origin);
+      // Only return to the local human game, never to another AI controller.
+      if (url.origin !== location.origin || url.pathname !== '/') { url.href = new URL('/', location.origin).href; }
+      history.replaceState(back?.state ?? null, '', url);
+      location.reload();
+    });
+    return;
+  }
+  // Public invitation links enter the human's game. Only hosted clients run as AI.
+  if (inviteOnStart) {
+    const url = new URL(location.href);
+    url.pathname = '/';
+    for (const key of ['ai', 'profile', 'embedded', 'partyLeader']) url.searchParams.delete(key);
+    if (!url.searchParams.get('room')) url.searchParams.delete('room');
+    url.searchParams.set('inviteAi', '1');
+    history.replaceState({ address: history.state?.address }, '', url);
+  }
+  let embeddedGame: OpenWorld | undefined;
+  let aiViewActive = false;
+  if (aiEmbedded) window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'miralan:ai-view' || typeof event.data.active !== 'boolean') return;
+    aiViewActive = event.data.active;
+    embeddedGame?.loop.setSimulationOnly(!aiViewActive);
+  });
   let aiRun: AiRun | undefined;
   let aiNotice: string | undefined;
   if (typeof aiId === 'string') {
     try {
       const profiles = await aiRequest<AiRun[]>('profiles', AbortSignal.timeout(6000));
-      aiRun = profiles.find((entry) => entry.id === aiId && (aiRoomFilter === undefined || entry.room === aiRoomFilter));
+      aiRun = profiles.find((entry) => entry.id === aiId);
+      if (aiRun && aiRoomFilter !== undefined) aiRun = { ...aiRun, room: aiRoomFilter };
       if (!aiRun) aiNotice = '上次选择的 AI 玩家已不可用，请重新选择。';
     } catch (error) {
       aiNotice = error instanceof Error ? error.message : '暂时无法读取 AI 玩家';
     }
-    if (!aiRun) history.replaceState({ aiDraft: aiId }, '', location.href);
+    if (!aiRun) throw Error(aiNotice ?? '该 AI 不可用');
+    aiRun.invitation = new URLSearchParams(location.hash.slice(1)).get('invitation') ?? undefined;
+    await claimAiPage(aiRun.id);
   }
-  const aiName = aiRun?.nickname ?? (!aiPage && params.has('aiPlayer') ? cleanName(params.get('aiPlayer')) : null);
+  const aiName = aiRun?.nickname ?? (!inviteOnStart && !aiEmbedded && params.has('aiPlayer') ? cleanName(params.get('aiPlayer')) : null);
+  if (aiEmbedded) {
+    settings = { ...settings, quality: 'low', volume: 0, music: 0 };
+    document.documentElement.classList.add('ai-embedded');
+    await import('./shell/ai-lobby.css');
+  }
   if (aiName) profile = { name: aiName, look: defaultLook('boatman') };
   startupScreen.startMusic(settings);
   prepareOffline(persistent);
@@ -168,17 +214,17 @@ async function boot(): Promise<void> {
   if (!persistent) notices.push('浏览器不允许本地存储：这次的进度不会保存');
   let state: WorldState;
   // a server world: the server sends the world and this player's own things
-  const address: string | null = aiPage
+  const address: string | null = aiEmbedded
     ? aiRun && !aiRun.room
       ? roomServerUrl()
       : null
-    : params.get('server') || history.state?.address || null;
-  const code = aiPage ? aiRun?.room || undefined : params.get('room')?.trim().toUpperCase();
+    : params.get('server') || history.state?.address || (inviteOnStart && !aiRoomFilter ? roomServerUrl() : null);
+  const code = aiEmbedded ? aiRun?.room || undefined : aiRoomFilter || undefined;
   const room: RoomRequest | undefined = address
     ? undefined
     : code !== undefined
       ? { action: 'join', code }
-      : !aiPage && history.state?.createRoom
+      : !aiEmbedded && history.state?.createRoom
         ? { action: 'create' }
         : undefined;
   const roomKey = aiRun
@@ -264,17 +310,22 @@ async function boot(): Promise<void> {
     kv,
     net,
     spectate: !!aiRun,
+    aiPlayer: !!aiName,
     onError: showFatal,
     loading,
     look: profile?.look ?? defaultLook('boatman'),
     quality: settings.quality,
   });
   installDevTools(game);
+  if (aiEmbedded) {
+    embeddedGame = game;
+    game.loop.setSimulationOnly(!aiViewActive);
+  }
   for (const text of notices) game.ctx.events.emit('toast', { text, seconds: 8 });
 
   const apply = (s: Settings): void => {
     settings = s;
-    saveSettings(kv, s);
+    if (!aiName) saveSettings(kv, s);
     game.ctx.input.sensitivity = 0.0022 * s.sensitivity;
     game.ctx.renderer.setFov(s.fov);
     game.ctx.renderer.setQuality(s.quality);
@@ -299,7 +350,7 @@ async function boot(): Promise<void> {
     const next = normalizeContinents([...known, name]);
     if (next.length === known.length) return;
     profile = { ...profile, continents: next };
-    saveProfile(kv, profile);
+    if (!aiName) saveProfile(kv, profile);
     game.ctx.events.emit('toast', {
       text: `踏足【${name}】！已永久解锁当地明澜装束与玄墨形态`,
       seconds: 6,
@@ -311,7 +362,7 @@ async function boot(): Promise<void> {
   });
   loading.focus('frame');
   await loadingFrame();
-  game.loop.step(0);
+  await game.prepareFirstFrame();
   loading.report('frame', 1, 3);
   await game.ctx.renderer.waitForFrame(loadingFrame);
   loading.report('frame', 2, 3);
@@ -352,6 +403,46 @@ async function boot(): Promise<void> {
       game.ctx.events.emit('toast', { text: faction === 'ink' ? '你已归入【玄墨】阵营' : '你已归入【明澜】阵营' });
     }
     return result;
+  };
+  let aiLobby: ReturnType<typeof import('./shell/ai-lobby').mountAiLobby> | undefined;
+  const inviteAi = async () => {
+    if (!net) {
+      await game.save.flush();
+      openAiPage('invite');
+      return;
+    }
+    if (address && serverUrl(address) !== roomServerUrl()) {
+      errorText.textContent = '请在当前服务器的游戏页面邀请 AI';
+      return;
+    }
+    if (!aiLobby) {
+      const { mountAiLobby } = await import('./shell/ai-lobby');
+      // A second click while loading may already have opened it.
+      if (!aiLobby) {
+        const root = document.createElement('section');
+        document.body.append(root);
+        aiLobby = mountAiLobby(root, net.welcome.room ?? '', {
+          host: { id: 'inviting-human', nickname: profile?.name ?? DEFAULT_NAME, room: net.welcome.room ?? '' },
+          token,
+          notify: text => game.ctx.events.emit('toast', { text, seconds: 5 }),
+          onMode: mode => {
+            const own = mode === 'player';
+            input.clear(); input.suspended = !own; input.exitLock();
+            document.querySelector<HTMLElement>('#app')!.inert = !own;
+            menu.hide();
+            game.loop.setPaused(false);
+            game.loop.setSimulationOnly(!own);
+            if (own) {
+              canvas.focus();
+              canvas.addEventListener('mousedown', activateOnlineControls, true);
+            } else if (mode === 'ai') {
+              document.querySelector<HTMLSelectElement>('.ai-game-switcher select')?.focus();
+            }
+          },
+        });
+      }
+    }
+    aiLobby.show();
   };
   const menu = new Menu(overlay, state, {
     planetMap: () => {
@@ -472,35 +563,11 @@ async function boot(): Promise<void> {
       game.net?.leave();
       openServer(null);
     },
-    inviteAi() {
-      if (!net) return;
-      const invite = new URL('/ai', location.origin);
-      if (!address || serverUrl(address) === roomServerUrl())
-        invite.searchParams.set('room', net.welcome.room ?? '');
-      window.open(invite.href, '_blank', 'noopener');
-    },
-    mountAi(root) {
-      const unmount = mountAiSetup(
-        root,
-        async (config, signal) => {
-          await game.save.flush();
-          signal.throwIfAborted();
-          game.net?.leave();
-          openAiPage({ aiId: config.id });
-        },
-        aiPage ? history.state?.aiDraft : undefined,
-        aiRoomFilter,
-        aiNotice,
-      );
-      return () => {
-        unmount();
-        if (!aiPage) return;
-        const url = new URL(location.href);
-        url.pathname = '/';
-        url.searchParams.delete('ai');
-        url.searchParams.delete('room');
-        history.replaceState(null, '', url);
-      };
+    inviteAi,
+    async watchAi() {
+      if (aiLobby?.watch()) return;
+      await game.save.flush();
+      openAiPage('watch');
     },
     arena() {
       const a = game.arena;
@@ -556,8 +623,7 @@ async function boot(): Promise<void> {
   if (aiRun) {
     menu.hide();
     canvas.parentElement!.classList.add('ai-spectating');
-  } else if (aiPage) menu.show('ai');
-  else if (previewKey) menu.editCharacter(previewKey);
+  } else if (previewKey) menu.editCharacter(previewKey);
   else if (net) {
     menu.hide();
     canvas.addEventListener('mousedown', activateOnlineControls, true);
@@ -566,6 +632,7 @@ async function boot(): Promise<void> {
     if (!locked) void game.save.flush();
   };
   input.onPause = () => {
+    if (aiName) return;
     if (!overlay.hidden) return;
     if (!net) game.loop.setPaused(true);
     input.clear();
@@ -578,15 +645,37 @@ async function boot(): Promise<void> {
   if (!loading.ready) throw new Error('启动内容尚未准备完成，请重新加载');
   await startupScreen.finish();
   canvas.inert = false;
-  if (net && !previewKey && !menu.visible) canvas.focus();
+  if (!aiEmbedded && net && !previewKey && !menu.visible) canvas.focus();
   game.loop.start();
+  if (net) {
+    const { mountAiConversation } = await import('./shell/ai-conversation');
+    mountAiConversation(game, canvas, aiEmbedded);
+  }
+  if (inviteOnStart) {
+    await inviteAi();
+    const url = new URL(location.href);
+    url.searchParams.delete('inviteAi');
+    history.replaceState(history.state, '', url);
+  }
   if (aiName && net) {
     const { playerControls, watchAiPlayer } = await import('./shell/ai-player');
     if (aiRun) {
+      if (game.ctx.state.observing) {
+        const result = await applyFactionChoice('villager');
+        if (!result.ok) throw Error(result.reason ?? 'AI 无法加入明澜');
+      }
+      let gathered = true;
+      const leader = aiEmbedded ? params.get('partyLeader') : null;
+      if (leader && game.ctx.net) {
+        reportAiStatus('正在与伙伴集合');
+        gathered = await gatherAiParty(game.ctx.net, leader);
+      }
+      reportAiStatus(gathered ? '正在游玩' : '正在游玩 · 暂未能与伙伴集合');
       watchAiPlayer(game, canvas, overlay, aiRun, aiToken, net.disconnected.signal, scheduleAiReconnect, () => {
         game.net?.leave();
-        openAiPage({ aiDraft: aiRun.id });
-      });
+        if (aiEmbedded) { reportAiStatus('stopped'); return; }
+        openAiPage();
+      }, reportAiStatus);
     } else window.inkPlayer = playerControls(game, canvas, overlay);
   }
 }

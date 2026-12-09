@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"inkbloom/internal/multiplayer"
+	"inkbloom/internal/playeragent"
 	"io"
 	"net/http"
 	"net/url"
@@ -45,7 +46,7 @@ func (a *playerAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(405)
 			return
 		}
-	case "decide":
+	case "decide", "invite":
 		if r.Method != http.MethodPost {
 			w.WriteHeader(405)
 			return
@@ -72,6 +73,8 @@ func (a *playerAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "profiles" {
 		listPlayerProfiles(w, r, db)
+	} else if path == "invite" {
+		a.invite(w, r, db)
 	} else {
 		a.decide(w, r, db)
 	}
@@ -105,13 +108,19 @@ func listPlayerProfiles(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	var in struct {
 		ID          string          `json:"id"`
+		Room        *string         `json:"room,omitempty"`
 		Token       string          `json:"token"`
 		Observation json.RawMessage `json:"observation"`
+		Invitation  string          `json:"invitation,omitempty"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<10))
 	d.DisallowUnknownFields()
 	if d.Decode(&in) != nil || d.Decode(new(json.RawMessage)) != io.EOF || !aiProfileID.MatchString(in.ID) || !aiPlayerToken.MatchString(in.Token) || len(in.Observation) == 0 || len(in.Observation) > 16384 || in.Observation[0] != '{' {
 		http.Error(w, "无效的 AI 玩家决策请求", 400)
+		return
+	}
+	if in.Room != nil && *in.Room != "" && !aiRoomCode.MatchString(*in.Room) {
+		http.Error(w, "无效的房间号", 400)
 		return
 	}
 	var live *multiplayer.Server
@@ -137,6 +146,10 @@ func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		http.Error(w, "暂时无法读取 AI 玩家", 503)
 		return
 	}
+	// Override only this session's destination; claim verifies the live identity there.
+	if in.Room != nil {
+		p.Room = *in.Room
+	}
 	world, status := a.claim(live, p.publicAIProfile, sha256.Sum256([]byte(in.Token)))
 	switch status {
 	case 403:
@@ -150,18 +163,39 @@ func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		return
 	}
 	defer a.release(in.ID)
+	if len(in.Invitation) > 4096 {
+		http.Error(w, "邀请凭证无效", 400)
+		return
+	}
+	party := ""
+	if in.Invitation != "" {
+		var valid bool
+		party, valid = a.admin.invitation(in.Invitation, p.ID, world)
+		if !valid {
+			http.Error(w, "邀请已失效，请重新邀请这位 AI", 403)
+			return
+		}
+	}
+	live.BindAI(p.Room, p.Nickname, sha256.Sum256([]byte(in.Token)), p.ID, party)
 	m, encrypted, err := profileModel(ctx, db, p, encrypted)
 	if err != nil || a.admin.openModelKey(&m, encrypted) != nil {
 		http.Error(w, "该 AI 玩家的模型配置暂不可用", 409)
 		return
 	}
-	notes, err := recallAI(memoryJSON, world)
+	var observation struct {
+		Scene string `json:"scene"`
+	}
+	if json.Unmarshal(in.Observation, &observation) != nil {
+		http.Error(w, "无法解析玩家观察", 400)
+		return
+	}
+	notes, err := playeragent.Recall(memoryJSON, world, observation.Scene)
 	if err != nil {
 		http.Error(w, "无法读取玩家记忆", 503)
 		return
 	}
 	cancel()
-	a.admin.aiDecision(w, r, db, m, aiDecisionInput{Observation: in.Observation, Goal: p.Goal, Nickname: p.Nickname, Room: p.Room, worldID: world, profileID: p.ID, memoryEpoch: epoch, memories: notes, promptIDs: p.PromptIDs}, false)
+	a.admin.aiDecision(w, r, db, m, aiDecisionInput{Observation: in.Observation, Goal: p.Goal, Nickname: p.Nickname, Room: p.Room, worldID: world, profileID: p.ID, memoryEpoch: epoch, memories: notes, promptIDs: p.PromptIDs, social: party != ""}, false)
 }
 
 func (a *playerAPI) claim(live *multiplayer.Server, profile publicAIProfile, token [32]byte) (string, int) {

@@ -20,6 +20,9 @@ const allFiles = (dir) =>
     e.isDirectory() ? allFiles(join(dir, e.name)) : e.name.endsWith('.glb') ? [join(dir, e.name)] : [],
   );
 const samples = 33;
+// Refit only the named player assets without rewriting their land/flight clips.
+const swimOnly = process.argv[2] === '--swimming';
+const waterMotion = name => name === 'Swim' || name === 'TreadWater';
 const crawl = [
   [0, 0.08, -0.05, 0.97],
   [0.19, 0.24, -0.49, 0.75],
@@ -65,7 +68,7 @@ async function refine(file) {
   const contactMotion = (name) =>
     creature && /(?:^|[_| ])(?:idle|fly(?:ing)?|attack|hit|run|walk|jump|gallop)$/i.test(name);
   const candidates = doc.animations?.filter(
-    (a) =>
+    (a) => swimOnly ? waterMotion(a.name) && !a.extras?.swimAlignment :
       !a.extras?.thirdPersonSupport &&
       ((/^(Swim|TreadWater|Hover|Flying)$/.test(a.name) &&
         doc.animations.some((c) => c.name === 'TreadWater')) ||
@@ -90,6 +93,12 @@ async function refine(file) {
       if (o.isBone) nodes.set(norm(o.name), o);
     }
   });
+  // An armed idle can twist the whole pelvis by 45 degrees. In the water the
+  // two sides must start from the same neutral frame before solving the reach.
+  root.updateMatrixWorld(true);
+  const bind = new Map([...nodes.values()].map(o => [o, {
+    q: o.quaternion.clone(), parent: rotation(o.parent),
+  }]));
   const idle = gltf.animations.find((c) => /(?:^|[|_])Idle$/i.test(c.name)) ?? gltf.animations[0];
   mixer.clipAction(idle).play();
   mixer.update(0);
@@ -155,7 +164,7 @@ async function refine(file) {
       anim.samplers.some((s) => doc.accessors[s.input].count === 17) &&
       anim.samplers.some((s) => doc.accessors[s.input].count === 1);
     const correctFeet =
-      generated &&
+      (generated || aquatic) &&
       limbs.some((l) => l.offset) &&
       ['Jump', 'Run', 'Swim', 'Flying', 'Hover', 'TreadWater'].includes(name);
     const ground = contactMotion(name);
@@ -166,7 +175,7 @@ async function refine(file) {
       times = [];
     const set = new Set();
     function poseBone(o, x, y, z) {
-      const r = rest.get(o);
+      const r = (aquatic ? bind : rest).get(o);
       if (!r) return;
       o.quaternion
         .copy(r.parent)
@@ -199,15 +208,25 @@ async function refine(file) {
           fly = name === 'Flying',
           hover = name === 'Hover';
         const glider = !/([\\/]mage|rogue-hooded|[\\/]rpg[\\/](Wizard|Warrior|Rogue))\.glb$/i.test(file);
-        poseBone(body, swim ? 1.38 : fly ? (glider ? 0.31 : 1.0) : 0.1, 0, swim ? 0.1 * wave : 0.025 * wave);
-        poseBone(nodes.get('head'), swim ? -0.62 : fly ? -0.27 : -0.05, 0, 0);
+        if (aquatic) {
+          for (const [key, bone] of nodes) {
+            if (/^(hips|spine|chest|torso|neck|shoulder[lr]|upperarm[lr]|lowerarm[lr]|hand[lr]|fist[lr]|foot[lr])$/.test(key))
+              poseBone(bone, 0, 0, 0);
+          }
+        }
+        // Roll around the swimming axis, keeping the spine on the line of travel.
+        poseBone(body, swim ? 1.385 : fly ? (glider ? 0.31 : 1.0) : aquatic ? 0.15 : 0.1,
+          swim ? 0.12 * wave : 0, aquatic ? 0 : 0.025 * wave);
+        poseBone(nodes.get('head'), swim ? -0.91 : fly ? -0.27 : aquatic ? -0.13 : -0.05, 0, 0);
         for (const { s, sign, upper, fore, hand } of limbs) {
           const cycle = (u + (s === 'r' ? 0.5 : 0)) % 1,
             w = Math.sin(cycle * Math.PI * 2);
-          poseBone(nodes.get('upperleg' + s), swim ? 0.3 * w : air ? 0.2 + 0.07 * w : 0.26 * w, 0, 0);
+          const kick = Math.sin(cycle * Math.PI * 6);
+          poseBone(nodes.get('upperleg' + s), swim ? 0.17 * kick : air ? 0.2 + 0.07 * w : -0.5 + 0.25 * w,
+            0, aquatic && !swim ? sign * (0.19 + 0.09 * Math.cos(cycle * Math.PI * 2)) : 0);
           poseBone(
             nodes.get('lowerleg' + s),
-            swim ? 0.2 + 0.19 * w : air ? 0.32 + 0.1 * w : 0.31 - 0.2 * w,
+            swim ? 0.18 + 0.14 * Math.sin(cycle * Math.PI * 6 - 1.2) : air ? 0.32 + 0.1 * w : 0.86 - 0.29 * w,
             0,
             0,
           );
@@ -236,12 +255,13 @@ async function refine(file) {
               .clone()
               .add(
                 V(
-                  sign * (aquatic ? 0.67 + 0.12 * w : 0.82),
-                  aquatic ? -0.32 + 0.12 * w : hover ? -0.08 : -0.27,
-                  aquatic ? 0.3 * w : fly ? -0.44 : 0.17,
+                  sign * (aquatic ? 0.56 + 0.23 * wave : 0.82),
+                  aquatic ? -0.16 + 0.06 * Math.cos(4 * Math.PI * u) : hover ? -0.08 : -0.27,
+                  aquatic ? 0.49 - 0.15 * Math.cos(2 * Math.PI * u) : fly ? -0.44 : 0.17,
                 ).multiplyScalar(span),
               );
-            pole = V(sign, -0.8, -0.22);
+            // Keep the elbow out so the forearm sweeps along the surface.
+            pole = aquatic ? V(sign, -0.39, -0.64) : V(sign, -0.8, -0.22);
           }
           reach(upper, fore, hand, target, pole);
           set.add(upper);
@@ -312,7 +332,7 @@ async function refine(file) {
       else if (old) old.sampler = anim.samplers.push(sam) - 1;
       else anim.channels.push({ target: { node: id, path: kind }, sampler: anim.samplers.push(sam) - 1 });
     }
-    anim.extras = { ...anim.extras, thirdPersonSupport: 1 };
+    anim.extras = { ...anim.extras, thirdPersonSupport: 1, ...(aquatic ? { swimAlignment: 1 } : {}) };
     changed.push(name);
   }
   if (!changed.length) return [];
@@ -331,7 +351,7 @@ async function refine(file) {
 }
 
 let count = 0;
-for (const file of allFiles(models)) {
+for (const file of swimOnly ? process.argv.slice(3).map(path => join(models, path)) : allFiles(models)) {
   const changed = await refine(file);
   if (changed.length) {
     count += changed.length;

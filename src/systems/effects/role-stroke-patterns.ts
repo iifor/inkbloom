@@ -23,9 +23,9 @@ const blades = {
   staff: { path: [[0.48,0.35,0.78],[0.42,0.14,1.23],[0.13,-0.28,1.63],[-0.22,-0.30,1.42]], life: 0.24, heel: 0.052 },
 } satisfies Record<string, Blade>;
 
-/** A point on the two trails gathering beside the hand, in eye-local space. */
+/** Orient the trails with the view, centred on the visible item when the rig is available. */
 export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion>, side: number,
-  t: number, fraction: number, clock: number): Vector3 {
+  t: number, fraction: number, clock: number, anchored = false): Vector3 {
   const size = 0.085 + 0.12 * fraction;
   const wave = Math.sin(Math.PI * t);
   switch (motion.shape) {
@@ -34,19 +34,24 @@ export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion
       return out.set(0.26 + 0.08*t, -0.17 + side*(1-t)*size, 0.95 - t*(0.09 + fraction*0.34));
     case 'jab':
     case 'daggers': {
+      if (anchored) return out.set(side*(0.05 + size*0.32*wave), 0.055 - 0.11*t, size*(0.5-t));
       const x = motion.shape === 'jab' ? 0.30 : side*0.29;
       return out.set(x + side*(0.04 + size*0.32*wave), -0.21 - 0.11*t, 0.91 - t*(0.10 + size));
     }
     case 'spell':
     case 'bolt': {
       const a = clock*4 + (side < 0 ? Math.PI : 0) + t*2.45;
-      const radius = motion.shape === 'bolt' ? size*(0.45 + 0.55*t) : size;
-      return out.set(0.29 + Math.cos(a)*radius, -0.22 + Math.sin(a)*radius*0.83, 0.82 + size*(t-0.5));
+      const electric = motion.shape === 'bolt';
+      const radius = electric ? size*(0.72 + 0.55*t + 0.26*Math.cos(t*8*Math.PI)) : size*1.3;
+      out.set(Math.cos(a)*radius, Math.sin(a)*radius*0.83, size*(t-0.5));
+      if (!anchored) out.set(out.x + 0.29, out.y - 0.22, out.z + 0.82);
+      return out;
     }
     default: {
       const edge = (t-0.5)*size*2;
-      return out.set(0.30 + edge*Math.cos(motion.tilt), -0.22 + edge*Math.sin(motion.tilt) + side*size*0.26*wave,
-        0.82 + wave*size*0.46);
+      out.set(edge*Math.cos(motion.tilt), edge*Math.sin(motion.tilt) + side*size*0.26*wave, wave*size*0.46);
+      if (!anchored) out.set(out.x + 0.30, out.y - 0.22, out.z + 0.82);
+      return out;
     }
   }
 }

@@ -1,9 +1,9 @@
 import { RoleTrigger, windups } from '@/systems/tools/role-trigger';
 import { playerAimPoint, recordReleaseSocket } from '@/systems/player/aim-point';
 import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
-import { HEAVY_POWER, isHeavy } from '@/content/role-combat';
+import { extraHits, roleArea } from '@/content/role-area';
 import { roleStroke } from '@/systems/effects/role-stroke';
-import { ROLE_ATTACKS, attackBinding, canFollow, roleMove, type MoveVariant } from '@/content/role-combat';
+import { ROLE_ATTACKS, attackBinding, canFollow, isHeavy, meleeAngle, roleMove, type MoveVariant } from '@/content/role-combat';
 import { inkPlayerModel } from '@/content/player-model-roster';
 import { RecoveredTravellers } from './recovered-travellers';
 import { InkPoolsView } from './ink-pools';
@@ -12,7 +12,7 @@ import clips from '@/content/ink-clips';
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { pathsOf } from '@/world/wilderness/paths';
 import { PlayerFigures } from '@/systems/figures/player-figure';
-import { swimPoseY } from '@/systems/figures/player-swim';
+import { strokeEmitter, swimPoseY } from '@/systems/figures/player-swim';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { defaultLook, type Look } from '@/content/characters';
 import { inkForm, inkLevel } from '@/world/infection';
@@ -26,7 +26,7 @@ import type { GameContext, GameScene, System } from '@/game/types';
 import { areaKey, inInfectionArea, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
-import { npcBattles, type NpcEnemy } from './npc-combat';
+import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
 
 interface AreaColour {
   site: InkSite;
@@ -71,6 +71,7 @@ export class InfectionSystem implements System {
   private readonly releaseHurt: () => void;
   private walk = 0;
   private raisedHands = 0;
+  private readonly onStroke: ReturnType<typeof strokeEmitter>;
   private refresh = 0;
   private readonly areaColours = new Map<string, AreaColour>();
   private visibleAreas: AreaColour[] = [];
@@ -89,6 +90,7 @@ export class InfectionSystem implements System {
     this.recovered = new RecoveredTravellers(ctx, this.root);
     this.root.add(this.avatarRoot);
     this.avatarRoot.name = 'ink-body-shadow';
+    this.onStroke = strokeEmitter(ctx);
     this.transition = new InkTransition(!!ctx.combat.infected, ctx.state.infectedAt?.kills);
     this.releaseHurt = ctx.events.on('player:hurt', ({ amount }) => {
       if (ctx.combat.infected && amount > 0) this.hurt = clips[this.getInkModel() ?? STARTING_INK_MODEL].Hit ?? 0;
@@ -272,45 +274,68 @@ export class InfectionSystem implements System {
     const battles = npcBattles(this.ctx);
     this.attackEvent('swing', form);
     const role = inkPlayerModel(this.avatarKey);
-    const ranged = role && roleMove(role.key, this.variant)?.kind === 'ranged';
+    const move = role && roleMove(role.key, this.variant);
+    const ranged = move?.kind === 'ranged';
+    const area = role && roleArea(role.key, this.variant);
+    const physics = scenes.active.physics;
+    const minCos = role ? Math.cos(meleeAngle(role.key, this.variant)) : 0;
+    const inFront = (p: THREE.Vector3) => {
+      const delta = p.clone().sub(player.position);
+      return delta.dot(player.forward) >= minCos * delta.length();
+    };
     let best = range;
-    let victim;
+    let victim: NpcFighter | undefined;
+    let ground: THREE.Vector3 | undefined;
     if (ranged) {
-      const wall = scenes.active.physics.raycast(player.eye, player.forward, range);
-      const hit = battles.personOnRay(scenes.active.physics, player.eye, player.forward, wall?.dist ?? range);
+      const wall = physics.raycast(player.eye, player.forward, range);
+      const hit = battles.personOnRay(physics, player.eye, player.forward, wall?.dist ?? range);
       victim = hit?.person;
       best = hit?.dist ?? range;
+      if (!hit && wall && wall.normal.y > 0.35 && area?.kind === 'field') ground = wall.point;
     } else {
       for (const p of battles.people) {
-        if (!p.alive || p.physics !== scenes.active.physics) continue;
-        const dx = p.position.x - player.position.x;
-        const dz = p.position.z - player.position.z;
+        if (!p.alive || p.physics !== physics) continue;
         const d = player.position.distanceTo(p.position);
-        const along = dx * player.forward.x + dz * player.forward.z + (p.position.y - player.position.y) * player.forward.y;
-        if (d < best && along >= 0 &&
-            battles.visible(scenes.active.physics, player.position, p.position)) {
+        if (d < best && inFront(p.position) && battles.visible(physics, player.position, p.position)) {
           best = d;
           victim = p;
         }
       }
     }
-    // Sending inkTouch is not confirmation of a hit. Keep the existing peer priority.
     if (this.ctx.net?.touchInkPeer(false, best, this.variant)) return;
-    const impact = victim && (ranged ? player.eye.clone().addScaledVector(player.forward, best)
-      : { x: victim.position.x, y: victim.position.y + 1.1, z: victim.position.z });
-    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward, impact, this.variant);
-    if (!victim) return;
-    const before = victim.hp;
-    const damage = inkStats(this.ctx.state.infectedAt!, this.avatarKey).damage * (isHeavy(this.variant) ? HEAVY_POWER : 1);
-    victim.damage(damage, this.foe);
-    const dealt = before - victim.hp;
-    if (dealt <= 0) return;
-    if (role && impact) roleStroke(this.ctx, role.key, 'impact', impact, player.forward, impact, this.variant);
-    const result = !victim.alive ? 'down' : dealt < damage - 0.001 ? 'blocked' : 'hit';
-    this.hitstop = TUNING.combat.feel.inkAttack.hitstop;
-    this.ctx.events.emit('ink:impact', {
-      at: { x: victim.position.x, y: victim.position.y + 1.1, z: victim.position.z }, result,
-    });
+    const body = (p: THREE.Vector3) => p.clone().setY(p.y + 1.1);
+    const impact = victim ? (ranged ? player.eye.clone().addScaledVector(player.forward, best)
+      : body(victim.position)) : ground;
+    const center = area?.kind === 'sweep' ? player.position : victim?.position ?? ground;
+    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
+      area?.kind === 'field' ? center : impact, this.variant);
+    if (!victim && !ground) return;
+    const extras = area && center ? extraHits(area, center,
+      [...battles.people].filter(p => p.alive && p.physics === physics &&
+        // A secondary NPC defeat must still pass the world's player-to-site distance check.
+        p.position.distanceToSquared(player.position) <= (range + 0.35) ** 2 &&
+        (area.kind !== 'sweep' || inFront(p.position))),
+      p => p.position, (a, b) => a.distanceTo(b), (a, b) => battles.visible(physics, a, b), victim) : [];
+    const power = inkStats(this.ctx.state.infectedAt!, this.avatarKey).damage *
+      (role && move ? move.damage / ROLE_ATTACKS[role.key].damage : 1);
+    const deal = (target: NpcFighter, damage: number, at: THREE.Vector3) => {
+      const before = target.hp;
+      const pos = body(target.position);
+      target.damage(damage, this.foe);
+      const dealt = before - target.hp;
+      if (dealt <= 0) return;
+      if (role?.key === 'rogue-hooded') this.ctx.combat.shield(isHeavy(this.variant) ? 12 : 6, 1.5);
+      if (role) roleStroke(this.ctx, role.key, 'impact', at, player.forward, at, this.variant);
+      const result = !target.alive ? 'down' : dealt < damage - 0.001 ? 'blocked' : 'hit';
+      this.hitstop = TUNING.combat.feel.inkAttack.hitstop;
+      this.ctx.events.emit('ink:impact', { at: pos, result });
+    };
+    if (victim && impact) deal(victim, power, impact);
+    for (const { target, factor, from } of extras) {
+      const at = body(target.position);
+      if (area?.kind === 'chain') this.ctx.events.emit('role:arc', { from: body(from), to: at });
+      deal(target, power * factor, at);
+    }
   }
 
   update(dt: number): void {
@@ -384,6 +409,7 @@ export class InfectionSystem implements System {
     if (showHuman && this.human) {
       const rig = this.human.draw(this.getLook(), { x: player.position.x, y: swimPoseY(player.position.y, swim), z: player.position.z,
         yaw: player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim,
+        onStroke: state.observing ? this.onStroke : undefined,
         stride: state.observing ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded && !swim,
         hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
       if (rig && state.observing && swim) {
@@ -420,7 +446,7 @@ export class InfectionSystem implements System {
       }
       const feel = TUNING.combat.feel.inkAttack;
       this.swing = Math.max(0, this.swing - dt);
-      const canAttack = player.grounded && !player.flying && !player.gliding;
+      const canAttack = player.grounded && !player.flying && !player.gliding && !swim;
       this.hurt = Math.max(0, this.hurt - dt);
       if (player.resting || player.gettingUp || !canAttack) {
         this.trigger.cancel(this.ctx);
@@ -504,6 +530,7 @@ export class InfectionSystem implements System {
         nativeOnly: true,
         flying: player.flying || player.gliding,
         swimming: swim,
+        onStroke: infected ? this.onStroke : undefined,
         localEyes,
         groundSteps: localEyes ? undefined : player.groundSteps,
         aimTarget: aiming ? playerAimPoint(this.ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,

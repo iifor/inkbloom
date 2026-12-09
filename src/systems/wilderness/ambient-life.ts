@@ -1,3 +1,6 @@
+import { modelLoading } from '@/engine/render/model-loading';
+import { modelResources } from '@/engine/render/resource-stream';
+import { animalModelUrl } from '@/systems/combat/ink-animal';
 import { npcInfected } from '@/world/infection';
 import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -148,6 +151,12 @@ interface Resident {
 
 /** Bounded, cosmetic wildlife and roadside outings. Combat remains host-authoritative. */
 export class WildAmbientLife {
+  private startupScanned = 0;
+  private startupRevision = -1;
+  private startupChunks = 0;
+  get startupReady(): boolean {
+    return this.sites.size >= this.startupChunks && this.startupScanned >= this.wanted.length;
+  }
   private readonly sites = new Map<string, LifeSite[]>();
   private readonly actors = new Map<string, Resident>();
   private wanted: { id: string; site: LifeSite; index: number }[] = [];
@@ -161,6 +170,7 @@ export class WildAmbientLife {
   private readonly boxes: Box[] = [];
   private check = 0;
   private spawnCursor = 0;
+  private lastStreamPosition?: { x: number; z: number };
   private disposed = false;
   private readonly stopSurvey: () => void;
 
@@ -185,6 +195,11 @@ export class WildAmbientLife {
   }
 
   update(dt: number, loaded: ReadonlyMap<string, { fauna: readonly LifeSite[] }>): void {
+    this.startupChunks = loaded.size;
+    if (dt === 0 && this.startupRevision !== modelLoading.revision) {
+      this.startupScanned = 0;
+      this.startupRevision = modelLoading.revision;
+    }
     const { wilderness: w, player } = this.ctx;
     const clock = this.ctx.state.clock;
     this.visitors.update();
@@ -196,9 +211,28 @@ export class WildAmbientLife {
         this.sites.set(key, [...lifeInChunk(w, cx!, cz!), ...loaded.get(key)!.fauna]);
       break;
     }
-    this.check -= dt;
+    this.check = dt === 0 ? 0 : this.check - dt;
     if (this.check <= 0) {
       this.check = 1;
+      if (dt > 0) {
+        // Reuse habitat results from terrain streaming; no second world-generation pass.
+        const p = player.position, previous = this.lastStreamPosition ?? p;
+        const dx = p.x - previous.x, dz = p.z - previous.z;
+        const distance = Math.hypot(dx, dz);
+        const lead = Math.min(120, distance * 4);
+        const x = p.x + (distance ? dx / distance * lead : 0);
+        const z = p.z + (distance ? dz / distance * lead : 0);
+        this.lastStreamPosition = { x: p.x, z: p.z };
+        const ahead = [...this.sites.values()].flat()
+          .filter(s => Math.hypot(s.x - x, s.z - z) < 220)
+          .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+        for (const s of ahead.slice(0, 12)) {
+          const animal = ANIMALS[s.kind], person = PEOPLE[s.kind];
+          const url = animal ? animalModelUrl(animal.key) : person
+            ? `${import.meta.env.BASE_URL}models/kaykit/${person.key}.glb` : undefined;
+          if (url) modelResources.prefetch(url, 1000 - Math.hypot(s.x - x, s.z - z));
+        }
+      }
       const cal = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
       const afterSunset = Math.abs(cal.hour - 12) > dayHours(cal.declination) / 2;
       for (const key of this.sites.keys()) if (!loaded.has(key)) this.sites.delete(key);
@@ -257,6 +291,7 @@ export class WildAmbientLife {
     // At most one skeleton clone per frame; retry missing assets without blocking generation.
     for (let attempt = 0; attempt < Math.min(2, this.wanted.length); attempt++) {
       const candidate = this.wanted[this.spawnCursor++ % this.wanted.length]!;
+      if (dt === 0) this.startupScanned++;
       if (this.actors.has(candidate.id)) continue;
       if (this.spawn(candidate.id, candidate.site, candidate.index)) break;
     }

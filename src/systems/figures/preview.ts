@@ -69,6 +69,7 @@ export class CharacterPreview {
   private walkPhase = 0;
   private stride = 0;
   private lift = 0;
+  private fallFraming = 0;
   private hopT = 0;
   private frame = 0;
   private act: PreviewAct = 'idle';
@@ -136,7 +137,7 @@ export class CharacterPreview {
         this.hiddenInkBody = inkBody;
         inkBody.visible = false;
       }
-      this.place();
+      this.place(0);
     }
     this.look = look;
     this.firstPerson?.setLook(look);
@@ -397,16 +398,20 @@ export class CharacterPreview {
     if (this.firstPerson) this.firstPerson.root.visible = first;
   }
 
-  private place(): void {
+  private place(dt: number): void {
     const cam = this.ctx.renderer.camera;
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize();
-    const { swimming } = previewStage(this.act);
-    const distance = swimming ? DISTANCE + 0.55 : DISTANCE;
+    const { swimming, falling } = previewStage(this.act);
+    this.fallFraming = THREE.MathUtils.damp(this.fallFraming, falling ? 1 : 0, 9, dt);
+    // Falls pivot at the feet, so a side-on pose needs a full body's width on either side.
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect;
+    const fallDistance = THREE.MathUtils.clamp(2.1 / halfWidth, DISTANCE, 5.8);
+    const distance = THREE.MathUtils.lerp(swimming ? DISTANCE + 0.55 : DISTANCE, fallDistance, this.fallFraming);
     this.at.copy(cam.position).addScaledVector(fwd, distance);
     this.at.y = this.groundAt(this.at.x, this.at.z);
     // Keep raised hands and airborne poses in view while the preview feet leave the ground.
     this.at.y += this.lift;
-    const center = swimming ? BODY_CENTER * 0.85 : BODY_CENTER;
+    const center = THREE.MathUtils.lerp(swimming ? BODY_CENTER * 0.85 : BODY_CENTER, 0.6, this.fallFraming);
     this.ctx.player.pitch = Math.atan2(this.at.y + center - cam.position.y, distance);
     // face the camera
     this.facing = Math.atan2(-(cam.position.x - this.at.x), -(cam.position.z - this.at.z));
@@ -452,7 +457,7 @@ export class CharacterPreview {
     if (this.inkMode) {
       this.t += dt;
       this.lift = THREE.MathUtils.damp(this.lift, previewStage(this.act).lift, 12, dt);
-      this.place();
+      this.place(dt);
       const root = this.ctx.scenes.active.root;
       if (this.group.parent !== root) root.add(this.group);
       this.inkFigures ??= new MonsterFigures(this.group, this.inkMaterial);
@@ -487,7 +492,7 @@ export class CharacterPreview {
         this.villager.frameHands(camera);
       } else {
         this.lift = THREE.MathUtils.damp(this.lift, previewStage(this.act).lift, 12, dt);
-        this.place();
+        this.place(dt);
         root.position.copy(this.at);
         root.rotation.set(0, this.facing + this.turn + Math.PI, 0);
       }
@@ -527,7 +532,7 @@ export class CharacterPreview {
       });
       return;
     }
-    this.place();
+    this.place(dt);
     const root = this.ctx.scenes.active.root;
     if (this.group.parent !== root) root.add(this.group);
     if (this.act.startsWith('rmot:') && this.charResident) {
@@ -620,6 +625,7 @@ export class CharacterPreview {
     this.controls?.remove();
     this.controls = null;
     this.turn = 0;
+    this.fallFraming = 0;
     this.automatic = true;
     this.actionT = 0;
     this.motionButtons = [];

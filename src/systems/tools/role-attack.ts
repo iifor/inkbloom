@@ -2,7 +2,7 @@ import { RoleTrigger, windupHint, windups } from './role-trigger';
 import { roleStroke } from '@/systems/effects/role-stroke';
 import { humanPlayerModel } from '@/content/player-model-roster';
 import { contactPhase } from '@/content/attack-motion';
-import { ROLE_ATTACKS, isHeavy, attackBinding, roleMove, type ModelKey, type MoveVariant } from '@/content/role-combat';
+import { ROLE_ATTACKS, isHeavy, meleeAngle, wardFor, attackBinding, roleMove, type ModelKey, type MoveVariant } from '@/content/role-combat';
 import type { GameContext } from '@/game/types';
 import { stats } from '@/world/progression';
 import type { Tool } from './tool';
@@ -29,13 +29,20 @@ export class RoleAttackTool implements Tool {
   private contact(model: ModelKey) {
     const { combat, player } = this.ctx;
     const move = roleMove(model, this.variant)!;
+    const ward = wardFor(model, this.variant);
+    if (ward) combat.shield(ward, 2);
     if (this.ctx.net?.hitInkRole?.(move.range, move.kind === 'ranged', this.variant)) { this.trigger.cancel(this.ctx); return; }
     const power = move.damage * stats(this.ctx.state.growth).weapon / 100;
     const feel = { heavy: isHeavy(this.variant), onContact: (at: import('@/game/events').Point3) =>
       roleStroke(this.ctx, model, 'impact', at, player.forward, at, this.variant) };
     const shot = move.kind === 'ranged' ? combat.shoot(player.eye, player.forward, move.range, power, feel) : undefined;
     if (shot?.hitWorld) this.ctx.events.emit('shot:impact', { at: shot.point });
-    if (move.kind === 'melee') combat.strike(player.eye, player.forward, move.range, 0.85, power, feel);
+    if (move.kind === 'melee') {
+      const knock = model === 'barbarian' ? (feel.heavy ? 12 : 8)
+        : model === 'animated/BaseCharacter' ? (feel.heavy ? 10 : 7) : undefined;
+      combat.strike(player.eye, player.forward, move.range, meleeAngle(model, this.variant), power,
+        knock === undefined ? feel : { ...feel, knock });
+    }
     roleStroke(this.ctx, model, 'release', player.eye, player.forward, shot?.point, this.variant);
     this.trigger.cancel(this.ctx);
   }

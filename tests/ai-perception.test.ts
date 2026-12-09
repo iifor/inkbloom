@@ -30,3 +30,27 @@ it('reports visible engine objects from the player eye independently of the spec
   physics.addBox('wall', { x: -2, y: 0, z: -5 }, { x: 3, y: 4, z: -4 });
   expect(sample().objects).toHaveLength(0);
 });
+
+it('sees nearby players with stable identity and faction, but cannot see through walls or behind itself', () => {
+  const { ctx, physics, place } = headless();
+  place(0, 0, 0);
+  let x = 1;
+  Object.assign(ctx, {
+    renderer: { camera: new PerspectiveCamera(70, 1, 0.1, 100) },
+    interactions: { registered: [], focused: null },
+    net: { visiblePeers: () => [
+      { id: 10, name: '伙伴', x, y: 0, z: -8, ink: false },
+      { id: 11, name: '背后', x: 0, y: 0, z: 8, ink: true },
+    ] },
+  });
+  const sample = engineView(ctx);
+  const first = sample().objects;
+  expect(first).toHaveLength(1);
+  expect(first[0]).toMatchObject({ kind: 'player', name: '伙伴 · 明澜', hostile: false, aimPosition: [1, 1, -8] });
+  ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills: 0 };
+  expect(sample().objects[0]?.hostile).toBe(true);
+  x = 2;
+  expect(sample().objects[0]!.id).toBe(first[0]!.id);
+  physics.addBox('wall', { x: -3, y: 0, z: -5 }, { x: 3, y: 4, z: -4 });
+  expect(sample().objects).toHaveLength(0);
+});

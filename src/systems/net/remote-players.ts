@@ -3,7 +3,8 @@ import { ROLE_BODY_HEIGHT, bodyRayDistance } from '@/world/role-sight';
 import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
 import { humanPlayerModel } from '@/content/player-model-roster';
 import { localInk } from '@/systems/figures/ink-transition';
-import { ROLE_ATTACKS, humanAttack, roleMove, type MoveVariant } from '@/content/role-combat';
+import { extraHits, roleArea } from '@/content/role-area';
+import { ROLE_ATTACKS, meleeAngle, type ModelKey, humanAttack, roleMove, type MoveVariant } from '@/content/role-combat';
 import { inkPlayerModel } from '@/content/player-model-roster';
 // The other players in a server world, drawn with the character models. Motion arrives 20 times
 // a second; each player is drawn 100 ms in the past, between the two samples around that moment,
@@ -47,6 +48,7 @@ import {
   type PlayerInfo,
   SWIMMING,
   validRest,
+  displayHealth,
 } from '@/world/net/protocol';
 
 /** How far in the past others are drawn, seconds. */
@@ -122,6 +124,7 @@ export function interpolate(samples: readonly Sample[], t: number): Motion | nul
       : undefined;
   return {
     inkKills: b.m.inkKills,
+    ...(b.m.aiHealth && { aiHealth: b.m.aiHealth }),
     inkModel: b.m.inkModel,
     ...(rest ? { rest } : {}),
     p: [lerp(a.m.p[0], b.m.p[0]), lerp(a.m.p[1], b.m.p[1]), lerp(a.m.p[2], b.m.p[2])],
@@ -149,6 +152,18 @@ export class RemotePlayers implements System {
     overlay: HTMLElement,
   ) {
     this.tags = new NameTags(ctx, overlay);
+  }
+
+  hasAiHealth(id: number): boolean {
+    return !!this.players.get(id)?.samples.at(-1)?.m.aiHealth;
+  }
+
+  /** Use the view that drew this frame, not the actor's eye camera used for gameplay. */
+  renderTags(camera: THREE.PerspectiveCamera, aiHead?: THREE.Vector3): void {
+    const { combat } = this.ctx;
+    if (aiHead && combat.alive && combat.hp > 0) this.tags.place(-1, '', aiHead, null, displayHealth(combat));
+    else this.tags.remove(-1);
+    this.tags.render(camera);
   }
 
   /** Everyone in the world but this player, for the menu. */
@@ -201,6 +216,14 @@ export class RemotePlayers implements System {
   }
 
   /** Living, non-observing peers' factions and last known world positions. */
+  visiblePeers() {
+    return [...this.players.values()].flatMap(r => {
+      const sample = r.samples.at(-1);
+      if (!r.drawn || !sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & (DOWNED | OBSERVING)) return [];
+      return [{ id: r.info.id, name: r.info.name, x: r.at.x, y: r.at.y, z: r.at.z, ink: !!(sample.m.f & INFECTED) }];
+    });
+  }
+
   peerFactions(): FactionPeer[] {
     const out: FactionPeer[] = [];
     for (const r of this.players.values()) {
@@ -238,7 +261,30 @@ export class RemotePlayers implements System {
     return false;
   }
 
-  inkTarget(cure: boolean, range: number, ranged?: boolean) {
+  roleExtras(primary: number, model: ModelKey, variant?: MoveVariant) {
+    const area = roleArea(model, variant);
+    const first = this.players.get(primary);
+    if (!area || !first) return;
+    const { player, scenes } = this.ctx;
+    const center = area.kind === 'sweep' ? player.position : new THREE.Vector3().copy(first.at);
+    const points = new Map<number, THREE.Vector3>();
+    const minCos = Math.cos(meleeAngle(model, variant));
+    for (const [id, r] of this.players) {
+      const s = r.samples.at(-1);
+      if (id === primary || !s || !r.drawn || this.t - s.t >= STALE || s.m.f & (DOWNED | OBSERVING | INFECTED)) continue;
+      const p = new THREE.Vector3().copy(r.at);
+      if (area.kind === 'sweep' && p.clone().sub(center).normalize().dot(player.forward) < minCos) continue;
+      points.set(id, p);
+    }
+    const chest = (p: THREE.Vector3) => p.clone().setY(p.y + 1.1);
+    const hits = extraHits(area, center, points.keys(), id => points.get(id)!, (a, b) => a.distanceTo(b),
+      (a, b) => !scenes.active.physics.raycast(chest(a), b.clone().sub(a).normalize(), a.distanceTo(b)));
+    if (area.kind === 'chain') for (const hit of hits)
+      this.ctx.events.emit('role:arc', { from: chest(hit.from), to: chest(points.get(hit.target)!) });
+    return hits.map(hit => hit.target);
+  }
+
+  inkTarget(cure: boolean, range: number, ranged?: boolean, model?: ModelKey, variant?: MoveVariant) {
     const { player, scenes } = this.ctx;
     const role = inkPlayerModel(localInk.get(this.ctx)?.model);
     const ray = ranged ?? (role && ROLE_ATTACKS[role.key].kind === 'ranged');
@@ -257,7 +303,7 @@ export class RemotePlayers implements System {
         if (dist === null) continue;
       } else {
         dist = dir.length();
-        if (dist < 0.001 || dist > range || dir.divideScalar(dist).dot(player.forward) < 0.75 ||
+        if (dist < 0.001 || dist > range || dir.divideScalar(dist).dot(player.forward) < (model ? Math.cos(meleeAngle(model, variant)) : 0.75) ||
             scenes.active.physics.raycast(origin, dir, dist)) continue;
       }
       range = dist;
@@ -387,8 +433,10 @@ export class RemotePlayers implements System {
       const rest = r.dying < 0 && !(m.f & (FLYING | GLIDING | SWIMMING | DOWNED)) ? validRest(m.rest) : null;
       const resting = rest ? rest.sitting + rest.lying : 0;
       // what they act with: the weapon an arena attack named, while it plays out
-      let held: HeldItem | null = m.h ?? null;
+      let held: HeldItem | null = swim ? null : m.h ?? null;
+      const prep = swim ? undefined : m.prep;
       let action: { kind: Gesture; t: number; variant?: MoveVariant } | null = null;
+      if (swim) r.action = null;
       const a = r.action;
       if (a && this.t >= a.start) {
         const item = a.item ?? held;
@@ -419,11 +467,20 @@ export class RemotePlayers implements System {
       const sighted = (m.f & AIMING) !== 0 || this.t - r.fired < AIM_HOLD;
       const walking = (m.f & GROUNDED) !== 0 && !(m.f & (SWIMMING | FLYING | GLIDING | PAINTING | DOWNED)) &&
         !rest && !action && !m.prep && !sighted;
-      r.walkYaw = walking ? walkHeading(r.walkYaw ?? m.yaw, m.v[0], m.v[2], dt) : m.yaw;
+      if (swim) {
+        // Interpolated velocity already follows the turn. Keep the last stroke's
+        // heading while treading water, even if the player looks around.
+        if (speed > 0.12) r.walkYaw = Math.atan2(-m.v[0], -m.v[2]);
+        else r.walkYaw ??= m.yaw;
+      } else r.walkYaw = walking ? walkHeading(r.walkYaw ?? m.yaw, m.v[0], m.v[2], dt) : m.yaw;
       const bodyYaw = rest?.yaw ?? r.walkYaw;
       const ease = 1 - Math.exp(-EASE * dt);
-      r.aim += ((sighted ? 1 : 0) - r.aim) * ease;
-      r.paint += (((m.f & PAINTING) !== 0 ? 1 : 0) - r.paint) * ease;
+      if (swim) {
+        r.aim = r.paint = 0;
+      } else {
+        r.aim += ((sighted ? 1 : 0) - r.aim) * ease;
+        r.paint += (((m.f & PAINTING) !== 0 ? 1 : 0) - r.paint) * ease;
+      }
       const infected = !!(m.f & INFECTED);
       const morph = r.morph ??= new InkTransition(infected, infected ? m.inkKills : 0);
       morph.step(infected, dt);
@@ -445,9 +502,10 @@ export class RemotePlayers implements System {
             yaw: m.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage: 'swing', remote: true, modelAttack: true });
         }
         this.inkFigures.draw(form,{nativeOnly:true,swimming:swim,flying:!!(m.f & (FLYING | GLIDING)),x:r.at.x,y:r.at.y,z:r.at.z,yaw:bodyYaw,rest:rest ?? undefined,walk:r.walk,stride,groundSteps:r.groundSteps,air:!(m.f&GROUNDED),
-          hurt:r.hurt,aimPitch:m.pitch,aimDraw:action ? undefined : m.prep?.fraction,variant:action?.variant ?? m.prep?.variant,attack:phase >= 0 ? phase : m.prep ? m.prep.fraction * DRAW_PHASE : -1,dying:r.dying,t:this.t,colors:[form.eyes], height:form.height, emergence, washing: !infected});
+          hurt:r.hurt,aimPitch:m.pitch,aimDraw:action ? undefined : prep?.fraction,variant:action?.variant ?? prep?.variant,attack:phase >= 0 ? phase : prep ? prep.fraction * DRAW_PHASE : -1,dying:r.dying,t:this.t,colors:[form.eyes], height:form.height, emergence, washing: !infected});
         this.head.set(r.at.x,r.at.y + form.height * emergence + 0.35,r.at.z);
-        this.tags.place(id,r.info.name+' · '+form.name,this.head,r.accent);
+        if (r.dying >= 0 || m.f & DOWNED) this.tags.remove(id);
+        else this.tags.place(id, r.info.name + ' · ' + form.name, this.head, r.accent, m.aiHealth);
         if (melt >= 1) continue;
       }
       this.figures.draw(
@@ -472,15 +530,15 @@ export class RemotePlayers implements System {
           t: this.t,
           held: morph.changing ? null : held,
           action: morph.changing ? null : action,
-          prep: action ? undefined : m.prep,
+          prep: action ? undefined : prep,
           aim: r.aim,
           paint: r.paint,
         },
         this.head,
       );
       this.head.y += 0.4;
-      if (r.dying >= 0) this.tags.remove(id);
-      else this.tags.place(id, r.info.name, this.head, r.accent);
+      if (r.dying >= 0 || m.f & DOWNED) this.tags.remove(id);
+      else this.tags.place(id, r.info.name, this.head, r.accent, m.aiHealth);
     }
     this.figures.end();
     this.inkFigures?.end();

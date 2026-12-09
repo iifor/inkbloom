@@ -72,7 +72,14 @@ export interface PlayerInfo {
   readonly look: Look;
 }
 
+export function displayHealth({ hp, maxHp }: { hp: number; maxHp: number }): readonly [number, number] {
+  const max = Math.max(1, Math.ceil(maxHp));
+  return [Math.max(0, Math.min(max, Math.ceil(hp))), max];
+}
+
 export interface Motion {
+  /** AI overhead display only. Never used to resolve damage or death. */
+  readonly aiHealth?: readonly [hp: number, maxHp: number];
   readonly prep?: RolePrep;
   readonly inkKills?: number;
   readonly inkModel?: WildModelKey;
@@ -133,7 +140,7 @@ export type ClientMessage =
   | { readonly t: 'inkReceipt'; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number }
   | { readonly t: 'roleCharge'; readonly active: boolean }
   | { readonly t: 'roleHit'; readonly target: number; readonly variant?: MoveVariant }
-  | { readonly t: 'inkTouch'; readonly target: number; readonly cure: boolean; readonly variant?: MoveVariant }
+  | { readonly t: 'inkTouch'; readonly target: number; readonly extras?: number[]; readonly cure: boolean; readonly variant?: MoveVariant }
   | { readonly t: 'profile'; readonly name: string; readonly look: Look }
   | { readonly t: 'traveller'; readonly trail: string }
   | { readonly t: 'listRooms'; readonly v: number; readonly password: string }
@@ -376,7 +383,12 @@ export function parseClientMessage(text: string): ClientMessage | null {
       if (m.rest !== undefined && !rest) return null;
       const prep = m.prep as Partial<RolePrep> | undefined;
       if (prep !== undefined && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
+      const health = m.aiHealth;
+      if (health !== undefined && (!Array.isArray(health) || health.length !== 2 ||
+        !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) ||
+        health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1_000_000)) return null;
       const move = {
+        ...(health ? { aiHealth: [health[0], health[1]] as const } : {}),
         ...(prep ? { prep: { fraction: prep.fraction!, variant: prep.variant } } : {}),
         t: 'move',
         p,
@@ -396,8 +408,9 @@ export function parseClientMessage(text: string): ClientMessage | null {
       if (!validVariant(m.variant)) return null;
       return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 ? { t: 'roleHit', target: m.target, ...(m.variant && { variant: m.variant }) } : null;
     case 'inkTouch':
-      if (!validVariant(m.variant)) return null;
-      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure, ...(m.variant && { variant: m.variant }) } : null;
+      if (!validVariant(m.variant) || (m.extras !== undefined && (!Array.isArray(m.extras) ||
+        m.extras.length > 4 || !m.extras.every(id => Number.isSafeInteger(id) && id > 0)))) return null;
+      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure, ...(m.extras && { extras: m.extras }), ...(m.variant && { variant: m.variant }) } : null;
     case 'inkReceipt':
       return Number.isSafeInteger(m.serial) && (m.serial as number) > 0 &&
         [m.amount, m.absorbed, m.hp].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0) && (m.hp as number) <= 1

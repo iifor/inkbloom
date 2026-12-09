@@ -559,6 +559,16 @@ export class SceneManager implements SceneApi, System {
     };
   }
 
+  get startupCharactersReady(): boolean {
+    const p = this.ctx.player.position;
+    // Wait only for towns within the current display range, not distant prefetches.
+    if (!this.isHighFlight()) {
+      for (const e of this.ctx.wilderness.entrancesNear(p.x, p.z, 1))
+        if (townDistance(e, p.x, p.z) < SHOW && !this.towns.has(e.cityId) && this.ctx.cities.isPending(e.cityId)) return false;
+    }
+    return this.wild.startupCharactersReady && [...this.towns.values()].every(town => town.startupCharactersReady);
+  }
+
   update(dt: number): void {
     this.updateTravel(dt);
     this.wild.update(dt);

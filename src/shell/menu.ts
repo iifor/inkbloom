@@ -66,7 +66,7 @@ const npcModels = [
 type NpcModel = (typeof npcModels)[number];
 
 export type Screen =
-  'main' | 'pause' | 'character' | 'faction' | 'travel' | 'join' | 'settings' | 'planet' | 'controls' | 'arena' | 'friends' | 'ai';
+  'main' | 'pause' | 'character' | 'faction' | 'travel' | 'join' | 'settings' | 'planet' | 'controls' | 'arena' | 'friends';
 
 /** The arena as the menu shows it. */
 export interface ArenaInfo {
@@ -128,7 +128,7 @@ export interface MenuActions {
   joinServer(address: string): void;
   leaveServer(): void;
   inviteAi(): void;
-  mountAi(root: HTMLElement): () => void;
+  watchAi(): void;
   /** All discovered teleport destinations for the player's faction. */
   travelDestinations?(atGate?: boolean): readonly TravelDestination[];
   /** Teleport directly to a discovered altar, ink pool, or ink mark. */
@@ -287,12 +287,13 @@ export class Menu {
     const mapButton = '<button data-a="planet">星球地图</button>';
     switch (this.screen) {
       case 'main':
-        body = `<h1>弥澜</h1><p>MIRALAN · 一颗活着的星球，墨脉相连，万物生色。</p>
+        body = `<h1 class="miralan-brand">弥澜</h1><p>MIRALAN · 一颗活着的星球，墨脉相连，万物生色。</p>
           <button class="primary" data-a="play">${online ? '继续游戏' : profile ? `开始：${esc(summary)}` : '开始：先选一个角色'}</button>
           ${profile ? `<button data-a="character">${who}</button>` : ''}
           ${net}
           ${online ? '<button data-a="leave">离开联机</button>' : '<button data-a="join">联机</button>'}
-          ${online ? '<button data-a="invite-ai">邀请 AI 玩家</button>' : '<button data-a="ai">AI 玩家 · 观战</button>'}
+          <button data-a="invite-ai">邀请 AI 玩家</button>
+          <button data-a="watch-ai">观战 AI</button>
           ${arenaButton}
           ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
           ${online ? '' : '<button data-a="new">清除并新建世界</button>'}
@@ -311,7 +312,8 @@ export class Menu {
           ${arenaButton}
           ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
           ${online ? '<button data-a="leave">离开联机</button>' : ''}
-          ${online ? '<button data-a="invite-ai">邀请 AI 玩家</button>' : '<button data-a="ai">AI 玩家 · 观战</button>'}
+          <button data-a="invite-ai">邀请 AI 玩家</button>
+          <button data-a="watch-ai">观战 AI</button>
           <button data-a="settings">设置</button>
           <button data-a="controls">操作说明</button>
           <button data-a="report">导出试玩报告</button>
@@ -333,7 +335,7 @@ export class Menu {
           ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span></button>` : ''}
           ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span></button>` : ''}
           <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '返回主菜单'}</button>
-          ${this.factionPending ? '<p role="status">流光已成，正在凝聚身份…</p>' : ''}
+          ${this.factionPending ? '<p class="inkling-busy" role="status">流光已成，正在凝聚身份…</p>' : ''}
           ${this.factionError ? `<p role="alert">${esc(this.factionError)}</p>` : ''}`;
         break;
       }
@@ -414,10 +416,6 @@ export class Menu {
             <button type="submit">连接世界</button></form>
           </details>
           <footer class="join-footer"><button data-a="back"><span aria-hidden="true">←</span> 返回</button><span>沿途的风景，一起慢慢看。</span></footer>`;
-        break;
-      case 'ai':
-        body = `<h2>AI 玩家</h2><p>选择一位 AI 玩家，从它的第一人称视角观战。</p>
-          <div data-ai-setup></div><button data-a="back">返回</button>`;
         break;
       case 'friends':
         body = `<h2>在线伙伴</h2><p class="hint">定位后，画面会持续显示方向和距离。传送会在伙伴附近寻找安全地面，竞技场内不可用。</p><div data-friends></div><button data-a="play">回到游戏</button><button data-a="back">返回</button>`;
@@ -657,7 +655,6 @@ export class Menu {
         this.world.explored,
         atlas.elevation,
       );
-    if (this.screen === 'ai') this.stopPanel = this.actions.mountAi(this.root.querySelector('[data-ai-setup]')!);
     if (this.screen === 'join') {
       this.stopPanel?.();
       this.stopPanel = mountRooms(
@@ -977,7 +974,6 @@ export class Menu {
       case 'settings':
       case 'controls':
       case 'join':
-      case 'ai':
       case 'arena':
       case 'friends':
         this.show(a);
@@ -1020,6 +1016,9 @@ export class Menu {
       }
       case 'invite-ai':
         this.actions.inviteAi();
+        break;
+      case 'watch-ai':
+        this.actions.watchAi();
         break;
       case 'leave':
         this.actions.leaveServer();

@@ -9,10 +9,8 @@ import { VillageAlarms } from './village-alarm';
 import type { ExpeditionOrder } from './village-expedition';
 import { NPC_JOBS, NPC_SWINGS, combatJobForModel, type NpcJob, type NpcJobKey } from '@/content/npc-jobs';
 import { ROLE_ATTACKS, type ModelKey } from '@/content/role-combat';
-import { NpcProjectiles } from './npc-projectiles';
+import { NpcProjectiles, npcTargetPoint } from './npc-projectiles';
 import { TUNING } from '@/content/tuning';
-
-const NPC_UP = new Vector3(0, 1, 0);
 
 export interface NpcEnemy {
   readonly elite?: boolean;
@@ -161,7 +159,7 @@ export class NpcBattles {
     if (!this.ctx || owner.physics !== this.ctx.scenes.active.physics) return;
     const origin = owner.position.clone();
     origin.y += 1.20;
-    const end = contact ?? target.position.clone().addScaledVector(NPC_UP, (target.height ?? 1.4) * 0.55);
+    const end = contact ?? npcTargetPoint(target, new Vector3());
     this.ctx.events.emit('npc:strike', { job: owner.jobKey, model: owner.attackModel, stage, origin, target: end });
   }
 

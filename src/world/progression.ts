@@ -23,15 +23,12 @@ export function levelOf(xp: number): number {
   return level;
 }
 
-/** Keep progress through the bar when dropping a level. At level one only earned XP can be lost. */
+/** Lose half of current-level XP progress on death without stripping earned levels or attribute points. */
 export function loseHumanGrowth(g: Growth): void {
   const { level, into, need } = levelProgress(g.xp);
-  const previous = LEVEL_XP[Math.max(0, level - 2)]!;
-  const width = LEVEL_XP[level - 1]! - previous;
-  g.xp = previous + (need ? Math.floor((into / need) * width) : 0);
-  const highest = ATTRIBUTES.reduce((best, a) => g.attrs[a.key] > g.attrs[best.key] ? a : best);
-  if (g.attrs[highest.key] > 0) g.attrs[highest.key]--;
-  else if (g.points > 0) g.points--;
+  if (!need || into <= 0) return;
+  const base = LEVEL_XP[level - 1]!;
+  g.xp = base + Math.floor(into / 2);
 }
 
 /** Progress inside the current level, for the HUD. `need` is 0 at the top level. */

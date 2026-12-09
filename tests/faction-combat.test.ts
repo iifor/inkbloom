@@ -9,17 +9,16 @@ import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
 import { ROLE_ATTACKS, roleMove, type ModelKey, type MoveVariant } from '@/content/role-combat';
-import { inkForm } from '@/world/infection';
 import { CombatSystem } from '@/systems/combat/combat';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { InfectionSystem } from '@/systems/combat/infection';
 import { inkFighter } from '@/systems/combat/npc-combat';
 import { RoleAttackTool } from '@/systems/tools/role-attack';
-import { factionCombatScale } from '@/world/faction-combat';
+import { factionCombatScale, inInkTurf } from '@/world/faction-combat';
 import { WorldHost } from '@/world/net/host';
 import { DASHING, GROUNDED, type Motion } from '@/world/net/protocol';
 import { newSlice } from '@/world/net/slices';
-import { createWorldState } from '@/world/state';
+import { createWorldState, newTide } from '@/world/state';
 import { headless } from './support/headless';
 
 const scene = { kind: 'wild' } as const;
@@ -79,7 +78,7 @@ function trade(human: Human, ink: Ink, level: number, stacks: number, gap = 1.5)
   const pair = duel(human, ink, level, stacks);
   const a = timing(human.key, gap), b = timing(ink.key, gap);
   const humanSpeed = TUNING.player.sprintSpeed;
-  const inkSpeed = ENEMIES[inkForm(stacks)]!.speed * TUNING.player.inkSprintMultiplier;
+  const inkSpeed = TUNING.player.inkSprintSpeed;
   const firstRange = Math.min(gap, Math.max(a.reach, b.reach));
   const approach = (gap - firstRange) / (humanSpeed + inkSpeed);
   const humanStops = approach + Math.max(0, firstRange - a.reach) / humanSpeed;
@@ -108,22 +107,39 @@ describe('outdoor faction combat', () => {
   it('uses level and net infection thresholds even after death or extreme PvE growth', () => {
     const { growth } = newSlice();
     expect(LEVEL_XP.map(xp => factionCombatScale({ ...growth, xp }, null)))
-      .toEqual([1, 1, 1, 1.05, 1.05, 1.05, 1.10, 1.10, 1.10, 1.10]);
-    for (const [infections, lostStacks, scale] of [[0,0,1], [2,1,1], [4,2,1.05], [5,1,1.05], [200,0,1.10]] as const)
+      .toEqual([1, 1, 1.05, 1.05, 1.05, 1.10, 1.10, 1.10, 1.10, 1.10]);
+    for (const [infections, lostStacks, scale] of [[0,0,1], [3,1,1], [5,2,1.05], [6,1,1.05], [6,0,1.10], [200,0,1.10]] as const)
       expect(factionCombatScale(growth, { ...site, kills: 100, infections, lostStacks })).toBe(scale);
+  });
+
+  it('detects Xuanmo home turf in fallen towns, wild ink areas, and active occupations', () => {
+    const state = createWorldState('turf', 7);
+    expect(inInkTurf(state, undefined, scene, { x: 0, z: 0 })).toBe(false);
+    state.inkAreas.set('wild:0:0', site);
+    expect(inInkTurf(state, undefined, scene, { x: 10, z: 0 })).toBe(true);
+    expect(inInkTurf(state, undefined, scene, { x: 100, z: 0 })).toBe(false);
+    const cityBase = {
+      fingerprint: null, states: new Uint8Array(), stainFingerprint: null, stains: new Uint8Array(),
+      completed: false, restoredAt: null, monsterFingerprint: null, defeated: new Uint8Array(),
+      coloredOnce: new Uint8Array(), stockFrom: [], tide: newTide(),
+    };
+    state.cities.set('c0_0', { ...cityBase, peaceful: false });
+    expect(inInkTurf(state, undefined, { kind: 'city', id: 'c0_0' }, { x: 0, z: 0 })).toBe(true);
+    state.cities.set('c1_0', { ...cityBase, peaceful: true });
+    expect(inInkTurf(state, undefined, { kind: 'city', id: 'c1_0' }, { x: 0, z: 0 })).toBe(false);
   });
 
   it('preserves the outcome of all 30 base matchups at matched tiers and limits a growth lead', () => {
     const totals: Record<string, number[]> = {};
     let baseline: string[] = [];
-    for (const [level, stacks] of [[1, 0], [4, 2], [7, 5], [5, 5], [10, 80]] as const) {
+    for (const [level, stacks] of [[1, 0], [3, 3], [6, 6], [5, 6], [10, 80]] as const) {
       const outcomes = roster.human.flatMap(human => roster.ink.map(ink => trade(human, ink, level, stacks)));
       totals[level + '/' + stacks] = ['human', 'ink', 'tie'].map(who => outcomes.filter(result => result === who).length);
       if (level === 1) baseline = outcomes;
       if (level !== 5) expect(outcomes).toEqual(baseline);
     }
     console.info('30 native matchups [Minglan, Xuanmo, draw]', totals);
-    expect(totals['5/5']!.slice(0, 2).every(n => n > 0)).toBe(true);
+    expect(totals['5/6']!.slice(0, 2).every(n => n > 0)).toBe(true);
   });
 
   it('keeps prior wounds and bypasses PvE armour and a pre-cast shield only for player hits', () => {
@@ -144,7 +160,7 @@ describe('outdoor faction combat', () => {
   });
 
   it('trades all 30 matchups from near, medium and long starts on open ground', () => {
-    for (const [level, stacks] of [[1, 0], [4, 2], [7, 5]] as const) {
+    for (const [level, stacks] of [[1, 0], [3, 3], [6, 6]] as const) {
       for (const gap of [2, 12, 26]) {
         const outcomes = roster.human.flatMap(h => roster.ink.map(i => trade(h, i, level, stacks, gap)));
         const tally = ['human', 'ink', 'tie'].map(who => outcomes.filter(result => result === who).length);

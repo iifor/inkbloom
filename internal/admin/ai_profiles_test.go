@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"inkbloom/internal/multiplayer"
+	"inkbloom/internal/playeragent"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +29,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names"} {
+	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names", "011_ai_agent_state"} {
 		if name == "008_ai_shared_prompts" {
 			if _, err = db.Exec(`INSERT INTO ai_player_profiles (id,nickname,model_source) VALUES ('legacy-profile','迁移玩家','default')`); err != nil {
 				t.Fatal(err)
@@ -60,13 +62,18 @@ func TestManagedAIProfiles(t *testing.T) {
 	const key, model, nickname, goal = "private-test-api-key", "private-test-model", "青墨", "看看河上的船"
 	const note = "河边看到了摆渡船"
 	inputs := make(chan string, 4)
+	var failModel atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key || !strings.Contains(string(body), goal) || !strings.Contains(string(body), model) {
 			t.Error("decision did not use the administrator's model, goal and credential")
 		}
 		inputs <- string(body)
-		io.WriteString(w, `{"model":"private-upstream-model","choices":[{"message":{"content":"{\"action\":\"wait\",\"ms\":300,\"remember\":\"河边看到了摆渡船\"}"}}]}`)
+		if failModel.Load() {
+			http.Error(w, "temporary failure", 503)
+			return
+		}
+		respond(w, map[string]any{"model": "private-upstream-model", "choices": []any{map[string]any{"message": map[string]string{"content": `{"action":"wait","ms":300,"remember":"河边看到了摆渡船","goal":{"objective":"找到安全的渡河路线","nextStep":"查看渡船是否靠岸","status":"active"}}`}}}})
 	}))
 	defer upstream.Close()
 
@@ -184,7 +191,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 21, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 24, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
 			conn.CloseNow()
 			t.Fatal(err)
@@ -205,11 +212,41 @@ func TestManagedAIProfiles(t *testing.T) {
 	conn := join(token, nickname)
 	defer conn.CloseNow()
 	decision["token"] = token
+	// A configured default room must not prevent an invitation into another world.
+	if _, err := db.Exec("UPDATE ai_player_profiles SET room='ABCDEF' WHERE id=$1", saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	decision["room"] = "invalid"
+	if got := call("POST", decide, decision, false); got.Code != 400 {
+		t.Fatal("invalid runtime room accepted", got.Code)
+	}
+	decision["room"] = "ABCDEF"
+	if got := call("POST", decide, decision, false); got.Code != 403 {
+		t.Fatal("runtime room bypassed live identity check", got.Code)
+	}
+	decision["room"] = ""
 	w = call("POST", decide, decision, false)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"action":"wait"`) || strings.Contains(w.Body.String(), "private-") || w.Header().Get("X-Trace-ID") == "" {
 		t.Fatal("invalid public model decision", w.Code, w.Body.String())
 	}
 	first := <-inputs
+	var issued struct {
+		ID           string `json:"id"`
+		ContextEpoch int64  `json:"contextEpoch"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &issued) != nil || issued.ID == "" || issued.ContextEpoch != 0 {
+		t.Fatal("missing decision receipt identity")
+	}
+	store := playeragent.Store{DB: db}
+	agentState, _, err := store.Load(context.Background(), saved.ID, "profiles-test", 0)
+	if err != nil || agentState.Goal == nil || agentState.Goal.Objective != "找到安全的渡河路线" || agentState.Pending == nil || agentState.Pending.ID != issued.ID {
+		t.Fatal("goal or pending action not persisted", agentState, err)
+	}
+	decision["observation"] = map[string]any{"scene": "河谷", "feedbackEpoch": 0, "feedback": []playeragent.Feedback{{ID: issued.ID, Action: "wait", Status: "input_finished", ElapsedMS: 300, Reason: "等待输入结束"}}}
+	var defaultRoom string
+	if err := db.QueryRow("SELECT room FROM ai_player_profiles WHERE id=$1", saved.ID).Scan(&defaultRoom); err != nil || defaultRoom != "ABCDEF" {
+		t.Fatal("invitation changed the stored default room", err)
+	}
 	if !strings.Contains(first, common.Background) || !strings.Contains(first, extra.Content) || strings.Contains(first, common.Gameplay) || strings.Contains(first, note) || strings.Contains(w.Body.String(), note) {
 		t.Fatal("incorrect shared prompt or memory visibility")
 	}
@@ -226,8 +263,26 @@ func TestManagedAIProfiles(t *testing.T) {
 	if w = call("POST", decide, decision, false); w.Code != 200 {
 		t.Fatal("could not decide after shared prompt edit", w.Code)
 	}
-	if second := <-inputs; !strings.Contains(second, note) || !strings.Contains(second, extra.Content) || strings.Contains(second, previousContent) {
+	if second := <-inputs; !strings.Contains(second, note) || !strings.Contains(second, extra.Content) || strings.Contains(second, previousContent) || !strings.Contains(second, "找到安全的渡河路线") || !strings.Contains(second, "input_finished") || !strings.Contains(second, issued.ID) {
 		t.Fatal("persisted memory was not recalled by a new player handler")
+	}
+	var nextIssued struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &nextIssued) != nil {
+		t.Fatal("invalid next decision")
+	}
+	decision["observation"] = map[string]any{"scene": "河谷", "feedbackEpoch": 0, "feedback": []playeragent.Feedback{{ID: nextIssued.ID, Action: "wait", Status: "interrupted", ElapsedMS: 200, HPDelta: -5, Reason: "受到伤害"}}}
+	player = NewPlayerAPI(admin)
+	failModel.Store(true)
+	if failed := call("POST", decide, decision, false); failed.Code != 502 {
+		t.Fatal("model failure not surfaced", failed.Code)
+	}
+	<-inputs
+	failModel.Store(false)
+	agentState, _, err = store.Load(context.Background(), saved.ID, "profiles-test", 0)
+	if err != nil || len(agentState.History) != 2 || agentState.History[1].HPDelta != -5 || agentState.Pending != nil {
+		t.Fatal("model failure lost observed feedback", agentState, err)
 	}
 	var notes []aiMemory
 	if w = call("GET", memoryPath, nil, true); json.Unmarshal(w.Body.Bytes(), &notes) != nil || len(notes) != 1 || notes[0].Note != note || notes[0].TraceID == "" {
@@ -246,6 +301,10 @@ func TestManagedAIProfiles(t *testing.T) {
 	}
 	if call("POST", memoryPath, map[string]any{}, true).Code != 200 {
 		t.Fatal("clear failed")
+	}
+	agentState, revision, err := store.Load(context.Background(), saved.ID, "profiles-test", 1)
+	if err != nil || revision != 0 || agentState.Goal != nil || len(agentState.History) != 0 {
+		t.Fatal("clear did not remove agent context", err)
 	}
 	if err := rememberAI(context.Background(), db, saved.ID, 0, notes[0]); err != nil {
 		t.Fatal(err)
@@ -292,7 +351,7 @@ func TestManagedAIProfiles(t *testing.T) {
 	if w = call("POST", decide, decision, false); w.Code != 200 {
 		t.Fatal("deleting a referenced prompt broke model decisions", w.Code)
 	}
-	if payload := <-inputs; !strings.Contains(payload, common.Background) || strings.Contains(payload, extra.Content) {
+	if payload := <-inputs; !strings.Contains(payload, common.Background) || strings.Contains(payload, extra.Content) || strings.Contains(payload, issued.ID) || strings.Contains(payload, "找到安全的渡河路线") {
 		t.Fatal("deleting a prompt changed the wrong prompt selection")
 	}
 	profile["promptIds"] = []int64{}

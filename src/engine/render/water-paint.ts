@@ -142,11 +142,11 @@ float sunWeb(vec2 p) {
 }`;
 
 export const wakeGLSL = /* glsl */ `
-vec2 wakeAt(vec2 surface) {
+vec3 wakeAt(vec2 surface) {
   vec2 uv = (surface - uWakeBounds.xy) / uWakeBounds.z;
-  if (!uHasWakes || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
+  if (!uHasWakes || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
   vec2 edge = min(uv, 1.0 - uv);
-  return texture2D(uWakeField, uv).rg * smoothstep(0.0, 0.06, min(edge.x, edge.y));
+  return texture2D(uWakeField, uv).rgb * smoothstep(0.0, 0.06, min(edge.x, edge.y));
 }`;
 
 /** The water's surface, inlined into the paint pass's main(): it works on that pass's locals
@@ -296,7 +296,7 @@ export const waterGLSL = /* glsl */ `
         flowing.y *= mix(0.52, 1.0, smoothstep(0.28, 0.76, lace));
       }
       float rip = mix(still, flowing.x, flow.z);
-      vec2 wakes = submerged ? wakeAt(rp) : vec2(0.0);
+      vec3 wakes = submerged ? wakeAt(rp) : vec3(0.0);
       vec3 rainRipples = vec3(0.0);
       if (uRainfall > 0.01 && eye.y > surfaceY && !fish) {
         float range = 1.0 - smoothstep(9.0, 30.0, length(vec3(rp - eye.xz, surfaceY - eye.y)));
@@ -307,7 +307,7 @@ export const waterGLSL = /* glsl */ `
       }
       vec2 slopeDir = mix(vec2(0.6, 0.48), along + across * 0.23, flow.z);
       vec2 surfaceSlope = (rip - 0.5) * slopeDir * mix(0.085, 0.21, rapids) + rainRipples.xy * 0.14;
-      surfaceSlope += (wakes.x - wakes.y) * vec2(0.05, -0.08);
+      surfaceSlope += (wakes.x + wakes.z - wakes.y) * vec2(0.05, -0.08);
       vec3 rdir = reflect(rd, normalize(vec3(surfaceSlope.x, 1.0, surfaceSlope.y)));
       float grazing = 1.0 - clamp(-rd.y, 0.0, 1.0);
       vec3 reflected = skyPaint(rdir);
@@ -389,6 +389,8 @@ export const waterGLSL = /* glsl */ `
         opacity = max(opacity, wash * smoothstep(0.0, 0.055, waterDepth) * mix(0.17, 0.46, bankStrength));
         // the swimmer's own arms lie only just under the surface, yet should read as under it
         if (figure && d < ${OWN_ARMS.toFixed(1)}) opacity = max(opacity, 0.4 * smoothstep(0.0, 0.015, waterDepth));
+        if (figure && eye.y > surfaceY)
+          opacity = max(opacity, 0.74 * smoothstep(0.0, 0.42, waterDepth));
       }
       opacity += (1.0 - opacity) * sediment * smoothstep(0.08, 0.85, waterDepth) * 0.19;
       // the sun's web of light on the bed, where the water is shallow enough to see it
@@ -401,6 +403,14 @@ export const waterGLSL = /* glsl */ `
       if (!fish || eye.y > ${WATER_LEVEL})
         water += (vec3(0.45, 0.58, 0.5) * wakes.x - vec3(0.12, 0.16, 0.15) * wakes.y) * mix(0.4, 1.0, lit);
       col = mix(col, mix(drainedAt(water), water, sat), opacity);
+      if (submerged && eye.y > surfaceY && wakes.z > 0.01) {
+        float coverage = smoothstep(0.0, 0.09, waterDepth);
+        float lace = vnoise(lrp * 13.0 - flow.xy * sin(uTime) * 0.6 + uTime * 0.85);
+        float froth = smoothstep(0.06, 0.86, wakes.z + 0.32 * (lace - 0.5)) * coverage;
+        froth *= 0.3 + 0.48 * smoothstep(0.27, 0.65, lace);
+        vec3 foam = vec3(0.82, 0.94, 0.93) * (0.72 + 0.28 * lit) * (1.0 - uNight * 0.53);
+        col = mix(col, mix(drainedAt(foam), foam, sat), froth);
+      }
       // Composite the moving surface detail over the bed, where transparency would hide it.
       if (!fish && !figure && eye.y > surfaceY && flow.z > 0.0) {
         float detail = flow.z * smoothstep(0.01, 0.18, waterDepth) * (1.0 - smoothstep(58.0, 130.0, d));
