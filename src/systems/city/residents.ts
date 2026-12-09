@@ -1,4 +1,5 @@
 import { npcInfected } from '@/world/infection';
+import { startsPeaceful } from '@/world/city/origin';
 import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import { combatJobForModel } from '@/content/npc-jobs';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -127,8 +128,9 @@ function originalPopulation(ctx: GameContext, layout: CityLayout, town: Entrance
   let present = empty;
   return () => {
     const saved = ctx.state.cities.get(layout.id);
-    if (saved?.peaceful) return (locals ??= townResidents(layout));
-    if (!saved?.completed || saved.restoredAt === null) return empty;
+    if (saved?.peaceful || startsPeaceful(ctx.state.seed, layout.id, ctx.state.peacefulVillageChance))
+      return (locals ??= townResidents(layout));
+    if (!saved || saved.restoredAt === null) return empty;
     const plan = moves.plan(town);
     if (!plan) return empty;
     if (restoredAt !== saved.restoredAt) {
@@ -171,7 +173,10 @@ export function villagePopulation(ctx: GameContext, layout: CityLayout, town: En
     }
     // A native rescued while their town is occupied still returns to their own door.
     const survivors = !ctx.state.cities.get(layout.id)?.peaceful && ctx.state.infectedPeople.size
-      ? natives.filter(s => ctx.state.infectedPeople.get(residentId(s))?.defeated) : empty;
+      ? natives.filter(s => {
+        const record = ctx.state.infectedPeople.get(residentId(s));
+        return record?.defeated && !record.lost && !ordinary.some(p => residentId(p) === residentId(s));
+      }) : empty;
     if (changed || ordinary !== base || survivors.length !== localSurvivors.length ||
         survivors.some((s, i) => localSurvivors[i] !== s)) {
       base = ordinary;
@@ -203,7 +208,7 @@ export function farmPopulation(ctx: GameContext, farm: Farmstead, moves: Homecom
   return () => {
     if (!town) return everyone;
     const saved = ctx.state.cities.get(town.cityId);
-    if (!saved?.completed || saved.peaceful) return everyone;
+    if (!saved || saved.restoredAt === null || saved.peaceful) return everyone;
     const plan = moves.plan(town);
     if (!plan) return returnedCount(ctx.state.clock, saved.restoredAt, 1) ? empty : everyone;
     const arrived = returnedCount(ctx.state.clock, saved.restoredAt, plan.families.length);
@@ -400,7 +405,7 @@ export class Residents {
     const pose = this.poseFor(spot);
     const ground = (this.area ??= this.neighbourhood()).ground;
     const position = npcSpawnPosition(this.physics, this.recovery(spot) ?? pose, ground);
-    fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), combatJobForModel(this.modelFor(spot)));
+    fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), undefined, this.modelFor(spot));
     fighter.voiceSeed = spot.seed;
     fighter.facing = pose.angle;
     this.fighters.set(spot, fighter);

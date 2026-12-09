@@ -33,6 +33,7 @@ export class NpcProjectiles {
       speed: job.projectileSpeed!,
       remaining: job.reach,
     });
+    this.battles.strikeCue(owner, target, 'release');
     this.battles.ctx?.events.emit('npc:skill', { at: position.clone(), kind: job.projectile });
   }
 
@@ -85,7 +86,7 @@ export class NpcProjectiles {
           shot.kind === 'magic' ? owner.job.splash : undefined,
         );
       if (hit || wall || terrain || shot.remaining < 0.001) {
-        this.battles.ctx?.events.emit('npc:skill', { at: position.clone(), kind: 'impact' });
+        if (!hit && (wall || terrain)) this.battles.ctx?.events.emit('npc:skill', { at: position.clone(), kind: 'impact' });
         this.shots.delete(shot);
       }
     }

@@ -758,54 +758,54 @@
     "file": "rpg/Cleric.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Cleric.gltf",
     "sourceSha256": "6497456a3fa1c151d7a6ab4f7b4c343ee416c23d9454505b950c93ea558e4601",
-    "outputSha256": "3c5ed803ffc0edeb8fb554ed9801ec815b7ce13d55ece471c167ec6931f7e9fd",
+    "outputSha256": "b533861fdee4f4f91cddc90ab4110c35aae58e770e6ee0c746420f385910ae14",
     "playerFile": "players/rpg/Cleric.glb",
-    "playerSha256": "6954234f2c60542de66a422b1856d19972f54fd52ccb683f37076a1fb6038d23"
+    "playerSha256": "d2bbc26b668cde8b12d0b2cc8383409f546027d391f0bad6065c46642d7c4fe5"
   },
   {
     "character": "Monk",
     "file": "rpg/Monk.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Monk.gltf",
     "sourceSha256": "085c049ebb593e0edbef9f0dd1f62fce70f668f6be7be99f3a1aa5378c83e8a2",
-    "outputSha256": "2c37710cbab5ae8afd9441402cf65063cc2ec6567cc7f5e29481a15503af856a",
+    "outputSha256": "8afd4be2e53ddff43aef746d45d4d529af18e1b4380f529899a1e86137ba6151",
     "playerFile": "players/rpg/Monk.glb",
-    "playerSha256": "66d7663dfbe3bae7fd81547d9e5e2483ec4c03f7245db9d41292c9907c0fa948"
+    "playerSha256": "797348d2c84ad9905947e12401908cf86679b0184c6786fbaa0dee873c313f1e"
   },
   {
     "character": "Ranger",
     "file": "rpg/Ranger.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Ranger.gltf",
     "sourceSha256": "2732741d5e21c20760d7f3dd9d71812d4b796f466be1a6cba212f45483dd56ed",
-    "outputSha256": "cf3ff0286e09350a3f43b8df9230319f6403e421bba4bfef13e87d4cb121b2b0",
+    "outputSha256": "d89a2d3a7ac9a244018d6ea8ec59661291ddad87d5f1d74ab1940d52dd2e63ce",
     "playerFile": "players/rpg/Ranger.glb",
-    "playerSha256": "5219a7c85a706fbd0323d468eabfd86c0ede3a56bdafac04f38d84295033b6fa"
+    "playerSha256": "629f8092607ea879ae0cf2e65a093e135e9f8e39b905e7df8f0aa52fda4187e5"
   },
   {
     "character": "Rogue",
     "file": "rpg/Rogue.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Rogue.gltf",
     "sourceSha256": "5a9eaca0871cd69f554747a1d42870b3bca702ba721d941d909fc530cf18afb8",
-    "outputSha256": "48cbf78a5d632e8b84d6372135bc92e241326e1ac40781a3a00d50f3c32fbe2b",
+    "outputSha256": "941156c46f153ae6b99fb0491c1b7f85585e2ff8622c066ac7e2d4c4278682bd",
     "playerFile": "players/rpg/Rogue.glb",
-    "playerSha256": "76ea2c0f04ceeabe70b638992389eb9978da23854344a1b9fee0014f67fbd469"
+    "playerSha256": "6dda04bead06a7fe8a5f945833dde8f0256d09c29bc612ad891cb17ff24139a1"
   },
   {
     "character": "Warrior",
     "file": "rpg/Warrior.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Warrior.gltf",
     "sourceSha256": "2bab905ce12d279e1d099c2a8de0b1ef31c9f5e8d1959b41d24470b4f4181add",
-    "outputSha256": "39d24c2b4e3a8b4623b3d87d3c427d24c7ce566154e72599ce3ea3db65b71b60",
+    "outputSha256": "04aea143d816cee4ee35313953ed925a000f2b684d6e404a248b6a578c98bc1b",
     "playerFile": "players/rpg/Warrior.glb",
-    "playerSha256": "a091ec317d9a0b0c9ee4bf7861cbb68d600862a750bee5c5799aa3d0a203b4e5"
+    "playerSha256": "0149c3eab409f9abb788346d78db57e07983c56e97ae6a6f3aea056f30d25bb3"
   },
   {
     "character": "Wizard",
     "file": "rpg/Wizard.glb",
     "sourceUrl": "https://raw.githubusercontent.com/euuuuuuan/cairnfall-public/8ee4cfd789282c59632a9339e61564b7d6c1acfe/assets/vendor/quaternius_rpg/Wizard.gltf",
     "sourceSha256": "320de17289857db6794e4eef55101ce3427e755319a4384fb6d9d9ca5206b41b",
-    "outputSha256": "9a4f212d17c29b38dc7e2b1f22b5e61a2189a6a0496922a474cc46d367d42bc9",
+    "outputSha256": "54cafdec268b480715a50e00fb8024adf5f7d1a077db3356e3550886db7d83ff",
     "playerFile": "players/rpg/Wizard.glb",
-    "playerSha256": "c55bd59f4e33484346ba8c3f9b93c22704100dc85c0a469d975915eaa4226ca0"
+    "playerSha256": "802452c02eba1dc5f1102bfb84cac7a1bca35cc1ae51447408d00a1562f13d88"
   },
   {
     "character": "Astronaut_BarbaraTheBee",

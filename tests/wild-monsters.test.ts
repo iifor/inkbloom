@@ -58,13 +58,14 @@ describe('wilderness monsters', () => {
     for (let cx = -8; cx <= 8; cx++)
       for (let cz = -8; cz <= 8; cz++)
         for (const m of wildMonstersInChunk(w, cx, cz, 0)) {
+          if (wellOfGuard(m.id)) continue;
           count.set(m.type, (count.get(m.type) ?? 0) + 1);
           all++;
         }
     for (const key of ['blot', 'spitter', 'weasel'] as const)
       expect(count.get(enemyIndex(key)) ?? 0, key).toBeGreaterThan(all * 0.1);
-    for (const key of [
-      'frog',
+    expect(count.get(enemyIndex('frog')) ?? 0).toBeGreaterThan(0);
+    const ordinaryCreatures = [
       'rat',
       'snake',
       'snake-angry',
@@ -74,11 +75,14 @@ describe('wilderness monsters', () => {
       'star-orb',
       'star-wing',
       'star-brute',
-    ] as const)
-      expect(count.get(enemyIndex(key)) ?? 0, key).toBeGreaterThan(all * 0.006);
+    ] as const;
+    const ordinary = ordinaryCreatures.map(key => count.get(enemyIndex(key)) ?? 0);
+    for (const [i, n] of ordinary.entries()) expect(n, ordinaryCreatures[i]).toBeGreaterThan(0);
     const newModels = WILD_MODELS.reduce((sum, model) => sum + (count.get(enemyIndex(model.key)) ?? 0), 0);
-    expect(newModels / all).toBeGreaterThan(0.065);
-    expect(newModels / all).toBeLessThan(0.14);
+    const creatureRolls = newModels + ordinary.reduce((sum, n) => sum + n, 0);
+    expect(creatureRolls / all).toBeCloseTo(TUNING.combat.wildCreatureChance, 1);
+    // Regional models receive 78% of creature rolls. Frogs have a separate habitat roll.
+    expect(newModels / creatureRolls).toBeCloseTo(0.78, 1);
     expect((count.get(enemyIndex('spitter')) ?? 0) / all).toBeCloseTo(TUNING.combat.spitterChance, 1);
   });
 

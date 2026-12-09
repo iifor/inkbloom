@@ -1,6 +1,13 @@
+import { RoleTrigger, windups } from '@/systems/tools/role-trigger';
+import { playerAimPoint, recordReleaseSocket } from '@/systems/player/aim-point';
+import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
+import { HEAVY_POWER, isHeavy } from '@/content/role-combat';
+import { roleStroke } from '@/systems/effects/role-stroke';
+import { ROLE_ATTACKS, attackBinding, canFollow, roleMove, type MoveVariant } from '@/content/role-combat';
+import { inkPlayerModel } from '@/content/player-model-roster';
 import { RecoveredTravellers } from './recovered-travellers';
 import { InkPoolsView } from './ink-pools';
-import { INK_FOREARM_LENGTH, inkPaw } from '@/systems/tools/viewmodels';
+import clips from '@/content/ink-clips';
 
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { pathsOf } from '@/world/wilderness/paths';
@@ -8,20 +15,18 @@ import { PlayerFigures } from '@/systems/figures/player-figure';
 import { swimPoseY } from '@/systems/figures/player-swim';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { defaultLook, type Look } from '@/content/characters';
-import { inkForm, inkLevel, INK_MOVES, INK_THROW_RANGE } from '@/world/infection';
-import { inkKit, inkStats } from '@/content/ink-player';
+import { inkForm, inkLevel } from '@/world/infection';
+import { inkStats } from '@/content/ink-player';
 import * as THREE from 'three';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
-import { color } from '@/content/palette';
-import type { WildModelKey } from '@/content/wild-models';
+import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
 import { TUNING } from '@/content/tuning';
-import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
-import { makeInkMaterial, shared, SHADOW_ONLY_LAYER } from '@/engine/render/ink-material';
+import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import type { GameContext, GameScene, System } from '@/game/types';
-import { areaKey, inInfectionArea, type InkSite } from '@/world/infection';
+import { areaKey, inInfectionArea, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
-import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
+import { npcBattles, type NpcEnemy } from './npc-combat';
 
 interface AreaColour {
   site: InkSite;
@@ -44,27 +49,22 @@ export class InfectionSystem implements System {
   private readonly recovered: RecoveredTravellers;
   private readonly pools = new InkPoolsView(this.root);
   private avatar?: MonsterFigures;
+  private localBodyRoot?: THREE.Object3D;
+  private localBodyMaterial?: THREE.ShaderMaterial;
+  private deathAge = 0;
+  private avatarKey?: WildModelKey;
+  private attackSeconds: number = TUNING.combat.feel.inkAttack.animation;
   private readonly avatarRoot = new THREE.Group();
-  private paws?: THREE.Group;
-  private readonly forearmDirection = new THREE.Vector3();
-  private readonly forearmAxis = new THREE.Vector3(0, 0, 1);
   private foe?: NpcEnemy;
   private readonly spawned = new Set<string>();
   private readonly preparing = new Map<string, { site: InkSite; steps: Generator<void, void> | null }>();
   private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
   private swing = 0;
-  private boltCooldown = 0;
-  private boltCastT = 0;
-  private readonly bolts: { mesh: THREE.Mesh; dir: THREE.Vector3; remaining: number }[] = [];
-  private readonly cooldowns = [0, 0, 0];
-  private pellet?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private readonly flight = new THREE.Vector3();
-  private readonly pelletOffset = new THREE.Vector3();
-  private remaining = 0;
-  private rolling = 0;
-  private charging = 0;
-  private readonly chargeStart = new THREE.Vector3();
   private attackAge = -1;
+  private variant?: MoveVariant;
+  private followWindow = 0;
+  private buffered = false;
+  private readonly trigger = new RoleTrigger();
   private struck = false;
   private hitstop = 0;
   private hurt = 0;
@@ -82,26 +82,22 @@ export class InfectionSystem implements System {
   private readonly transition: InkTransition;
   constructor(
     private readonly ctx: GameContext,
-    private readonly getLook: () => Look = () => defaultLook('courier'),
+    private readonly getLook: () => Look = () => defaultLook('boatman'),
     private readonly spectated = false,
     private readonly getInkModel: () => WildModelKey | undefined = () => undefined,
   ) {
     this.recovered = new RecoveredTravellers(ctx, this.root);
     this.root.add(this.avatarRoot);
-    if (!spectated) {
-      this.avatarRoot.name = 'ink-body-shadow';
-      this.avatarRoot.addEventListener('childadded', ({ child }) =>
-        child.traverse(part => part.layers.set(SHADOW_ONLY_LAYER)));
-    }
+    this.avatarRoot.name = 'ink-body-shadow';
     this.transition = new InkTransition(!!ctx.combat.infected, ctx.state.infectedAt?.kills);
     this.releaseHurt = ctx.events.on('player:hurt', ({ amount }) => {
-      if (ctx.combat.infected && amount > 0) this.hurt = 0.24;
+      if (ctx.combat.infected && amount > 0) this.hurt = clips[this.getInkModel() ?? STARTING_INK_MODEL].Hit ?? 0;
     });
     for (const [id, site] of ctx.state.inkAreas)
       this.areaColours.set(id, { site, from: 1, target: 1, since: 0 });
     localInk.set(ctx, this.transition);
     this.release = ctx.events.on('patch:applied', ({ patch, remote }) => {
-      if (patch.kind === 'infectNpc' && !this.spawned.has(patch.person)) {
+      if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') && !this.spawned.has(patch.person)) {
         startNpcInk(ctx, patch.person);
         this.refresh = 0;
       }
@@ -112,9 +108,9 @@ export class InfectionSystem implements System {
       }
       if (patch.kind === 'overrun') this.refresh = 0;
       if (remote) return;
-      const person = patch.kind === 'infectNpc' ? patch.person : 'player';
+      const person = (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') ? patch.person : 'player';
       const site =
-        patch.kind === 'infectNpc'
+        (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc')
           ? patch.site
           : patch.kind === 'death' && patch.inkMonster
             ? ctx.state.infectedAt
@@ -132,7 +128,8 @@ export class InfectionSystem implements System {
       if (event.at > state.clock) continue;
       this.pending.delete(key);
       const { site, person } = event;
-      if (state.inkAreas.has(key) || state.infectedPeople.get(person)?.defeated) continue;
+      const fallen = state.infectedPeople.get(person);
+      if (state.inkAreas.has(key) || (fallen?.defeated && !fallen.fallenHuman)) continue;
       if (!state.observing && !state.infectedAt && inInfectionArea(site, player.position)) continue;
       if (
         Array.from(battles.people).some(
@@ -147,7 +144,7 @@ export class InfectionSystem implements System {
       if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok)
         this.ctx.events.emit('toast', { text: '村庄中心失守，墨怪占领了村庄', seconds: 5 });
       else if (!this.ctx.net)
-        this.ctx.events.emit('toast', { text: '这一带的人都被感染了，土地正在褪色', seconds: 5 });
+        this.ctx.events.emit('toast', { text: '这一带的守卫已被击败，土地正在褪色', seconds: 5 });
     }
   }
 
@@ -251,17 +248,12 @@ export class InfectionSystem implements System {
   }
 
   private resetAttack(): void {
-    this.cooldowns.fill(0);
-    this.boltCooldown = 0;
-    for (const b of this.bolts) {
-      b.mesh.removeFromParent();
-      b.mesh.geometry.dispose();
-    }
-    this.bolts.length = 0;
-    this.rolling = this.charging = this.remaining = 0;
-    if (this.pellet) this.pellet.visible = false;
+    this.trigger.cancel(this.ctx);
     this.swing = this.hitstop = this.hurt = 0;
     this.attackAge = -1;
+    this.variant = undefined;
+    this.followWindow = 0;
+    this.buffered = false;
     this.struck = false;
   }
 
@@ -270,200 +262,50 @@ export class InfectionSystem implements System {
     this.ctx.events.emit('ink:attack', {
       at: { x: player.position.x, y: player.position.y + Math.min(1.2, form.height * 0.65), z: player.position.z },
       yaw: player.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage,
+      modelAttack: true, variant: this.variant,
     });
   }
 
-  private updateInkBolts(dt: number): void {
-    const { player, scenes, input, state } = this.ctx;
-    this.boltCooldown = Math.max(0, this.boltCooldown - dt);
-    this.boltCastT = Math.max(0, this.boltCastT - dt);
-    const physics = scenes.active.physics;
-    const battles = npcBattles(this.ctx);
-    const damage = Math.max(10, Math.round(inkStats(state.infectedAt!).damage * 0.9));
-    // Right-click fires rapid ranged ink bolts (55 m range, 0.34 s interval) so Ink players can duel archers & rifles.
-    if (
-      !player.resting &&
-      !player.gettingUp &&
-      this.boltCooldown === 0 &&
-      input.held('alt') &&
-      this.bolts.length < 6
-    ) {
-      this.boltCooldown = 0.34;
-      this.boltCastT = 0.28;
-      const g = new GeometryBuilder();
-      const sphere = new THREE.SphereGeometry(0.11, 8, 6);
-      g.meshSmooth(sphere, new THREE.Matrix4(), color('purple'), ALWAYS_COLOR);
-      sphere.dispose();
-      const mesh = new THREE.Mesh(g.build(), this.material);
-      mesh.position.copy(player.eye).addScaledVector(player.forward, 0.65);
-      mesh.position.y -= 0.14;
-      this.root.add(mesh);
-      this.bolts.push({ mesh, dir: player.forward.clone().normalize(), remaining: 55 });
-      this.ctx.events.emit('player:attack', { seconds: 0.22 });
-    }
-    const offset = this.pelletOffset;
-    for (let i = this.bolts.length - 1; i >= 0; i--) {
-      const bolt = this.bolts[i]!;
-      const origin = bolt.mesh.position;
-      const step = Math.min(bolt.remaining, 46 * dt);
-      const wall = physics.raycast(origin, bolt.dir, step);
-      let nearest = wall?.dist ?? step;
-      let victim: NpcFighter | undefined;
-      for (const npc of battles.people) {
-        if (!npc.alive || npc.physics !== physics) continue;
-        offset.copy(npc.position).sub(origin).y += 0.95;
-        const along = offset.dot(bolt.dir);
-        const radialSq = offset.lengthSq() - along * along;
-        if (radialSq > 0.55 ** 2) continue;
-        const half = Math.sqrt(0.55 ** 2 - radialSq);
-        const contact = Math.max(0, along - half);
-        if (along + half < 0 || contact >= nearest) continue;
-        nearest = contact;
-        victim = npc;
-      }
-      origin.addScaledVector(bolt.dir, nearest);
-      if (victim) {
-        const before = victim.hp;
-        victim.damage(damage, { ...this.foe!, thrown: true });
-        if (before > victim.hp)
-          this.ctx.events.emit('ink:impact', {
-            at: victim.position.clone().add(new THREE.Vector3(0, 1, 0)),
-            result: !victim.alive ? 'down' : before - victim.hp + 0.001 < damage ? 'blocked' : 'hit',
-          });
-      }
-      bolt.remaining = victim || wall ? 0 : bolt.remaining - step;
-      if (bolt.remaining <= 0) {
-        bolt.mesh.removeFromParent();
-        bolt.mesh.geometry.dispose();
-        this.bolts.splice(i, 1);
-      }
-    }
-  }
-
-  private learnedMoves(dt: number, kills: number): void {
-    this.updateInkBolts(dt);
-    const { player, scenes, input, state } = this.ctx;
-    if (!player.grounded || player.flying || player.gliding) {
-      for (let i = 0; i < this.cooldowns.length; i++) this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
-      this.rolling = this.charging = this.remaining = 0;
-      if (this.pellet) this.pellet.visible = false;
-      return;
-    }
-    const physics = scenes.active.physics;
-    const battles = npcBattles(this.ctx);
-    const damage = inkStats(state.infectedAt!).damage;
-    const impact = (target: NpcFighter, thrown: boolean) => {
-      const before = target.hp;
-      const amount = thrown ? damage : Math.round(damage * 1.5);
-      target.damage(amount, thrown ? { ...this.foe!, thrown: true } : this.foe);
-      if (before > target.hp) this.ctx.events.emit('ink:impact', { at: target.position.clone().add(new THREE.Vector3(0, 1, 0)),
-        result: !target.alive ? 'down' : before - target.hp + 0.001 < amount ? 'blocked' : 'hit' });
-    };
-    for (const [i, move] of INK_MOVES.entries()) {
-      this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
-      if (kills < move.kills || this.cooldowns[i] || player.resting || !input.consume(move.key)) continue;
-      if (i > 0 && (!player.grounded || player.waterMode === 'swimming' || this.rolling || this.charging)) continue;
-      this.cooldowns[i] = move.cooldown;
-      if (i === 0) {
-        if (!this.pellet) {
-          const g = new GeometryBuilder();
-          const sphere = new THREE.SphereGeometry(0.17, 10, 8);
-          g.meshSmooth(sphere, new THREE.Matrix4(), color('ink'), ALWAYS_COLOR);
-          sphere.dispose();
-          this.pellet = new THREE.Mesh(g.build(), this.material);
-          this.root.add(this.pellet);
-        }
-        this.pellet.position.copy(player.position).y += 0.95;
-        this.flight.copy(player.forward).normalize();
-        this.remaining = INK_THROW_RANGE;
-        this.pellet.visible = true;
-        this.boltCastT = 0.32;
-        this.ctx.events.emit('player:attack', { seconds: TUNING.combat.feel.inkAttack.animation });
-      } else if (i === 1) {
-        this.rolling = 0.36;
-        player.dash(player.forward, 5, this.rolling);
-      } else {
-        this.charging = 0.32;
-        this.ctx.events.emit('player:attack', { seconds: this.charging });
-        this.chargeStart.copy(player.position);
-        player.dash(player.forward, 6, this.charging);
-      }
-    }
-    this.rolling = Math.max(0, this.rolling - dt);
-    if (this.charging > 0) {
-      const path = new THREE.Line3(this.chargeStart, player.position);
-      const point = new THREE.Vector3();
-      for (const npc of battles.people) {
-        if (!npc.alive || npc.physics !== physics) continue;
-        if (this.chargeStart.distanceToSquared(player.position) > 0.00001)
-          path.closestPointToPoint(npc.position, true, point);
-        else point.copy(player.position);
-        if (point.distanceTo(npc.position) > 1.45 || !battles.visible(physics, point, npc.position)) continue;
-        impact(npc, false);
-        this.charging = 0;
-        break;
-      }
-      this.chargeStart.copy(player.position);
-      this.charging = Math.max(0, this.charging - dt);
-    }
-    if (!this.pellet || this.remaining <= 0) return;
-    const origin = this.pellet.position;
-    const step = Math.min(this.remaining, 28 * dt);
-    const wall = physics.raycast(origin, this.flight, step);
-    let nearest = wall?.dist ?? step;
-    let victim;
-    const offset = this.pelletOffset;
-    for (const npc of battles.people) {
-      if (!npc.alive || npc.physics !== physics) continue;
-      offset.copy(npc.position).sub(origin).y += 0.95;
-      const along = offset.dot(this.flight);
-      const radialSq = offset.lengthSq() - along * along;
-      if (radialSq > 0.55 ** 2) continue;
-      const half = Math.sqrt(0.55 ** 2 - radialSq);
-      const contact = Math.max(0, along - half);
-      if (along + half < 0 || contact >= nearest) continue;
-      nearest = contact;
-      victim = npc;
-    }
-    origin.addScaledVector(this.flight, nearest);
-    if (victim || wall) {
-      // Splash AOE (3.4 m radius) on ink-bomb impact so slot 1 feels like a true artillery burst.
-      const hitPos = origin.clone();
-      if (victim) impact(victim, true);
-      for (const npc of battles.people) {
-        if (!npc.alive || npc === victim || npc.physics !== physics) continue;
-        if (npc.position.distanceTo(hitPos) <= 3.4) impact(npc, true);
-      }
-    }
-    this.remaining = victim || wall ? 0 : this.remaining - step;
-    this.pellet.visible = this.remaining > 0;
-  }
-
-  private strike(form: (typeof ENEMIES)[number]): void {
+  private strike(form: (typeof ENEMIES)[number], range = 2.2): void {
     const { player, scenes } = this.ctx;
     if (!player.grounded || player.flying || player.gliding) return;
     const battles = npcBattles(this.ctx);
     this.attackEvent('swing', form);
-    let best = 2.2;
+    const role = inkPlayerModel(this.avatarKey);
+    const ranged = role && roleMove(role.key, this.variant)?.kind === 'ranged';
+    let best = range;
     let victim;
-    for (const p of battles.people) {
-      if (!p.alive || p.physics !== scenes.active.physics) continue;
-      const dx = p.position.x - player.position.x;
-      const dz = p.position.z - player.position.z;
-      const d = player.position.distanceTo(p.position);
-      if (d < best && dx * player.forward.x + dz * player.forward.z >= 0 &&
-          battles.visible(scenes.active.physics, player.position, p.position)) {
-        best = d;
-        victim = p;
+    if (ranged) {
+      const wall = scenes.active.physics.raycast(player.eye, player.forward, range);
+      const hit = battles.personOnRay(scenes.active.physics, player.eye, player.forward, wall?.dist ?? range);
+      victim = hit?.person;
+      best = hit?.dist ?? range;
+    } else {
+      for (const p of battles.people) {
+        if (!p.alive || p.physics !== scenes.active.physics) continue;
+        const dx = p.position.x - player.position.x;
+        const dz = p.position.z - player.position.z;
+        const d = player.position.distanceTo(p.position);
+        const along = dx * player.forward.x + dz * player.forward.z + (p.position.y - player.position.y) * player.forward.y;
+        if (d < best && along >= 0 &&
+            battles.visible(scenes.active.physics, player.position, p.position)) {
+          best = d;
+          victim = p;
+        }
       }
     }
     // Sending inkTouch is not confirmation of a hit. Keep the existing peer priority.
-    if (this.ctx.net?.touchInkPeer(false, best) || !victim) return;
+    if (this.ctx.net?.touchInkPeer(false, best, this.variant)) return;
+    const impact = victim && (ranged ? player.eye.clone().addScaledVector(player.forward, best)
+      : { x: victim.position.x, y: victim.position.y + 1.1, z: victim.position.z });
+    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward, impact, this.variant);
+    if (!victim) return;
     const before = victim.hp;
-    const damage = inkStats(this.ctx.state.infectedAt!).damage;
+    const damage = inkStats(this.ctx.state.infectedAt!, this.avatarKey).damage * (isHeavy(this.variant) ? HEAVY_POWER : 1);
     victim.damage(damage, this.foe);
     const dealt = before - victim.hp;
     if (dealt <= 0) return;
+    if (role && impact) roleStroke(this.ctx, role.key, 'impact', impact, player.forward, impact, this.variant);
     const result = !victim.alive ? 'down' : dealt < damage - 0.001 ? 'blocked' : 'hit';
     this.hitstop = TUNING.combat.feel.inkAttack.hitstop;
     this.ctx.events.emit('ink:impact', {
@@ -488,6 +330,17 @@ export class InfectionSystem implements System {
     this.refresh -= dt;
     if (this.refresh <= 0) {
       this.refresh = 0.45;
+      if (!this.ctx.arena?.inside) for (const [person, slot] of state.infectedPeople) {
+        const home = slot.home ?? slot;
+        const city = home.scene.kind === 'city' ? home.scene.id : this.ctx.wilderness?.townAt(home.x, home.z)?.cityId;
+        const town = city && state.cities.get(city);
+        if (!town || !(town.peaceful || town.completed)) continue;
+        if (!slot.fallenHuman || !slot.lost || state.clock - (slot.since ?? state.clock) < NPC_REPLENISH_SECONDS ||
+            Math.hypot(player.position.x - home.x, player.position.z - home.z) < NPC_REPLENISH_DISTANCE ||
+            (this.ctx.net && !this.ctx.net.spawnAreaClear?.(home.x, home.z, NPC_REPLENISH_DISTANCE))) continue;
+        // At most one vacant slot is refilled per check, and only in a friendly settlement.
+        if (this.ctx.apply({ kind: 'replenishNpc', person }).ok) break;
+      }
       this.syncScene();
       this.recovered.sync();
     }
@@ -503,15 +356,22 @@ export class InfectionSystem implements System {
     else morph.step(infected, dt);
     if (state.infectedAt) {
       const kills = state.infectedAt.kills ?? 0;
-      for (const [i, move] of INK_MOVES.entries())
-        if (morph.kills < move.kills && kills >= move.kills)
-          this.ctx.events.emit('toast', { text: `已学会${move.name}，按 ${i + 1} 使用`, seconds: 3 });
       morph.kills = kills;
     } else if (!morph.amount) morph.kills = 0;
     morph.grow(morph.kills, dt);
     const form = ENEMIES[inkForm(morph.kills)];
+    const customKey = this.getInkModel() ?? STARTING_INK_MODEL;
+    const visualForm = ENEMIES[enemyIndex(customKey)]!;
+    morph.model = customKey;
+    const role = inkPlayerModel(customKey);
+    const attack = role && ROLE_ATTACKS[role.key];
+    const nativeAttack = attack?.interval ?? clips[customKey].Attack;
+    if (customKey !== this.avatarKey) {
+      this.resetAttack();
+      this.avatarKey = customKey;
+    }
     const melt = humanMelt(morph.amount);
-    const showHuman = this.spectated && (state.observing || (morph.changing && melt < 1));
+    const showHuman = this.spectated && ((!infected && state.observing && !morph.changing) || (morph.changing && melt < 1));
     const swim = player.waterMode === 'swimming';
     if (showHuman && swim) this.walk += dt * TUNING.player.swimStrokeRate;
     else if (state.observing) this.walk += player.speed * dt * 2.5;
@@ -524,9 +384,9 @@ export class InfectionSystem implements System {
     if (showHuman && this.human) {
       const rig = this.human.draw(this.getLook(), { x: player.position.x, y: swimPoseY(player.position.y, swim), z: player.position.z,
         yaw: player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim,
-        stride: state.observing && !swim ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded && !swim,
+        stride: state.observing ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded && !swim,
         hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
-      if (state.observing && swim) {
+      if (rig && state.observing && swim) {
         for (const [side, palm] of [rig.palmL, rig.palmR].entries()) {
           const bit = 1 << side;
           const elements = palm.matrixWorld.elements;
@@ -558,123 +418,126 @@ export class InfectionSystem implements System {
         };
         battles.enemies.add(this.foe);
       }
-      this.learnedMoves(dt, morph.kills);
       const feel = TUNING.combat.feel.inkAttack;
       this.swing = Math.max(0, this.swing - dt);
-      morph.skillCooldown = Math.max(0, morph.skillCooldown - dt);
-      let pounce = false;
       const canAttack = player.grounded && !player.flying && !player.gliding;
-      if (canAttack && this.ctx.input.pressed('skill') && morph.skillCooldown === 0 && !player.resting &&
-          (form.key === 'giant' || (player.grounded && player.waterMode !== 'swimming')) &&
-          (form.key !== 'weasel' || this.swing === 0)) {
-        morph.skillCooldown = inkKit(morph.kills).cooldown;
-        if (form.key === 'giant') combat.shield(45, 4);
-        else {
-          pounce = form.key === 'weasel';
-          player.dash(player.forward, pounce ? 6.5 : 5.5, pounce ? 0.28 : 0.22);
-        }
-      }
       this.hurt = Math.max(0, this.hurt - dt);
-      if (player.resting || !canAttack) this.attackAge = -1;
+      if (player.resting || player.gettingUp || !canAttack) {
+        this.trigger.cancel(this.ctx);
+        this.attackAge = -1;
+        this.followWindow = 0;
+        this.buffered = false;
+      }
+      this.followWindow = Math.max(0, this.followWindow - dt);
+      if (role) this.trigger.select(this.ctx, role.key);
+      morph.alternate = this.trigger.alternate;
+      const chain = role && canFollow(role.key) && !this.trigger.alternate;
+      if (chain && !this.variant && this.attackAge >= this.attackSeconds - 0.22 &&
+          (this.ctx.input.pressed('use') || (role && !roleMove(role.key, 'alternate') && attack && this.ctx.input.pressed(attackBinding(attack).action))))
+        this.buffered = true;
       if (this.attackAge >= 0) {
         const poseDt = Math.max(0, dt - this.hitstop);
         this.hitstop = Math.max(0, this.hitstop - dt);
         this.attackAge += poseDt;
-        const contact = feel.animation * (form.attack.kind === 'lunge' ? feel.lungeContact : feel.slamContact);
+        const contact = this.attackSeconds * (role ? contactPhase(role.key, this.variant) : feel.slamContact);
         if (!this.struck && this.attackAge >= contact) {
           this.struck = true;
-          this.strike(form);
+          this.strike(visualForm, (role && roleMove(role.key, this.variant)?.range) ?? 1.3 + visualForm.halfWidth);
+          this.trigger.cancel(this.ctx);
           if (this.hitstop > 0) this.attackAge = contact;
         }
-        if (this.attackAge >= feel.animation) this.attackAge = -1;
+        if (this.attackAge >= this.attackSeconds) {
+          this.attackAge = -1;
+          this.followWindow = chain && !this.variant ? 0.30 : 0;
+        }
       }
-      if (canAttack && !player.resting && !player.gettingUp && this.swing === 0 && (pounce || this.ctx.input.held('use'))) {
-        this.swing = form.key === 'giant' ? form.attack.cooldown : feel.cycle;
-        this.attackAge = 0;
-        this.ctx.events.emit('player:attack', { seconds: feel.animation });
-        this.struck = false;
-        this.hitstop = 0;
-        this.attackEvent('windup', form);
+      if (nativeAttack && canAttack && !player.resting && !player.gettingUp && this.swing === 0 && this.attackAge < 0) {
+        const fire = role ? this.trigger.read(this.ctx, role.key, dt) : this.ctx.input.held('use') ? {} : undefined;
+        if (fire || (this.buffered && !windups.has(this.ctx))) {
+          this.variant = fire?.variant ?? (this.followWindow > 0 && chain ? 'follow' : undefined);
+          this.followWindow = 0;
+          this.buffered = false;
+          this.attackSeconds = nativeAttack;
+          this.swing = this.attackSeconds;
+          this.attackAge = 0;
+          this.ctx.events.emit('player:attack', { seconds: this.attackSeconds });
+          this.struck = false;
+          this.hitstop = 0;
+          if (role && !isHeavy(this.variant)) roleStroke(this.ctx, role.key, 'ready', player.eye, player.forward, undefined, this.variant);
+          this.attackEvent('windup', visualForm);
+        }
       }
     } else {
-      morph.skillCooldown = 0;
       if (this.foe) npcBattles(this.ctx).enemies.delete(this.foe);
       this.foe = undefined;
       this.resetAttack();
     }
     const emergence = monsterSize(morph.amount);
     const camera = this.ctx.renderer?.camera;
-    const showPaws = !this.spectated && !state.observing && combat.alive && emergence > 0;
-    if (showPaws && camera && !this.paws) {
-      this.paws = new THREE.Group();
-      this.paws.name = 'first-person-ink-paws';
-      const geometry = inkPaw(form.body);
-      const material = makeInkMaterial({ cloth: true, viewModel: true });
-      this.paws.add(new THREE.Mesh(geometry, material), new THREE.Mesh(geometry, material));
-      camera.add(this.paws);
-    }
-    if (this.paws) {
-      this.paws.visible = showPaws;
-      if (showPaws) {
-        const framing = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(32.5));
-        const reach = this.attackAge < 0 ? 0 : Math.sin(Math.PI * this.attackAge / TUNING.combat.feel.inkAttack.animation);
-        this.paws.scale.set(framing, framing, 1);
-        this.paws.children.forEach((paw, index) => {
-          const side = index * 2 - 1;
-          const stride = side * Math.sin(this.walk) * Math.min(1, player.speed / 3);
-          const thrust = reach * (index ? 1 : 0.35);
-          const spread = Math.min(0.24, camera.aspect * 0.17);
-          paw.position.set(side * (spread - thrust * 0.085),
-            -0.18 + stride * 0.012 + thrust * 0.055 - (1 - emergence) * 0.15,
-            -0.44 - thrust * 0.12);
-          // Keep the proximal end below the frame even at full extension.
-          const arm = this.forearmDirection.set(side * (spread + 0.09), -0.38, -0.12).sub(paw.position);
-          paw.scale.set(emergence, emergence, arm.length() / INK_FOREARM_LENGTH);
-          paw.quaternion.setFromUnitVectors(this.forearmAxis, arm.normalize());
-        });
-      }
-    }
-    if ((this.spectated || (camera && !state.observing)) && emergence > 0 && (combat.alive || morph.changing)) {
+    if (!this.spectated) this.avatarRoot.visible = camera?.visible !== false;
+    this.deathAge = combat.alive ? 0 : this.deathAge + dt;
+    const deathDuration = clips[customKey].Death;
+    if ((this.spectated || (camera && !state.observing)) && emergence > 0 && (combat.alive || morph.changing || deathDuration)) {
       if (!this.avatar) {
-        this.avatar = new MonsterFigures(this.avatarRoot, this.material);
+        if (!this.spectated && !this.localBodyMaterial) {
+          this.localBodyMaterial = makeInkMaterial();
+          this.localBodyMaterial.defines.INK_FIRST_PERSON = '';
+          const bodyFromView = new THREE.Matrix4();
+          this.localBodyMaterial.uniforms.uInkBodyFromView = { value: bodyFromView };
+          this.localBodyMaterial.uniforms.uInkLimbFrame = { value: new THREE.Vector4() };
+          this.localBodyMaterial.onBeforeRender = (_renderer, _scene, viewCamera) => {
+            if (this.localBodyRoot) bodyFromView.copy(this.localBodyRoot.matrixWorld).invert().multiply(viewCamera.matrixWorld);
+          };
+          Object.assign(this.localBodyMaterial.defaultAttributeValues, { aFirstPersonWeight: [0] });
+        }
+        this.avatar = new MonsterFigures(this.avatarRoot, this.localBodyMaterial ?? this.material);
         this.avatar.begin();
       }
       this.walk += player.speed * dt * 2.5;
       const { x, y, z } = player.position;
-      const customKey = this.getInkModel();
-      const visualForm = customKey ? (ENEMIES[enemyIndex(customKey)] ?? form) : form;
-      this.avatar.draw(visualForm, {
+      const localEyes = !this.spectated;
+      const windup = windups.get(this.ctx);
+      const height = visualForm.height;
+      const aiming = !localEyes && (windup || this.attackAge >= 0);
+      const move = aiming && role ? roleMove(role.key, windup?.variant ?? this.variant) : undefined;
+      const animal = this.avatar.draw(visualForm, {
+        nativeOnly: true,
+        flying: player.flying || player.gliding,
+        swimming: swim,
+        localEyes,
+        groundSteps: localEyes ? undefined : player.groundSteps,
+        aimTarget: aiming ? playerAimPoint(this.ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,
+        aimDraw: windup?.fraction,
+        releaseSocket: role ? node => recordReleaseSocket(this.ctx, role.key, node) : undefined,
         x,
         y,
         z,
-        yaw: player.restMotion?.yaw ?? (this.attackAge >= 0 || player.dashing || this.remaining > 0 ? player.yaw : player.walkYaw),
+        yaw: player.restMotion?.yaw ?? (localEyes || windup || this.attackAge >= 0 || player.dashing ? player.yaw : player.walkYaw),
         rest: player.restMotion,
-        roll: this.rolling > 0 ? (1 - this.rolling / 0.36) * Math.PI * 2 : 0,
         walk: this.walk,
-        stride: Math.min(1, player.speed / 3),
+        stride: Math.min(2, player.speed / visualForm.speed),
         t: state.clock,
         air: !player.grounded,
-        attack: this.attackAge >= 0
-          ? this.attackAge / TUNING.combat.feel.inkAttack.animation
-          : this.boltCastT > 0
-            ? 1 - this.boltCastT / 0.32
-            : -1,
-        rangedAttack: this.attackAge < 0 && this.boltCastT > 0,
-        hurt: this.hurt / 0.24,
-        flash: this.hurt > 0.16,
-        dying: -1,
-        colors: [form.eyes], height: morph.height, emergence, washing: !infected,
+        variant: windup ? windup.variant : this.variant,
+        attack: this.attackAge >= 0 && role ? releasePhase(role.key, this.variant, this.attackAge / this.attackSeconds)
+          : this.attackAge >= 0 ? this.attackAge / this.attackSeconds : windup ? windup.fraction * DRAW_PHASE : -1,
+        hurt: this.hurt / (clips[customKey].Hit || 1),
+        flash: this.hurt > 0 && this.hurt > (clips[customKey].Hit || 1) - 0.08,
+        dying: !combat.alive && deathDuration ? Math.min(1, this.deathAge / deathDuration) : -1,
+        colors: [form.eyes], height, emergence, washing: !infected,
       });
-    }
+      const anchor = localEyes && animal?.firstPersonAnchor();
+      if (anchor && animal) {
+        this.localBodyRoot = animal.root;
+        this.localBodyMaterial!.uniforms.uInkLimbFrame!.value.copy(anchor.frame);
+        morph.view ??= { height: 0, forward: 0 };
+        morph.view.height = height * anchor.height;
+        morph.view.forward = height * anchor.forward + camera.near;
+      } else morph.view = undefined;
+    } else morph.view = undefined;
     this.avatar?.end();
   }
   dispose(): void {
-    if (this.paws) {
-      const paw = this.paws.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-      paw.geometry.dispose();
-      paw.material.dispose();
-      this.paws.removeFromParent();
-    }
     this.pools.dispose();
     localInk.delete(this.ctx);
     this.human?.dispose();
@@ -682,8 +545,8 @@ export class InfectionSystem implements System {
     this.release();
     this.releaseHurt();
     this.reset();
-    this.pellet?.geometry.dispose();
     this.root.removeFromParent();
     this.material.dispose();
+    this.localBodyMaterial?.dispose();
   }
 }

@@ -204,7 +204,7 @@ export class WildTravellers {
       let fighter = this.fighters.get(j);
       if (!fighter) {
         actor.root.position.copy(npcSpawnPosition(this.physics, p, ground));
-        fighter = inkFighter(this.ctx, this.physics, actor.root.position, id);
+        fighter = inkFighter(this.ctx, this.physics, actor.root.position, id, undefined, 'rogue-hooded');
         this.fighters.set(j, fighter);
       }
       fighter.update(dt, ground, this.visitors.people);

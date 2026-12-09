@@ -1,6 +1,8 @@
 // The messages between a game client and the world server, as JSON over a WebSocket. Shared by
 // both sides; everything a client sends is checked here before the server looks at it.
 // design: docs/game-design.md section 10
+import { isPlayableInkModel } from '@/content/continent-unlocks';
+import type { WildModelKey } from '@/content/wild-models';
 import type { Look } from '@/content/characters';
 import { WEAPONS, type WeaponKey } from '@/content/weapons';
 import type { ArenaMode, ArenaState } from '../arena/match';
@@ -12,7 +14,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 22;
+export const PROTOCOL = 24;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -54,6 +56,12 @@ export const HELD_ITEMS: readonly HeldItem[] = ['brush', ...WEAPONS.map((w) => w
 /** Something another player does with what is in their hand, for their figure to act out
  * (the swing of a blade, a gun's recoil, a staff's cast). Outside the arena only: in the arena
  * the server already passes every attack on as an `act`. */
+export type { MoveVariant } from '@/content/role-combat';
+import type { MoveVariant } from '@/content/role-combat';
+function validVariant(v: unknown): v is MoveVariant | undefined {
+  return v === undefined || v === 'alternate' || v === 'follow' || v === 'heavy' || v === 'alternateHeavy';
+}
+export interface RolePrep { readonly fraction: number; readonly variant?: MoveVariant }
 export type Gesture = 'attack' | 'skill';
 
 export type Vec3 = readonly [number, number, number];
@@ -65,7 +73,9 @@ export interface PlayerInfo {
 }
 
 export interface Motion {
+  readonly prep?: RolePrep;
   readonly inkKills?: number;
+  readonly inkModel?: WildModelKey;
   /** Rest blends and anchored body heading, including the get-up transition. */
   readonly rest?: RestMotion;
   readonly p: Vec3;
@@ -121,7 +131,9 @@ export const ROOM_CODE = /^[A-F0-9]{6}$/;
 
 export type ClientMessage =
   | { readonly t: 'inkReceipt'; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number }
-  | { readonly t: 'inkTouch'; readonly target: number; readonly cure: boolean }
+  | { readonly t: 'roleCharge'; readonly active: boolean }
+  | { readonly t: 'roleHit'; readonly target: number; readonly variant?: MoveVariant }
+  | { readonly t: 'inkTouch'; readonly target: number; readonly cure: boolean; readonly variant?: MoveVariant }
   | { readonly t: 'profile'; readonly name: string; readonly look: Look }
   | { readonly t: 'traveller'; readonly trail: string }
   | { readonly t: 'listRooms'; readonly v: number; readonly password: string }
@@ -146,7 +158,7 @@ export type ClientMessage =
   | { readonly t: 'arena'; readonly a: 'join' | 'leave' | 'vote'; readonly mode?: ArenaMode }
   /** An attack or a skill outside the arena, for the players nearby to see. A few a second
    * at most (the server drops the rest). */
-  | { readonly t: 'gesture'; readonly g: Gesture }
+  | { readonly t: 'gesture'; readonly g: Gesture; readonly variant?: MoveVariant }
   /** In the arena: an attack or a skill, from `o` along `d`, as the player saw the world at
    * world clock `at`. The server works out what it hits. */
   | {
@@ -169,8 +181,8 @@ export const WEAPON_ACTS: Readonly<Record<WeaponKey, readonly [attack: ActKind, 
 };
 
 export type ServerMessage =
-  | { readonly t: 'inkResult'; readonly attacker: number; readonly target: number; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number; readonly at: Vec3 }
-  | { readonly t: 'inkBlow'; readonly serial: number; readonly damage: number; readonly from: Vec3 }
+  | { readonly t: 'inkResult'; readonly model?: import('@/content/role-combat').ModelKey; readonly variant?: MoveVariant; readonly attacker: number; readonly target: number; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number; readonly at: Vec3 }
+  | { readonly t: 'inkBlow'; readonly human?: boolean; readonly ranged?: boolean; readonly serial: number; readonly damage: number; readonly duelMaxHp: number; readonly from: Vec3 }
   | { readonly t: 'inkStatus'; readonly kills: number | null }
   | { readonly t: 'profile'; readonly player: PlayerInfo }
   | { readonly t: 'traveller'; readonly trail: string; readonly leg: TravelLeg }
@@ -204,7 +216,7 @@ export type ServerMessage =
     }
   | { readonly t: 'joined'; readonly player: PlayerInfo }
   /** Another player nearby attacked or used a skill (outside the arena). */
-  | { readonly t: 'gesture'; readonly from: number; readonly g: Gesture }
+  | { readonly t: 'gesture'; readonly from: number; readonly g: Gesture; readonly variant?: MoveVariant }
   | { readonly t: 'left'; readonly id: number }
   /** The clock, nearby players' motion, and the towns this client runs the tide for. */
   | {
@@ -268,6 +280,8 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'cleanse',
   'infectNpc',
   'defeatInfected',
+  'replenishNpc',
+  'defeatNpc',
   'residentArrived',
   'overrun',
   'captureVillage',
@@ -360,27 +374,37 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const pitch = Math.max(-1.6, Math.min(1.6, m.pitch));
       const rest = m.rest === undefined ? null : validRest(m.rest);
       if (m.rest !== undefined && !rest) return null;
+      const prep = m.prep as Partial<RolePrep> | undefined;
+      if (prep !== undefined && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
       const move = {
+        ...(prep ? { prep: { fraction: prep.fraction!, variant: prep.variant } } : {}),
         t: 'move',
         p,
         v,
         yaw: m.yaw % (Math.PI * 2),
         pitch,
         f: m.f & CLIENT_FLAGS,
+        ...(isPlayableInkModel(m.inkModel) ? { inkModel: m.inkModel } : {}),
         scene: s,
         town,
         ...(rest && !(m.f & (FLYING | GLIDING | SWIMMING | DOWNED)) ? { rest } : {}),
       } as const;
       return h ? { ...move, h } : move;
     }
+    case 'roleCharge': return typeof m.active === 'boolean' ? { t: 'roleCharge', active: m.active } : null;
+    case 'roleHit':
+      if (!validVariant(m.variant)) return null;
+      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 ? { t: 'roleHit', target: m.target, ...(m.variant && { variant: m.variant }) } : null;
     case 'inkTouch':
-      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure } : null;
+      if (!validVariant(m.variant)) return null;
+      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure, ...(m.variant && { variant: m.variant }) } : null;
     case 'inkReceipt':
       return Number.isSafeInteger(m.serial) && (m.serial as number) > 0 &&
         [m.amount, m.absorbed, m.hp].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0) && (m.hp as number) <= 1
         ? { t: 'inkReceipt', serial: m.serial as number, amount: m.amount as number, absorbed: m.absorbed as number, hp: m.hp as number } : null;
     case 'gesture':
-      return m.g === 'attack' || m.g === 'skill' ? { t: 'gesture', g: m.g } : null;
+      if (!validVariant(m.variant)) return null;
+      return m.g === 'attack' || m.g === 'skill' ? { t: 'gesture', g: m.g, ...(m.variant && { variant: m.variant }) } : null;
     case 'patch': {
       const patch = validPatch(m.patch);
       return finite(m.seq) && patch ? { t: 'patch', seq: m.seq, patch } : null;

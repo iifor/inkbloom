@@ -18,16 +18,16 @@ def character_pigment(rgb):
     return min(allowed, key=lambda i: sum((palette[i][1] - rgb) ** 2))
 
 
-def keep_skinned(rig, attachments=(), texture_pigment=character_pigment):
+def keep_skinned(rig, attachments=(), texture_pigment=character_pigment, keep_materials=False):
     for obj in list(bpy.context.scene.objects):
         if obj.type == 'MESH' and obj.name not in attachments and not any(m.type == 'ARMATURE' and m.object == rig for m in obj.modifiers):
             bpy.data.objects.remove(obj, do_unlink=True)
     # These byte atlases contain skin, pale bone, hair and dark leather as well as paint.
-    bake_palette(texture_pigment)
+    bake_palette(texture_pigment, keep_materials=keep_materials)
 
 
-def pirate(rig):
-    keep_skinned(rig)
+def pirate(rig, keep_materials=False):
+    keep_skinned(rig, keep_materials=keep_materials)
     parrot = bpy.data.objects.get('Ernest')
     if parrot:
         # In the source pose Ernest perches on a horizontal forearm. The player's
@@ -67,7 +67,7 @@ def normalize_root_weights():
 
 
 def kenney(rig):
-    keep_skinned(rig)
+    keep_skinned(rig, keep_materials=True)
     body = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and
                 any(g.name == 'arm-right' and any(w.group == g.index and w.weight > 0
                     for v in o.data.vertices for w in v.groups) for g in o.vertex_groups))
@@ -124,6 +124,6 @@ if __name__ == '__main__':
     for f in sorted(pirate_dir.glob('Characters_*.gltf')):
         name = f.stem.removeprefix('Characters_')
         if name not in ('Shark', 'Tentacle'):  # standalone sea creatures
-            build(f, pirate, MODELS/'players/pirate'/f'{name}.glb')
+            build(f, lambda rig: pirate(rig, keep_materials=name == 'Henry'), MODELS/'players/pirate'/f'{name}.glb')
     for f in sorted(mini_dir.glob('character-*.glb')):
         build(f, kenney, MODELS.parent/'kenney/players'/f.name)

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { ToolBelt } from '@/systems/tools/tool';
 import { Brush } from '@/systems/tools/brush';
 import { WalkArms } from '@/systems/player/walk-arms';
 import { BrushSpray } from '@/engine/render/brush-spray';
@@ -40,7 +41,7 @@ describe('brush feedback follows actual paint eligibility', () => {
     h.brush.update(0.05);
     expect(h.brush.inHand()).toMatchObject({ paintColor: 31, painting: false });
     expect(h.brush.inHand().paintTarget).toBeUndefined();
-    h.held.add('use');
+    h.held.add('interact');
     h.brush.update(0.05);
     expect(h.brush.inHand()).toMatchObject({
       painting: true,
@@ -48,7 +49,7 @@ describe('brush feedback follows actual paint eligibility', () => {
       paintTarget: { x: 0, y: 1.6, z: -2 },
     });
     expect(h.log.find((e) => e.type === 'paint:dab')!.payload).toMatchObject({ color: 31 });
-    h.brush.mode = 'graffiti';
+    h.held.add('alt');
     h.brush.colorIndex = 1;
     h.brush.update(0.08);
     expect(h.brush.inHand().paintColor).toBe(1);
@@ -59,7 +60,7 @@ describe('brush feedback follows actual paint eligibility', () => {
     'stops wall spray after %s',
     (reason) => {
       const h = setup();
-      h.held.add('use');
+      h.held.add('interact');
       h.brush.update(0.1);
       expect(h.brush.inHand().paintTarget).toBeDefined();
       if (reason === 'release') h.held.clear();
@@ -80,7 +81,7 @@ describe('brush feedback follows actual paint eligibility', () => {
     for (const reject of [false, true]) {
       const h = setup();
       if (reject) h.ctx.apply = () => ({ ok: false, reason: 'test rejection' });
-      h.held.add('use');
+      h.held.add('interact');
       h.run(1.1, (dt) => h.brush.update(dt));
       expect(h.brush.inHand().painting).toBe(false);
       expect(h.brush.inHand().paintTarget).toBeUndefined();
@@ -90,9 +91,9 @@ describe('brush feedback follows actual paint eligibility', () => {
 
   it('starts a fresh stroke when switching colour mid-stroke', () => {
     const h = setup();
-    h.held.add('use');
+    h.held.add('interact');
     h.brush.update(0.8);
-    h.brush.mode = 'graffiti';
+    h.held.add('alt');
     h.brush.colorIndex = 1;
     h.brush.update(0.1);
     expect(h.count('paint:bloom')).toBe(0);
@@ -153,4 +154,34 @@ it('pulses forward, preserves the hand colours, and attaches spray to the render
   expect(render).not.toHaveBeenCalled();
   arms.dispose();
   spray.dispose();
+});
+
+it('uses the brush only for a contextual E stroke and restores the previous tool', () => {
+  const h = setup();
+  const tool = { id: 'weapons', name: '武器', update: vi.fn(), onEquip: vi.fn(), onUnequip: vi.fn(),
+    hud: () => ({ lines: [], progress: null, swatch: null }) };
+  const belt = new ToolBelt(h.ctx, [tool], h.brush);
+  h.held.add('use');
+  belt.update(0.1);
+  expect(h.brush.prompt).toContain('按住 E');
+  expect(belt.inHand().painting).toBe(false);
+  const interactions: { focused: object | null } = { focused: {} };
+  Object.assign(h.ctx, { interactions });
+  h.held.add('interact');
+  belt.update(0.1);
+  interactions.focused = null;
+  belt.update(0.1);
+  expect(h.brush.prompt).toBe('');
+  h.held.clear();
+  belt.update(0.1);
+  h.held.add('interact');
+  belt.update(0.2);
+  expect(belt.inHand()).toMatchObject({ item: 'brush', painting: true });
+  expect(tool.onUnequip).toHaveBeenCalledOnce();
+  h.held.clear();
+  belt.update(0.1);
+  expect(belt.inHand().item).toBeNull();
+  expect(h.brush.hud().progress).toBeNull();
+  expect(tool.onEquip).toHaveBeenCalledTimes(2);
+  expect(belt.active).toBe(tool);
 });

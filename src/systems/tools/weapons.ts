@@ -1,3 +1,4 @@
+import { humanPlayerModel } from '@/content/player-model-roster';
 // The weapon slot: every weapon the player owns, one in hand. Q/R or the wheel switches, the
 // use button attacks, right click reloads (zooms with the sniper), G uses the weapon's skill.
 // Attacks go through ctx.combat (shoot / strike / blast), so weapons never see monsters.
@@ -167,7 +168,7 @@ export class WeaponSlot implements Tool {
       if (this.held.has(key)) continue;
       const def = WEAPONS.find((w) => w.key === key);
       if (!def) continue;
-      const view = new THREE.Mesh(viewModel(def, this.useModelHands ? null : this.hands), this.viewMaterial);
+      const view = new THREE.Mesh(viewModel(def, (humanPlayerModel(this.look.character) || this.useModelHands) ? null : this.hands), this.viewMaterial);
       view.visible = false;
       view.frustumCulled = false;
       this.ctx.renderer.camera.add(view);
@@ -194,7 +195,7 @@ export class WeaponSlot implements Tool {
   private rebuildHands(): void {
     for (const h of this.held.values()) {
       h.view.geometry.dispose();
-      h.view.geometry = viewModel(h.def, this.useModelHands ? null : this.hands);
+      h.view.geometry = viewModel(h.def, (humanPlayerModel(this.look.character) || this.useModelHands) ? null : this.hands);
     }
     if (this.modelHands) this.modelHands.root.visible = false;
   }
@@ -285,7 +286,7 @@ export class WeaponSlot implements Tool {
     if (!h) return;
     if (this.stopT <= 0) this.pose(h);
     if (this.modelHands) {
-      this.modelHands.root.visible = this.equipped && this.useModelHands;
+      this.modelHands.root.visible = !humanPlayerModel(this.look.character) && this.equipped && this.useModelHands;
       if (this.modelHands.root.visible) this.modelHands.holdWeapon(this.look, h.view, h.def.key as WeaponKey);
     }
     const zoom =
@@ -435,6 +436,11 @@ export class WeaponSlot implements Tool {
       return;
     }
     const { player, combat, input } = this.ctx;
+    const dashDistance = h.def.key === 'rifle' ? 6 : h.def.key === 'katana' ? 9 : 0;
+    if (dashDistance && !this.ctx.arena?.inside && this.ctx.net?.weaponMobilityBlocked?.(dashDistance)) {
+      this.ctx.events.emit('toast', { text: '阵营交战中，请使用角色招式', seconds: 2 });
+      return;
+    }
     const k = this.power().skill;
     const flat = new THREE.Vector3(player.forward.x, 0, player.forward.z).normalize();
     switch (h.def.key) {
@@ -447,7 +453,7 @@ export class WeaponSlot implements Tool {
         if (input.held('right')) dir.add(right);
         if (input.held('left')) dir.sub(right);
         if (dir.lengthSq() < 1e-6) dir.copy(flat).negate();
-        player.dash(dir, 6, 0.22);
+        player.dash(dir, dashDistance, 0.22);
         this.tell('rifle', 'shield', player.eye, player.forward);
         combat.shield(SHIELD.amount * k, SHIELD.seconds);
         break;
@@ -455,7 +461,7 @@ export class WeaponSlot implements Tool {
       case 'katana':
         this.tell('katana', 'slash', player.eye, flat);
         combat.strike(player.eye, flat, 9, 0.35, 45 * k);
-        player.dash(flat, 9, 0.3);
+        player.dash(flat, dashDistance, 0.3);
         this.slashT = SLASH_TIME;
         this.meleeSkillT = h.def.interval;
         break;

@@ -295,8 +295,12 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           else if (m.a === 'leave') deliver(host.arena.leave(id));
           else if (m.mode) deliver(host.arena.vote(id, m.mode));
           break;
+        case 'roleCharge': host.chargeRole(id, m.active); break;
+        case 'roleHit':
+          deliver(host.roleHit(id, m.target, false, m.variant));
+          break;
         case 'inkTouch':
-          deliver(host.inkTouch(id, m.target, m.cure));
+          deliver(host.inkTouch(id, m.target, m.cure, m.variant));
           break;
         case 'inkReceipt':
           deliver(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp));
@@ -307,7 +311,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
         case 'gesture':
           for (const to of host.gesture(id)) {
             const ws = sockets.get(to);
-            if (ws) send(ws, { t: 'gesture', from: id, g: m.g });
+            if (ws) send(ws, { t: 'gesture', from: id, g: m.g, variant: m.variant });
           }
           break;
         default:

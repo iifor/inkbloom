@@ -31,7 +31,8 @@ def export(path, family, texture_pigment=atlas_pigment, clip_overrides=None, mat
     for obj in list(bpy.context.scene.objects):
         if obj.type == 'MESH' and (not obj.data.materials or obj.parent is None):
             bpy.data.objects.remove(obj, do_unlink=True)
-    bake_palette(texture_pigment, material_indices)
+    textured = family in ('cute', 'skeleton') or path.stem == 'Zombie_Chubby'
+    bake_palette(texture_pigment, material_indices, keep_materials=textured)
     clips = dict(CLIPS)
     if path.stem == 'Skeleton_Mage':
         clips['Attack'] = ['Spellcast_Shoot']
@@ -65,7 +66,7 @@ def export(path, family, texture_pigment=atlas_pigment, clip_overrides=None, mat
     target = DEST/family/(path.stem+'.glb')
     target.parent.mkdir(parents=True,exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(target), export_format='GLB', export_animation_mode='NLA_TRACKS',
-                              export_texcoords=False, export_attributes=True, export_anim_slide_to_zero=True)
+                              export_texcoords=textured, export_attributes=True, export_anim_slide_to_zero=True)
     print('CREATURE',family,path.stem,list(selected),flush=True)
 
 if __name__ == '__main__':

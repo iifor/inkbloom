@@ -1,12 +1,16 @@
+import { humanPlayerModel } from '@/content/player-model-roster';
+import { ROLE_ATTACKS, humanAttack, roleControls } from '@/content/role-combat';
 // Tab opens the character panel: level, experience, and attribute points to spend with 1–4.
 // While open it takes the number keys, so the tool belt does not switch.
 import { ATTRIBUTES } from '@/content/progression';
 import { BRUSH_TIERS } from '@/content/brush-tiers';
 import { PAINTABLE } from '@/content/palette';
 import { wildernessPlaceAt } from '@/world/wilderness/place-names';
-import { inkKit, inkStats } from '@/content/ink-player';
-import { ENEMIES } from '@/content/enemies';
-import { INK_MOVES, inkLevel, inkForm, infectionCount, inkStrength } from '@/world/infection';
+import { inkStats } from '@/content/ink-player';
+import { inkControls } from '@/content/ink-controls';
+import { localInk } from '@/systems/figures/ink-transition';
+import { STARTING_INK_MODEL, INK_AVATARS } from '@/content/wild-models';
+import { inkLevel, infectionCount, inkStrength } from '@/world/infection';
 import type { GameContext, System } from '@/game/types';
 import { levelProgress, stats } from '@/world/progression';
 
@@ -47,18 +51,17 @@ export class CharacterPanel implements System {
   private render(): void {
     const ink = this.ctx.state.infectedAt;
     if (this.ctx.combat.infected && ink) {
-      const form = ENEMIES[inkForm(ink.kills)];
-      const kit = inkKit(ink.kills);
-      const s = inkStats(ink);
+      const key = localInk.get(this.ctx)?.model ?? STARTING_INK_MODEL;
+      const form = INK_AVATARS.find(m => m.key === key)!;
+      const s = inkStats(ink, key);
+      const attack = ROLE_ATTACKS[form.key];
       const html = `<h2>${form.name} · 玄墨属性</h2>
         <p>等级 ${inkLevel(ink.kills)} · 已浸染 ${infectionCount(ink)} 人 · 强化 ${inkStrength(ink)} 层</p>
         <table><tr><td>体魄</td><td>${Math.ceil(this.ctx.combat.hp)} / ${s.maxHp}</td></tr>
-        <tr><td>锋芒</td><td>${s.damage}</td></tr>
+        <tr><td>${attack.name}</td><td>${s.damage} 伤害 · ${attack.range} 米 · ${attack.interval} 秒</td></tr>
         <tr><td>护心减伤</td><td>${Math.round((1 - s.damageFactor) * 100)}%</td></tr></table>
-        <h3>玄墨技能</h3><p>左键 · ${kit.attack}</p>
-        <p>G · ${kit.skill}：${kit.help}（冷却 ${kit.cooldown} 秒）</p>
+        <h3>形态动作</h3>${inkControls(key).map(([button, act]) => `<p>${button} · ${act}</p>`).join('')}
         <p>进化击败数 ${ink.kills ?? 0}</p>
-        ${INK_MOVES.map((move, i) => `<p>${i + 1} · ${move.name}（${(ink.kills ?? 0) >= move.kills ? '已学会，冷却 ' + move.cooldown + ' 秒' : '击败 ' + move.kills + ' 个目标解锁'}）</p>`).join('')}
         <p class="muted">感染村民提升生命、攻击和减伤 · Tab 关闭</p>`;
       if (this.el.innerHTML !== html) this.el.innerHTML = html;
       return;
@@ -67,7 +70,9 @@ export class CharacterPanel implements System {
     const g = state.growth;
     const lp = levelProgress(g.xp);
     const s = stats(g);
-    const value = { health: `${s.maxHp}`, weapon: `${s.weapon}%`, skill: `${s.skill}%`, armor: `${s.armor}` };
+    const value = { health: `${this.ctx.combat.maxHp}`, weapon: `${s.weapon}%`, skill: `${s.skill}%`, armor: `${s.armor}` };
+    const role = humanPlayerModel(this.ctx.player.currentLook?.character ?? '');
+    const attack = humanAttack(this.ctx.player.currentLook?.character);
     const rows = ATTRIBUTES.map(
       (a, i) =>
         `<tr><td>${i + 1}</td><td>${a.name}</td><td>${value[a.key]}</td><td class="muted">+${a.per} / 点 · ${a.help}</td></tr>`,
@@ -90,6 +95,8 @@ export class CharacterPanel implements System {
       <p>等级 ${lp.level}${lp.need ? ` · 经验 ${lp.into} / ${lp.need}` : ' · 满级'} · 画笔：${brushName}</p>
       <p>${g.points > 0 ? `<b>有 ${g.points} 个属性点</b>：按 1–4 分配` : '暂无可分配属性点（探索与唤醒城池获得）'}</p>
       <table>${rows}</table>
+      ${attack ? `<p>角色普攻 · ${attack.name} · ${Math.round(attack.damage * s.weapon / 100)} 伤害 · ${attack.range} 米 · ${attack.interval} 秒</p>` : ''}
+      ${role ? roleControls(role.key).map(row => '<p>' + row.join(' · ') + '</p>').join('') : ''}
       <h3>弥澜风物志</h3>
       <table>
         <tr><td>所在之地</td><td>${where}</td></tr>
@@ -98,7 +105,6 @@ export class CharacterPanel implements System {
         <tr><td>唤醒城池</td><td>${restoredCities} 座</td></tr>
         <tr><td>净化墨井</td><td>${state.cleansed.size} 处</td></tr>
         <tr><td>踏访遗迹</td><td>${state.discovered.length} 处</td></tr>
-        <tr><td>采集色源</td><td>${state.harvested.size} 处</td></tr>
       </table>
       <p class="muted">Tab 关闭</p>`;
     if (this.el.innerHTML !== html) this.el.innerHTML = html;

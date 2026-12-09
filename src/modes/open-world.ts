@@ -1,3 +1,5 @@
+import { RoleAttackTool } from '@/systems/tools/role-attack';
+import { localInk } from '@/systems/figures/ink-transition';
 // Composition root for the open world. This is the only file that knows every system; to add
 // a feature, write a system and add one line in the list below.
 import { Input } from '@/engine/input/input';
@@ -15,7 +17,8 @@ import { EffectsSystem } from '@/systems/effects/effects';
 import { loadCourier } from '@/systems/figures/quaternius-courier';
 import { loadVillager, VILLAGER_MODELS } from '@/systems/figures/kaykit-villager';
 import { preloadAnimal, type InkAnimalKey } from '@/systems/combat/ink-animal';
-import type { WildModelKey } from '@/content/wild-models';
+import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
+import { inkPlayerModel } from '@/content/player-model-roster';
 import { CombatOverlay } from '@/shell/combat-overlay';
 import { PlaytestSystem } from '@/systems/playtest/playtest-system';
 import { CityRegistry } from '@/systems/city/city-registry';
@@ -24,6 +27,7 @@ import { ClockSystem } from '@/systems/clock/clock';
 import { DebugPanel } from '@/systems/debug/debug-panel';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { PlayerSystem } from '@/systems/player/player';
+import { PlayerFollowView } from '@/systems/player/spectator';
 import { SaveSystem } from '@/systems/save/save-system';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import { Brush } from '@/systems/tools/brush';
@@ -159,11 +163,13 @@ export async function startOpenWorld(opts: {
 
   // the held rifle hangs off the camera, so the camera has to be in the scene graph
   ctx.renderer.scene.add(ctx.renderer.camera);
-  const combat = new CombatSystem(ctx);
+  let inkModel: WildModelKey = STARTING_INK_MODEL;
+  const combat = new CombatSystem(ctx, () => inkModel, () => ctx.player?.currentLook?.character ?? opts.look.character);
   ctx.combat = combat;
   const interactions = new InteractionSystem(ctx);
   ctx.interactions = interactions;
-  const player = new PlayerSystem(ctx, opts.spectate);
+  const thirdPerson = !opts.spectate;
+  const player = new PlayerSystem(ctx, opts.spectate, thirdPerson);
   ctx.player = player;
   const homecomings = new Homecomings(ctx.wilderness, ctx.state);
   const wild = new WildScene(ctx, homecomings, opts.spawnSeed);
@@ -176,7 +182,7 @@ export async function startOpenWorld(opts: {
   const weapons = new WeaponSlot(ctx);
   weapons.setLook(opts.look);
   player.setLook(opts.look);
-  const belt = new ToolBelt(ctx, [new Brush(ctx), weapons, new Marker(ctx)]);
+  const belt = new ToolBelt(ctx, [new RoleAttackTool(ctx, () => player.currentLook.character), weapons, new Marker(ctx)], new Brush(ctx));
   const inkDrop = new InkDropSystem(ctx);
   const save = new SaveSystem(ctx, opts.store);
   const clock = new ClockSystem(ctx);
@@ -252,7 +258,8 @@ export async function startOpenWorld(opts: {
 
   // Order matters: movement, then the scene streams around the new position, then
   // interaction/tools read the settled camera, then HUD and save observe the result.
-  let inkModel: WildModelKey | undefined;
+
+  const followView = thirdPerson ? new PlayerFollowView(ctx, player, belt) : undefined;
   const systems: System[] = [
     clock,
     ...(net ? [net] : []),
@@ -261,12 +268,12 @@ export async function startOpenWorld(opts: {
     scenes,
     npcBattles(ctx),
     panel,
-    new InfectionSystem(ctx, () => player.currentLook, false, () => inkModel),
+    new InfectionSystem(ctx, () => player.currentLook, thirdPerson, () => inkModel),
     ...(remote ? [remote] : []),
     ...(arena ? [arena] : []),
     interactions,
     belt,
-    { id: 'walking-hands', update: (dt) => player.updateHands(dt, belt.inHand()) },
+    followView ?? { id: 'walking-hands', update: (dt) => player.updateHands(dt, belt.inHand()) },
     inkDrop,
     objectives,
     hud,
@@ -341,7 +348,8 @@ export async function startOpenWorld(opts: {
       ctx.renderer.flightAltitude = ctx.player.flying
         ? Math.max(0, p.y - Math.max(0, ctx.wilderness.heightAt(p.x, p.z)))
         : 0;
-      ctx.renderer.renderFrame(p);
+      if (followView && ctx.renderer.camera.visible) followView.render();
+      else ctx.renderer.renderFrame(p);
     },
     opts.onError,
   );
@@ -360,7 +368,9 @@ export async function startOpenWorld(opts: {
     net,
     arena,
     setInkModel(key?: WildModelKey) {
-      inkModel = key;
+      inkModel = inkPlayerModel(key)?.key ?? STARTING_INK_MODEL;
+      const morph = localInk.get(ctx);
+      if (morph) morph.model = inkModel;
     },
     dispose() {
       net?.leave();

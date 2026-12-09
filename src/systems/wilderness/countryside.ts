@@ -60,22 +60,38 @@ export function countryTemplate(key: CountryProp) {
         const pixel = new THREE.Color();
         scene.traverse((mesh) => {
           if (!(mesh instanceof THREE.Mesh)) return;
-          // The ink shader encodes a palette index, so interpolating two indices would
-          // paint unrelated colours between them. Keep one pigment across each atlas face.
-          if (mesh.geometry.index && mesh.geometry.hasAttribute('color'))
-            mesh.geometry = mesh.geometry.toNonIndexed();
+          const original = mesh.material as THREE.MeshStandardMaterial;
+          const vertexColors = mesh.geometry.getAttribute('color');
+          let painted = false;
+          if (vertexColors) {
+            for (let i = 0; i < vertexColors.count && !painted; i++) {
+              painted = vertexColors.getX(i) !== 1 || vertexColors.getY(i) !== 1 || vertexColors.getZ(i) !== 1;
+            }
+          }
+          // Surface treatments use discrete palette indices, one per triangle.
+          if (mesh.geometry.index && painted) mesh.geometry = mesh.geometry.toNonIndexed();
           const geo = mesh.geometry,
             count = geo.getAttribute('position').count;
-          const original = mesh.material as THREE.MeshStandardMaterial;
           const colors = geo.getAttribute('color');
           const indices = new Float32Array(count);
-          if (colors) {
+          if (painted && colors) {
+            // Preserve the linear glTF vertex paint. The flat index still selects the
+            // roof, timber or stone treatment and outlines in the world paint pass.
+            let albedo = colors;
+            if (original.color.r !== 1 || original.color.g !== 1 || original.color.b !== 1) {
+              albedo = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+              for (let i = 0; i < count; i++) {
+                pixel.fromBufferAttribute(colors, i).multiply(original.color);
+                albedo.setXYZ(i, pixel.r, pixel.g, pixel.b);
+              }
+            }
+            geo.setAttribute('aPropAlbedo', albedo);
             for (let i = 0; i < count; i += 3) {
               pixel
                 .setRGB(
-                  (colors.getX(i) + colors.getX(i + 1) + colors.getX(i + 2)) / 3,
-                  (colors.getY(i) + colors.getY(i + 1) + colors.getY(i + 2)) / 3,
-                  (colors.getZ(i) + colors.getZ(i + 1) + colors.getZ(i + 2)) / 3,
+                  (albedo.getX(i) + albedo.getX(i + 1) + albedo.getX(i + 2)) / 3,
+                  (albedo.getY(i) + albedo.getY(i + 1) + albedo.getY(i + 2)) / 3,
+                  (albedo.getZ(i) + albedo.getZ(i + 1) + albedo.getZ(i + 2)) / 3,
                 )
                 .convertLinearToSRGB();
               indices.fill(pigment(pixel.r, pixel.g, pixel.b), i, i + 3);
@@ -207,11 +223,30 @@ export class CountrysideProps {
     return false;
   }
   private readonly motion = new Set<MillMotion>();
+  private paintedMaterial?: THREE.ShaderMaterial;
   constructor(
     private readonly root: THREE.Group,
     private readonly material: THREE.Material,
     private readonly physics: PhysicsWorld,
   ) {}
+
+  private materialFor(mesh: THREE.Mesh): THREE.Material {
+    if (!mesh.geometry.hasAttribute('aPropAlbedo') || !(this.material instanceof THREE.ShaderMaterial))
+      return this.material;
+    if (!this.paintedMaterial) {
+      const base = this.material;
+      const material = new THREE.ShaderMaterial({
+        vertexShader: base.vertexShader,
+        fragmentShader: base.fragmentShader,
+        defines: { ...base.defines, PROP_ALBEDO: '' },
+        uniforms: base.uniforms,
+        side: base.side,
+      });
+      base.addEventListener('dispose', () => material.dispose());
+      this.paintedMaterial = material;
+    }
+    return this.paintedMaterial;
+  }
 
   add(
     sites: readonly CountrySite[],
@@ -323,7 +358,7 @@ export class CountrysideProps {
           root.name = site.model;
           let rotor: THREE.Object3D | undefined;
           model.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) obj.material = this.material;
+            if (obj instanceof THREE.Mesh) obj.material = this.materialFor(obj);
             if (/_wheel_|_fan_/.test(obj.name)) rotor = obj;
           });
           root.scale.setScalar(site.width);

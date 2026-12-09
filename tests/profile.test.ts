@@ -25,7 +25,7 @@ describe('player profile', () => {
 
   it('round-trips a name and a look', () => {
     const kv = memory();
-    const look = { ...defaultLook('gardener'), skin: 2, hair: 3, accent: color('blue') };
+    const look = { ...defaultLook('knight'), skin: 2, hair: 3, accent: color('blue') };
     saveProfile(kv, { name: '  小满  ', look });
     expect(loadProfile(kv)).toEqual({ name: '小满', look });
   });
@@ -48,5 +48,14 @@ describe('player profile', () => {
     expect(cleanName('')).toBe(DEFAULT_NAME);
     expect(cleanName(42)).toBe(DEFAULT_NAME);
     expect([...cleanName('一二三四五六七八九十一二三四')].length).toBe(NAME_MAX);
+  });
+
+  it('keeps the player and continent progress when an old ink appearance is NPC-only', () => {
+    const kv = memory();
+    const profile = { name: '小满', look: defaultLook('boatman'), continents: ['洄禾', '枕岚'] };
+    kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'flying/Demon' }));
+    expect(loadProfile(kv)).toEqual(profile);
+    kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'mage' }));
+    expect(loadProfile(kv)?.inkModel).toBe('mage');
   });
 });

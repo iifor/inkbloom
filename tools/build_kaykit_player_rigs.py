@@ -69,6 +69,7 @@ for variant in ['barbarian', 'mage', 'rogue', 'rogue-hooded', 'knight']:
     for o in meshes:
         pigments = o.data.attributes['_INKCOLOR']
         swatches = o.data.attributes['_SWATCH']
+        atlas = o.data.materials[0]
         o.data.materials.clear()
         local_slots = {}
         for poly in o.data.polygons:
@@ -84,8 +85,8 @@ for variant in ['barbarian', 'mage', 'rogue', 'rogue-hooded', 'knight']:
                 slot = 'accent'
             if slot not in local_slots:
                 if slot not in slots:
-                    mat = bpy.data.materials.new(slot)
-                    mat.diffuse_color = (*[float(c) for c in rgb.split(',')], 1)
+                    mat = atlas.copy()
+                    mat.name = slot
                     slots[slot] = mat
                 local_slots[slot] = len(o.data.materials)
                 o.data.materials.append(slots[slot])
@@ -114,5 +115,5 @@ for variant in ['barbarian', 'mage', 'rogue', 'rogue-hooded', 'knight']:
     bpy.context.view_layer.objects.active = meshes[0]
     bpy.ops.object.join()
     bpy.context.object.name = 'KayKit' + variant.replace('-', '').title()
-    bpy.ops.export_scene.gltf(filepath=str(OUT / ('player-' + variant + '.glb')), export_format='GLB', export_animations=False, export_extras=True, export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=str(OUT / ('player-' + variant + '.glb')), export_format='GLB', export_animations=False, export_attributes=True, export_extras=True, export_yup=True)
     print('KAYKIT_PLAYER_EXPORTED', variant)

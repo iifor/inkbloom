@@ -1,6 +1,7 @@
 // A city's monsters: the strongholds guarding drained blocks (saved when defeated) and the
 // monsters an ink tide brings (gone when the tide ends).
 import * as THREE from 'three';
+import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE } from '@/world/infection';
 import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -16,6 +17,7 @@ import { ALTAR_GUARDS, liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
 
 export class CityMonsters {
+  private reinforceIn = 0;
   readonly group: MonsterGroup;
   private readonly release: () => void;
   private readonly palettes = new Map<number, number[]>();
@@ -48,8 +50,15 @@ export class CityMonsters {
 
   private spawnGarrison(): void {
     const { layout, defeated } = this;
+    const captured = [...this.ctx.state.infectedPeople.values()].reduce((latest, slot) =>
+      slot.fallenHuman && (slot.scene.kind === 'city' ? slot.scene.id === layout.id :
+        this.ctx.wilderness?.townAt(slot.x, slot.z)?.cityId === layout.id)
+        ? Math.max(latest, slot.since ?? -Infinity) : latest, -Infinity);
+    if (this.ctx.state.clock - captured < NPC_REPLENISH_SECONDS) return;
     layout.monsters.forEach((m, i) => {
       if (defeated[i] || this.group.has(`stronghold:${i}`)) return;
+      if (Number.isFinite(captured) && (Math.hypot(this.ctx.player.position.x - m.x, this.ctx.player.position.z - m.z) < NPC_REPLENISH_DISTANCE ||
+          (this.ctx.net && !this.ctx.net.spawnAreaClear?.(m.x, m.z, NPC_REPLENISH_DISTANCE)))) return;
       this.group.spawn(m.type, new THREE.Vector3(m.x, groundAt(layout, m.x, m.z) + 0.05, m.z), {
         tag: 'stronghold',
         key: `stronghold:${i}`,
@@ -169,6 +178,11 @@ export class CityMonsters {
       this.group.clear('tide');
       this.group.update(dt);
       return;
+    }
+    this.reinforceIn -= dt;
+    if (this.reinforceIn <= 0) {
+      this.reinforceIn = 2;
+      this.spawnGarrison();
     }
     const altar = travelAltar(this.layout);
     if (saved && altar && liberation(this.layout, saved).unlocked) {

@@ -42,8 +42,6 @@ All four excerpts use tail/head crossfades, conservative gain adjustment, and 48
 
 voices/*.mp3: generated with Microsoft Azure Speech on 2026-11-25 using XiaoxiaoNeural, YunxiNeural, XiaoyiNeural and YunjianNeural (48 clips). These generated files are separate from the CC0 recordings above. Source lines and styles: scripts/generate-npc-voices.mjs. Credentials are supplied only through environment variables at generation time.
 
-`voices/0-alarm.mp3` through `voices/3-alarm.mp3`: four additional Azure Speech clips generated on 2026-11-29. Each says “墨怪入侵了！”, using the same four voices with fearful/angry delivery. Generate only these clips with `node scripts/generate-npc-voices.mjs --only=alarm`; the voice catalogue is `src/content/npc-voices.json`.
-
 ## User supplied generated music
 
 The seven music/inkbloom-*.mp3 files were supplied by the project owner on 2026-11-26, following docs/audio-generation-prompts.md. They are byte-for-byte copies without re-encoding or loudness processing. These are separate from the CC0 recordings above; the generation service and license were not supplied.

@@ -84,6 +84,9 @@ it('fires arrows at long range and applies damage only after actual flight', () 
   expect(e.damage).not.toHaveBeenCalled();
   s.h.run(1, s.tick);
   expect(e.damage).toHaveBeenCalledWith(18, archer.position);
+  const cues = s.h.log.filter(e => e.type === 'npc:strike').map(e => e.payload as {stage: string; target: Vector3});
+  expect(cues.map(c => c.stage)).toEqual(['ready', 'release', 'impact']);
+  expect(cues[2]!.target.distanceTo(e.position)).toBeLessThan(1.3);
   expect(s.battles.projectiles.shots.size).toBe(0);
 });
 

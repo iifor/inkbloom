@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import type { OpenWorld } from '@/modes/open-world';
 import { CityScene } from '@/systems/city/city-scene';
 import { FigureLineup, type LineupAct } from '@/systems/figures/lineup';
-import type { Brush } from '@/systems/tools/brush';
 import { profileLoop } from './profile-loop';
 
 export function installDevTools(game: OpenWorld): void {
@@ -41,11 +40,11 @@ export function installDevTools(game: OpenWorld): void {
     },
     /** Hold the brush on whatever the camera points at for `seconds` of game time. */
     brush(seconds = 1.05, mode: 'restore' | 'graffiti' = 'restore') {
-      const brush = game.belt.active as Brush;
-      brush.mode = mode;
-      ctx.input.setHeld('use', true);
+      ctx.input.setHeld('alt', mode === 'graffiti');
+      ctx.input.setHeld('interact', true);
       for (let t = 0; t < seconds; t += 1 / 60) game.loop.step(1 / 60);
-      ctx.input.setHeld('use', false);
+      ctx.input.setHeld('interact', false);
+      ctx.input.setHeld('alt', false);
       game.loop.step(1 / 60);
     },
     /** Advance the simulation by n frames synchronously. */

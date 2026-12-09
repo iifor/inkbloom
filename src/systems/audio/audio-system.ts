@@ -1,3 +1,5 @@
+import { isHeavy } from '@/content/role-combat';
+import { strokeMotion } from '@/content/attack-motion';
 // All the game's sound. Listens to game events and plays procedural recipes; the rest of the
 // game never calls audio directly. To give something a sound: emit an event (game/events.ts)
 // where it happens and add a recipe below.
@@ -55,6 +57,28 @@ export class AudioSystem implements System {
     const s = this.synth;
     const alarmCues = new AlarmCues(ctx, s);
     this.release.push(
+      on('role:stroke', ({model, at, stage, variant}) => {
+        if (Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 42) return;
+        const {shape, width} = strokeMotion(model, variant);
+        const heavy = isHeavy(variant);
+        if (stage === 'charged') {
+          s.tone({freq: 550, freqEnd: 990, gain: 0.08, dur: 0.14, type: 'sine', pos: at});
+          return;
+        }
+        if (stage === 'impact') {
+          const pitch = shape === 'arrow' ? 460 : shape === 'jab' || shape === 'chop' ? 130 : shape === 'spell' ? 620 : 310;
+          s.tone({freq: pitch, freqEnd: pitch * 0.36, dur: heavy ? 0.20 : 0.12, gain: heavy ? 0.15 : 0.10, type: 'triangle', pos: at});
+          return;
+        }
+        if (shape === 'spell' || shape === 'bolt') {
+          const ready = stage === 'ready';
+          s.tone({ freq: ready ? 300 : 850, freqEnd: ready ? 620 : 280, type: 'sine',
+            gain: ready ? 0.045 : 0.075, dur: ready ? 0.23 : 0.16, pos: at });
+        } else if (stage === 'release') {
+          const freq = shape === 'arrow' ? 3100 : Math.max(260, 1700 - width * 7600);
+          s.noise({dur: shape === 'chop' ? 0.19 : 0.095, gain: 0.12, type: 'bandpass', freq, freqEnd: freq * 0.36, pos: at});
+        }
+      }),
       on('npc:skill', ({ at, kind }) => {
         const now = performance.now() / 1000;
         if (kind === 'impact' || now - this.npcSkillAt < 0.12 || Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 45) return;

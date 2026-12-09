@@ -131,7 +131,7 @@ export class InkTide {
       this.host.spawnTideMonsters(w.chunk, w.from, () => this.knockBack(T.monsterKnockBack));
       this.ctx.events.emit('tide:start', { at: this.blockCentre(w.chunk) });
       this.ctx.events.emit('toast', {
-        text: '对准墨帘按住左键，用颜料把它推回去',
+        text: '对准墨帘按住 E，用颜料把它推回去',
         seconds: 5,
         once: 'tide-push',
       });
@@ -139,7 +139,8 @@ export class InkTide {
     this.curtain.visible = true;
     const speed = (this.per * T.reach) / T.duration;
     w.front = Math.min(this.per, w.front + speed * dt);
-    this.push(w, dt);
+    w.pushing = false;
+    w.blocked = null;
     this.drainPassed(w);
     this.placeCurtain(w, now);
     this.drip(w, dt);
@@ -209,10 +210,9 @@ export class InkTide {
   }
 
   /** Holding use while aiming at the curtain pushes it back and spends pigment. */
-  private push(w: Wave, dt: number): void {
-    w.pushing = false;
-    w.blocked = null;
-    if (!this.ctx.input.held('use')) return;
+  push(dt: number): void {
+    const w = this.wave;
+    if (!w || !this.curtain.visible) return;
     const d = this.curtainDistance(this.ctx.player.eye, this.ctx.player.forward);
     if (d === null || d > T.pushRange) return;
     w.spendOwed += T.pushCostPerSecond * dt;
@@ -226,7 +226,7 @@ export class InkTide {
       w.spendOwed -= 1;
     }
     w.pushing = true;
-    w.front = Math.max(0, w.front - ((T.pushSpeed * stats(this.ctx.state.growth).skill) / 100) * dt);
+    this.knockBack(((T.pushSpeed * stats(this.ctx.state.growth).skill) / 100) * dt);
   }
 
   /**

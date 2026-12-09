@@ -1,7 +1,7 @@
 """Prepare the official CC0 KayKit Adventurers as village residents.
 
 Preserve geometry, skinning and eight authored animations. Bake the texture
-atlas into InkBloom palette indices and discard unused weapon/animation buffers.
+atlas into InkBloom dye indices alongside its original colour texture.
 Run: python tools/build_kaykit_villagers.py <official extracted pack directory>
 """
 import copy
@@ -24,8 +24,7 @@ assert len(palette) >= 29
 allowed = {'blue','red','orange','yellow','green','teal','sky','purple','pink','brown',
            'cream','charcoal','sand','stone','bark','ink','glass'}
 color_indices = {name: i for i, (name, _) in enumerate(palette)}
-# The source atlas has eight columns of four gradient swatches. Keep each
-# authored fabric one pigment and leave light and shadow to the game renderer.
+# A stable dye index per swatch lets the renderer tint the original atlas gradient.
 def swatch(image, tile, variant):
     column, row = tile % 8, tile // 8
     rgb = [c / 255 for c in image.getpixel(((2 * column + 1) * image.width // 16,
@@ -123,11 +122,6 @@ for path in sorted(Path(sys.argv[1]).rglob('*.glb')):
                 accessor = len(doc['accessors'])
                 doc['accessors'].append({'bufferView':view,'componentType':5126,'count':len(samples),'type':'SCALAR'})
                 primitive['attributes'][semantic] = accessor
-            primitive['attributes'].pop('TEXCOORD_0',None)
-            primitive['material'] = 0
-    doc['materials'] = [{'name':'InkBloomVillage','pbrMetallicRoughness':{'baseColorFactor':[1,1,1,1],'metallicFactor':0,'roughnessFactor':1}}]
-    for field in ['images','textures','samplers']:
-        doc.pop(field,None)
     keep_animations = {'Idle','Interact','Cheer','Walking_A','Running_A','Jump_Full_Short','1H_Melee_Attack_Chop','1H_Ranged_Shoot'}
     doc['animations'] = [a for a in doc.get('animations',[]) if a.get('name') in keep_animations]
     assert len(doc['animations']) == len(keep_animations)
@@ -148,9 +142,7 @@ for path in sorted(Path(sys.argv[1]).rglob('*.glb')):
             sampler['input'], sampler['output'] = remap(sampler['input']), remap(sampler['output'])
     packed = bytearray()
     views, view_map = [], {}
-    for accessor in accessors:
-        assert 'sparse' not in accessor
-        old = accessor['bufferView']
+    def pack_view(old):
         if old not in view_map:
             v = copy.deepcopy(doc['bufferViews'][old])
             start = v.get('byteOffset',0)
@@ -159,7 +151,12 @@ for path in sorted(Path(sys.argv[1]).rglob('*.glb')):
             packed.extend(binary[start:start+v['byteLength']])
             view_map[old] = len(views)
             views.append(v)
-        accessor['bufferView'] = view_map[old]
+        return view_map[old]
+    for accessor in accessors:
+        assert 'sparse' not in accessor
+        accessor['bufferView'] = pack_view(accessor['bufferView'])
+    for image in doc['images']:
+        image['bufferView'] = pack_view(image['bufferView'])
     doc['accessors'], doc['bufferViews'] = accessors, views
     doc['buffers'] = [{'byteLength':len(packed)}]
     doc['asset']['extras'] = {'author':'Kay Lousberg / KayKit', 'license':'CC0-1.0', 'sourceCharacter':path.stem}

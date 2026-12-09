@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Mesh, MeshStandardMaterial } from 'three';
 import { readFileSync } from 'node:fs';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
+import { color } from '@/content/palette';
+import { countryTemplate } from '@/systems/wilderness/countryside';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
 import { generateWildChunk } from '@/world/wilderness/chunk';
@@ -9,6 +13,46 @@ import { findPath } from '@/world/nav/path';
 
 describe('countryside models', () => {
   const world = createWilderness(173);
+  it.each(['windmill', 'watermill', 'market', 'Statue_Horse'] as const)(
+    'preserves authored vertex gradients or the underlying stone in %s',
+    async (name) => {
+      const bytes = readFileSync(`public/models/countryside/${name}.glb`);
+      const source = await sharedGltfLoader.parseAsync(
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '',
+      );
+      const load = vi.spyOn(sharedGltfLoader, 'loadAsync').mockResolvedValueOnce(source);
+      try {
+        const template = await countryTemplate(name);
+        let gradedFaces = 0;
+        const stoneParts: string[] = [];
+        template.traverse((mesh) => {
+          if (!(mesh instanceof Mesh)) return;
+          const geo = mesh.geometry;
+          if (name === 'Statue_Horse') {
+            const material = (mesh.material as MeshStandardMaterial).name;
+            stoneParts.push(material);
+            expect(geo.hasAttribute('aPropAlbedo')).toBe(false);
+            const expected = material === 'Statue' ? color('rock') : color('stone');
+            expect(new Set(geo.getAttribute('aColor').array)).toEqual(new Set([expected]));
+            return;
+          }
+          const albedo = geo.getAttribute('aPropAlbedo');
+          expect(albedo).toBe(geo.getAttribute('color')); // White base factors preserve the source exactly.
+          expect(geo.index).toBeNull();
+          for (let i = 0; i < albedo.count; i += 3) {
+            const varied = (['getX', 'getY', 'getZ'] as const).some(
+              (read) => albedo[read](i) !== albedo[read](i + 1) || albedo[read](i) !== albedo[read](i + 2),
+            );
+            if (varied) gradedFaces++;
+          }
+        });
+        if (name === 'Statue_Horse') expect(stoneParts.sort()).toEqual(['Marble', 'Statue']);
+        else expect(gradedFaces).toBeGreaterThan(0);
+      } finally {
+        load.mockRestore();
+      }
+    },
+  );
   it('connects both sides of a produce stall to the farm gate', () => {
     const chunk = generateWildChunk(world, -6, 5);
     const props = countrysideSites(world, chunk);

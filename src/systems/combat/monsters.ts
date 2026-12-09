@@ -17,6 +17,8 @@ import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
 import { localDetourSteps } from '@/world/nav/local-detour';
 import { ENEMIES, type EnemyDef } from '@/content/enemies';
+import { inkPlayerModel } from '@/content/player-model-roster';
+import { CONTACT_PHASE } from '@/content/attack-motion';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { type Body, type PhysicsWorld, makeBody } from '@/engine/physics/world';
@@ -100,7 +102,7 @@ interface Monster {
   /** Walk cycle phase. */
   walk: number;
   /** An attack under way: its kind, progress 0..1, and whether it has landed / fired. */
-  act: { kind: 'melee' | 'spit' | 'lunge'; t: number; done: boolean; dx?: number; dz?: number } | null;
+  act: { kind: 'melee' | 'spit' | 'lunge'; t: number; done: boolean; sprang?: boolean; dx?: number; dz?: number } | null;
   /** -1 while alive; 0..1 while melting after defeat. */
   melt: number;
   readonly tag: string;
@@ -138,6 +140,8 @@ interface Monster {
 }
 
 interface Spit {
+  readonly tint: number;
+  readonly model?: string;
   readonly attacker?: NpcEnemy;
   readonly victim?: NpcFighter;
   readonly pos: THREE.Vector3;
@@ -369,6 +373,7 @@ export class MonsterGroup implements TargetSource {
           }
         }
         const at = { x: m.body.pos.x, y: m.body.pos.y + m.hitCenterHeight, z: m.body.pos.z };
+        if (dealt > 0) opts.onContact?.(at);
         if (broke && m.hp > 0) this.ctx.events.emit('monster:interrupted', { at, id: m.id });
         if (m.hp > 0) {
           this.ctx.events.emit('monster:hit', {
@@ -769,8 +774,8 @@ export class MonsterGroup implements TargetSource {
       }
       m.knockT -= stepDt;
       if (m.act)
-        m.act.t +=
-          stepDt / (m.act.kind === 'melee' ? MELEE_TIME : m.act.kind === 'lunge' ? LUNGE_TIME : SPIT_TIME);
+        m.act.t += stepDt / (m.act.kind === 'lunge' ? LUNGE_TIME :
+          m.def.nativeAttackSeconds ?? (m.act.kind === 'melee' ? MELEE_TIME : SPIT_TIME));
       m.attackT -= stepDt;
       m.detourRetry -= stepDt;
       m.hurtT -= stepDt;
@@ -854,8 +859,10 @@ export class MonsterGroup implements TargetSource {
           }
           if (m.act?.kind === 'melee' && !m.act.done && m.act.t >= MELEE_LANDS) {
             m.act.done = true;
+            this.attackCue(m, 'release', _to);
             if (m.canSee && this.sees(m, eye) && dist < a.range * 1.25 && Math.abs(pp.y - b.pos.y) < 2) {
               damageTarget(a.damage);
+              this.attackCue(m, 'impact', _to, pp);
               this.ctx.events.emit('monster:bite', { at: b.pos });
             }
           }
@@ -905,6 +912,7 @@ export class MonsterGroup implements TargetSource {
         speed = Math.min(1.5, speed * 0.4);
       }
       const att = def.attack;
+      if (m.act?.t === 0) this.attackCue(m, 'ready', _to);
       if (m.act?.kind === 'spit' && !m.act.done && m.act.t >= SPIT_LEAVES && att.kind === 'spit') {
         m.act.done = true;
         this.spit(m, att.speed, att.damage);
@@ -919,11 +927,16 @@ export class MonsterGroup implements TargetSource {
         m.act = dashing = null;
       }
       if (dashing && !dashing.done) {
+        if (!dashing.sprang) {
+          dashing.sprang = true;
+          this.attackCue(m, 'release', { x: dashing.dx ?? _to.x, y: 0, z: dashing.dz ?? _to.z });
+        }
         // passing the player's body (feet to head) on the way through
         const dy = pp.y - b.pos.y;
         if (dist < LUNGE_REACH && dy > -1 && dy < 2 && this.sees(m, eye)) {
           dashing.done = true;
           damageTarget(att.damage);
+          this.attackCue(m, 'impact', _to, pp);
           this.ctx.events.emit('monster:bite', { at: b.pos });
         }
       }
@@ -1094,14 +1107,22 @@ export class MonsterGroup implements TargetSource {
       // reeling from a broken attack: it rocks back and forth
       const reel = m.stunT > 0 ? 0.55 + 0.35 * Math.sin(t * 30) : 0;
       const site = emergence < 1 && m.key ? this.ctx.state.infectedPeople.get(m.key) : undefined;
+      let attack = m.act ? Math.min(1, m.act.t) : -1;
+      if (m.act && inkPlayerModel(m.def.key)) {
+        const beat = m.act.kind === 'spit' ? SPIT_LEAVES : m.act.kind === 'lunge' ? LUNGE_GOES : MELEE_LANDS;
+        attack = attack <= beat ? CONTACT_PHASE * attack / beat
+          : CONTACT_PHASE + (1 - CONTACT_PHASE) * (attack - beat) / (1 - beat);
+      }
       m.pose = {
+        worldActor: m.id,
         x: site ? site.x + (b.pos.x - site.x) * emergence : b.pos.x,
         y: site ? site.y + (b.pos.y - site.y) * emergence : b.pos.y,
         z: site ? site.z + (b.pos.z - site.z) * emergence : b.pos.z,
         yaw: m.yaw,
         walk: m.walk,
         stride: m.dead ? 0 : Math.min(1, m.travelSpeed / m.def.speed),
-        attack: m.act ? Math.min(1, m.act.t) : -1,
+        attack,
+        rangedAttack: m.act?.kind === 'spit',
         hurt: Math.max(Math.max(0, m.hurtT) / 0.12, reel),
         air: !m.dead && !b.onGround,
         dying: m.dead ? m.melt : -1,
@@ -1109,7 +1130,12 @@ export class MonsterGroup implements TargetSource {
         colors: m.colors,
         flash, emergence,
       };
-      this.figures.draw(m.def, m.pose, distSq);
+      const skin = this.figures.draw(m.def, m.pose, distSq);
+      if (skin && distSq < 24*24 && m.act && m.act.kind !== 'spit' && !inkPlayerModel(m.def.key) &&
+          m.act.t >= 0.18 && m.act.t <= 0.84 && !m.dead && !m.pose.hurt) {
+        skin.attackTrail.sample(m.id, m.act.t, t, m.def.height, (from, to) =>
+          this.ctx.events.emit('monster:trail', { from, to, width: 0.026 + m.def.halfWidth*0.025, tint: m.def.eyes }));
+      }
     }
     this.figures.end();
   }
@@ -1128,8 +1154,18 @@ export class MonsterGroup implements TargetSource {
     }
     mesh.visible = true;
     mesh.position.copy(from);
-    this.spits.push({ pos: from, vel, damage, mesh, life: SPIT_LIFE, victim: m.victim, attacker: m.foe });
+    this.spits.push({ pos: from, vel, damage, mesh, model: m.def.key, tint: m.def.eyes, life: SPIT_LIFE, victim: m.victim, attacker: m.foe });
+    this.attackCue(m, 'release', vel.clone().normalize());
     this.ctx.events.emit('monster:spit', { at: from });
+  }
+
+  private attackCue(m: Monster, stage: 'ready' | 'release' | 'impact', forward: { x: number; y: number; z: number }, target?: THREE.Vector3): void {
+    const size = Math.max(0.45, Math.min(2.0, m.def.halfLength ?? m.def.halfWidth * 1.6));
+    const at = (target ?? m.body.pos).clone();
+    at.y += target ? Math.min(1.1, m.hitCenterHeight) : m.def.attack.kind === 'lunge' ? 0.16 : m.hitCenterHeight;
+    const reach = target ? -0.3 : m.def.halfWidth * 0.85;
+    at.set(at.x + forward.x * reach, at.y + forward.y * reach, at.z + forward.z * reach);
+    this.ctx.events.emit('monster:stroke', { at, forward: { ...forward }, model: m.def.key, size, tint: m.def.eyes, stage, kind: m.def.attack.kind });
   }
 
   private updateSpits(dt: number): void {
@@ -1151,6 +1187,8 @@ export class MonsterGroup implements TargetSource {
         else combat.damagePlayer(s.damage, s.pos, { inkMonster: true });
       }
       if (hitPlayer || wall || s.life <= 0) {
+        if (hitPlayer || wall) this.ctx.events.emit('monster:stroke', { at: wall?.point ?? s.pos, forward: _dir.clone(),
+          size: 0.75, model: s.model, tint: s.tint, stage: 'impact', kind: 'spit' });
         s.mesh.visible = false;
         this.freeSpits.push(s.mesh);
         this.spits.splice(i, 1);

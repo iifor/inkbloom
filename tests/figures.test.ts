@@ -249,6 +249,29 @@ describe('monster figures', () => {
 });
 
 describe('monster hit flash', () => {
+  it.each(['blot', 'spitter', 'giant', 'weasel'] as const)('%s poses the visible rig during its attack', key => {
+    const parent = new THREE.Group();
+    const figures = new MonsterFigures(parent, new THREE.MeshBasicMaterial());
+    const def = ENEMIES[enemyIndex(key)]!;
+    const frame = (attack: number) => {
+      figures.begin();
+      figures.draw(def, { ...rest, attack });
+      figures.end();
+      return parent.children.flatMap(child => {
+        const mesh = child as THREE.InstancedMesh;
+        return Array.from(mesh.instanceMatrix.array.slice(0, mesh.count * 16));
+      });
+    };
+    try {
+      const idle = frame(-1);
+      expect(idle.length).toBeGreaterThan(0);
+      expect(frame(0.58)).not.toEqual(idle);
+      expect(frame(-1)).toEqual(idle);
+    } finally {
+      figures.dispose();
+    }
+  });
+
   it('draws the whole ink body in the stolen colour for a blink', () => {
     const colours = (flash: boolean): number[] => {
       const parent = new THREE.Group();

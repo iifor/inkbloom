@@ -49,6 +49,7 @@ export const BOOTS_COLORS = [
 
 export type CharacterKey =
   | 'courier'
+  | 'knight'
   | 'mason'
   | 'apprentice'
   | 'ranger'
@@ -123,6 +124,9 @@ export const PLAYER_PACK_NAMES = {
 } as const;
 
 export const CHARACTERS = [
+  { key: 'knight', name: '守卫', model: 'kaykit:knight', blurb: '披甲执勤的明澜守卫',
+    colors: { coat: 'charcoal', trousers: 'blue', boots: 'brown' },
+    defaults: { skin: 0, hair: 0, accent: 'blue' } },
   {
     key: 'courier',
     name: '信使',

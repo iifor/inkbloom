@@ -40,16 +40,22 @@ it('credits lethal blows without converting victims and rejects brush faction ch
     expect(host.patch(monster, conversion).ok).toBe(false);
   }
   move(monster, 0, 0);
-  expect(host.patch(monster, conversion).ok).toBe(true);
-  expect(host.patch(monster, conversion).ok).toBe(true);
+  expect(host.patch(monster, conversion).ok).toBe(false);
+  const melee = { ...conversion, thrown: undefined, site: { ...site, z: -1 } };
+  host.move(monster, { ...motion(0), inkModel: 'outbreak/Zombie_Ribcage' }, wild, null);
+  expect(host.inkTouch(monster, friend, false)).toEqual([]);
+  expect(host.patch(monster, melee).ok).toBe(false);
+  move(monster, 0, 0);
+  expect(host.patch(monster, melee).ok).toBe(true);
+  expect(host.patch(monster, melee).ok).toBe(true);
   expect(deserializeSlice(host.sliceOf(monster)!).infectedAt?.infections).toBe(1);
   for (let kills = 1; kills <= 5; kills++) {
-    host.tick(1);
+    host.tick(1.08);
     move(monster, 0, 0);
     move(friend, -2, Math.PI);
     const blow = host.inkTouch(monster, friend, false)[0]?.m;
     if (blow?.t !== 'inkBlow') throw new Error('expected a confirmed blow');
-    if (kills === 1) expect(blow.damage).toBe(14);
+    if (kills === 1) expect(blow.damage).toBe(17);
     expect(host.inkTouch(monster, friend, false)).toEqual([]);
     expect(host.patch(friend, { ...death, z: -2, inkBlow: blow.serial }).ok).toBe(true);
     host.patch(friend, { ...death, z: -2, inkBlow: blow.serial });

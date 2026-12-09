@@ -1,14 +1,18 @@
 import { Vector3 } from 'three';
 import { PathQueue } from '@/world/nav/path-queue';
 import { npcInfected, inInfectionArea } from '@/world/infection';
+import { ROLE_BODY_HEIGHT, bodyRayDistance } from '@/world/role-sight';
 import type { GameContext } from '@/game/types';
 import type { PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import { walkNpc } from '@/systems/figures/npc-walking';
 import { VillageAlarms } from './village-alarm';
 import type { ExpeditionOrder } from './village-expedition';
-import { NPC_JOBS, type NpcJob, type NpcJobKey } from '@/content/npc-jobs';
+import { NPC_JOBS, NPC_SWINGS, combatJobForModel, type NpcJob, type NpcJobKey } from '@/content/npc-jobs';
+import { ROLE_ATTACKS, type ModelKey } from '@/content/role-combat';
 import { NpcProjectiles } from './npc-projectiles';
 import { TUNING } from '@/content/tuning';
+
+const NPC_UP = new Vector3(0, 1, 0);
 
 export interface NpcEnemy {
   readonly elite?: boolean;
@@ -126,6 +130,18 @@ export class NpcBattles {
   }
   constructor(readonly ctx?: GameContext) { this.alarms = new VillageAlarms(this, ctx); }
   readonly people = new Set<NpcFighter>();
+  /** First body crossed by the sight ray before a wall. */
+  personOnRay(physics: PhysicsWorld, eye: Vector3, direction: Vector3, limit: number) {
+    let closest: { person: NpcFighter; dist: number } | undefined;
+    for (const person of this.people) {
+      if (!person.alive || person.physics !== physics) continue;
+      const x = person.position.x - eye.x, y = person.position.y + ROLE_BODY_HEIGHT - eye.y, z = person.position.z - eye.z;
+      const along = x * direction.x + y * direction.y + z * direction.z;
+      const dist = bodyRayDistance(x*x + y*y + z*z, along, closest?.dist ?? limit);
+      if (dist !== null) closest = { person, dist };
+    }
+    return closest;
+  }
   /** Census includes residents whose model is still loading or outside the draw budget. */
   readonly census = new Set<(physics: PhysicsWorld, x: number, z: number) => boolean>();
   readonly enemies = new Set<NpcEnemy>();
@@ -141,14 +157,24 @@ export class NpcBattles {
     this.projectiles.update(dt);
   }
 
+  strikeCue(owner: NpcFighter, target: NpcEnemy, stage: 'ready' | 'release' | 'impact', contact?: Vector3): void {
+    if (!this.ctx || owner.physics !== this.ctx.scenes.active.physics) return;
+    const origin = owner.position.clone();
+    origin.y += 1.20;
+    const end = contact ?? target.position.clone().addScaledVector(NPC_UP, (target.height ?? 1.4) * 0.55);
+    this.ctx.events.emit('npc:strike', { job: owner.jobKey, model: owner.attackModel, stage, origin, target: end });
+  }
+
   strike(owner: NpcFighter, target: NpcEnemy, damage: number, at: Vector3, splash?: number): void {
     target.damage(damage, owner.position);
+    this.strikeCue(owner, target, 'impact', owner.job.projectile ? at : undefined);
     if (!splash) return;
     let extra = 0;
     for (const enemy of this.enemies) {
       if (enemy === target || enemy.physics !== owner.physics || !enemy.alive() ||
           enemy.position.distanceTo(at) > splash || !this.visible(owner.physics, at, enemy.position)) continue;
       enemy.damage(damage * 0.5, owner.position);
+      this.strikeCue(owner, enemy, 'impact');
       if (++extra >= 3) break;
     }
   }
@@ -183,13 +209,15 @@ export class NpcBattles {
   }
 }
 
-export function inkFighter(ctx: GameContext, physics: PhysicsWorld, position: Vector3, person: string, job: NpcJobKey = 'villager'): NpcFighter {
+export function inkFighter(ctx: GameContext, physics: PhysicsWorld, position: Vector3, person: string, job?: NpcJobKey, model?: string): NpcFighter {
+  const home = { scene: ctx.scenes.active.ref, x: position.x, y: position.y, z: position.z };
   const fighter = new NpcFighter(npcBattles(ctx), physics, position, (attacker) => {
     if (ctx.arena?.inside) return;
     const {x,y,z} = position;
-    ctx.apply({kind:'infectNpc', person, site:{scene:ctx.scenes.active.ref,x,y,z},
+    ctx.apply({kind:'defeatNpc', person, home, site:{scene:ctx.scenes.active.ref,x,y,z},
       ...(attacker?.localPlayer ? { byPlayer: true, thrown: attacker.thrown } : {})});
-  }, job);
+  }, job ?? combatJobForModel(model ?? ''));
+  if (model && Object.hasOwn(ROLE_ATTACKS, model)) fighter.attackModel = model as ModelKey;
   fighter.person = person;
   return fighter;
 }
@@ -206,6 +234,7 @@ export function populationSurvey(ctx:GameContext, physics:PhysicsWorld,
 /** A defender can close the gap, but stays within sight of the spot where the fight started. */
 export class NpcFighter {
   person?: string;
+  attackModel?: ModelKey;
   private refuge?: { physics: PhysicsWorld; entrance: Vector3; inside: Vector3 };
   private insideRefuge = false;
   private refugeQuiet = 0;
@@ -496,8 +525,9 @@ export class NpcFighter {
     }
     if (this.swing >= 0) {
       this.swing += dt;
-      if (!this.landed && this.swing >= 0.35) {
+      if (!this.landed && this.swing >= NPC_SWINGS[this.job.weapon].contact) {
         this.landed = true;
+        if (!this.job.projectile) this.battles.strikeCue(this, target, 'release');
         if (
           distance < range && visible
         ) {
@@ -505,12 +535,13 @@ export class NpcFighter {
           else this.battles.strike(this, target, this.attackDamage, this.position, this.job.splash);
         }
       }
-      if (this.swing >= 0.75) this.swing = -1;
+      if (this.swing >= NPC_SWINGS[this.job.weapon].end) this.swing = -1;
     } else if (
       this.cooldown <= 0 &&
       distance < range && visible
     ) {
       this.swing = 0;
+      this.battles.strikeCue(this, target, 'ready');
       this.landed = false;
       this.cooldown = this.job.cooldown;
     } else if (!visible || distance >= (this.job.projectile ? range * 0.9 : this.job.standOff ?? range)) {

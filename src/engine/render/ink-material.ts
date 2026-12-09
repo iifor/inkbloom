@@ -3,6 +3,7 @@
 // in the way), G = colour code, BA = view normal. Grass has an upward normal, so it uses
 // BA for a grass marker and the fraction of the pixel covered by the leaf.
 // Fish store diffuse pigment instead of the view normal: G = green, B = -2 - red, A = blue.
+// Textured characters pack sRGB and the view normal into three FP16-safe integers (B <= -16).
 // A window pane (aPane, see GeometryBuilder.pane) stores where on the pane the pixel is in
 // place of its normal: B = 8 + across, A = the room behind it + up.
 // A footpath's quads carry how far each point is from the path's middle (aPane -3, edge): the
@@ -125,7 +126,21 @@ float meadowShare(float cover) { return 1.0 - smoothstep(0.12, 0.55, cover); }
 `;
 
 const vert = /* glsl */ `
+#ifdef INK_FIRST_PERSON
+attribute float aFirstPersonWeight;
+uniform mat4 uInkBodyFromView;
+uniform vec4 uInkLimbFrame;
+varying float vFirstPersonWeight;
+#endif
 attribute float aColor;
+#ifdef PROP_ALBEDO
+attribute vec3 aPropAlbedo;
+varying vec3 vPropAlbedo;
+#endif
+#ifdef CHARACTER_ALBEDO
+attribute vec3 aCharacterTint;
+varying vec3 vCharacterTint;
+#endif
 attribute float aSurface;
 attribute vec2 aPane;
 uniform sampler2D uState;
@@ -197,6 +212,12 @@ varying float vFieldCover;
 varying vec2 vPlantMark;
 #endif
 void main() {
+  #ifdef PROP_ALBEDO
+    vPropAlbedo = aPropAlbedo;
+  #endif
+  #ifdef INK_FIRST_PERSON
+    vFirstPersonWeight = aFirstPersonWeight;
+  #endif
   vec3 transformed = position;
   vec3 objectNormal = normal;
   #ifdef FIELD
@@ -446,6 +467,10 @@ void main() {
   #endif
   vGroundAt = localPos.xz;
   vTilled = float(aSurface == -3.0);
+  #ifdef CHARACTER_ALBEDO
+    vCardUv = uv;
+    vCharacterTint = aCharacterTint;
+  #endif
   #ifdef BLADES
     vCardUv = uv;
   #endif
@@ -455,7 +480,20 @@ void main() {
   #else
     vShadow = uViewShadowMatrix * vec4(mvPos.xyz + vNormalV * 0.12, 1.0);
   #endif
-  #ifdef VIEW_MODEL
+  #ifdef INK_FIRST_PERSON
+    // Pose the imported geometry in its own frame, then project it in the lower
+    // view. Looking down or changing world FOV must not magnify the arms.
+    vec3 limb = ((uInkBodyFromView * mvPos).xyz - uInkLimbFrame.xyz) * uInkLimbFrame.w;
+    // View the limbs from the shoulder, with fingertips pointing into the scene.
+    // Reversing X requires a matching change of handedness in the YZ basis
+    // so front faces remain front faces when the hands extend into the view.
+    vec2 reach = vec2(-0.40 * limb.y + 0.9165 * limb.z, 0.9165 * limb.y + 0.40 * limb.z);
+    float depth = clamp(1.0 - reach.y * 0.38, 0.55, 1.6);
+    float aspect = projectionMatrix[1][1] / projectionMatrix[0][0];
+    float fit = min(1.0, aspect);
+    gl_Position = projectionMatrix * vec4(0.0, 0.0, -0.42 * depth, 1.0);
+    gl_Position.xy = gl_Position.w * (vec2(-limb.x / aspect, reach.x) * fit / depth + vec2(0.0, -0.90));
+  #elif defined(VIEW_MODEL)
     gl_Position = projectionMatrix * eye;
     gl_Position.xy *= uViewScale;
   #elif defined(FIELD)
@@ -475,6 +513,16 @@ void main() {
 
 const frag = /* glsl */ `
 precision highp float;
+#ifdef PROP_ALBEDO
+varying vec3 vPropAlbedo;
+#endif
+#ifdef CHARACTER_ALBEDO
+uniform sampler2D uCharacterAlbedo;
+varying vec3 vCharacterTint;
+#endif
+#ifdef INK_FIRST_PERSON
+varying float vFirstPersonWeight;
+#endif
 #ifdef FISH
 uniform sampler2D uFishPaint;
 #endif
@@ -576,6 +624,9 @@ varying vec2 vPlantMark;
 #endif
 
 void main() {
+  #ifdef INK_FIRST_PERSON
+    if (vFirstPersonWeight < 0.65) discard;
+  #endif
   #ifdef FIELD
     if (vFieldCover < 1.0) {
       // A mask attached to the plant lets the ground show through at long range.
@@ -645,6 +696,11 @@ void main() {
     if (!gl_FrontFacing) n = -n;
   #endif
   float shade = clamp(dot(n, uLightDir) * 0.5 + 0.5 + uShadeBias, 0.0, 1.0);
+  #ifdef ATTACK_STROKE
+    // Reserve a shade band above surface lighting for luminous attack pigment.
+    gl_FragColor = vec4(3.0 + shade, vCode, n.x, n.y);
+    return;
+  #endif
   #ifdef TREE
     if (floor(vCode) == ${color('bark')}.0) {
       // Long broken strokes turn around the taper and follow it into the forks.
@@ -728,6 +784,28 @@ void main() {
       gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
     #endif
   #endif
+    #ifdef CHARACTER_ALBEDO
+      // GLTFLoader marks base colour as sRGB; hardware sampling returns linear RGB.
+      // The paint pass works in the palette's display space. Keep each colour byte
+      // and four bits per normal component; integers up to 2047 survive RGBA16F.
+      vec3 albedo = sRGBTransferOETF(texture2D(uCharacterAlbedo, vCardUv)).rgb * vCharacterTint;
+      vec3 rgb = floor(clamp(albedo, 0.0, 1.0) * 255.0 + 0.5);
+      vec2 xy = floor(clamp(n.xy * 0.5 + 0.5, 0.0, 1.0) * 15.0 + 0.5);
+      float red = rgb.r + 256.0 * floor(xy.x * 0.5);
+      float pigment = floor(vCode + 0.001);
+      bool bareSkin = pigment == ${color('skinLight')}.0 || pigment == ${color('skinWarm')}.0 || pigment == ${color('skinDeep')}.0;
+      gl_FragColor = vec4(shade, bareSkin ? -1.0 - red : red,
+        -16.0 - rgb.b * 4.0 - dot(mod(xy, 2.0), vec2(2.0, 1.0)),
+        rgb.g + 256.0 * floor(xy.y * 0.5));
+    #endif
+    #ifdef PROP_ALBEDO
+      // Each half-float stores an integer up to 2047 exactly. Keep the world
+      // pigment (five bits), normal (four bits per axis) and interpolated RGB.
+      vec3 rgb = floor(clamp(sRGBTransferOETF(vec4(vPropAlbedo, 1.0)).rgb, 0.0, 1.0) * vec3(127.0, 127.0, 63.0) + 0.5);
+      vec2 xy = floor(clamp(n.xy * 0.5 + 0.5, 0.0, 1.0) * 15.0 + 0.5);
+      gl_FragColor = vec4(-2.0 - shade, rgb.r + 128.0 * xy.x,
+        rgb.b + 64.0 * floor(vCode + 0.001), rgb.g + 128.0 * xy.y);
+    #endif
     #ifdef LOCAL_TRANSFORM_BODY
       float coverage = smoothstep(0.25, 0.85, vClothDepth);
       float dissolveThreshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -736,7 +814,7 @@ void main() {
     #ifdef CHARACTER_PAINT
       if (uInfectionHeight > -1e6) {
         float edge = 0.065 * sin(vGroundAt.x * 11.0) + 0.035 * sin(vGroundAt.y * 17.0);
-        if (vInkHeight + edge < uInfectionHeight) gl_FragColor.g = ${color('ink')}.9;
+        if (vInkHeight + edge < uInfectionHeight) gl_FragColor = vec4(shade, ${color('ink')}.9, n.x + 4.0, n.y);
       }
     #endif
 }`;

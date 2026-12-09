@@ -1,9 +1,13 @@
+import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
+import { windups } from '@/systems/tools/role-trigger';
+import { NativeModelActors } from '@/systems/figures/native-model-actors';
 // First-person body and camera. Movement abilities (glide, grapple, mount) will be added as
 // separate modules that adjust velocity here, not as branches inside this file.
 import { localInk } from '@/systems/figures/ink-transition';
 import { ENEMIES } from '@/content/enemies';
 import { inkForm } from '@/world/infection';
-import { inkKit } from '@/content/ink-player';
+import clips from '@/content/ink-clips';
+import { STARTING_INK_MODEL } from '@/content/wild-models';
 import * as THREE from 'three';
 import { BIOMES } from '@/content/biomes';
 import { defaultLook, type Look } from '@/content/characters';
@@ -23,6 +27,7 @@ import { villageLawnKind } from '@/world/city/lawn';
 import { JumpWindow } from './jump-window';
 import { RestBody } from './rest-body';
 import { walkHeading } from '../figures/walk-heading';
+import { combatStepSpeed, GroundSteps } from '../figures/attack-footwork';
 import { FlightBody } from './flight-body';
 import { SwimArms } from './swim-arms';
 import { WalkArms } from './walk-arms';
@@ -54,6 +59,7 @@ export class PlayerSystem implements System, PlayerApi {
   readonly forward = new THREE.Vector3(0, 0, -1);
   yaw = 0;
   walkYaw = 0;
+  readonly groundSteps = new GroundSteps();
   pitch = 0;
   private inFlight = false;
   private liftSpeed = 0;
@@ -79,7 +85,16 @@ export class PlayerSystem implements System, PlayerApi {
   private beforeRestPitch = 0;
   private restBody: RestBody | null = null;
   private flightBody: FlightBody | null = null;
-  private look = defaultLook('courier');
+  private look = defaultLook('boatman');
+  private nativeArms: NativeModelActors;
+  private strikeVariant?: import('@/content/role-combat').MoveVariant;
+  private strikeUntil = 0;
+  private strikeDuration = 0.6;
+  private releaseSkill: () => void;
+  private releaseStrike: () => void;
+  private hurtUntil = 0;
+  private releaseHurt: () => void;
+
   private swimBlend = 0;
   private readonly arms: SwimArms;
   private readonly walkArms: WalkArms;
@@ -103,7 +118,15 @@ export class PlayerSystem implements System, PlayerApi {
   private stepOffset = 0;
   private readonly wish = new THREE.Vector3();
 
-  constructor(private readonly ctx: GameContext, private readonly spectated = false) {
+  constructor(private readonly ctx: GameContext, private readonly spectated = false, private readonly thirdPerson = false) {
+    this.nativeArms = new NativeModelActors(ctx.renderer.camera, true);
+    const strike = (seconds: number) => {
+      this.strikeDuration = seconds;
+      this.strikeUntil = ctx.state.clock + seconds;
+    };
+    this.releaseStrike = ctx.events.on('player:attack', ({ seconds, variant }) => { this.strikeVariant = variant; strike(seconds); });
+    this.releaseHurt = ctx.events.on('player:hurt', () => { this.hurtUntil = ctx.state.clock + 0.42; });
+    this.releaseSkill = ctx.events.on('weapon:skill', () => strike(0.6));
     this.releaseCheer = ctx.events.on('player:cheer', () => { this.cheerUntil = ctx.state.clock + 1.2; });
     this.body = makeBody(new THREE.Vector3(0, 10, 0), P.halfWidth, P.height, P.stepHeight);
     this.arms = new SwimArms(ctx.renderer.camera);
@@ -364,7 +387,7 @@ export class PlayerSystem implements System, PlayerApi {
     }
     const { scene } = this.ctx.renderer;
     if (!scene) return;
-    this.restBody ??= new RestBody(scene);
+    this.restBody ??= new RestBody(scene, this.thirdPerson);
     this.restBody.draw(dt, this.look, this.position, this.restYaw, this.restPose, this.pilotBoat ? this.rowing : undefined);
   }
 
@@ -434,7 +457,7 @@ export class PlayerSystem implements System, PlayerApi {
     const wasSwimming = this.waterMode === 'swimming';
     const swim = p.y < WATER_LEVEL - 0.35 && this.canSwimAt(p.x, p.z, depth, wasSwimming);
     this.waterMode = swim ? 'swimming' : wet && depth > 0 ? 'wading' : 'dry';
-    const requested = this.ctx.state.observing ? null : input.pressed('lieDown') ? 'lying' : input.pressed('sit') ? 'sitting' : null;
+    const requested = this.ctx.state.observing || this.ctx.combat.infected ? null : input.pressed('lieDown') ? 'lying' : input.pressed('sit') ? 'sitting' : null;
     if (this.resting || requested) {
       const canStay =
         !this.ctx.arena?.inside &&
@@ -465,14 +488,18 @@ export class PlayerSystem implements System, PlayerApi {
     if (width !== this.body.halfW) this.ctx.scenes.active.physics.resizeFootprint(this.body, width);
     this.body.groundStep = 0;
     const startX = p.x, startZ = p.z;
-    const turnToWalk = this.grounded && !this.flying && !swim && !this.resting && !this.gettingUp &&
+    const role = form ? inkPlayerModel(localInk.get(this.ctx)?.model ?? STARTING_INK_MODEL) : humanPlayerModel(this.look.character);
+    const striking = !!role && (this.strikeUntil > this.ctx.state.clock || windups.has(this.ctx));
+    const turnToWalk = !striking && this.grounded && !this.flying && !swim && !this.resting && !this.gettingUp &&
       !this.dashing && this.knockT <= 0 && this.ctx.combat.alive &&
       (this.ctx.state.observing || !!form || this.spectated) &&
       !input.held('use') && !input.held('secondary') && !input.pressed('skill');
     if (this.flying) {
       this.gliding = false;
       this.fly(dt);
-    } else if (this.ctx.combat.alive) this.walk(dt, turnToWalk);
+    } else if (this.ctx.combat.alive) this.walk(dt, turnToWalk,
+      striking && this.grounded && !swim ? combatStepSpeed(role.key, input.held('sprint')) : Infinity);
+    this.groundSteps.advance(p.x - startX, p.z - startZ, dt, this.yaw, role?.key);
     if (!turnToWalk && this.grounded && dt > 0 && !swim && !this.resting && !this.dashing && this.knockT <= 0 && this.wish.lengthSq()) {
       const dx = p.x - startX, dz = p.z - startZ;
       if (Math.hypot(dx, dz) < 2) this.walkYaw = walkHeading(this.walkYaw, dx / dt, dz / dt, dt);
@@ -484,7 +511,7 @@ export class PlayerSystem implements System, PlayerApi {
         Math.exp(-dt * STEP_RETURN);
     }
     this.stepFeel(dt);
-    const kicked = this.arms.update(dt, this.ctx.combat.infected ? 0 : this.swimBlend, this.body.vel, this.yaw, this.pitch);
+    const kicked = this.arms.update(dt, this.ctx.combat.infected || humanPlayerModel(this.look.character) ? 0 : this.swimBlend, this.body.vel, this.yaw, this.pitch);
     if (this.flying && !this.flightBody) {
       this.flightBody = new FlightBody();
     }
@@ -508,7 +535,7 @@ export class PlayerSystem implements System, PlayerApi {
     );
   }
 
-  private walk(dt: number, turnToWalk: boolean): void {
+  private walk(dt: number, turnToWalk: boolean, attackPace: number): void {
     const { input } = this.ctx;
     const b = this.body;
     const swim = this.waterMode === 'swimming';
@@ -519,7 +546,7 @@ export class PlayerSystem implements System, PlayerApi {
     const landSpeed = ink ? ENEMIES[inkForm(ink.kills)].speed : P.walkSpeed;
     const basePace = swim ? P.swimSpeed : landSpeed * drag;
     const sprintFactor = ink ? P.inkSprintMultiplier : swim ? 1.25 : P.sprintSpeed / P.walkSpeed;
-    const pace = basePace * (sprint ? sprintFactor : 1);
+    const pace = Math.min(attackPace, basePace * (sprint ? sprintFactor : 1));
     const speed = pace * (this.slowT > 0 ? this.slowFactor : 1);
     // while shoved the body slides with the push; the player can't steer against it
     const accel = this.knockT > 0 ? 0 : b.onGround ? P.accelGround : P.accelAir;
@@ -550,9 +577,10 @@ export class PlayerSystem implements System, PlayerApi {
     }
     if (ink) this.airJumps = 0;
     else if (b.onGround) this.airJumps = P.airJumps;
-    const pressed = input.pressed('jump');
-    if (this.jump.update(dt, b.onGround, pressed)) {
-      b.vel.y = P.jumpSpeed * (ink ? inkKit(ink.kills).jump : 1);
+    const canJump = !ink || !!clips[localInk.get(this.ctx)?.model ?? STARTING_INK_MODEL].Jump;
+    const pressed = input.pressed('jump') && canJump;
+    if (this.jump.update(dt, b.onGround, pressed) && canJump) {
+      b.vel.y = P.jumpSpeed;
       this.ctx.events.emit('player:jump', { air: false });
     } else if (pressed && this.jump.airborne && this.airJumps > 0) {
       this.jump.consume();
@@ -721,6 +749,14 @@ export class PlayerSystem implements System, PlayerApi {
     // the crosshair. The collision body stays on the real tread throughout.
     this.eye.copy(this.body.pos).add(this.restEyeOffset);
     this.eye.y += P.eyeHeight * standing + this.stepOffset - this.swimBlend * 0.74;
+    const ink = localInk.get(this.ctx);
+    if (ink?.view && this.ctx.combat.infected) {
+      const blend = ink.camera * standing;
+      this.eye.y += (ink.view.height - P.eyeHeight) * blend;
+      const direction = this.restEyeOffset.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+      const ahead = this.ctx.scenes.active.physics.cameraTravel(this.eye, direction, ink.view.forward * blend, cam.near);
+      this.eye.addScaledVector(direction, ahead);
+    }
     if (!this.ctx.combat.infected) this.restBody?.adjustEye(this.eye, this.restYaw, this.restPose);
     if (lying > 0)
       this.eye.y = Math.max(
@@ -798,6 +834,18 @@ export class PlayerSystem implements System, PlayerApi {
 
   /** Runs after the tool belt so switching/swimming never draws two sets of hands. */
   updateHands(dt: number, held: InHand): void {
+    this.nativeArms.begin();
+    const native = humanPlayerModel(this.look.character);
+    if (native && !this.ctx.state.observing && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing
+        && this.ctx.combat.alive && !this.pilotBoat && !this.resting && !this.gettingUp) {
+      const now = this.ctx.state.clock;
+      this.nativeArms.draw(this.look, { x: 0, y: 0, z: 0, yaw: 0,
+        stride: Math.min(1.7, this.speed / P.walkSpeed), hurt: Math.max(0, this.hurtUntil - now), dying: -1, t: now,
+        pitch: 0, walk: 0, air: !this.grounded, glide: this.gliding || this.flying,
+        swim: this.waterMode === 'swimming', held: held.item, paint: Number(held.painting), aim: Number(held.aiming), prep: windups.get(this.ctx),
+        action: this.strikeUntil > now ? { kind: 'attack', variant: this.strikeVariant, t: 1 - (this.strikeUntil - now) / this.strikeDuration } : null });
+    }
+    this.nativeArms.end();
     const brace = this.falling
       ? this.grounded
         ? 0.25 + 0.45 * (this.landRecovery / LAND_RECOVERY)
@@ -807,7 +855,7 @@ export class PlayerSystem implements System, PlayerApi {
       dt,
       this,
       held,
-      this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
+      !native && this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
       brace,
       this.cheerLift(),
     );
@@ -816,6 +864,10 @@ export class PlayerSystem implements System, PlayerApi {
   dispose(): void {
     shared.uRestArea.value.w = 0;
     this.releaseCheer();
+    this.nativeArms.dispose();
+    this.releaseStrike();
+    this.releaseHurt();
+    this.releaseSkill();
     this.restBody?.dispose();
     this.arms.dispose();
     this.walkArms.dispose();

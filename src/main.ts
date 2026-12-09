@@ -159,7 +159,7 @@ async function boot(): Promise<void> {
     if (!aiRun) history.replaceState({ aiDraft: aiId }, '', location.href);
   }
   const aiName = aiRun?.nickname ?? (!aiPage && params.has('aiPlayer') ? cleanName(params.get('aiPlayer')) : null);
-  if (aiName) profile = { name: aiName, look: defaultLook('courier') };
+  if (aiName) profile = { name: aiName, look: defaultLook('boatman') };
   startupScreen.startMusic(settings);
   prepareOffline(persistent);
   const local = new LocalWorldStore(kv);
@@ -204,7 +204,7 @@ async function boot(): Promise<void> {
       clean.searchParams.delete('room');
       history.replaceState({ address }, '', clean);
     }
-    const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('courier') };
+    const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('boatman') };
     token = playerToken(kv, aiRun ? `${url}:ai-profile:${aiRun.id}` : aiName ? `${url}:ai:${aiName}` : url);
     if (aiRun) aiToken = token;
     try {
@@ -251,7 +251,7 @@ async function boot(): Promise<void> {
   }
 
   if (net && !profile) {
-    profile = { name: DEFAULT_NAME, look: defaultLook('courier') };
+    profile = { name: DEFAULT_NAME, look: defaultLook('boatman') };
     saveProfile(kv, profile);
   }
   loading.report('world', 1, 2);
@@ -266,7 +266,7 @@ async function boot(): Promise<void> {
     spectate: !!aiRun,
     onError: showFatal,
     loading,
-    look: profile?.look ?? defaultLook('courier'),
+    look: profile?.look ?? defaultLook('boatman'),
     quality: settings.quality,
   });
   installDevTools(game);
@@ -417,7 +417,7 @@ async function boot(): Promise<void> {
     },
     preview: (look) => preview.show(look),
     previewInk: (key) => preview.showInk(key),
-    previewVillager: (key) => preview.showVillager(key),
+    previewVillager: (key, look) => preview.showVillager(key, look),
     mountPreview: (stage, controls) => preview.mount(stage, controls),
     accents: () => world.unlocked.filter((c) => PALETTE[c]?.paintable),
     online() {

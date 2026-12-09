@@ -7,6 +7,33 @@ import type { WeaponKey } from '@/content/weapons';
 
 type Grip = { at: readonly [number, number, number]; turn: readonly [number, number, number] };
 
+const palmWidths = new WeakMap<THREE.Object3D, number>();
+/** Measure the authored glove (including fingers) once per model template. */
+function palmWidth(source: THREE.Object3D): number {
+  const cached = palmWidths.get(source);
+  if (cached !== undefined) return cached;
+  source.updateWorldMatrix(true, true);
+  const hand = new Set<THREE.Object3D>();
+  source.getObjectByName('hand_r')?.traverse((node) => hand.add(node));
+  const box = new THREE.Box3();
+  const point = new THREE.Vector3();
+  source.traverse((mesh) => {
+    if (!(mesh instanceof THREE.SkinnedMesh)) return;
+    const joints = mesh.geometry.getAttribute('skinIndex');
+    const weights = mesh.geometry.getAttribute('skinWeight');
+    const palm = mesh.skeleton.bones.map((bone) => hand.has(bone));
+    for (let i = 0; i < joints.count; i++) {
+      let weight = 0;
+      for (let j = 0; j < 4; j++)
+        if (palm[joints.getComponent(i, j)]) weight += weights.getComponent(i, j);
+      if (weight > 0.5) box.expandByPoint(mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld));
+    }
+  });
+  const width = box.getSize(point).toArray().sort((a, b) => a - b)[1]!;
+  palmWidths.set(source, width);
+  return width;
+}
+
 /** Store bone offsets relative to the arm rig before uploading them as 32-bit floats. */
 function useLocalSkinning(model: THREE.Object3D, root: THREE.Group): void {
   const inverseRoot = new THREE.Matrix4();
@@ -78,9 +105,11 @@ export class CourierViewArms {
   private grip = 0;
   private readonly compact: boolean;
   private readonly shoulderSetback: number;
+  private readonly handClearance: number;
 
   constructor(source: THREE.Object3D, material: THREE.ShaderMaterial) {
     this.actor = new CourierActor(source, material);
+    this.handClearance = THREE.MathUtils.clamp((palmWidth(source) - 0.115) * 1.5, 0, 0.24);
     this.compact = !!(
       source.getObjectByName('KayKitPlayerRig') || source.getObjectByName('QuaterniusResidentPlayer')
     );
@@ -225,7 +254,7 @@ export class CourierViewArms {
     const [upper, lower] = r.armLengths!;
     // Block palms and the platformer's boxing gloves need more space in front of the lens.
     const wideHands = look.character.startsWith('cube/') || look.character === 'platformer/Character';
-    const depth = wideHands ? 0.14 : 0;
+    const depth = Math.max(wideHands ? 0.14 : 0, this.handClearance);
     this.brush.scale.setScalar(wideHands ? 0.85 : 0.68);
     for (const side of ['L', 'R'] as const) {
       const sign = side === 'R' ? 1 : -1;

@@ -1,13 +1,16 @@
+import { humanAttack } from '@/content/role-combat';
+import { STARTING_INK_MODEL } from '@/content/wild-models';
 // Player health, death and respawn, plus the registry of things that can be shot. Weapons call
 // shoot(); monster groups register a TargetSource; nothing else needs to know about either.
 import * as THREE from 'three';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import type { CombatApi, GameContext, ShotResult, System, TargetSource } from '@/game/types';
+import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetSource } from '@/game/types';
 import { afterArmor, levelOf, stats } from '@/world/progression';
 import { inkLevel, inkStrength } from '@/world/infection';
 import { ATTRIBUTES } from '@/content/progression';
 import { inkStats } from '@/content/ink-player';
+import { npcBattles } from './npc-combat';
 
 const C = TUNING.combat;
 const F = C.feel;
@@ -27,11 +30,14 @@ export class CombatSystem implements System, CombatApi {
   /** In the arena: health is the server's (see serverHealth). */
   private byServer = false;
   private appliedInkHealth = 0;
+  private lastRole: string | undefined;
   private wasInfected = false;
 
-  constructor(private readonly ctx: GameContext) {
+  constructor(private readonly ctx: GameContext, private readonly inkModel: () => string = () => STARTING_INK_MODEL,
+    private readonly character: () => string | undefined = () => ctx.player?.currentLook?.character) {
     this.appliedInkHealth = this.inkHealth;
     this.wasInfected = this.infected;
+    this.lastRole = this.infected ? this.inkModel() : this.character();
     this.hp = this.maxHp;
   }
 
@@ -42,21 +48,29 @@ export class CombatSystem implements System, CombatApi {
   /** Grows with level and the health attribute; in the arena everyone has the same. */
   get maxHp(): number {
     if (this.byServer) return ARENA.hp;
-    return this.infected ? inkStats(this.ctx.state.infectedAt!).maxHp : stats(this.ctx.state.growth).maxHp;
+    return this.infected ? inkStats(this.ctx.state.infectedAt!, this.inkModel()).maxHp : stats(this.ctx.state.growth).maxHp + (humanAttack(this.character())?.hp ?? C.playerHp) - C.playerHp;
   }
 
   private get inkHealth(): number {
-    return this.infected ? this.maxHp - stats(this.ctx.state.growth).maxHp : 0;
+    return this.byServer ? 0 : this.maxHp - stats(this.ctx.state.growth).maxHp;
   }
 
   private syncInkHealth(): void {
     const bonus = this.inkHealth;
+    const role = this.infected ? this.inkModel() : this.character();
+    const switchedModel = this.wasInfected === this.infected && this.lastRole !== role;
+    this.lastRole = role;
     if (this.wasInfected !== this.infected) {
       this.wasInfected = this.infected;
       this.shieldLeft = this.shieldT = 0;
     }
     if (bonus === this.appliedInkHealth) return;
-    if (this.alive) this.hp = Math.min(this.maxHp, Math.max(1, this.hp + bonus - this.appliedInkHealth));
+    if (this.alive) {
+      const change = bonus - this.appliedInkHealth;
+      this.hp = switchedModel
+        ? Math.min(this.maxHp, this.hp * this.maxHp / (this.maxHp - change))
+        : Math.min(this.maxHp, Math.max(1, this.hp + change));
+    }
     this.appliedInkHealth = bonus;
   }
 
@@ -107,18 +121,32 @@ export class CombatSystem implements System, CombatApi {
     return () => this.sources.delete(source);
   }
 
-  shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number): ShotResult {
-    if (this.ctx.state.observing) return { point: origin.clone().addScaledVector(dir, range), hitTarget: false, hitWorld: false, killed: false };
+  private traceShot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, includeTargets: boolean) {
     const wall = this.ctx.scenes.active.physics.raycast(origin, dir, range);
     const wallDist = wall?.dist ?? range;
     let best: ReturnType<TargetSource['raycast']> = null;
-    for (const s of this.sources) {
-      const hit = s.raycast(origin, dir, wallDist);
-      if (hit && (!best || hit.dist < best.dist)) best = hit;
+    if (includeTargets) {
+      for (const s of this.sources) {
+        const hit = s.raycast(origin, dir, wallDist);
+        if (hit && (!best || hit.dist < best.dist)) best = hit;
+      }
     }
+    return { wall, wallDist, best };
+  }
+
+  aimDistance(origin: THREE.Vector3, dir: THREE.Vector3, range: number, includePeers = true): number {
+    const { wallDist, best } = this.traceShot(origin, dir, range, !this.infected);
+    const localHit = this.infected ? npcBattles(this.ctx).personOnRay(this.ctx.scenes.active.physics, origin, dir, wallDist) : best;
+    const limit = localHit?.dist ?? wallDist;
+    return includePeers ? this.ctx.net?.peerAimDistance?.(limit) ?? limit : limit;
+  }
+
+  shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number, feel?: HitOptions): ShotResult {
+    if (this.ctx.state.observing) return { point: origin.clone().addScaledVector(dir, range), hitTarget: false, hitWorld: false, killed: false };
+    const { wall, wallDist, best } = this.traceShot(origin, dir, range, true);
     if (best) {
-      const heavy = damage >= 80;
-      const killed = best.damage(damage, origin, { knock: heavy ? 5.5 : 2.2, heavy });
+      const heavy = feel?.heavy ?? (damage >= 80);
+      const killed = best.damage(damage, origin, { ...feel, knock: heavy ? 5.5 : 2.2, heavy });
       this.ctx.events.emit('shot:hit', { killed, heavy });
       return {
         point: origin.clone().addScaledVector(dir, best.dist),
@@ -141,6 +169,7 @@ export class CombatSystem implements System, CombatApi {
     range: number,
     halfAngle: number,
     damage: number,
+    feel?: HitOptions,
   ): number {
     if (this.ctx.state.observing) return 0;
     let n = 0;
@@ -148,9 +177,9 @@ export class CombatSystem implements System, CombatApi {
     for (const s of this.sources)
       for (const hit of s.inArc(origin, dir, range, halfAngle)) {
         n++;
-        if (hit.damage(damage, origin, { knock: F.knockMelee, heavy: true })) killed = true;
+        if (hit.damage(damage, origin, { knock: F.knockMelee, heavy: true, ...feel })) killed = true;
       }
-    if (n) this.ctx.events.emit('shot:hit', { killed, heavy: true });
+    if (n) this.ctx.events.emit('shot:hit', { killed, heavy: feel?.heavy ?? true });
     return n;
   }
 
@@ -185,10 +214,10 @@ export class CombatSystem implements System, CombatApi {
   damagePlayer(
     amount: number,
     from?: THREE.Vector3,
-    opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number } = {},
-  ): void {
+    opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number; readonly duelMaxHp?: number } = {},
+  ): number {
     // in the arena only the server hurts the player
-    if (this.ctx.state.observing || !this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return;
+    if (this.ctx.state.observing || !this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return 0;
     const melee = opts.melee === true;
     if (melee && from) {
       // a blow shoves the player away from it and checks their stride for a moment
@@ -199,22 +228,27 @@ export class CombatSystem implements System, CombatApi {
       this.ctx.player.slow(F.slowFactor, F.slowSeconds);
     }
     this.syncInkHealth();
-    let dmg = this.infected ? amount * inkStats(this.ctx.state.infectedAt!).damageFactor :
-      afterArmor(amount, stats(this.ctx.state.growth));
-    const absorbed = Math.min(this.shieldLeft, dmg);
+    // Keep one health bar in mixed fights. A player hit removes the same fraction
+    // of it regardless of the victim's PvE health, armour or weapon shield.
+    const incoming = opts.duelMaxHp !== undefined ? (amount / opts.duelMaxHp) * this.maxHp :
+      this.infected ? amount * inkStats(this.ctx.state.infectedAt!, this.inkModel()).damageFactor :
+        afterArmor(amount, stats(this.ctx.state.growth));
+    const absorbed = opts.duelMaxHp === undefined ? Math.min(this.shieldLeft, incoming) : 0;
     this.shieldLeft -= absorbed;
-    dmg -= absorbed;
     const hpBefore = this.hp;
-    this.hp = Math.max(0, this.hp - dmg);
+    this.hp = Math.max(0, this.hp - (incoming - absorbed));
+    if (opts.duelMaxHp !== undefined && this.hp < 1e-8) this.hp = 0;
+    const lost = hpBefore - this.hp;
     this.sinceHurt = 0;
     this.ctx.events.emit('player:hurt', {
-      amount: hpBefore - this.hp,
+      amount: lost,
       absorbed,
       from: from ? { x: from.x, y: from.y, z: from.z } : null,
       melee,
       fall: opts.fall,
     });
     if (this.hp <= 0) this.die(opts.fall, opts.inkMonster, opts.inkBlow);
+    return lost;
   }
 
   private die(fall = false, inkMonster = false, inkBlow?: number): void {

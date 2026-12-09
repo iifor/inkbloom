@@ -142,6 +142,16 @@ export const NPC_JOBS = {
 } as const satisfies Record<string, NpcJob>;
 export type NpcJobKey = keyof typeof NPC_JOBS;
 
+/** Seconds from an NPC starting its swing. Contact is shared by the simulation and the rig. */
+export const NPC_SWINGS = {
+  fist:   { contact: 0.24, end: 0.56, beat: 0.43 },
+  sword:  { contact: 0.35, end: 0.74, beat: 0.53 },
+  axe:    { contact: 0.43, end: 0.90, beat: 0.58 },
+  hammer: { contact: 0.40, end: 0.84, beat: 0.54 },
+  bow:    { contact: 0.46, end: 0.78, beat: 0.27 },
+  staff:  { contact: 0.48, end: 0.88, beat: 0.60 },
+} satisfies Record<NpcJob['weapon'], { contact: number; end: number; beat: number }>;
+
 export function combatJobForModel(model: string): NpcJobKey {
   if (/Doctor|Cleric/.test(model)) return 'doctor';
   if (/Ranger/.test(model)) return 'archer';

@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { WellGarrison } from '@/systems/wilderness/well-garrison';
+import { ResidentFigure } from '@/systems/figures/kaykit-villager';
 import { headless } from './support/headless';
 import { describe, expect, it, vi } from 'vitest';
 import { TUNING } from '@/content/tuning';
@@ -78,6 +79,16 @@ describe('ink spring occupation', () => {
       tick(1);
       await vi.waitFor(() => expect(root.children).toHaveLength(5));
       const posts = root.children.map(p => p.position.clone());
+      const gait = vi.spyOn(ResidentFigure.prototype, 'update');
+      try {
+        root.children[0]!.position.x += 1.4;
+        tick(1);
+        expect(gait).toHaveBeenCalledWith(0.05, false, 'walk');
+        tick(20);
+        expect(root.children[0]!.position.distanceTo(posts[0]!)).toBeLessThan(0.15);
+      } finally {
+        gait.mockRestore();
+      }
       h.place(0, 0, 6);
       const hp = h.combat.hp;
       h.ctx.state.observing = true;

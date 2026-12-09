@@ -4,6 +4,14 @@ import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder'
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
 import { npcBattles } from '@/systems/combat/npc-combat';
+import type { NpcJobKey } from '@/content/npc-jobs';
+import type { ModelKey } from '@/content/role-combat';
+
+export const npcStrokeModel = {
+  villager: 'animated/BaseCharacter', doctor: 'animated/BaseCharacter', cook: 'animated/BaseCharacter',
+  skirmisher: 'animated/BaseCharacter', guard: 'knight', swordsman: 'rpg/Warrior', smith: 'rpg/Cleric',
+  woodcutter: 'barbarian', archer: 'rpg/Ranger', mage: 'mage',
+} as const satisfies Record<NpcJobKey, ModelKey>;
 
 /** Draw the actual simulated projectile positions, not a second cosmetic trajectory. */
 export class NpcBattleFx {
@@ -26,6 +34,11 @@ export class NpcBattleFx {
     head.rotateX(Math.PI / 2);
     head.translate(0, 0, 0.38);
     arrow.mesh(head, new THREE.Matrix4(), color('cream'), ALWAYS_COLOR);
+    for (const side of [-1, 1]) {
+      const feather = new THREE.BoxGeometry(0.04, 0.10, 0.22);
+      arrow.mesh(feather, new THREE.Matrix4().makeRotationX(side * 0.32).setPosition(0, side * 0.045, -0.26), color('cream'), ALWAYS_COLOR);
+      feather.dispose();
+    }
     const spell = new GeometryBuilder();
     spell.mesh(new THREE.IcosahedronGeometry(0.18, 0), new THREE.Matrix4(), color('blue'), ALWAYS_COLOR);
     const ring = new GeometryBuilder();
@@ -36,7 +49,9 @@ export class NpcBattleFx {
       ALWAYS_COLOR,
     );
     this.arrows = new THREE.InstancedMesh(arrow.build(), makeInkMaterial(), 128);
-    this.spells = new THREE.InstancedMesh(spell.build(), makeInkMaterial(), 128);
+    const magic = makeInkMaterial();
+    magic.defines.ATTACK_STROKE = '';
+    this.spells = new THREE.InstancedMesh(spell.build(), magic, 128);
     this.healing = new THREE.InstancedMesh(ring.build(), makeInkMaterial(), 128);
     for (const mesh of [this.arrows, this.spells, this.healing]) {
       mesh.count = 0;

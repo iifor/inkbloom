@@ -6,88 +6,49 @@ import { localInk } from '@/systems/figures/ink-transition';
 import { FlightMotion } from '@/systems/figures/flight-motion';
 import { swimPoseY } from '@/systems/figures/player-swim';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
+import { windups } from '@/systems/tools/role-trigger';
 import type { Gesture, HeldItem } from '@/world/net/protocol';
 import type { ToolBelt } from '@/systems/tools/tool';
 import type { PlayerSystem } from './player';
+import { playerAimPoint, recordReleaseSocket } from './aim-point';
+import { humanPlayerModel } from '@/content/player-model-roster';
+import { roleMove } from '@/content/role-combat';
 
-export class PlayerSpectator implements System {
-  readonly id = 'player-spectator';
+export class PlayerFollowView implements System {
+  readonly id = 'player-follow-view';
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly focus = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly root = new THREE.Group();
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly figures = new PlayerFigures(this.root, this.material);
   private readonly flight = new FlightMotion();
   private readonly release: (() => void)[];
-  private yaw: number | null = null;
-  private orbit = 0.33;
-  private elevation = 0.33;
-  private zoom = 5.5;
-  private distance = 5.5;
+  private distance = 4;
+  private lastFrame = 0;
   private walk = 0;
   private lastFeet?: THREE.Vector3;
   private gaitYaw?: number;
   private dying = -1;
-  private gesture: { kind: Gesture; item: HeldItem; elapsed: number; duration: number } | null = null;
+  private gesture: { kind: Gesture; variant?: import('@/content/role-combat').MoveVariant; item: HeldItem | null; elapsed: number; duration: number } | null = null;
 
   constructor(
     private readonly ctx: GameContext,
     private readonly player: PlayerSystem,
     private readonly belt: ToolBelt,
-    canvas: HTMLCanvasElement,
-    signal: AbortSignal,
   ) {
     const eye = ctx.renderer.camera;
     this.camera = new THREE.PerspectiveCamera(62, eye.aspect, eye.near, eye.far);
     this.camera.layers.enable(NO_SHADOW_LAYER);
-    this.root.name = 'spectated-player';
+    this.root.name = 'local-player-body';
     this.root.visible = false;
     ctx.renderer.scene.add(this.root);
     this.release = [
+      ctx.events.on('player:attack', ({role, seconds, variant}) => {
+        if (role) this.gesture = { kind: 'attack', variant, item: null, elapsed: 0, duration: seconds };
+      }),
       ctx.events.on('weapon:fired', () => this.animate('attack')),
       ctx.events.on('weapon:skill', () => this.animate('skill')),
     ];
-    let pointer: { id: number; x: number; y: number } | null = null;
-    canvas.addEventListener(
-      'pointerdown',
-      (event) => {
-        if (event.button !== 0 || pointer) return;
-        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        canvas.setPointerCapture(event.pointerId);
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      'pointermove',
-      (event) => {
-        if (pointer?.id !== event.pointerId) return;
-        this.orbit -= (event.clientX - pointer.x) * 0.007;
-        this.elevation = THREE.MathUtils.clamp(
-          this.elevation + (event.clientY - pointer.y) * 0.006,
-          0.12,
-          1.15,
-        );
-        pointer.x = event.clientX;
-        pointer.y = event.clientY;
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      'lostpointercapture',
-      () => {
-        pointer = null;
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      'wheel',
-      (event) => {
-        event.preventDefault();
-        this.zoom = THREE.MathUtils.clamp(this.zoom + Math.sign(event.deltaY) * 0.6, 2.7, 11);
-      },
-      { signal, passive: false },
-    );
   }
 
   private animate(kind: Gesture): void {
@@ -103,22 +64,6 @@ export class PlayerSpectator implements System {
     const rest = player.restMotion;
     const transition = localInk.get(ctx);
     const yaw = rest?.yaw ?? player.yaw;
-    const heading = this.yaw ?? yaw;
-    this.yaw =
-      heading + Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * (1 - Math.exp(-8 * dt));
-    const angle = this.yaw + this.orbit;
-    const reach = Math.cos(this.elevation);
-    this.direction.set(Math.sin(angle) * reach, Math.sin(this.elevation), Math.cos(angle) * reach);
-    this.focus.copy(player.position);
-    const height = combat.infected ? (transition?.height ?? 1.8) : player.body.height;
-    this.focus.y += Math.max(0.48, height * 0.78 - (rest?.sitting ?? 0) * 0.42 - (rest?.lying ?? 0) * 0.88);
-    const halfHeight = this.camera.near * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
-    const clearance = Math.hypot(this.camera.near, halfHeight, halfHeight * this.camera.aspect) + 0.05;
-    const travel = physics.cameraTravel(this.focus, this.direction, this.zoom, clearance);
-    this.distance = Math.min(travel, THREE.MathUtils.damp(this.distance, travel, 9, dt));
-    this.camera.position.copy(this.focus).addScaledVector(this.direction, Math.max(0.02, this.distance));
-    this.camera.lookAt(this.focus);
-
     // The existing local bodies handle infection, standing aside and getting in and out of a rest pose.
     this.figures.begin();
     if (
@@ -143,6 +88,9 @@ export class PlayerSpectator implements System {
       this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
       if (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration) this.gesture = null;
       const action = this.gesture;
+      const role = (action || hands.aiming) && humanPlayerModel(player.currentLook.character);
+      const prep = windups.get(ctx);
+      const move = role && !hands.item ? roleMove(role.key, prep?.variant ?? action?.variant) : undefined;
       if (swim || player.flying || player.gliding || hands.aiming || hands.painting || action)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
@@ -154,8 +102,11 @@ export class PlayerSpectator implements System {
         ground: physics.ground ?? undefined,
         yaw: this.gaitYaw,
         pitch: player.pitch,
+        aimTarget: action || hands.aiming ? playerAimPoint(ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,
+        releaseSocket: role ? node => recordReleaseSocket(ctx, role.key, node) : undefined,
         walk: this.walk,
-        stride: swim ? 0 : stride,
+        groundSteps: player.groundSteps,
+        stride,
         air: !player.grounded && !swim,
         glide: player.gliding,
         flight: this.flight,
@@ -164,15 +115,38 @@ export class PlayerSpectator implements System {
         dying: this.dying,
         t: state.clock,
         held: action?.item ?? hands.item,
-        aim: Number(hands.aiming),
+        aim: Number(hands.aiming), prep,
         paint: Number(hands.painting),
-        action: action && { kind: action.kind, t: action.elapsed / action.duration },
+        action: action && { kind: action.kind, variant: action.variant, t: action.elapsed / action.duration },
       });
     } else this.lastFeet = undefined;
     this.figures.end();
   }
 
   render(): void {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    const { renderer, scenes } = this.ctx;
+    const eye = renderer.camera;
+    const camera = this.camera;
+    if (camera.aspect !== eye.aspect || camera.fov !== eye.fov || camera.near !== eye.near) {
+      camera.aspect = eye.aspect;
+      camera.fov = eye.fov;
+      camera.near = eye.near;
+      camera.updateProjectionMatrix();
+    }
+    // Follow the interpolated eye; game interactions continue to originate at the actor.
+    const physics = scenes.active.physics;
+    this.direction.set(0.55, 0.42, 3.8).applyQuaternion(eye.quaternion);
+    const reach = this.direction.length();
+    this.direction.divideScalar(reach);
+    const halfHeight = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const clearance = Math.hypot(camera.near, halfHeight, halfHeight * camera.aspect) + 0.05;
+    const travel = physics.cameraTravel(eye.position, this.direction, reach, clearance);
+    this.distance = Math.min(travel, THREE.MathUtils.damp(this.distance, travel, 9, dt));
+    camera.position.copy(eye.position).addScaledVector(this.direction, this.distance);
+    camera.lookAt(playerAimPoint(this.ctx));
     this.root.visible = true;
     try {
       this.ctx.renderer.renderFrame(this.player.position, this.camera);

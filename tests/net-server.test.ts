@@ -1,6 +1,7 @@
 import { useResidentPlayers } from './support/identified-player';
 // Two real clients against the real WebSocket server, on a random port.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as slices from '@/world/net/slices';
 import WebSocket from 'ws';
 import { originAllowed, serve, type Served } from '../server/serve';
 import { defaultLook } from '@/content/characters';
@@ -14,7 +15,7 @@ import { landmarks } from '@/world/wilderness/traveller-memory';
 import { journeyOn, travellerPose } from '@/world/wilderness/travellers';
 
 const SEED = 11;
-const LOOK = defaultLook('ranger');
+const LOOK = defaultLook('rpg/Ranger');
 
 interface Client {
   readonly ws: WebSocket;
@@ -76,20 +77,23 @@ describe('world server over WebSockets', () => {
   it('delivers an infected player swing and one authorized blow to a real second client', async () => {
     const host = new WorldHost(createWorldState('ink-wire', SEED));
     server = await serve(host, { port: 0, bind: '127.0.0.1' });
+    vi.mocked(slices.newSlice).mockReturnValueOnce({ ...slices.newSlice(), observing: true });
     const a = await client(server.port, '墨怪', 'ink-wire-a');
     const b = await client(server.port, '旅人', 'ink-wire-b');
     clients.push(a, b);
     const wa = await a.waitFor('welcome'), wb = await b.waitFor('welcome');
     if (wa.t !== 'welcome' || wb.t !== 'welcome') throw new Error('welcome');
     const scene = { kind: 'wild' } as const;
-    const move = (c: Client, z: number) => c.send({ t: 'move', p: [0,0,z], v: [0,0,0], yaw: 0, pitch: 0, f: GROUNDED, scene, town: null });
+    const move = (c: Client, z: number) => c.send({ t: 'move', p: [0,0,z], v: [0,0,0], yaw: c === a ? 0 : Math.PI, pitch: 0, f: GROUNDED, scene, town: null });
     move(a, 0); move(b, -1.5);
     await b.waitFor('snap', m => m.t === 'snap' && m.players.some(p => p.id === wa.id));
-    expect(host.patch(wa.id, { kind: 'death', inkMonster: true, scene, x: 0, y: 0, z: 0 }).ok).toBe(true);
+    expect(host.patch(wa.id, { kind: 'chooseFaction', faction: 'ink' }).ok).toBe(true);
     a.send({ t: 'gesture', g: 'attack' });
     expect(await b.waitFor('gesture')).toMatchObject({ from: wa.id, g: 'attack' });
     a.send({ t: 'inkTouch', target: wb.id, cure: false });
-    expect(await b.waitFor('inkBlow')).toMatchObject({ damage: 12, from: [0,0,0] });
+    expect(await b.waitFor('inkBlow')).toMatchObject({ damage: 17, ranged: true, from: [0,0,0] });
+    b.send({ t: 'roleHit', target: wa.id });
+    expect(await a.waitFor('inkBlow')).toMatchObject({ damage: 22, human: true, ranged: true });
     a.send({ t: 'inkTouch', target: wb.id, cure: false });
     a.send({ t: 'gesture', g: 'skill' });
     await b.waitFor('gesture', m => m.t === 'gesture' && m.g === 'skill');
@@ -103,7 +107,7 @@ describe('world server over WebSockets', () => {
     const wa = await a.waitFor('welcome');
     const wb = await b.waitFor('welcome');
     if (wa.t !== 'welcome' || wb.t !== 'welcome') throw new Error('missing welcome');
-    const look = defaultLook('courier');
+    const look = defaultLook('mason');
     a.send({ t: 'profile', id: wb.id, name: '换装后的甲', look });
     expect(await b.waitFor('profile')).toEqual({
       t: 'profile',

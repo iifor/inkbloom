@@ -1,7 +1,5 @@
-// Pigment sources in loaded wilderness chunks: one small mesh each, an "E 采集" interactable,
-// and visibility that follows the save (hidden after harvest, back when regrown).
+// Decorative pigment flora; legacy harvested-state visibility remains save-compatible.
 import * as THREE from 'three';
-import { PALETTE } from '@/content/palette';
 import { PIGMENT_SOURCES } from '@/content/pigment-sources';
 import { TUNING } from '@/content/tuning';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
@@ -13,7 +11,6 @@ import { buildSource } from './build-source';
 interface Shown {
   readonly src: PigmentSource;
   mesh?: THREE.Mesh;
-  readonly off: () => void;
   released: boolean;
   distance: number;
 }
@@ -43,14 +40,6 @@ export class WildSources {
     const entries = sources.map((src): Shown => {
       const entry: Shown = {
         src, released: false, distance: Infinity,
-        off: this.ctx.interactions.add({
-          requiresHuman: true,
-          scene: 'wild',
-          pos: new THREE.Vector3(src.x, src.y, src.z),
-          radius: 3.5,
-          label: () => this.label(src),
-          activate: () => this.harvest(src),
-        }),
       };
       const previous = this.shown.get(src.id);
       if (previous) this.release(previous);
@@ -65,36 +54,9 @@ export class WildSources {
   private release(entry: Shown): void {
     if (entry.released) return;
     entry.released = true;
-    entry.off();
     entry.mesh?.geometry.dispose();
     entry.mesh?.removeFromParent();
     if (this.shown.get(entry.src.id) === entry) this.shown.delete(entry.src.id);
-  }
-
-  private label(src: PigmentSource): string {
-    const def = PIGMENT_SOURCES[src.kind]!;
-    const name = `${PALETTE[src.color]!.name}${def.name}`;
-    if (!sourceReady(this.ctx.state, src.id)) {
-      const left =
-        TUNING.economy.regrowSeconds - (this.ctx.state.clock - this.ctx.state.harvested.get(src.id)!);
-      return `${name}：${Math.ceil(left / 60)} 分钟后长回来`;
-    }
-    return `E 采集${name}（颜料 +${src.amount}，墨 +${src.ink}）`;
-  }
-
-  private harvest(src: PigmentSource): void {
-    const knew = this.ctx.state.unlocked.includes(src.color);
-    const r = this.ctx.apply({ kind: 'harvest', source: src.id });
-    if (!r.ok) {
-      this.ctx.events.emit('toast', { text: r.reason });
-      return;
-    }
-    const name = PALETTE[src.color]!.name;
-    this.ctx.events.emit('paint:bloom', { at: { x: src.x, y: src.y + 1, z: src.z }, color: src.color });
-    // the pigment counts tick up on the HUD; only a new colour is worth a message
-    if (!knew && this.ctx.state.unlocked.includes(src.color))
-      this.ctx.events.emit('toast', { text: `新颜色：${name}`, seconds: 4 });
-    this.refresh();
   }
 
   /** Re-check regrowth and visibility; prepare at most one nearby source per frame. */
@@ -137,7 +99,7 @@ export class WildSources {
       if (mesh) mesh.visible = visible;
       else if (visible) this.pending.push(entry);
     }
-    // Nearest first, so approaching a collectible does not wait behind distant scenery.
+    // Nearest first, so approaching a plant does not wait behind distant scenery.
     this.pending.sort((a, b) => b.distance - a.distance);
   }
 

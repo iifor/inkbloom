@@ -1,6 +1,7 @@
 import type { GameContext } from '@/game/types';
 
 import { ENEMIES } from '@/content/enemies';
+import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
 
 const DURATION = 2.4;
 function ease(value: number): number {
@@ -10,9 +11,11 @@ function ease(value: number): number {
 
 /** One reversible timeline. New arrivals and loaded saves start in their current form. */
 export class InkTransition {
+  alternate = false;
+  model: WildModelKey = STARTING_INK_MODEL;
+  view?: { height: number; forward: number };
   amount: number;
   kills = 0;
-  skillCooldown = 0;
   private growth: number;
   private from: number;
   private target: number;

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import type { Interactable } from '@/game/types';
@@ -13,6 +14,9 @@ import { countrysideSites } from '@/world/wilderness/countryside';
 import { headless } from './support/headless';
 import { characterRig, posePlayer } from '@/systems/figures/player-figure';
 import { oarGrip } from '@/systems/figures/rowing';
+import { CourierFigures, loadCourier } from '@/systems/figures/quaternius-courier';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
+import { makeInkMaterial } from '@/engine/render/ink-material';
 import { pathsOf } from '@/world/wilderness/paths';
 import { addBridgeColliders } from '@/systems/wilderness/build-paths';
 import { makeBody } from '@/engine/physics/world';
@@ -56,7 +60,7 @@ function river() {
       },
     },
   });
-  const boats = new RiverBoats(h.ctx, root, new THREE.MeshBasicMaterial(), h.physics);
+  const boats = new RiverBoats(h.ctx, root, makeInkMaterial(), h.physics);
   return { h, root, prompts, ripple, boats };
 }
 
@@ -394,7 +398,24 @@ it('puts a boatman on the main channel, sails along it and turns back', async ()
   );
   expect(ripple.mock.calls.every(([, , fromPlayer]) => !fromPlayer)).toBe(true);
   expect(hull.position.z).toBeGreaterThan(16);
-  expect(root.children.length).toBeGreaterThan(1);
+  const crew = vi.spyOn(CourierFigures.prototype, 'draw');
+  try {
+    boats.update(1 / 60);
+    const [look] = crew.mock.lastCall!;
+    const loader = vi.spyOn(sharedGltfLoader, 'loadAsync').mockImplementationOnce(async url => {
+      const bytes = await readFile(new URL('../public/' + url.replace(/^\//, ''), import.meta.url));
+      return sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    });
+    try { await loadCourier(look.character); } finally { loader.mockRestore(); }
+    boats.update(1 / 60);
+    const rig = crew.mock.results.at(-1)!.value!;
+    const [, pose] = crew.mock.lastCall!;
+    const target = rig.root.localToWorld(oarGrip(new THREE.Vector3(), 1, pose.rowing!.right));
+    expect(rig.palmR.getWorldPosition(new THREE.Vector3()).distanceTo(target)).toBeLessThan(0.025);
+    expect(root.getObjectByName('hand_r')).toBeDefined();
+  } finally {
+    crew.mockRestore();
+  }
   let approachSpeed = Infinity;
   h.run(25, (dt) => {
     const previousZ = hull.position.z;

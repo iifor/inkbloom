@@ -47,7 +47,7 @@ function setup(count = 5) {
 }
 
 describe('altar liberation rules', () => {
-  it('resolves a gate raid through melee, infection and loss of the village centre', () => {
+  it('captures after defenders fall, then reinforces only after cooldown away from players', () => {
     const h = setup();
     h.saved.peaceful = true;
     h.saved.defeated.fill(1);
@@ -67,6 +67,14 @@ describe('altar liberation rules', () => {
     });
     expect(h.ctx.state.infectedPeople.has('resident:155')).toBe(true);
     expect(h.saved.peaceful).toBe(false);
+    expect(h.ctx.state.infectedPeople.get('resident:155')).toMatchObject({ fallenHuman: true, lost: true });
+    expect(invasion.group.living('stronghold')).toHaveLength(0);
+    h.ctx.state.clock += 901;
+    h.place(15, 3, 15);
+    invasion.update(2.1);
+    expect(invasion.group.living('stronghold')).toHaveLength(0);
+    h.place(1000, 3, 1000);
+    invasion.update(2.1);
     expect(invasion.group.living('stronghold')).toHaveLength(h.layout.monsters.length);
     defender.dispose();
     infection.dispose();
@@ -81,7 +89,7 @@ describe('altar liberation rules', () => {
     h.ctx.state.growth.milestones.push('city:' + h.layout.id + ':restored');
     const person = 'resident:72';
     const site = { ...h.altar, scene: { kind: 'city' as const, id: h.layout.id } };
-    h.ctx.apply({ kind: 'infectNpc', person, site });
+    h.ctx.apply({ kind: 'defeatNpc', person, site });
     expect(h.patch({ kind: 'captureVillage', person }).ok).toBe(false);
     h.ctx.apply({ kind: 'overrun', person, site });
     expect(h.patch({ kind: 'captureVillage', person }).ok).toBe(true);

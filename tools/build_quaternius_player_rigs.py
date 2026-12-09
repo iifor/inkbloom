@@ -158,17 +158,22 @@ def build(path, prepare=None, output=None):
         bpy.ops.object.join()
     mesh = bpy.context.view_layer.objects.active
     mesh.name = path.stem + 'Player'
-    # A single primitive keeps the original per-face pigments and only the current player equipment.
-    mesh.data.materials.clear()
-    mesh.data.materials.append(bpy.data.materials.new('ResidentPigments'))
+    textured = any(mat and mat.node_tree and any(n.type == 'TEX_IMAGE' and n.image for n in mat.node_tree.nodes)
+                   for mat in mesh.data.materials)
+    if textured:
+        for mat in mesh.data.materials:
+            mat.name = 'ResidentPigments_' + mat.name
+    else:
+        mesh.data.materials.clear()
+        mesh.data.materials.append(bpy.data.materials.new('ResidentPigments'))
     bpy.ops.object.select_all(action='DESELECT')
     mesh.select_set(True)
     rig.select_set(True)
     output = output or MODELS / 'players' / path.parent.name / path.name
     output.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(output), export_format='GLB', use_selection=True,
-                              export_animations=False, export_attributes=True, export_texcoords=False)
-    print('PLAYER_EXPORTED', output.relative_to(MODELS.parent), flush=True)
+                              export_animations=False, export_attributes=True, export_texcoords=textured)
+    print('PLAYER_EXPORTED', output, flush=True)
 
 
 if __name__ == '__main__':

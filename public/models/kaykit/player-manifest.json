@@ -2,31 +2,31 @@
   {
     "file": "player-barbarian.glb",
     "preparedSource": "barbarian.glb",
-    "sourceSha256": "c6312f14ff500fb4552151b4c102d5e8a43aecd966018d91e51703634f981c74",
-    "outputSha256": "5bceec290d7a089af74deec450a8c1f23fbceef21b66705e10f82eac74f74f57"
+    "sourceSha256": "1dee8d6300af180793107a873f790aea2e48bb177422fe4e62ce12808417f4d5",
+    "outputSha256": "eaeda02e085b6737d848c01bd95dd01e113cf114985301c048f8e19679b6dd37"
   },
   {
     "file": "player-knight.glb",
     "preparedSource": "knight.glb",
-    "sourceSha256": "c2463ea553888b332fe82d635498e3359dd9224bb850e58262c94a11dbec3313",
-    "outputSha256": "d3cde59b63ddf8f63d67c1cd86eaa0c054da641ceaf6c17e2071b2b1a82366cc"
+    "sourceSha256": "e4fea43c856b0fc2a265a61764f7d1576e2b31411606dd252b6992f2d30342da",
+    "outputSha256": "f011697dcd8f24cf4c97018579ce9606def590fdda55374f91747920b43e7560"
   },
   {
     "file": "player-mage.glb",
     "preparedSource": "mage.glb",
-    "sourceSha256": "0a5c0bfd4d8dddb2a3117be36a1f24c33a2fdc3b44cbea0592af9941a58d4355",
-    "outputSha256": "bbf7a4930cf7bdd79285a7b1b1905d8a79157e9a5cbfacaf2ef3099ab96cc354"
+    "sourceSha256": "ffcce3f00e3a6917eefecd2fa87b9edb1484d425290c51951579d50be99b0e8a",
+    "outputSha256": "ae34c97a632d9573cddbdd9b9ae6f4dda6a69f3e35052d776dabb036fa1e3e13"
   },
   {
     "file": "player-rogue-hooded.glb",
     "preparedSource": "rogue-hooded.glb",
-    "sourceSha256": "4a54d518c68376d7ceff40fca0971a94968a698d477d8a2527af118dfc355dba",
-    "outputSha256": "ac1b1108f8702412fb223e589e7147c26db465afefec2e88e1bc3c1ba9cf4af6"
+    "sourceSha256": "0e2bae260e86004f35c1b2d0e88dbea998a41b63faf9ec0b2f142aea83560598",
+    "outputSha256": "d5ea37c546b3f1f4d6708c5794547e7d0479a01661a60f9e590c8aaae18c85ad"
   },
   {
     "file": "player-rogue.glb",
     "preparedSource": "rogue.glb",
-    "sourceSha256": "fa216cd86b1abf6635778dfafa19e717a1bf892c6adce078daf304f0e34d113c",
-    "outputSha256": "84b45072db5098d23edf542567c33496cc83fc8e9c68449ff5294e42ca257c5f"
+    "sourceSha256": "48ceca4ee71787bc5c3f78a1a3a800f73a3a268448ecc6c7d93083bfb14c59ce",
+    "outputSha256": "b174e594ec76bed54a3d8054e1d40443757ec869024b092cad178bdd7a233b1e"
   }
 ]

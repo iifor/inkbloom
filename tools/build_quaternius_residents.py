@@ -47,7 +47,7 @@ def rpg_dye(obj, poly, material, rgb, index):
     return 2 if palette[index][0] == 'charcoal' else 1
 
 
-def bake_palette(texture_pigment=pigment, material_indices=None, dye_role=None):
+def bake_palette(texture_pigment=pigment, material_indices=None, dye_role=None, keep_materials=False):
     """Sample each original material/texture at the face centre, preserving flat colour boundaries."""
     flat = bpy.data.materials.new('VillagePigment')
     for obj in bpy.context.scene.objects:
@@ -91,9 +91,10 @@ def bake_palette(texture_pigment=pigment, material_indices=None, dye_role=None):
         attr.data.foreach_set('value', indices)
         if dye_role and roles.any():
             mesh.attributes.new('_INKDYE', 'FLOAT', 'CORNER').data.foreach_set('value', roles)
-        mesh.materials.clear()
-        mesh.materials.append(flat)
-        for poly in mesh.polygons: poly.material_index = 0
+        if not keep_materials:
+            mesh.materials.clear()
+            mesh.materials.append(flat)
+            for poly in mesh.polygons: poly.material_index = 0
 
 
 def import_motion(path):
@@ -162,7 +163,7 @@ def export(path, pack, motions):
             if obj.name != 'Icosphere': raise ValueError(f'Unexpected unpainted mesh {obj.name}')
             bpy.data.objects.remove(obj, do_unlink=True)
     name = path.stem.removeprefix('SK_')
-    bake_palette(dye_role=animated_dye if animated else rpg_dye)
+    bake_palette(dye_role=animated_dye if animated else rpg_dye, keep_materials=not animated)
     shared = animated and name == 'BaseCharacter'
     if shared:
         rig = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
@@ -170,7 +171,8 @@ def export(path, pack, motions):
     out = OUT / pack / (name + '.glb')
     out.parent.mkdir(exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_attributes=True,
-                              export_texcoords=False, export_materials='EXPORT',
+                              export_texcoords=not animated, export_materials='EXPORT',
+                              export_image_format='AUTO' if animated else 'JPEG', export_image_quality=94,
                               export_animations=shared or not animated,
                               export_animation_mode='NLA_TRACKS' if shared else 'ACTIONS',
                               export_frame_step=2, export_force_sampling=True)

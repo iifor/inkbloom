@@ -2,6 +2,7 @@
 // Players start with 洄禾 unlocked; visiting 枕岚, 落灯 or 赭泉 permanently unlocks that continent's
 // human outfits and 3D ink beast forms.
 import { playerPack, type CharacterKey } from './characters';
+import { inkPlayerModel } from './player-model-roster';
 import { WILD_MODELS, type WildModelKey } from './wild-models';
 
 export const CONTINENT_ORDER = ['洄禾', '枕岚', '落灯', '赭泉'] as const;
@@ -24,7 +25,12 @@ export function normalizeContinents(raw: unknown): ContinentName[] {
 }
 
 export function isValidInkModel(v: unknown): v is WildModelKey {
-  return typeof v === 'string' && VALID_WILD_MODELS.has(v);
+  return !!inkPlayerModel(v) || (typeof v === 'string' && VALID_WILD_MODELS.has(v));
+}
+
+/** Ink avatars use their own clips, while human avatars use the shared articulated player rig. */
+export function isPlayableInkModel(value: unknown): value is WildModelKey {
+  return !!inkPlayerModel(value);
 }
 
 /** Which continent unlocks a given human character outfit. */

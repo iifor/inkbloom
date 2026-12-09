@@ -4,11 +4,15 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
-  'player:attack': { readonly seconds: number };
-  'ink:attack': { readonly at: Point3; readonly yaw: number; readonly color: number; readonly size: number; readonly stage: 'windup' | 'swing'; readonly remote?: boolean };
+  'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; muzzle?: Point3; direction: Point3; end: Point3 };
+  'monster:trail': { from: Point3; to: Point3; width: number; tint: number };
+  'player:attack': { readonly seconds: number; readonly role?: boolean; readonly variant?: import('@/content/role-combat').MoveVariant };
+  'ink:attack': { readonly at: Point3; readonly yaw: number; readonly color: number; readonly size: number; readonly stage: 'windup' | 'swing'; readonly remote?: boolean; readonly variant?: import('@/content/role-combat').MoveVariant; readonly modelAttack?: boolean };
   /** Confirmed local NPC damage, never inferred from sending a multiplayer attack request. */
   'ink:impact': { readonly at: Point3; readonly result: 'hit' | 'blocked' | 'down'; readonly remote?: boolean };
   'npc:skill': { readonly at: Point3; readonly kind: 'arrow' | 'magic' | 'heal' | 'block' | 'impact' | 'food' | 'armour' };
+  'npc:strike': { readonly origin: Point3; readonly target: Point3; readonly stage: 'ready' | 'release' | 'impact'; readonly job: import('@/content/npc-jobs').NpcJobKey; readonly model?: import('@/content/role-combat').ModelKey };
+  'monster:stroke': { at: Point3; forward: Point3; model?: string; kind: 'melee' | 'lunge' | 'spit'; stage: 'ready' | 'release' | 'impact'; size: number; tint: number };
   'villager:healed': { readonly id: number; readonly anchor: Point3; readonly hp: number };
   'npc:alarm': { readonly at: Point3; readonly voice: number; readonly radius: number; readonly stage: 'attack' | 'repeat' | 'altar' };
   'player:cheer': { readonly village: string };

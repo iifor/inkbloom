@@ -47,7 +47,7 @@ export class RecoveredTravellers {
           ? hashInts(this.ctx.cities.byId(home.city)?.seed ?? town.seed, hashString(key))
           : Number(id.slice(9)) || hashString(id);
       const variant = modelForResident(seed, wilderness.planet?.region(p.x, p.z)?.name);
-      const fighter = inkFighter(this.ctx, scenes.active.physics, new Vector3(p.x, p.y, p.z), id);
+      const fighter = inkFighter(this.ctx, scenes.active.physics, new Vector3(p.x, p.y, p.z), id, undefined, variant);
       this.walking.set(id, { fighter, goal: town ?? p });
       void loadResident(variant)
         .then((source) => {
@@ -67,8 +67,17 @@ export class RecoveredTravellers {
   update(dt: number): void {
     for (const [id, { fighter, model, goal }] of this.walking) {
       const record = this.ctx.state.infectedPeople.get(id);
-      if (!record?.returnFrom || !model || !fighter.alive) continue;
+      if (!record?.returnFrom || !model) continue;
       const melt = recoveryMelt(this.ctx, id);
+      if (melt <= 0) fighter.update(dt, (x, z) => this.ctx.wilderness.heightAt(x, z));
+      if (melt <= 0 && fighter.busy) {
+        model.root.position.copy(fighter.position);
+        if (fighter.target) model.root.rotation.y = fighter.approachHeading ??
+          Math.atan2(fighter.target.position.x - fighter.position.x, fighter.target.position.z - fighter.position.z);
+        model.showInfection(melt);
+        model.combatPose(dt, fighter);
+        continue;
+      }
       const heading =
         melt > 0
           ? undefined

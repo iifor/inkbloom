@@ -20,6 +20,10 @@ export interface InkSite {
 
 /** A defeated infection records when the original NPC returned home. */
 export interface InfectedPerson extends InkSite {
+  /** A vacant human population slot, not an infection or a converted character. */
+  readonly fallenHuman?: true;
+  readonly home?: InkSite;
+  readonly occupationClaimed?: true;
   readonly defeated?: boolean;
   readonly returnedAt?: number;
   readonly returnFrom?: InkSite;
@@ -27,18 +31,15 @@ export interface InfectedPerson extends InkSite {
   readonly since?: number;
 }
 
+export const NPC_REPLENISH_SECONDS = 900;
+export const NPC_REPLENISH_DISTANCE = 60;
+
 export function npcInfected(people: ReadonlyMap<string, InfectedPerson>, id: string): boolean {
   const record = people.get(id);
   return !!record && (!record.defeated || !!record.lost);
 }
 
 export type PlayerInfection = InkSite & { readonly kills?: number; readonly infections?: number; readonly lostStacks?: number };
-export const INK_THROW_RANGE = 34;
-export const INK_MOVES = [
-  { key: 'slot1', name: '墨球轰击', kills: 0, cooldown: 2.5 },
-  { key: 'slot2', name: '暗影翻滚', kills: 0, cooldown: 2.8 },
-  { key: 'slot3', name: '墨潮重撞', kills: 2, cooldown: 4.5 },
-] as const;
 export const INK_GROWTH = { health: 10, attack: 2, resistance: 0.05 };
 
 export function infectionCount(form: PlayerInfection | null): number {

@@ -12,6 +12,9 @@ import { rowHands, type RowingStroke } from './rowing';
 
 /** What a player's figure is doing this frame. */
 export interface PlayerPose {
+  readonly releaseSocket?: (node: import('three').Object3D) => void;
+  readonly aimTarget?: Vector3;
+  readonly groundSteps?: import('./attack-footwork').GroundSteps;
   readonly rowing?: RowingStroke;
   readonly x: number;
   readonly y: number;
@@ -48,9 +51,10 @@ export interface PlayerPose {
   /** What is in hand, if anything. */
   readonly held?: HeldItem | null;
   /** An attack or skill being acted out, and how far through it (0..1). */
-  readonly action?: { readonly kind: Gesture; readonly t: number } | null;
+  readonly action?: { readonly kind: Gesture; readonly variant?: import('@/content/role-combat').MoveVariant; readonly t: number } | null;
   /** 0 a gun held low, 1 sighting down it. */
   readonly aim?: number;
+  readonly prep?: import('@/world/net/protocol').RolePrep;
   /** 0..1 working a surface with the brush. */
   readonly paint?: number;
 }

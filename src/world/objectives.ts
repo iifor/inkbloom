@@ -87,7 +87,7 @@ export function objective(s: Situation): Objective {
     return {
       text: `涂回颜色 · 有色街区 ${c.coloredBlocks}/${c.blocks}`,
       target: null,
-      teach: { id: 'paint', text: '按住左键；每个街区要 70%' },
+      teach: { id: 'paint', text: '对准褪色表面按住 E 还色；每个街区要 70%' },
     };
   }
   if (!s.visitedCity && s.nextCity)

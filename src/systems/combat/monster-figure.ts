@@ -15,6 +15,17 @@ import { animalTemplate, isInkAnimal, InkAnimal, type InkAnimalKey } from './ink
 
 /** What a monster is doing this frame, for posing. */
 export interface Pose {
+  readonly releaseSocket?: (node: THREE.Object3D) => void;
+  readonly aimTarget?: THREE.Vector3;
+  readonly aimPitch?: number;
+  readonly aimDraw?: number;
+  /** World actors use stable ids so a recycled skin never fades from a different monster. */
+  readonly worldActor?: number;
+  readonly groundSteps?: import('../figures/attack-footwork').GroundSteps;
+  readonly nativeOnly?: boolean;
+  readonly flying?: boolean;
+  readonly swimming?: boolean;
+  readonly localEyes?: boolean;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -44,6 +55,7 @@ export interface Pose {
   /** Optional exact GLB clip name override (used by native clip preview). */
   readonly clipName?: string;
   /** True while casting a ranged ink bolt / ink bomb so models with Spell/Spit clips use them. */
+  readonly variant?: import('@/content/role-combat').MoveVariant;
   readonly rangedAttack?: boolean;
 }
 
@@ -414,8 +426,9 @@ export class MonsterFigures {
     this.figures.begin();
   }
 
-  draw(def: EnemyDef, p: Pose, distanceSquared = 0): void {
-    if (isInkAnimal(def.key) && distanceSquared <= ANIMAL_DETAIL_DIST_SQ && this.animalsUsed < MAX_ANIMALS_DRAWN) {
+  draw(def: EnemyDef, p: Pose, distanceSquared = 0): InkAnimal | undefined {
+    const nativeModel = isInkAnimal(def.key);
+    if (nativeModel && (p.nativeOnly || (distanceSquared <= ANIMAL_DETAIL_DIST_SQ && this.animalsUsed < MAX_ANIMALS_DRAWN))) {
       const source = animalTemplate(def.key);
       if (source) {
         let pool = this.animals.get(def.key);
@@ -434,22 +447,33 @@ export class MonsterFigures {
           pool.used++;
           this.animalsUsed++;
           animal.setShadow(distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
-          animal.pose(p, def.height * (p.emergence ?? 1), undefined, distanceSquared);
-          return;
+          if (p.localEyes) animal.firstPersonAnchor();
+          animal.pose({ ...p, nativeOnly: true }, (p.height ?? def.height) * (p.emergence ?? 1), undefined, distanceSquared);
+          return animal;
         }
       }
     }
+    if (p.nativeOnly) return;
     const r = this.rig(def);
-    pose(r, p, r.fit * ((p.height ?? def.height) / def.height));
+    const fit = r.fit * ((p.height ?? def.height) / def.height);
+    if (!nativeModel) {
+      pose(r, p, fit);
+    } else {
+      // Imported creatures use this static proxy outside the native model budget.
+      r.root.position.set(p.x, p.y, p.z);
+      r.root.rotation.set(0, p.yaw, 0);
+      r.root.scale.setScalar(fit);
+    }
     r.root.scale.multiplyScalar(p.emergence ?? 1);
     r.root.updateMatrixWorld(true);
     const a = p.colors[0] ?? INK;
     const b = p.colors[1] ?? a;
     this.figures.add(r.parts, (part) => {
+      if (p.flash) return a;
       const paint = part.paint as Paint;
       if (p.washing && paint === 'ink' && part.node.matrixWorld.elements[13]! >
           p.y + (p.height ?? def.height) * (p.emergence ?? 1) ** 2) return color('slateTile');
-      return paint === 'ink' ? (p.flash ? color('cream') : INK) : paint === 'a' ? (p.flash ? color('cream') : a) : b;
+      return paint === 'ink' ? INK : paint === 'a' ? a : b;
     });
   }
 

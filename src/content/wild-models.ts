@@ -1,3 +1,4 @@
+import { PLAYER_MODEL_ROSTER } from './player-model-roster';
 // Collision widths are measured from each imported idle pose at gameplay scale.
 export const WILD_MODELS = [
   { key: 'skeleton/Skeleton_Mage', name: '骷髅法师', halfWidth: 0.55, height: 1.6 },
@@ -97,4 +98,6 @@ export const WILD_MODELS = [
   { key: 'cyber/Enemy_Flying', name: '悬浮巡逻机', halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
   { key: 'cyber/Enemy_Large', name: '重装巡逻机', halfWidth: 1.32, height: 1.7 },
 ] as const;
-export type WildModelKey = (typeof WILD_MODELS)[number]['key'];
+export const INK_AVATARS = PLAYER_MODEL_ROSTER.ink.map(model => ({ ...model, height: 1.65, halfWidth: 0.4 }));
+export type WildModelKey = (typeof WILD_MODELS)[number]['key'] | (typeof INK_AVATARS)[number]['key'];
+export const STARTING_INK_MODEL = 'mage' satisfies WildModelKey;

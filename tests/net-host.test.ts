@@ -159,7 +159,7 @@ describe('world host: who is in', () => {
     const before = h.nearby(observer);
     const slice = h.sliceOf(id);
     h.save();
-    const look = defaultLook('ranger');
+    const look = defaultLook('rpg/Ranger');
     expect(h.updateProfile(id, ' 新名字 ', look)).toEqual({ id, name: '新名字', look });
     expect(h.dirty).toBe(true);
     expect(h.nearby(observer)).toEqual(before);
@@ -172,8 +172,23 @@ describe('world host: who is in', () => {
     expect(h.dirty).toBe(false);
   });
 
+  it('broadcasts and saves each garment change even when the character and accent stay the same', () => {
+    const h = host();
+    const id = joined(h, 1, 12, 24);
+    const { name } = h.info(id)!;
+    const look = defaultLook('knight');
+    h.updateProfile(id, name, look);
+    for (const slot of ['coat', 'pants', 'boots'] as const) {
+      const dyed = { ...look, [slot]: 5 };
+      expect(h.updateProfile(id, name, dyed)?.look).toEqual(dyed);
+      expect(JSON.parse(h.save()).players[token(1)].look).toEqual(dyed);
+      expect(h.updateProfile(id, name, dyed)).toBeNull();
+      expect(h.updateProfile(id, name, look)?.look).toEqual(look);
+    }
+  });
+
   it('validates profile updates and discards client-supplied player IDs', () => {
-    const look = defaultLook('ranger');
+    const look = defaultLook('rpg/Ranger');
     expect(parseClientMessage(JSON.stringify({ t: 'profile', id: 99, name: '新名字', look }))).toEqual({
       t: 'profile',
       name: '新名字',

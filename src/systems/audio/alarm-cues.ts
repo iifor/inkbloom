@@ -1,7 +1,7 @@
 import type { Synth } from '@/engine/audio/synth';
 import type { GameContext } from '@/game/types';
 
-/** Short diegetic signals underneath the recorded village alarm calls. */
+/** Whistles and wooden knocks used as village alarm signals. */
 export class AlarmCues {
   private next = -Infinity;
   private nextRepeat = -Infinity;

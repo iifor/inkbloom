@@ -1,4 +1,9 @@
+import { attackClipPhase } from '@/content/attack-motion';
+import { AttackAim } from '@/systems/figures/attack-aim';
+import { ROLE_ATTACKS, roleMove } from '@/content/role-combat';
+import { inkPlayerModel } from '@/content/player-model-roster';
 import * as THREE from 'three';
+import { NativeAttackTrail } from '@/systems/figures/native-attack-trail';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
@@ -6,7 +11,10 @@ import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
 import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
+import { characterAlbedoMaterial } from '@/engine/render/character-paint';
 import { AnimationCadence } from '@/systems/figures/animation-cadence';
+import { AttackFootwork } from '@/systems/figures/attack-footwork';
+import { swimPoseY } from '@/systems/figures/player-swim';
 import { describeClips, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
 import type { Pose } from './monster-figure';
 
@@ -29,7 +37,7 @@ const countryKeys = new Set<string>(countryAnimals);
 export type InkAnimalKey = (typeof animalKeys)[number] | WildModelKey | CountryAnimal;
 const imported = new Set<string>(WILD_MODELS.map((m) => m.key));
 export function isInkAnimal(key: string): key is InkAnimalKey {
-  return imported.has(key) || animalKeys.some((k) => k === key);
+  return !!inkPlayerModel(key) || imported.has(key) || animalKeys.some((k) => k === key);
 }
 const templates = new Map<InkAnimalKey, GLTF>();
 const pending = new Map<InkAnimalKey, Promise<GLTF | undefined>>();
@@ -45,7 +53,7 @@ export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   const inFlight = pending.get(key);
   if (inFlight) return inFlight;
   if (performance.now() < (retryAt.get(key) ?? 0)) return Promise.resolve(undefined);
-  const file = countryKeys.has(key)
+  const file = inkPlayerModel(key) ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`) : countryKeys.has(key)
     ? `countryside/${key}.glb`
     : imported.has(key)
       ? `wild/${key}.glb`
@@ -81,6 +89,106 @@ export function animalClipList(key: InkAnimalKey): NativeClipInfo[] {
 }
 
 export class InkAnimal {
+  private attackAim?: AttackAim;
+  private viewAnchor?: { height: number; forward: number; frame: THREE.Vector4 };
+  private readonly limbSamples: { mesh: THREE.Mesh; index: number }[] = [];
+  private readonly limbPoint = new THREE.Vector3();
+  private readonly limbAnchorRest = new THREE.Vector3();
+  private readonly limbFrameRest = new THREE.Vector3();
+  private readonly limbAnchorNow = new THREE.Vector3();
+  private readonly bodyInverse = new THREE.Matrix4();
+  /** Stable eye relative to the feet, measured once from the imported rest pose. */
+  firstPersonAnchor() {
+    if (this.viewAnchor) return this.viewAnchor;
+    const head = new THREE.Box3(), body = new THREE.Box3(), limbs = new THREE.Box3();
+    const point = new THREE.Vector3();
+    const model = this.root.children[0]!;
+    model.updateMatrixWorld(true);
+    const inverse = this.root.matrixWorld.clone().invert();
+    const visible: { mesh: THREE.Mesh; indices: number[] }[] = [];
+    for (const { mesh } of this.surfaces) {
+      const indices: number[] = [];
+      const bones = mesh instanceof THREE.SkinnedMesh ? mesh.skeleton.bones : [];
+      const joints = mesh.geometry.getAttribute('skinIndex');
+      const weights = mesh.geometry.getAttribute('skinWeight');
+      const onHead = bones.map(bone => {
+        for (let b: THREE.Object3D | null = bone; b; b = b.parent)
+          if (/head|eye|jaw|snout/i.test(b.name)) return true;
+        return false;
+      });
+      // Several imports bind the entire face or shell to Body. Only draw
+      // identified forelimbs and held equipment in the owner's camera.
+      const isForelimb = (node: THREE.Object3D | null): boolean => {
+        for (; node && node !== model; node = node.parent)
+          if (/^arm[._ -]?[lr]$|upper.?arm|lower.?arm|forearm|hand|wrist|front(?:up|low)?leg|frontfoot|weapon|gun|staff|sword|club/i.test(node.name)) return true;
+        return false;
+      };
+      const limbBones = bones.map(isForelimb);
+      const attachment = isForelimb(mesh);
+      const mask = new Float32Array(mesh.geometry.getAttribute('position').count);
+      for (let i = 0; i < mask.length; i++) {
+        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+        body.expandByPoint(point);
+        let weight = 0;
+        let limbWeight = 0;
+        if (joints && weights) for (let k = 0; k < 4; k++) {
+          const joint = joints.getComponent(i, k), influence = weights.getComponent(i, k);
+          if (onHead[joint]) weight += influence;
+          if (limbBones[joint]) limbWeight += influence;
+        }
+        mask[i] = attachment ? 1 : limbWeight;
+        if (mask[i]! >= 0.65) {
+          limbs.expandByPoint(point);
+          indices.push(i);
+        }
+        if (weight > 0.45) head.expandByPoint(point);
+      }
+      if (indices.length) visible.push({ mesh, indices });
+      mesh.geometry.setAttribute('aFirstPersonWeight', new THREE.BufferAttribute(mask, 1));
+    }
+    const face = head.isEmpty() ? body : head;
+    // Size the view once from the rest pose so attacks never zoom the hands.
+    const center = limbs.getCenter(new THREE.Vector3());
+    // Track a fixed sample of the visible skin. This works for rigid hand-held
+    // equipment and for rigs whose jump or attack moves the whole skeleton.
+    const step = Math.max(1, Math.ceil(visible.reduce((n, part) => n + part.indices.length, 0) / 32));
+    let next = 0;
+    for (const { mesh, indices } of visible) {
+      for (; next < indices.length; next += step) this.limbSamples.push({ mesh, index: indices[next]! });
+      next -= indices.length;
+    }
+    this.measureLimbCenter(this.limbAnchorRest);
+    const size = limbs.getSize(new THREE.Vector3());
+    const extent = Math.max(size.x / 1.55, size.y / 0.68, size.z / 0.95, this.restHeight * 0.2);
+    // Leave room for the sword hand at rest as well as the blade at full extension.
+    if (this.key === 'rpg/Warrior') center.z -= extent * 0.24;
+    this.limbFrameRest.copy(center);
+    const hover = this.airborne ? 0.27 : 0;
+    const scale = (1 - hover) / this.restHeight;
+    this.viewAnchor = {
+      frame: new THREE.Vector4(center.x, center.y, center.z, 1 / extent),
+      height: hover + (THREE.MathUtils.lerp(face.min.y, face.max.y, 0.58) - this.floor) * scale,
+      forward: Math.max(0, (head.isEmpty() ? face.max.z : THREE.MathUtils.lerp(face.min.z, face.max.z, 0.67)) * scale),
+    };
+    return this.viewAnchor;
+  }
+  private measureLimbCenter(target: THREE.Vector3): void {
+    target.set(0, 0, 0);
+    if (!this.limbSamples.length) return;
+    this.root.parent?.updateWorldMatrix(true, false);
+    this.root.updateMatrixWorld(true);
+    this.bodyInverse.copy(this.root.matrixWorld).invert();
+    for (const { mesh, index } of this.limbSamples) {
+      mesh.getVertexPosition(index, this.limbPoint).applyMatrix4(mesh.matrixWorld).applyMatrix4(this.bodyInverse);
+      target.add(this.limbPoint);
+    }
+    target.divideScalar(this.limbSamples.length);
+  }
+
+  attackSeconds(ranged: boolean): number | undefined {
+    const key = ranged ? this.rangedClip : this.meleeClip;
+    return key ? this.actionsByRaw.get(key)?.getClip().duration : undefined;
+  }
   private readonly restHeight: number;
   private readonly floor: number;
   private readonly walkClip: string;
@@ -91,6 +199,8 @@ export class InkAnimal {
   private readonly hurtClip?: string;
   private readonly deathClip?: string;
   private readonly airborne: boolean;
+  private readonly swimHips?: THREE.Object3D;
+  private readonly swimAt = new THREE.Vector3();
   private readonly idle: string;
   readonly root = new THREE.Group();
   private readonly cadence = new AnimationCadence(nextAnimalSeed++);
@@ -98,7 +208,14 @@ export class InkAnimal {
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private readonly actionsByRaw = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
+  private trail?: NativeAttackTrail;
+  get attackTrail(): NativeAttackTrail { return this.trail ??= new NativeAttackTrail(this.root); }
+  private fadingFrom?: THREE.AnimationAction;
+  private transitionAt = 0;
+  private worldActor?: number;
+  private footwork?: AttackFootwork;
   private lastPoseTime?: number;
+  private jumpStartedAt?: number;
   private shadowCast = true;
   private readonly chickHead?: THREE.Object3D;
   private chickHeadPitch = 0;
@@ -107,6 +224,7 @@ export class InkAnimal {
   private adjustedNeck = false;
   private readonly surfaces: {
     mesh: THREE.Mesh;
+    material: THREE.Material;
     original?: Float32Array;
     flash?: number;
     paint: 'ink' | 'trim' | 'primary' | 'secondary' | 'eye';
@@ -116,13 +234,14 @@ export class InkAnimal {
   constructor(
     private readonly key: InkAnimalKey,
     gltf: Pick<GLTF, 'scene' | 'animations'>,
-    material: THREE.Material,
+    private readonly material: THREE.Material,
     appearance?: { slots?: Readonly<Record<string, number>>; tint?: { from: number; to: number } },
   ) {
     const model = clone(gltf.scene);
     if (key === 'cute/Chicken') this.chickHead = model.getObjectByName('Head');
     this.root.name = `ink-${key}`;
     this.root.add(model);
+    this.root.userData.characterFigure = true;
     useLocalSkinning(model, this.root);
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
@@ -132,7 +251,7 @@ export class InkAnimal {
       this.actions.set(clip.name.slice(clip.name.lastIndexOf(divider) + 1), action);
     }
     const rawNames = gltf.animations.map((c) => c.name);
-    this.airborne = rawNames.some((n) => /fly|hover|float/i.test(n));
+    this.airborne = !inkPlayerModel(key) && rawNames.some((n) => /fly|hover|float/i.test(n));
     this.idle =
       matchClip(rawNames, [/^idle$/i, /^idle/i, /^fly/i, /^hover/i]) ?? rawNames[0] ?? 'Idle';
     this.walkClip =
@@ -140,18 +259,20 @@ export class InkAnimal {
     this.runClip =
       matchClip(rawNames, [/^run|sprint|gallop|fast|charge/i, /^fly.*fast/i, /^fly/i, /^walk/i, /^jump/i]) ??
       this.walkClip;
-    this.meleeClip = matchClip(rawNames, [
-      /^bite|punch|slash|claw|headbutt|sword/i,
+    const role = inkPlayerModel(key);
+    if (role) this.swimHips = model.getObjectByName('Body') ?? model.getObjectByName('hips');
+    this.meleeClip = role ? ROLE_ATTACKS[role.key].clip : matchClip(rawNames, [
+      /melee_attack|dagger_attack|sword_attack|staff_attack/i, /^bite|punch|slash|claw|headbutt|sword/i,
       /^attack$/i,
       /^attack[_\s-]?1/i,
       /^attack/i,
       /^strike/i,
     ]);
     this.rangedClip =
-      matchClip(rawNames, [/^spell|cast|magic|spit|shoot|throw|breath/i, /^attack[_\s-]?2|special/i]) ??
+      matchClip(rawNames, [/ranged_shoot|^spell|cast|magic|spit|shoot|throw|breath/i, /^attack[_\s-]?2|special/i]) ??
       this.meleeClip;
     this.jumpClip = matchClip(rawNames, [/^jump|hop|leap/i]);
-    this.hurtClip = matchClip(rawNames, [/^hit|hurt|damage|flinch/i]);
+    this.hurtClip = matchClip(rawNames, [/^hit|hurt|damage|flinch|recievehit/i]);
     this.deathClip = matchClip(rawNames, [/^death|die/i]);
     this.current = this.actionsByRaw.get(this.idle) ?? this.actions.values().next().value;
     this.current?.play();
@@ -193,7 +314,6 @@ export class InkAnimal {
         new THREE.BufferAttribute(new Float32Array(count).fill(countryKeys.has(key) ? -1 : ALWAYS_COLOR), 1),
       );
       mesh.geometry.setAttribute('aPane', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
-      mesh.material = material;
       mesh.frustumCulled = false;
       const low = slot.toLowerCase();
       const paint =
@@ -221,7 +341,8 @@ export class InkAnimal {
           ? new Float32Array(count).fill(solid)
           : undefined;
       if (original) pigment.array.set(original);
-      this.surfaces.push({ mesh, paint, pigment, original });
+      mesh.material = characterAlbedoMaterial(mesh, material);
+      this.surfaces.push({ mesh, material: mesh.material, paint, pigment, original });
     });
     if (this.surfaces.length > 1 && this.surfaces.every((s) => s.paint === 'ink')) {
       for (let i = 1; i < this.surfaces.length; i += 2) this.surfaces[i]!.paint = 'trim';
@@ -243,6 +364,8 @@ export class InkAnimal {
   }
 
   pose(p: Pose, height: number, foodY?: number, distanceSquared = 0): void {
+    this.attackAim?.reset();
+    if (p.localEyes && !this.viewAnchor) this.firstPersonAnchor();
     if (this.chickHeadPitch) this.peck(0);
     if (this.adjustedNeck && this.feedRig) {
       this.feedRig.neck.quaternion.copy(this.animatedNeck);
@@ -251,8 +374,10 @@ export class InkAnimal {
     const rawDt = Math.max(0, Math.min(0.2, p.t - (this.lastPoseTime ?? p.t)));
     const firstFrame = this.lastPoseTime === undefined;
     this.lastPoseTime = p.t;
+    if (p.nativeOnly && p.air && !p.flying) this.jumpStartedAt ??= p.t;
+    else this.jumpStartedAt = undefined;
     let clip = this.idle;
-    let phase = p.t / (this.airborne ? 0.45 : 2.5);
+    let phase = p.t / (p.nativeOnly ? this.actionsByRaw.get(clip)?.getClip().duration || 1 : this.airborne ? 0.45 : 2.5);
     let oneShot = false;
     if (p.clipName && this.actionsByRaw.has(p.clipName)) {
       clip = p.clipName;
@@ -267,13 +392,23 @@ export class InkAnimal {
       phase = 1 - Math.min(1, p.hurt);
       oneShot = true;
     } else if (p.attack >= 0) {
-      const chosen = p.rangedAttack ? this.rangedClip : this.meleeClip;
+      const role = inkPlayerModel(this.key);
+      const chosen = role && p.variant ? roleMove(role.key, p.variant)?.clip : p.rangedAttack ? this.rangedClip : this.meleeClip;
       clip = chosen ?? this.idle;
-      phase = p.attack;
+      phase = role ? attackClipPhase(role.key, p.attack, p.variant) : p.attack;
       oneShot = !!chosen;
+    } else if (p.swimming && this.actionsByRaw.has('Swim')) {
+      clip = p.stride > 0.05 ? 'Swim' : 'TreadWater';
+      phase = p.t / this.actionsByRaw.get(clip)!.getClip().duration;
+    } else if (p.flying && this.actionsByRaw.has('Flying')) {
+      clip = p.stride <= 0.05 && this.actionsByRaw.has('Hover') ? 'Hover' : 'Flying';
+      phase = p.t / this.actionsByRaw.get(clip)!.getClip().duration;
     } else if (p.stride > 0.1 || p.air) {
-      clip = p.air && this.jumpClip ? this.jumpClip : p.stride > 1.15 ? this.runClip : this.walkClip;
-      phase = this.airborne ? p.t / 0.45 : p.walk / (2 * Math.PI);
+      const running = p.stride > (p.nativeOnly ? 1.15 : 0.8);
+      clip = p.air && !p.flying && this.jumpClip ? this.jumpClip : running ? this.runClip : this.walkClip;
+      oneShot = p.nativeOnly === true && clip === this.jumpClip && this.jumpStartedAt !== undefined;
+      phase = p.nativeOnly ? (p.t - (oneShot ? this.jumpStartedAt! : 0)) / (this.actionsByRaw.get(clip)?.getClip().duration || 1)
+        : this.airborne ? p.t / 0.45 : p.walk / (2 * Math.PI);
     }
     const urgent = firstFrame || !!p.clipName || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
     const stepDt = this.cadence.step(rawDt, urgent ? 0 : distanceSquared);
@@ -297,12 +432,36 @@ export class InkAnimal {
       if (stepDt > 0 || firstFrame) this.mixer.update(stepDt);
     } else {
       const action = this.actionsByRaw.get(clip) ?? this.actions.get(clip);
-      if (action) {
+      const steps = p.groundSteps;
+      const gait = steps?.moving && p.attack >= 0 && oneShot && p.hurt <= 0 && p.dying < 0 &&
+        !p.air && !p.swimming && !p.flying && !p.rest && !p.clipName && !p.localEyes && inkPlayerModel(this.key)
+        ? this.actionsByRaw.get(this.walkClip) : undefined;
+      if (action && gait && steps) {
+        this.footwork ??= new AttackFootwork(this.mixer);
+        this.footwork.sample(action.getClip(), phase, gait.getClip(), steps);
+        this.current = undefined;
+      } else if (action) {
+        this.footwork?.stop();
         const changed = action !== this.current;
-        if (changed) {
-          this.current?.stop();
-          action.play();
+        const reassigned = this.worldActor !== p.worldActor;
+        if (changed || reassigned) {
+          this.fadingFrom?.stop();
+          this.fadingFrom = undefined;
+          if (changed && !reassigned && p.worldActor !== undefined) {
+            this.fadingFrom = this.current;
+            this.transitionAt = p.t;
+          } else if (changed) this.current?.stop();
+          action.setEffectiveWeight(1).play();
           this.current = action;
+          this.worldActor = p.worldActor;
+        }
+        if (this.fadingFrom) {
+          const duration = p.attack >= 0 || p.hurt > 0 ? 0.075 : 0.12;
+          const t = THREE.MathUtils.clamp((p.t - this.transitionAt) / duration, 0, 1);
+          const weight = t * t * (3 - 2 * t);
+          this.fadingFrom.setEffectiveWeight(1 - weight);
+          action.setEffectiveWeight(weight);
+          if (t >= 1) { this.fadingFrom.stop(); this.fadingFrom = undefined; }
         }
         if (changed || stepDt > 0 || urgent) {
           const fraction = oneShot ? Math.min(0.99999, Math.max(0, phase)) : ((phase % 1) + 1) % 1;
@@ -312,27 +471,47 @@ export class InkAnimal {
       }
     }
 
+    if (p.localEyes && this.limbSamples.length && this.viewAnchor) {
+      this.measureLimbCenter(this.limbAnchorNow);
+      this.limbAnchorNow.sub(this.limbAnchorRest).multiplyScalar(0.72).add(this.limbFrameRest);
+      const frame = this.viewAnchor.frame;
+      frame.set(this.limbAnchorNow.x, this.limbAnchorNow.y, this.limbAnchorNow.z, frame.w);
+    }
     const hover = this.airborne ? height * 0.27 : 0;
     const fit = (height - hover) / this.restHeight;
-    const squash = 1 - 0.94 * Math.max(0, p.dying);
-    const hurtImpact = p.hurt > 0 ? Math.sin(p.hurt * Math.PI) : 0;
+    const squash = p.nativeOnly ? 1 : 1 - 0.94 * Math.max(0, p.dying);
+    const hurtImpact = !p.nativeOnly && p.hurt > 0 ? Math.sin(p.hurt * Math.PI) : 0;
     const sy = squash * (1 - 0.22 * hurtImpact);
     const sxz = 1 + 0.18 * hurtImpact;
-    this.root.position.set(p.x, p.y + (hover - this.floor * fit) * sy, p.z);
+    const fall = p.clipName && p.clipName === this.deathClip ? Math.min(1, phase) : Math.max(0, p.dying);
+    this.root.position.set(p.x, p.y + (hover * (1 - fall) - this.floor * fit) * sy, p.z);
     this.root.rotation.set(
       -(p.roll ?? 0),
       p.yaw + (countryKeys.has(this.key) ? 0 : this.key === 'wasp' ? Math.PI / 2 : Math.PI),
-      0.18 * p.hurt,
+      p.nativeOnly ? 0 : 0.18 * p.hurt,
       'YXZ',
     );
     if (p.roll) {
       const radius = height * 0.45;
       this.root.position.y += radius * (1 - Math.cos(p.roll));
     }
-    if (p.attack >= 0 && !p.clipName && !(p.rangedAttack ? this.rangedClip : this.meleeClip)) {
+    if (!p.nativeOnly && p.attack >= 0 && !p.clipName && !(p.rangedAttack ? this.rangedClip : this.meleeClip)) {
       this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
     }
     this.root.scale.set(fit * sxz, fit * sy, fit * sxz);
+    if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes &&
+        p.attack >= 0 && p.hurt <= 0 && p.dying < 0 && !p.clipName) {
+      const role = inkPlayerModel(this.key);
+      const move = role && roleMove(role.key, p.variant);
+      if (move) {
+        const aim = this.attackAim ??= new AttackAim(this.mixer.getRoot() as THREE.Object3D);
+        aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.aimPitch ?? 0),
+          move.kind === 'ranged', p.aimDraw ?? p.attack, p.aimDraw !== undefined);
+        if (move.kind === 'ranged' && aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket);
+      }
+    }
+    if (this.swimHips && p.swimming && p.dying < 0 && !p.localEyes)
+      this.root.position.y += swimPoseY(p.y, true) - this.swimHips.getWorldPosition(this.swimAt).y;
     if (foodY !== undefined && this.feedRig) {
       const { head, neck, lip } = this.feedRig;
       head.localToWorld(mouth.copy(lip));
@@ -357,6 +536,7 @@ export class InkAnimal {
       if (original) {
         const flash = p.flash ? a : undefined;
         if (surface.flash === flash) continue;
+        surface.mesh.material = flash === undefined ? surface.material : this.material;
         if (flash === undefined) pigment.array.set(original);
         else pigment.array.fill(flash);
         surface.flash = flash;
@@ -364,7 +544,7 @@ export class InkAnimal {
         continue;
       }
       let index = INK;
-      if (p.flash) index = color('cream');
+      if (p.flash) index = a;
       else if (paint === 'primary') index = a;
       else if (paint === 'eye') index = color('cream');
       else if (paint === 'secondary') index = p.colors[1] ?? a;

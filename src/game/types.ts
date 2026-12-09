@@ -42,6 +42,7 @@ export interface GameScene {
    * Distance along a ray to something that is not a collider but still stops the brush (the
    * ink tide's curtain), or null when nothing is in the way.
    */
+  pushInkCurtain?(dt: number): void;
   brushStop?(eye: THREE.Vector3, forward: THREE.Vector3): number | null;
   dispose(): void;
 }
@@ -73,6 +74,7 @@ export interface Interactable extends InteractionAction {
 }
 
 export interface PlayerApi {
+  readonly currentLook?: import('@/content/characters').Look;
   /** A piloted boat advances the hull and carries the player each simulation step. */
   pilotBoat?: (dt: number) => { yaw: number; roll: number; standing?: boolean };
   rowing?: import('@/systems/figures/rowing').RowingStroke;
@@ -80,6 +82,7 @@ export interface PlayerApi {
   readonly forward: THREE.Vector3;
   readonly position: THREE.Vector3;
   readonly walkYaw: number;
+  readonly groundSteps?: import('@/systems/figures/attack-footwork').GroundSteps;
   yaw: number;
   pitch: number;
   flying: boolean;
@@ -175,6 +178,8 @@ export interface InteractionApi {
 /** One thing that was hit, and a way to hurt it (returns whether it died). */
 /** How a hit lands beyond its damage. */
 export interface HitOptions {
+  /** Receives the target's actual contact position after damage is applied. */
+  readonly onContact?: (at: import('@/game/events').Point3) => void;
   /** NPC self-defence must not award the observing player personal kill rewards. */
   readonly byNpc?: boolean;
   /** Shove away from the attacker, metres per second (0 for none). */
@@ -216,13 +221,15 @@ export interface CombatApi {
   damagePlayer(
     amount: number,
     from?: THREE.Vector3,
-    opts?: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number },
-  ): void;
+    opts?: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number; readonly duelMaxHp?: number },
+  ): number;
   addTargets(source: TargetSource): () => void;
+  /** Distance to the first target or surface on the player's sight line. */
+  aimDistance(origin: THREE.Vector3, dir: THREE.Vector3, range: number, includePeers?: boolean): number;
   /** A hitscan shot: hits the nearest target unless a wall is closer. */
-  shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number): ShotResult;
+  shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number, feel?: HitOptions): ShotResult;
   /** A melee swing; returns how many targets were hit. */
-  strike(origin: THREE.Vector3, dir: THREE.Vector3, range: number, halfAngle: number, damage: number): number;
+  strike(origin: THREE.Vector3, dir: THREE.Vector3, range: number, halfAngle: number, damage: number, feel?: HitOptions): number;
   /** An explosion with linear falloff to the edge; returns how many targets were hit. A
    * shell passes `knock` to shove what it hits; a lingering field does not. */
   blast(point: THREE.Vector3, radius: number, damage: number, knock?: number): number;
@@ -280,7 +287,11 @@ export interface ArenaApi {
 
 /** This client's part in a server world. */
 export interface NetApi {
-  touchInkPeer(cure: boolean, range: number): boolean;
+  peerAimDistance?(range: number): number | undefined;
+  weaponMobilityBlocked?(distance: number): boolean;
+  hitInkRole?(range: number, ranged: boolean, variant?: import('@/content/role-combat').MoveVariant): boolean;
+  roleCharge?(active: boolean): void;
+  touchInkPeer(cure: boolean, range: number, variant?: import('@/content/role-combat').MoveVariant): boolean;
   avoidPlayers(body: Body, dt: number): void;
   readonly me?: number;
   /** Visible, living peers who can attract nearby NPCs' attention. */

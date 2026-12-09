@@ -19,7 +19,7 @@ import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
 import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
 
-import { INK_POOL_SECONDS, INK_BRUSH_SECONDS, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
+import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import { atTravelAltar, type AltarSite } from './city/travel-altar';
@@ -42,6 +42,8 @@ export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'baptize'; readonly city: string }
   | FactionPatch
   | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
+  | { readonly kind: 'defeatNpc'; readonly person: string; readonly site: InkSite; readonly home?: InkSite; readonly byPlayer?: true; readonly thrown?: true }
+  | { readonly kind: 'replenishNpc'; readonly person: string }
   | { readonly kind: 'residentArrived'; readonly person: string; readonly returnedAt: number }
   | { readonly kind: 'overrun'; readonly person: string; readonly site: InkSite }
   | { readonly kind: 'defeatInfected'; readonly npc?: true; readonly person: string; readonly site?: InkSite }
@@ -195,9 +197,9 @@ function observerAction(patch: Patch): boolean {
   switch (patch.kind) {
     case 'baptize': case 'enterInkWell': case 'chooseFaction':
     case 'occupyWild': case 'drain': case 'overrun': case 'residentArrived':
-    case 'captureVillage': case 'rescueInvader':
+    case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
       return true;
-    case 'infectNpc': return !patch.byPlayer;
+    case 'infectNpc': case 'defeatNpc': return !patch.byPlayer;
     case 'defeat': case 'defeatAltarGuard': case 'hunt': case 'defeatInfected': case 'defeatReborn': return !!patch.npc;
     default: return false;
   }
@@ -337,18 +339,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       return fail('墨迹不再生成怪物，请刷新游戏');
     }
     case 'paintInkPool': {
-      const pool = state.inkPools.get(patch.pool);
-      if (!pool || state.infectedAt || state.clock - pool.since < INK_BRUSH_SECONDS ||
-          state.clock - pool.since >= INK_POOL_SECONDS) return fail('墨迹已无法染色');
-      const city = pool.scene.kind === 'city' ? pool.scene.id : ctx.villageNear?.(pool.x, pool.z);
-      if (!city) return fail('附近没有村庄');
-      const native = pool.person?.startsWith('resident:');
-      const id = native ? pool.person! : 'resident:rescued:' + patch.pool;
-      if (!native) state.rescueHomes.set(patch.pool, { city, since: state.clock });
-      const site = { x: pool.x, y: pool.y, z: pool.z, scene: pool.scene };
-      state.infectedPeople.set(id, { ...site, defeated: true, returnedAt: state.clock, returnFrom: site });
-      state.inkPools.delete(patch.pool);
-      return OK;
+      return fail('战斗墨迹无法转换为村民');
     }
     case 'hunt': {
       const m = ctx.wildMonsterOf(patch.monster);
@@ -399,15 +390,32 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       state.growth.xp += XP.wellCleansed;
       return OK;
     }
-    case 'infectNpc': {
+    case 'infectNpc':
+    case 'defeatNpc': {
       const previous = state.infectedPeople.get(patch.person);
       if (previous?.lost) return fail('这名感染者已被击败');
       if (previous?.defeated && state.clock - (previous.returnedAt ?? 0) < 3) return fail('村民正在恢复');
       if (!previous || previous.defeated) {
-        state.infectedPeople.set(patch.person, { ...patch.site, since: state.clock });
+        // Explicit infection remains distinct from a combat death.
+        state.infectedPeople.set(patch.person, { ...patch.site, since: state.clock,
+          ...(patch.kind === 'defeatNpc' ? { fallenHuman: true as const, home: patch.home ?? patch.site, defeated: true, lost: true as const } : {}) });
         if (patch.byPlayer && state.infectedAt)
           state.infectedAt = { ...state.infectedAt, kills: (state.infectedAt.kills ?? 0) + 1, infections: infectionCount(state.infectedAt) + 1 };
       }
+      return OK;
+    }
+    case 'replenishNpc': {
+      const slot = state.infectedPeople.get(patch.person);
+      if (!slot?.fallenHuman || !slot.lost || state.clock - (slot.since ?? state.clock) < NPC_REPLENISH_SECONDS)
+        return fail('人口补充尚未就绪');
+      const home = slot.home ?? slot;
+      const city = home.scene.kind === 'city' ? home.scene.id : ctx.villageNear?.(home.x, home.z);
+      const saved = city ? state.cities.get(city) : undefined;
+      if (!saved || !(saved.peaceful || saved.completed)) return fail('此处不由明澜控制');
+      if (state.player && Math.hypot(state.player.x - home.x, state.player.z - home.z) < NPC_REPLENISH_DISTANCE)
+        return fail('玩家附近不补充人口');
+      state.infectedPeople.set(patch.person, { x: home.x, y: home.y, z: home.z,
+        scene: home.scene, defeated: true, returnedAt: state.clock });
       return OK;
     }
     case 'residentArrived': {
@@ -423,14 +431,13 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const person = state.infectedPeople.get(patch.person);
       if (!person) return fail('没有这名感染者');
       if (person.defeated) return fail('已经打败了');
-      const resident = patch.person.startsWith('resident:');
-      state.infectedPeople.set(patch.person, { ...person, defeated: true,
-        ...(resident && !patch.fall ? { returnedAt: state.clock, returnFrom: patch.site ?? { x: person.x, y: person.y, z: person.z, scene: person.scene } }
-          : { lost: true as const }) });
+      const { returnedAt, returnFrom, ...fallen } = person;
+      state.infectedPeople.set(patch.person, { ...fallen, defeated: true, lost: true });
       return OK;
     }
     case 'overrun': {
-      if (patch.person !== 'player' && state.infectedPeople.get(patch.person)?.defeated)
+      if (patch.person !== 'player' && state.infectedPeople.get(patch.person)?.defeated &&
+          !state.infectedPeople.get(patch.person)?.fallenHuman)
         return fail('感染源已被打败');
       const site = patch.person === 'player' ? state.infectedAt : state.infectedPeople.get(patch.person);
       if (!site || !sameScene(site.scene, patch.site.scene) || site.x !== patch.site.x || site.z !== patch.site.z) return fail('此处没有感染源');
@@ -541,12 +548,13 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const site = state.infectedPeople.get(patch.person);
       const altar = ctx.altarOf?.(patch.city);
       if (!(saved.peaceful || saved.completed) || !patch.person.startsWith('resident:') ||
-          !site || site.defeated || site.since === undefined || state.clock - site.since > 15 ||
+          !site || site.occupationClaimed || (site.defeated && !site.fallenHuman) || site.since === undefined || state.clock - site.since > 15 ||
           site.since <= (saved.restoredAt ?? -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
         return fail('村庄中心仍有守卫');
+      state.infectedPeople.set(patch.person, { ...site, occupationClaimed: true });
       saved.peaceful = false;
       saved.completed = false;
-      saved.restoredAt = null;
+      // Keep settlement history: surviving residents do not change faction on capture.
       saved.altarGuards = 0;
       saved.stockFrom.fill(-1);
       states.fill(DRAINED);

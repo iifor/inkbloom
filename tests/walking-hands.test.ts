@@ -14,7 +14,7 @@ it('keeps hand proportions and framing stable across world FOV settings', () => 
   const arms = new WalkArms(camera);
   const root = camera.getObjectByName('walking-hands')!;
   const hand = root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  arms.update(1 / 60, h.ctx.player, brush, true);
+  h.run(2, dt => arms.update(dt, h.ctx.player, brush, true, 0, 0.1));
   const geometry = hand.geometry;
   const projected = () => {
     camera.updateProjectionMatrix();
@@ -26,7 +26,7 @@ it('keeps hand proportions and framing stable across world FOV settings', () => 
   const initial = projected();
   for (const fov of [50, 92, 110]) {
     camera.fov = fov;
-    arms.update(1 / 60, h.ctx.player, brush, true);
+    arms.update(1 / 60, h.ctx.player, brush, true, 0, 0.1);
     expect(projected().distanceTo(initial)).toBeLessThan(1e-6);
     expect(hand.scale.x).toBe(hand.scale.y);
     expect(hand.scale.y).toBe(hand.scale.z);
@@ -43,11 +43,11 @@ it('alternates the hands, increases stride at a run, and settles without drift',
   const [left, right] = root.children;
   const range = (speed: number) => {
     Object.assign(h.ctx.player, { speed });
-    h.run(1, (dt) => arms.update(dt, h.ctx.player, brush, true));
+    h.run(1, (dt) => arms.update(dt, h.ctx.player, brush, true, 0, 0.1));
     let lo = Infinity,
       hi = -Infinity;
     h.run(2, (dt) => {
-      arms.update(dt, h.ctx.player, brush, true);
+      arms.update(dt, h.ctx.player, brush, true, 0, 0.1);
       expect(left!.position.z + right!.position.z).toBeCloseTo(-0.96, 6);
       lo = Math.min(lo, right!.position.z);
       hi = Math.max(hi, right!.position.z);
@@ -60,10 +60,10 @@ it('alternates the hands, increases stride at a run, and settles without drift',
   Object.assign(h.ctx.player, { speed: 0 });
   h.held.add('forward');
   h.held.add('sprint');
-  h.run(2, (dt) => arms.update(dt, h.ctx.player, brush, true));
+  h.run(2, (dt) => arms.update(dt, h.ctx.player, brush, true, 0, 0.1));
   expect(right!.position.z).toBeCloseTo(-0.48, 6);
   const rest = right!.position.clone();
-  h.run(2, (dt) => arms.update(dt, h.ctx.player, brush, true));
+  h.run(2, (dt) => arms.update(dt, h.ctx.player, brush, true, 0, 0.1));
   expect(right!.position.distanceTo(rest)).toBeLessThan(0.00001);
   arms.dispose();
   expect(camera.children).toHaveLength(0);
@@ -75,6 +75,8 @@ it('never overlaps walking hands with swimming, flight, weapons or death', () =>
   const arms = new WalkArms(camera);
   const root = camera.getObjectByName('walking-hands')!;
   arms.update(1 / 60, h.ctx.player, brush, true);
+  expect(root.visible).toBe(false);
+  arms.update(1 / 60, h.ctx.player, { ...brush, painting: true }, true);
   expect(root.visible).toBe(true);
   for (const state of [{ flying: true }, { gliding: true }, { waterMode: 'swimming' }]) {
     Object.assign(h.ctx.player, { flying: false, gliding: false, waterMode: 'dry' }, state);

@@ -105,14 +105,17 @@ export function command(id: number, raw: string) {
               : host.arena.vote(id, m.mode),
         ),
       );
+    case 'roleCharge': host.chargeRole(id, m.active); break;
+    case 'roleHit':
+      return JSON.stringify(arena(host.roleHit(id, m.target, false, m.variant)));
     case 'inkTouch':
-      return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure)));
+      return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant)));
     case 'inkReceipt':
       return JSON.stringify(arena(host.inkReceipt(id, m.serial, m.amount, m.absorbed, m.hp)));
     case 'act':
       return JSON.stringify(arena(host.arena.act(id, m)));
     case 'gesture':
-      out.push({ ids: host.gesture(id), message: { t: 'gesture', from: id, g: m.g } });
+      out.push({ ids: host.gesture(id), message: { t: 'gesture', from: id, g: m.g, variant: m.variant } });
       break;
   }
   return JSON.stringify(out);

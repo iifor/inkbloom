@@ -1,3 +1,8 @@
+import { factionCombatScale } from '../faction-combat';
+import { ROLE_BODY_HEIGHT, bodyRayDistance } from '../role-sight';
+import { ROLE_ATTACKS, MAX_CHARGE_SECONDS, chargeSeconds, isHeavy, roleMove, type MoveVariant, type ModelKey } from '@/content/role-combat';
+import { contactPhase } from '@/content/attack-motion';
+import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
 // The world server's rules, without the sockets: who is in, each player's own things, judging
 // patches against them, the clock, who runs which town's tide, and the save file. Node-safe and
 // tested directly; server/serve.ts wires it to WebSockets.
@@ -11,8 +16,10 @@
 // claim its tide, and a patch that fails leaves nothing behind.
 import { ALTAR_RADIUS } from '../city/travel-altar';
 import { inWellPool, wellOfGuard } from '../wilderness/ink-wells';
-import { ENEMIES } from '@/content/enemies';
-import { inkForm, areaKey, inInfectionArea, inkStrength, INK_GROWTH, INK_THROW_RANGE, INK_MOVES } from '../infection';
+import clips from '@/content/ink-clips';
+import { STARTING_INK_MODEL } from '@/content/wild-models';
+
+import { areaKey, inInfectionArea } from '../infection';
 import { pathsOf } from '../wilderness/paths';
 import { activeTravelLeg, journeysOn, travellerPose } from '../wilderness/travellers';
 import { travelOptions, commitTravellerStop, decisionDue } from '../wilderness/traveller-talk';
@@ -38,6 +45,7 @@ import { ArenaHost, type Outgoing } from './arena-host';
 import { entranceById, layoutCache, worldPatchContext } from './patch-context';
 import {
   DEFAULT_MAX_PLAYERS,
+  DASHING,
   DOWNED,
   INFECTED,
   OBSERVING,
@@ -85,9 +93,10 @@ interface Member {
   motion: Motion | null;
   motionAt: number;
   visitAt: number;
-  inkTouchAt: number;
+  nextRoleHitAt: number;
+  roleCharge?: { model: ModelKey; at: number };
   blows: Map<number, { attacker: number; at: number }>;
-  inkReceipts: Map<number, { attacker: number; at: number; damage: number; position: Vec3 }>;
+  inkReceipts: Map<number, { model: ModelKey; variant?: MoveVariant; attacker: number; at: number; damage: number; position: Vec3 }>;
   town: string | null;
   /** When they came into `town` (host clock), for picking keepers. */
   townSince: number;
@@ -235,7 +244,10 @@ export class WorldHost {
       member.look.character === look.character &&
       member.look.skin === look.skin &&
       member.look.hair === look.hair &&
-      member.look.accent === look.accent
+      member.look.accent === look.accent &&
+      member.look.coat === look.coat &&
+      member.look.pants === look.pants &&
+      member.look.boots === look.boots
     )
       return null;
     member.name = name;
@@ -275,7 +287,7 @@ export class WorldHost {
       motion: null,
       motionAt: -Infinity,
       visitAt: -Infinity,
-      inkTouchAt: -Infinity,
+      nextRoleHitAt: -Infinity,
       blows: new Map(),
       inkReceipts: new Map(),
       town: null,
@@ -328,12 +340,14 @@ export class WorldHost {
       )
         return;
     }
+    if (motion.h || !(motion.f & GROUNDED) || motion.f & (FLYING | GLIDING | DOWNED | DASHING)) m.roleCharge = undefined;
     m.motion = { ...motion, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~(INFECTED | OBSERVING)) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
     m.motionAt = this.uptime;
     // a town a player claims to be in has to be where they stand (it makes them its keeper)
     const inTown =
       !inArena && town !== null && this.near(motion, { kind: 'complete', city: town }) ? town : null;
     if (inTown !== m.town) {
+      m.roleCharge = undefined;
       m.town = inTown;
       m.townSince = this.uptime;
     }
@@ -386,7 +400,7 @@ export class WorldHost {
     }
     if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];
-    if (patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'residentArrived')
+    if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'defeatInfected' || (patch.kind === 'residentArrived' || patch.kind === 'replenishNpc'))
       fix.infectedPerson = [patch.person, this.state.infectedPeople.get(patch.person) ?? null];
     if (city && 'city' in patch) fix.city = cityFix(patch.city, undefined, city);
     if (patch.kind === 'harvest' && this.state.harvested.has(patch.source))
@@ -404,32 +418,62 @@ export class WorldHost {
     return member && !member.slice.observing ? this.arena.join(id) : [];
   }
 
-  inkTouch(id: number, target: number, cure: boolean): Outgoing[] {
+  chargeRole(id: number, active: boolean): void {
+    const m = this.members.get(id);
+    if (!m) return;
+    if (!active) { m.roleCharge = undefined; return; }
+    const role = m.slice.infectedAt ? inkPlayerModel(m.motion?.inkModel ?? STARTING_INK_MODEL) : humanPlayerModel(m.look.character);
+    if (role && m.roleCharge?.model !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && (m.motion.f & GROUNDED) && !m.slice.observing && !this.arena.has(id))
+      m.roleCharge = { model: role.key, at: this.uptime };
+  }
+
+  inkTouch(id: number, target: number, cure: boolean, variant?: MoveVariant): Outgoing[] {
     if (cure) return [];
+    return this.roleHit(id, target, true, variant);
+  }
+
+  roleHit(id: number, target: number, ink: boolean, variant?: MoveVariant): Outgoing[] {
     const a = this.members.get(id), b = this.members.get(target);
-    if (!a?.motion || !(a.motion.f & GROUNDED) || (a.motion.f & (FLYING | GLIDING))) return [];
+    if (!a?.motion || a.motion.h || !(a.motion.f & GROUNDED) || (a.motion.f & (FLYING | GLIDING | DASHING))) return [];
+    const model = inkPlayerModel(a.motion.inkModel ?? STARTING_INK_MODEL);
+    const role = ink ? model : humanPlayerModel(a.look.character);
+    const attack = role && roleMove(role.key, variant);
+    if (!role || !attack) return [];
+    if (isHeavy(variant)) {
+      if (a.roleCharge?.model !== role.key) return [];
+      const held = this.uptime - a.roleCharge.at;
+      // Hits arrive on the native contact frame, a little after the forced release.
+      const latest = MAX_CHARGE_SECONDS + attack.interval * contactPhase(role.key, variant) + 0.20;
+      if (held > latest) { a.roleCharge = undefined; return []; }
+      if (held + 0.03 < chargeSeconds(attack.kind)) return [];
+    }
     if (!a?.motion || !b?.motion || a === b || a.slice.observing || b.slice.observing || this.arena.has(id) || this.arena.has(target) ||
         (a.motion.f | b.motion.f) & DOWNED || this.uptime - Math.min(a.motionAt, b.motionAt) > 1 ||
-        this.uptime - a.inkTouchAt < 0.78 || !!a.slice.infectedAt === cure ||
-        !!b.slice.infectedAt !== cure || (cure && a.motion.h !== 'brush')) return [];
+        this.uptime < a.nextRoleHitAt || !!a.slice.infectedAt !== ink ||
+        !!b.slice.infectedAt === ink || a.town !== b.town) return [];
     const [ax, ay, az] = a.motion.p, [bx, by, bz] = b.motion.p;
     const planet = this.wilderness.planet;
     const { x: dx, z: dz } = planet ? planet.offset({ x: ax, z: az }, { x: bx, z: bz }) : { x: bx - ax, z: bz - az };
-    const dy = by - ay;
+    const dy = by - ay + (attack.kind === 'ranged' ? ROLE_BODY_HEIGHT - TUNING.player.eyeHeight : 0);
     const d = Math.hypot(dx, dy, dz);
     const forward = -(dx * Math.sin(a.motion.yaw) + dz * Math.cos(a.motion.yaw)) * Math.cos(a.motion.pitch)
       + dy * Math.sin(a.motion.pitch);
-    if (d > (cure ? 3.4 : 2.6) || forward < d * 0.5) return [];
-    a.inkTouchAt = this.uptime;
+    if (attack.kind === 'ranged') {
+      if (bodyRayDistance(d * d, forward, attack.range) === null) return [];
+    } else if (d > attack.range || forward < d * 0.5) return [];
+    a.roleCharge = undefined;
+    a.nextRoleHitAt = this.uptime + attack.interval;
     for (const [key, blow] of b.blows)
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
-    b.blows.set(serial, { attacker: id, at: this.uptime });
-    const damage = ENEMIES[inkForm(a.slice.infectedAt?.kills)].attack.damage +
-      inkStrength(a.slice.infectedAt) * INK_GROWTH.attack;
+    if (ink) b.blows.set(serial, { attacker: id, at: this.uptime });
+    const damage = attack.damage * factionCombatScale(a.slice.growth, a.slice.infectedAt);
+    const defender = b.slice.infectedAt ? inkPlayerModel(b.motion.inkModel ?? STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
+    const baseHp = defender ? ROLE_ATTACKS[defender.key].hp : TUNING.combat.playerHp;
+    const duelMaxHp = baseHp * factionCombatScale(b.slice.growth, b.slice.infectedAt);
     for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
-    b.inkReceipts.set(serial, { attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
-    return [{ to: target, m: { t: 'inkBlow', from: this.positionFor(a.motion.p, b.motion.p), damage, serial } }];
+    b.inkReceipts.set(serial, { model: role!.key, variant, attacker: id, at: this.uptime, damage, position: [...b.motion.p] });
+    return [{ to: target, m: { t: 'inkBlow', human: !ink, ranged: attack.kind === 'ranged', from: this.positionFor(a.motion.p, b.motion.p), damage, duelMaxHp, serial } }];
   }
 
   /** An effect on the other side of an ocean chart edge must use its viewer's coordinates. */
@@ -449,14 +493,14 @@ export class WorldHost {
     const victim = this.members.get(id), receipt = victim?.inkReceipts.get(serial);
     if (!victim || !receipt || this.uptime - receipt.at > 3 ||
         ![amount, absorbed, hp].every(n => Number.isFinite(n) && n >= 0) || hp > 1 ||
-        amount + absorbed > receipt.damage + 0.001) return [];
+        absorbed !== 0 || amount > receipt.damage + 0.001) return [];
     victim.inkReceipts.delete(serial);
     if (amount + absorbed <= 0) return [];
     const at: Vec3 = [receipt.position[0], receipt.position[1] + 1.1, receipt.position[2]];
     const viewers = new Set([id, receipt.attacker, ...this.nearby(id).map(p => p.id)]);
     return [...viewers].filter(to => this.members.has(to)).map(to => {
       const viewer = this.members.get(to)?.motion;
-      return { to, m: { t: 'inkResult', attacker: receipt.attacker, target: id, serial, amount, absorbed, hp,
+      return { to, m: { t: 'inkResult', model: receipt.model, variant: receipt.variant, attacker: receipt.attacker, target: id, serial, amount, absorbed, hp,
         at: viewer ? this.positionFor(at, viewer.p) : at } };
     });
   }
@@ -482,6 +526,13 @@ export class WorldHost {
     if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
         Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
       return fail('竞技场不受野外抽色影响');
+    if (patch.kind === 'replenishNpc') {
+      const slot = this.state.infectedPeople.get(patch.person);
+      const home = slot?.home ?? slot;
+      if (!slot || this.arena.has(id) || [...this.members.values()].some(p =>
+        !p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60))
+        return fail('玩家附近不补充人口');
+    }
     if (patch.kind === 'captureVillage') {
       const site = this.state.infectedPeople.get(patch.person);
       if (!site || this.arena.has(id) || [...this.members.values()].some(p =>
@@ -489,7 +540,7 @@ export class WorldHost {
         return fail('附近还有未感染的玩家');
     }
     if (
-      patch.kind === 'infectNpc' || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
+      (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
       (patch.kind === 'death' && patch.inkMonster)
     ) {
       const site = patch.kind === 'death' ? patch
@@ -504,12 +555,14 @@ export class WorldHost {
         return fail('不在感染现场');
       if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player &&
           inInfectionArea(site,p.slice.player))) return fail('附近还有未感染的玩家');
-      if (patch.kind === 'infectNpc' && patch.byPlayer) {
+      if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') && patch.byPlayer) {
         if (!(m.motion.f & GROUNDED) || (m.motion.f & (FLYING | GLIDING))) return fail('空中无法攻击');
         const form = m.slice.infectedAt;
-        if (!form || (patch.thrown && (form.kills ?? 0) < INK_MOVES[0].kills))
+        if (!form || patch.thrown || !clips[m.motion.inkModel ?? STARTING_INK_MODEL]?.Attack)
           return fail('无法使用这次感染攻击');
-        const range = patch.thrown ? INK_THROW_RANGE + 3 : 4;
+        const model = inkPlayerModel(m.motion.inkModel ?? STARTING_INK_MODEL);
+        if (!model) return fail('未知的玩家形态');
+        const range = ROLE_ATTACKS[model.key].range + 0.35;
         if (Math.hypot(m.motion.p[0] - site.x, m.motion.p[1] - site.y, m.motion.p[2] - site.z) > range)
           return fail('村民超出了攻击范围');
       }
@@ -579,7 +632,7 @@ export class WorldHost {
     if (patch.kind === 'harvest') fix.harvested = [[patch.source, this.state.harvested.get(patch.source)!]];
     if (patch.kind === 'hunt') fix.hunted = [[patch.monster, this.state.hunted.get(patch.monster)!]];
     if (patch.kind === 'cleanse') fix.cleansed = [[patch.well, this.state.cleansed.get(patch.well)!]];
-    if (fallenId(patch) || patch.kind === 'residentArrived' || patch.kind === 'overrun' || patch.kind === 'infectNpc' || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
+    if (fallenId(patch) || (patch.kind === 'residentArrived' || patch.kind === 'replenishNpc') || patch.kind === 'overrun' || (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'defeatInfected' || patch.kind === 'occupyWild' || patch.kind === 'hunt')
       Object.assign(fix, this.truth(patch));
     return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: Object.keys(fix).length ? fix : null };
   }

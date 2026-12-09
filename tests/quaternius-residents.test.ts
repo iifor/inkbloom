@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
-import { beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { kaykitDyeRole, residentDyes } from '@/systems/figures/resident-dyes';
 import { PALETTE } from '@/content/palette';
 import {
@@ -13,6 +13,7 @@ import {
 import {
   RESIDENT_MODELS,
   isKayKit,
+  loadResident,
   modelForResident,
   residentInfo,
   residentMotions,
@@ -25,11 +26,30 @@ async function readModel(key: string, folder = 'quaternius') {
     '',
   );
 }
-let shared: THREE.AnimationClip[];
-beforeAll(async () => {
-  shared = (await readModel('animated/BaseCharacter')).animations;
+beforeAll(() => {
+  vi.spyOn(sharedGltfLoader, 'loadAsync').mockImplementation(async url => {
+    const [, folder, key] = /models\/(kaykit|quaternius)\/(.+)\.glb$/.exec(url)!;
+    return readModel(key!, folder);
+  });
 });
+afterAll(() => { vi.restoreAllMocks(); });
 
+it.each(RESIDENT_MODELS)('%s binds all seven basic village actions', async key => {
+  const source = await loadResident(key);
+  const motions = residentMotions(key);
+  const clips = new Map(source.animations.map(clip => [clip.name, clip]));
+  const required = (['idle', 'walk', 'run', 'jump', 'slash'] as const).map(action => motions[action]!.clip);
+  required.push(clips.has('Hit_React') ? 'Hit_React' : 'RecieveHit', 'Death');
+  for (const name of required) {
+    const clip = clips.get(name);
+    expect(clip?.duration, name).toBeGreaterThan(0);
+    expect(clip!.tracks.length, name).toBeGreaterThan(0);
+    for (const track of clip!.tracks) {
+      const target = THREE.PropertyBinding.parseTrackName(track.name).nodeName;
+      expect(THREE.PropertyBinding.findNode(source.scene, target), track.name).toBeTruthy();
+    }
+  }
+});
 it.each([
   'rogue',
   'animated/CasualFemale',
@@ -37,8 +57,7 @@ it.each([
   'cube/Character_Female_2',
   'platformer/Character',
 ] as const)('%s stops working to look at a visitor without accumulating head rotation', async (key) => {
-  const source = await readModel(key, isKayKit(key) ? 'kaykit' : 'quaternius');
-  if (key.startsWith('animated/')) source.animations = shared;
+  const source = await loadResident(key);
   const actor = new ResidentFigure(source, 0, residentMotions(key));
   const control = new ResidentFigure(source, 0, residentMotions(key));
   let head: THREE.Bone | undefined;
@@ -85,8 +104,8 @@ it('gives every resident a reachable model while keeping the occupation of its e
 it.each(RESIDENT_MODELS.filter((key) => !isKayKit(key)))(
   '%s has visible pigments and properly fitted, bound native actions',
   async (key) => {
-    const source = await readModel(key);
-    const animations = key.startsWith('animated/') ? shared : source.animations;
+    const source = await loadResident(key);
+    const animations = source.animations;
     const motions = residentMotions(key);
     expect(
       Object.values(motions)
@@ -129,8 +148,7 @@ it.each([
   'platformer/Character',
   'rogue',
 ] as const)('%s dyes only the marked faces and reproduces the same outfit after unloading', async (key) => {
-  const source = await readModel(key, isKayKit(key) ? 'kaykit' : 'quaternius');
-  if (key.startsWith('animated/')) source.animations = shared;
+  const source = await loadResident(key);
   const sample = (seed?: number) => {
     const actor = new ResidentFigure(source, 0, residentMotions(key), seed);
     const values: number[] = [],
@@ -214,8 +232,7 @@ it('returns to routine animation after a held combat or down pose', async () => 
 
 it.each(['rogue', 'animated/CasualFemale', 'rpg/Wizard'] as const)(
   '%s lifts the hoe then draws its cutting edge along sloping soil', async key => {
-    const source = await readModel(key, isKayKit(key) ? 'kaykit' : 'quaternius');
-    if (key.startsWith('animated/')) source.animations = shared;
+    const source = await loadResident(key);
     const ground = (x: number, z: number) => 2 + 0.09 * x + 0.05 * z;
     const actor = new ResidentFigure(source, 0, residentMotions(key), 3, ground);
     actor.root.position.set(10, ground(10, 8), 8);

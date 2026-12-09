@@ -1,8 +1,10 @@
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
+import { Group } from 'three';
 import {
   loadVillager,
   VILLAGER_MODELS,
   VILLAGER_MOTIONS,
+  WATER_AIR_MOTIONS,
   VILLAGER_ROLES,
   type VillagerModel,
   type ResidentMotions,
@@ -313,10 +315,15 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
     return {
       idle: sharedMotions.idle,
       walk: sharedMotions.walk,
+      run: sharedMotions.run,
+      jump: { clip: 'Jump', label: '跳跃' },
+      hit: VILLAGER_MOTIONS.hit,
+      down: VILLAGER_MOTIONS.down,
       interact: { clip: 'Wave', label: '招呼' },
       slash: { clip: 'Punch', label: '出拳' },
     };
-  if (key.startsWith('animated/')) return sharedMotions;
+  if (key === 'animated/BaseCharacter') return { ...sharedMotions, ...WATER_AIR_MOTIONS };
+  if (key.startsWith('animated/')) return sharedVillageMotions;
   const name = key.slice(4) as keyof typeof rpg;
   const ranged =
     name === 'Ranger'
@@ -325,6 +332,8 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
         ? { clip: 'Spell1', label: '施法' }
         : null;
   return {
+    ...(name !== 'Monk' ? WATER_AIR_MOTIONS : {}),
+    jump: { clip: 'Jump', label: '跳跃' },
     idle: sharedMotions.idle,
     walk: sharedMotions.walk,
     run: sharedMotions.run,
@@ -335,11 +344,38 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
   };
 }
 const pending = new Map<ResidentModel, Promise<GLTF>>();
+const sharedVillageMotions = {
+  idle: sharedMotions.idle, walk: sharedMotions.walk, run: sharedMotions.run,
+  jump: sharedMotions.jump, interact: sharedMotions.interact,
+  slash: { clip: 'Punch', label: '出拳' },
+  hit: VILLAGER_MOTIONS.hit, down: VILLAGER_MOTIONS.down,
+  ...nativeMotions(['Jump_Start', 'Jump_End']),
+  'native-Sword_Slash': sharedMotions.slash,
+  'native-Shoot_1_Hand': sharedMotions.shoot,
+};
+const villageClipNames = new Set<string>(Object.values(sharedVillageMotions).map(m => m.clip));
+export function withVillageMotions(source: GLTF, donor: GLTF): GLTF {
+  const own = new Set(source.animations.map(c => c.name));
+  const shared = donor.animations.filter(c => villageClipNames.has(c.name) && !own.has(c.name));
+  if (shared.some(c => c.tracks.some(t => t.name === 'FallGroundContact.position')) &&
+      !source.scene.getObjectByName('FallGroundContact')) {
+    const contact = new Group();
+    contact.name = 'FallGroundContact';
+    contact.add(...source.scene.children.slice());
+    source.scene.add(contact);
+  }
+  return { ...source, animations: [...source.animations, ...shared] };
+}
 function packedFile(key: ResidentModel): Promise<GLTF> {
   let request = pending.get(key);
   if (!request) {
     request = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}models/quaternius/${key}.glb`)
+      .then(async source => {
+        if (!key.startsWith('animated/') || key === 'animated/BaseCharacter') return source;
+        const donor = await packedFile('animated/BaseCharacter');
+        return withVillageMotions(source, donor);
+      })
       .catch((error) => {
         pending.delete(key);
         throw error;
@@ -348,9 +384,6 @@ function packedFile(key: ResidentModel): Promise<GLTF> {
   }
   return request;
 }
-export async function loadResident(key: ResidentModel): Promise<GLTF> {
-  if (isKayKit(key)) return loadVillager(key);
-  if (!key.startsWith('animated/') || key === 'animated/BaseCharacter') return packedFile(key);
-  const [model, shared] = await Promise.all([packedFile(key), packedFile('animated/BaseCharacter')]);
-  return { ...model, animations: shared.animations };
+export function loadResident(key: ResidentModel): Promise<GLTF> {
+  return isKayKit(key) ? loadVillager(key) : packedFile(key);
 }

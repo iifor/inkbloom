@@ -22,8 +22,7 @@ for (const [index, profile] of voices.entries()) {
   for (const { id, text, style: requestedStyle } of lines) {
     if (only && id !== only) continue;
     const style = profile.styles[requestedStyle];
-    const alarm = requestedStyle === 'alarm';
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN"><voice name="${voice}"><mstts:express-as style="${style}" styledegree="${alarm ? '1.7' : '1.15'}"><prosody rate="${alarm ? '+12%' : '-5%'}" volume="${alarm ? 'loud' : 'default'}">${text}</prosody></mstts:express-as></voice></speak>`;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN"><voice name="${voice}"><mstts:express-as style="${style}" styledegree="1.15"><prosody rate="-5%" volume="default">${text}</prosody></mstts:express-as></voice></speak>`;
     const response = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
       method: 'POST',
       signal: AbortSignal.timeout(30000),

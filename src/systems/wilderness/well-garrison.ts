@@ -84,7 +84,7 @@ export class WellGarrison {
       } else {
         const yaw = walkNpc(fighter, post, ground, visitors, dt);
         actor.root.rotation.y = fighter.facing = yaw ?? heading;
-        actor.update(dt, true, yaw === undefined ? 'idle' : 'walk');
+        actor.update(dt, yaw === undefined, yaw === undefined ? 'idle' : 'walk');
       }
     }
   }

@@ -50,7 +50,7 @@ export const validCity = (v: unknown): v is string => typeof v === 'string' && C
  */
 export function placeOf(patch: Patch): { x: number; z: number } | null {
   if (patch.kind === 'occupyWild') return patch;
-  if (patch.kind === 'infectNpc' || patch.kind === 'overrun') return patch.site;
+  if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'overrun') return patch.site;
   if (patch.kind === 'death' && patch.inkMonster) return patch;
   const size = TUNING.world.chunkSize;
   const chunk = (cx: string, cz: string): { x: number; z: number } => ({
@@ -156,6 +156,9 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return typeof p.well === 'string' && WELL_ID.test(p.well) ? { kind: p.kind, well: p.well } : null;
     case 'discover':
       return typeof p.ruin === 'string' && RUIN_ID.test(p.ruin) ? { kind: 'discover', ruin: p.ruin } : null;
+    case 'replenishNpc':
+      return typeof p.person === 'string' && PERSON_ID.test(p.person)
+        ? { kind: 'replenishNpc', person: p.person } : null;
     case 'residentArrived':
       return typeof p.person === 'string' && PERSON_ID.test(p.person) && p.person.startsWith('resident:') &&
         typeof p.returnedAt === 'number' && Number.isFinite(p.returnedAt)
@@ -165,13 +168,16 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return typeof p.person === 'string' && PERSON_ID.test(p.person)
         ? { kind: 'defeatInfected', person: p.person, ...(p.npc === true ? { npc: true as const } : {}), ...(validInkSite(p.site) ? { site: { x: p.site.x, y: p.site.y, z: p.site.z, scene: validScene(p.site.scene)! } } : {}) }
         : null;
+    case 'defeatNpc':
     case 'infectNpc':
     case 'overrun': {
+      if (p.kind === 'defeatNpc' && p.home !== undefined && !validInkSite(p.home)) return null;
       if (!validInkSite(p.site) || typeof p.person !== 'string' || !(PERSON_ID.test(p.person) || (p.kind === 'overrun' && p.person === 'player'))) return null;
       const {x,y,z,scene} = p.site;
       if (!validScene(scene)) return null;
       return {kind:p.kind,person:p.person,site:{x,y,z,scene:validScene(scene)!},
-        ...(p.kind === 'infectNpc' && p.byPlayer === true ? { byPlayer: true as const, ...(p.thrown === true ? { thrown: true as const } : {}) } : {})};
+        ...(p.kind === 'defeatNpc' && validInkSite(p.home) ? { home: p.home } : {}),
+        ...((p.kind === 'infectNpc' || p.kind === 'defeatNpc') && p.byPlayer === true ? { byPlayer: true as const, ...(p.thrown === true ? { thrown: true as const } : {}) } : {})};
     }
     case 'death': {
       const scene = validScene(p.scene);

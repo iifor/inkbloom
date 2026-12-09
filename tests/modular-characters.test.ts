@@ -134,7 +134,9 @@ describe.each(outfits)('$key original model', (def) => {
         const stationary = new THREE.Vector3();
         let maxError = 0;
         for (let i = 0; i < o.geometry.getAttribute('position').count; i++) {
-          const dx = o.getVertexPosition(i, moved).x - original.getVertexPosition(i, stationary).x;
+          const dx =
+            o.getVertexPosition(i, moved).applyMatrix4(o.matrixWorld).x -
+            original.getVertexPosition(i, stationary).applyMatrix4(original.matrixWorld).x;
           maxError = Math.max(maxError, Math.abs(dx - 100));
         }
         expect(maxError, o.name + ' / ' + (o.material as THREE.Material).name).toBeLessThan(0.001);

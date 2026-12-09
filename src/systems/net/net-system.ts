@@ -1,9 +1,14 @@
+import { windups } from '@/systems/tools/role-trigger';
+import { TUNING } from '@/content/tuning';
+import { roleMove, type MoveVariant } from '@/content/role-combat';
+import { roleStroke } from '@/systems/effects/role-stroke';
+import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
+import { localInk } from '@/systems/figures/ink-transition';
 // A client's part of a server world, once a frame: apply what the server sent (others' motion
 // and patches, the clock, corrections), and send this player's motion 20 times a second. This
 // player's own patches go out from ctx.apply as they happen (modes/open-world.ts). What is in
 // hand rides along with the motion; attacks and skills go out as gestures for others to see.
-import { inkForm } from '@/world/infection';
-import { ENEMIES } from '@/content/enemies';
+import { inkLevel } from '@/world/infection';
 import * as THREE from 'three';
 import type { Body } from '@/engine/physics/world';
 import type { GameContext, NetApi, System, FriendStatus } from '@/game/types';
@@ -45,12 +50,44 @@ export class NetSystem implements System, NetApi {
   readonly id = 'net';
   private sendT = 0;
   private brushRetry = 0;
-  touchInkPeer(cure: boolean, range: number): boolean {
+  private lastFactionHit = -Infinity;
+  weaponMobilityBlocked(distance: number): boolean {
+    if (this.down || this.ctx.arena?.inside) return false;
+    return performance.now() - this.lastFactionHit < TUNING.combat.regenDelay * 1000 ||
+      this.remote.inWeaponDashRange(distance);
+  }
+  private strikeTarget(id: number) {
+    const at = this.remote.anchor(id);
+    return at ? { x: at.x, y: at.y + 1.1, z: at.z } : undefined;
+  }
+  peerAimDistance(range: number): number | undefined {
+    if (this.down || this.ctx.arena?.inside) return;
+    return this.remote.inkTarget(!this.ctx.combat.infected, range, true)?.dist;
+  }
+  roleCharge(active: boolean) { this.send({ t: 'roleCharge', active }); }
+  hitInkRole(range: number, ranged: boolean, variant?: MoveVariant): boolean {
+    if (this.down || this.ctx.arena?.inside) return false;
+    const { player } = this.ctx;
+    const limit = ranged ? this.ctx.combat.aimDistance(player.eye, player.forward, range, false) : range;
+    const target = this.remote.inkTarget(true, limit, ranged);
+    if (target === null) return false;
+    const role = humanPlayerModel(player.currentLook?.character ?? '');
+    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
+      ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
+    this.send({ t: 'roleHit', target: target.id, variant });
+    return true;
+  }
+  touchInkPeer(cure: boolean, range: number, variant?: MoveVariant): boolean {
     if (cure) return false;
     if (this.down || this.ctx.arena?.inside) return false;
-    const target = this.remote.inkTarget(cure, range);
+    const role = inkPlayerModel(localInk.get(this.ctx)?.model);
+    const ranged = role && roleMove(role.key, variant)?.kind === 'ranged';
+    const target = this.remote.inkTarget(cure, range, ranged);
     if (target === null) return false;
-    this.send({ t: 'inkTouch', target, cure });
+    const { player } = this.ctx;
+    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
+      ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
+    this.send({ t: 'inkTouch', target: target.id, cure, variant });
     return true;
   }
   private seq = 0;
@@ -84,17 +121,18 @@ export class NetSystem implements System, NetApi {
   ) {
     for (const p of conn.welcome.players) remote.add(p);
     this.last.copy(ctx.player.position);
+    ctx.events.on('player:attack', ({role, variant}) => { if (role) this.gesture('attack', variant); });
     ctx.events.on('weapon:fired', () => this.gesture('attack'));
     ctx.events.on('weapon:skill', () => this.gesture('skill'));
-    ctx.events.on('ink:attack', ({ stage, remote }) => {
-      if (!remote && stage === 'windup') this.gesture('attack');
+    ctx.events.on('ink:attack', ({ stage, remote, variant }) => {
+      if (!remote && stage === 'windup') this.gesture('attack', variant);
     });
   }
 
   /** An attack or skill for the players nearby to see. In the arena the server already passes
    * every attack on to the others as an `act` (systems/arena), so nothing more goes out. */
-  private gesture(g: Gesture): void {
-    if (!this.ctx.arena?.inside) this.conn.send({ t: 'gesture', g });
+  private gesture(g: Gesture, variant?: MoveVariant): void {
+    if (!this.ctx.arena?.inside) this.conn.send({ t: 'gesture', g, variant });
   }
 
   /** The arena's messages go here (systems/arena/arena-system.ts). */
@@ -304,17 +342,24 @@ export class NetSystem implements System, NetApi {
   private handle(m: ServerMessage): void {
     switch (m.t) {
       case 'inkBlow': {
-        const before = this.ctx.combat.hp;
-        let absorbed = 0;
-        const release = this.ctx.events.on('player:hurt', e => { absorbed = e.absorbed; });
-        this.ctx.combat.damagePlayer(m.damage, new THREE.Vector3(...m.from), { melee: true, inkMonster: true, inkBlow: m.serial });
-        release();
-        this.send({ t: 'inkReceipt', serial: m.serial, amount: Math.max(0, before - this.ctx.combat.hp), absorbed,
-          hp: this.ctx.combat.hp / this.ctx.combat.maxHp });
+        this.lastFactionHit = performance.now();
+        const combat = this.ctx.combat;
+        const worldMaxHp = combat.maxHp;
+        const lost = combat.damagePlayer(m.damage, new THREE.Vector3(...m.from), {
+          melee: !m.ranged, inkMonster: !m.human, inkBlow: m.human ? undefined : m.serial, duelMaxHp: m.duelMaxHp,
+        });
+        const amount = Math.min(m.damage, lost / worldMaxHp * m.duelMaxHp);
+        this.send({ t: 'inkReceipt', serial: m.serial, amount, absorbed: 0, hp: combat.hp / combat.maxHp });
         break;
       }
       case 'inkResult': {
+        if (m.attacker === this.me) this.lastFactionHit = performance.now();
         const at = new THREE.Vector3(...m.at);
+        if (m.model) {
+          const source = m.attacker === this.me ? this.ctx.player.eye : this.remote.anchor(m.attacker);
+          const dir = source ? at.clone().sub(source).normalize() : new THREE.Vector3(0, 0, -1);
+          roleStroke(this.ctx, m.model, 'impact', at, dir, at, m.variant);
+        }
         const result = m.hp === 0 ? 'down' : m.absorbed > 0 ? 'blocked' : 'hit';
         this.ctx.events.emit('ink:impact', { at, result, remote: m.attacker !== this.me });
         if (m.target !== this.me) {
@@ -330,9 +375,9 @@ export class NetSystem implements System, NetApi {
           this.ctx.state.infectedAt = null;
           this.ctx.events.emit('toast', { text: '伙伴用画笔恢复了你的颜色' });
         } else if (this.ctx.state.infectedAt) {
-          const form = inkForm(m.kills);
-          if (form !== inkForm(this.ctx.state.infectedAt.kills))
-            this.ctx.events.emit('toast', { text: '进化为' + ENEMIES[form].name });
+          const level = inkLevel(m.kills);
+          if (level !== inkLevel(this.ctx.state.infectedAt.kills))
+            this.ctx.events.emit('toast', { text: '玄墨等级 ' + level });
           this.ctx.state.infectedAt = { ...this.ctx.state.infectedAt, kills: m.kills };
         }
         break;
@@ -400,7 +445,7 @@ export class NetSystem implements System, NetApi {
           });
         break;
       case 'gesture':
-        this.remote.gesture(m.from, m.g);
+        this.remote.gesture(m.from, m.g, undefined, m.variant);
         break;
       case 'arena':
       case 'act':
@@ -455,7 +500,9 @@ export class NetSystem implements System, NetApi {
     if (planet && !this.conn.closed && !this.ctx.arena?.inside) {
       recordFootprint(this.ctx.state.explored, planet, p);
     }
+    const inkModel = this.ctx.combat.infected && localInk.get(this.ctx)?.model;
     const hands = this.inHand();
+    const windup = windups.get(this.ctx);
     const f =
       (player.grounded ? GROUNDED : 0) |
       (player.gliding ? GLIDING : 0) |
@@ -469,6 +516,8 @@ export class NetSystem implements System, NetApi {
     const rest = player.restMotion;
     this.conn.send({
       t: 'move',
+      ...(windup && { prep: { fraction: windup.fraction, variant: windup.variant } }),
+      ...(inkModel ? { inkModel } : {}),
       ...(rest ? { rest } : {}),
       ...(hands.item ? { h: hands.item } : {}),
       p: [p.x, p.y, p.z],

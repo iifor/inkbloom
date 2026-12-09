@@ -684,16 +684,31 @@ export class InkRenderer {
     return true;
   }
 
+  /** World actors between the dressing-room camera and its subject. */
+  previewOccluders?: ReadonlySet<THREE.Object3D>;
+  private readonly hiddenForPreview: THREE.Object3D[] = [];
+
   /** Unpaced output for loading, shader warm-up and explicit diagnostic captures. */
   render(playerPosition?: THREE.Vector3Like, camera = this.camera): void {
     const restore = this.camera.visible;
     if (camera !== this.camera) this.camera.visible = false;
     try {
+      if (this.previewOccluders) {
+        for (const object of this.previewOccluders) {
+          if (!object.visible) continue;
+          object.visible = false;
+          this.hiddenForPreview.push(object);
+        }
+      }
       this.draw(camera, playerPosition);
       this.frameStats.frames++;
       this.frameStats.calls += this.renderer.info.render.calls;
       this.frameStats.triangles += this.renderer.info.render.triangles;
     } finally {
+      if (this.previewOccluders) {
+        for (const object of this.hiddenForPreview) object.visible = true;
+        this.hiddenForPreview.length = 0;
+      }
       this.camera.visible = restore;
     }
   }

@@ -1,5 +1,7 @@
 // Tools replace fixed classes: the player carries a belt of tools and switches freely.
 // To add a tool (weapon, glider, marker...), implement Tool and add it to the belt in the mode.
+import type { Brush } from './brush';
+import type { Action } from '@/content/bindings';
 import { localInk } from '@/systems/figures/ink-transition';
 import type { GameContext, System } from '@/game/types';
 import type { HeldItem } from '@/world/net/protocol';
@@ -31,6 +33,8 @@ const EMPTY: InHand = { item: null, aiming: false, painting: false };
 export interface Tool {
   readonly id: string;
   readonly name: string;
+  readonly shortcut?: Action;
+  readonly secondShortcut?: Action;
   /** Runs every frame while the tool is held. */
   update(dt: number): void;
   /** Runs every frame for every tool, held or not (projectiles, cooldowns). */
@@ -49,10 +53,12 @@ export class ToolBelt implements System {
   readonly id = 'tools';
   index = 0;
   private stowed = false;
+  private otherInteraction = false;
 
   constructor(
     private readonly ctx: GameContext,
     readonly tools: Tool[],
+    readonly brush?: Brush,
   ) {
     this.tools[0]?.onEquip?.();
   }
@@ -63,6 +69,7 @@ export class ToolBelt implements System {
 
   /** Movement modes and resting can put the tool away and free both hands. */
   inHand(): InHand {
+    if (this.brush?.painting) return this.brush.inHand();
     return (!this.stowed && this.active?.inHand?.()) || EMPTY;
   }
 
@@ -76,7 +83,7 @@ export class ToolBelt implements System {
 
   update(dt: number): void {
     const { player } = this.ctx;
-    const stowed = this.ctx.state.observing ||
+    const movementStows = this.ctx.state.observing ||
       this.ctx.combat.infected || localInk.get(this.ctx)?.changing ||
       player.waterMode === 'swimming' ||
       player.gliding ||
@@ -84,6 +91,13 @@ export class ToolBelt implements System {
       player.falling ||
       !!player.resting ||
       player.gettingUp === true;
+    const input = this.ctx.input;
+    if (!input.held('interact')) this.otherInteraction = false;
+    if (input.held('interact') && this.ctx.interactions?.focused) this.otherInteraction = true;
+    if (movementStows || this.otherInteraction || this.ctx.interactions?.focused || this.ctx.arena?.inside || !this.ctx.combat.alive)
+      this.brush?.onUnequip();
+    else this.brush?.update(dt);
+    const stowed = movementStows || !!(this.brush?.prompt && input.held('interact'));
     if (stowed !== this.stowed) {
       this.stowed = stowed;
       if (stowed) this.active?.onUnequip?.();
@@ -92,11 +106,16 @@ export class ToolBelt implements System {
     SLOT_ACTIONS.forEach((a, i) => {
       if (!this.ctx.state.observing && !this.ctx.combat.infected && this.ctx.input.pressed(a)) this.select(i);
     });
+    if (!this.stowed && this.ctx.combat.alive && player.grounded && !this.ctx.arena?.inside) {
+      const index = this.tools.findIndex(tool => (tool.shortcut && this.ctx.input.pressed(tool.shortcut)) || (tool.secondShortcut && this.ctx.input.pressed(tool.secondShortcut)));
+      if (index >= 0) this.select(index);
+    }
     for (const t of this.tools) t.tick?.(dt);
     if (!this.stowed) this.active?.update(dt);
   }
 
   dispose(): void {
+    this.brush?.onUnequip();
     for (const tool of this.tools) tool.dispose?.();
   }
 }

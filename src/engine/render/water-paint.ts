@@ -120,13 +120,16 @@ vec3 naturalWaterSky(vec3 sky) {
 }
 /** The colour of what the G-buffer holds at one pixel, painted quickly (its pigment in the
  * season's colour, in sun or in shade): enough for a reflection broken up by ripples. */
-vec3 bankPaint(vec4 g, vec3 at) {
+vec3 bankPaint(vec4 sampleData, vec3 at) {
+  bool prop = paintedProp(sampleData);
+  bool authored = prop || texturedFigure(sampleData);
+  vec4 g = unpackSurface(sampleData);
   float code = g.g < 0.0 ? float(uGrass) : g.g;
   if (code >= ${MAX_COLORS}.0) code = mod(floor(code), ${MAX_COLORS}.0) + 0.9;
-  vec3 pigment = seasonal(paletteColor(code), seasonKindOf(code), at.xz);
+  vec3 pigment = seasonal(authored ? authoredAlbedo(sampleData) : paletteColor(code), seasonKindOf(code), at.xz);
   float inSun = smoothstep(0.0, 0.15, g.r * 2.0 - 1.0);
   vec3 c = pigment * mix(uShade * vec3(0.8, 0.8, 0.95), uSunColor, inSun);
-  return mix(drainedAt(c), c, g.g < 0.0 ? derivedSat(at) * uSceneSat : satOf(code));
+  return mix(drainedAt(c), c, prop || g.g < 0.0 ? derivedSat(at) * uSceneSat : satOf(code));
 }
 /** The sun's light gathered by the ripples into a moving web on what lies under shallow water:
  * two webs sliding across each other, brightest where their threads cross. */

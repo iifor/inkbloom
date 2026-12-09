@@ -123,10 +123,10 @@ describe('ink tide', () => {
     h.ctx.state.inventory.generic = 100;
     tide.trigger();
     h.run(T.warning + 1, (dt) => tide.update(dt));
-    h.held.add('use');
     h.run(T.duration, (dt) => {
       faceCurtain(h, layout, tide);
       tide.update(dt);
+      tide.push(dt);
     });
     expect(tide.status()).toBeNull();
     expect(h.log.find((e) => e.type === 'tide:end')?.payload).toEqual({ held: true });
@@ -140,11 +140,11 @@ describe('ink tide', () => {
     h.ctx.state.inventory.generic = 0;
     tide.trigger();
     h.run(T.warning + 20, (dt) => tide.update(dt));
-    h.held.add('use');
     let blocked: string | null = null;
     h.run(3, (dt) => {
       faceCurtain(h, layout, tide);
       tide.update(dt);
+      tide.push(dt);
       const s = tide.status();
       if (s?.phase === 'active' && s.blocked) blocked = s.blocked;
     });

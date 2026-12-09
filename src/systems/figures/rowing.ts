@@ -24,13 +24,33 @@ export function oarGrip(out: THREE.Vector3, side: number, phase: number) {
 }
 
 const target = new THREE.Vector3();
-const wrist = new THREE.Vector3();
-const offset = new THREE.Vector3();
-const armRotation = new THREE.Quaternion();
+const palmDirection = new THREE.Vector3();
+const down = new THREE.Vector3(0, -1, 0);
+const palmCorrection = new THREE.Quaternion();
 export function rowHands(r: Rig, stroke: RowingStroke) {
   r.torso.rotation.x = -r.hips.rotation.x + 0.08 * (Math.sin(stroke.left) + Math.sin(stroke.right));
   r.head.rotation.x = -0.06;
   r.root.updateMatrixWorld(true);
+  if (r.gripOffset && r.armLengths) {
+    const [upper, lower] = r.armLengths;
+    const length = upper + Math.hypot(r.gripOffset.x, lower - r.gripOffset.y, r.gripOffset.z) - 0.001;
+    let lean = 0;
+    for (const side of ['L', 'R'] as const) {
+      const shoulder = r[`arm${side}`].position;
+      oarGrip(target, side === 'L' ? -1 : 1, side === 'L' ? stroke.left : stroke.right);
+      r.torso.worldToLocal(r.root.localToWorld(target));
+      const excess = shoulder.distanceToSquared(target) - length * length;
+      if (excess <= 0) continue;
+      // Pitch about the chest until the shoulder is within arm's reach of the handle.
+      const sweep = Math.atan2(target.z, target.y) - Math.atan2(shoulder.z, shoulder.y);
+      const radius = Math.hypot(shoulder.y, shoulder.z) * Math.hypot(target.y, target.z);
+      if (radius < 1e-6) continue;
+      const arc = Math.acos(THREE.MathUtils.clamp(Math.cos(sweep) + excess / (2 * radius), -1, 1));
+      const pitch = Math.sign(sweep) * Math.max(0, Math.abs(sweep) - arc);
+      if (Math.abs(pitch) > Math.abs(lean)) lean = pitch;
+    }
+    r.torso.rotation.x += THREE.MathUtils.clamp(lean, -0.55, 0.55);
+  }
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'L' ? -1 : 1;
     oarGrip(target, sign, side === 'L' ? stroke.left : stroke.right);
@@ -39,17 +59,14 @@ export function rowHands(r: Rig, stroke: RowingStroke) {
       fore = r[`fore${side}`];
     if (r.gripOffset && r.armLengths) {
       const [upper, lower] = r.armLengths;
-      // Reach to the centre of the closed hand, including its offset from the wrist.
-      armRotation.copy(arm.quaternion).multiply(fore.quaternion);
-      for (let i = 0; i < 3; i++) {
-        offset.set(sign * r.gripOffset.x, 0, r.gripOffset.z).applyQuaternion(armRotation);
-        wrist.copy(target).sub(offset);
-        reach(arm, fore, sign, wrist, [upper, lower - r.gripOffset.y]);
-        armRotation.copy(arm.quaternion).multiply(fore.quaternion);
-      }
       const palm = r[`palm${side}`];
       palm.position.set(sign * r.gripOffset.x, r.gripOffset.y - lower, r.gripOffset.z);
       palm.quaternion.identity();
+      // The grip can sit off the forearm axis. Solve to the actual palm, then
+      // rotate its authored offset onto the direction used by the two-bone solver.
+      reach(arm, fore, sign, target, [upper, palm.position.length()]);
+      palmCorrection.setFromUnitVectors(palmDirection.copy(palm.position).normalize(), down);
+      fore.quaternion.multiply(palmCorrection);
     } else {
       reach(arm, fore, sign, target, r.armLengths);
     }

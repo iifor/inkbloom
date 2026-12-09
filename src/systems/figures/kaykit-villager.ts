@@ -3,10 +3,11 @@ import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
-import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
+import { characterAlbedoMaterial, characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
 import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
+import { NPC_SWINGS } from '@/content/npc-jobs';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { classifySkinnedZones } from './garment-zones';
 import { SoleSupport } from './sole-support';
@@ -15,12 +16,26 @@ import { residentBounds } from './resident-bounds';
 import { shareResidentSkeletons } from './resident-skeletons';
 import { AnimationCadence } from './animation-cadence';
 import { npcEquipment } from './npc-equipment';
+import { AttackFootwork, type GroundSteps } from './attack-footwork';
+import { AttackAim } from './attack-aim';
+
 import { ResidentWork } from './resident-work';
+import { NativeOutfit } from './native-outfit';
+import type { Look } from '@/content/characters';
 import type { ActivitySite } from '@/world/city/resident-routine';
 
 export const VILLAGER_MODELS = ['rogue', 'mage', 'barbarian', 'knight', 'rogue-hooded'] as const;
 export type VillagerModel = (typeof VILLAGER_MODELS)[number];
+export const WATER_AIR_MOTIONS = {
+  tread: { label: '浮水', clip: 'TreadWater' },
+  swim: { label: '游泳', clip: 'Swim' },
+  hover: { label: '悬停', clip: 'Hover' },
+  fly: { label: '飞行', clip: 'Flying' },
+} as const;
 export const VILLAGER_MOTIONS = {
+  ...WATER_AIR_MOTIONS,
+  hit: { label: '受击', clip: 'Hit_React' },
+  down: { label: '倒地', clip: 'Death' },
   idle: { label: '待机', clip: 'Idle' },
   walk: { label: '行走', clip: 'Walking_A' },
   run: { label: '奔跑', clip: 'Running_A' },
@@ -64,6 +79,12 @@ export class ResidentFigure {
   private readonly cadence: AnimationCadence;
   private readonly soles: SoleSupport;
   private readonly meshes: THREE.Mesh[] = [];
+  private outfit?: NativeOutfit;
+  private readonly handViewHeight: number;
+
+  applyPlayerLook(look: Look): void {
+    (this.outfit ??= new NativeOutfit(this.meshes)).apply(look);
+  }
   private groundLift = 0;
   private groundedOnce = false;
   private shadowCast = true;
@@ -72,12 +93,16 @@ export class ResidentFigure {
   readonly mixer: THREE.AnimationMixer;
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly clips: Map<string, THREE.AnimationClip>;
-  private current: THREE.AnimationAction;
+  private current?: THREE.AnimationAction;
+  private footwork?: AttackFootwork;
+  private aim?: AttackAim;
+  get attackAim() { return this.aim ??= new AttackAim(this.model); }
   private preview = false;
   private equipment?: THREE.Object3D[];
   private work?: ResidentWork;
 
   workPose(task: ActivitySite['task'], clock: number): void {
+    if (!this.clips.has(this.motions.interact.clip)) return;
     if (!task) {
       if (this.work) { this.work.resetPose(); this.work.root.visible = false; }
       return;
@@ -101,6 +126,7 @@ export class ResidentFigure {
   private readonly gazeRotation = new THREE.Quaternion();
   private readonly pitchRotation = new THREE.Quaternion();
 
+  private readonly pelvis?: THREE.Object3D;
   constructor(
     source: Pick<GLTF, 'scene' | 'animations'>,
     phase = 0,
@@ -112,10 +138,21 @@ export class ResidentFigure {
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     this.model = clone(source.scene);
+    // The unarmed rogue rests both wrists below the weapon-carrying rigs.
+    this.handViewHeight = this.model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
+    this.pelvis = this.model.getObjectByName('Body') ?? this.model.getObjectByName('hips');
     shareResidentSkeletons(this.model);
     this.root.name = this.motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
     this.root.add(this.model);
+    this.root.userData.characterFigure = true;
     useLocalSkinning(this.model, this.root);
+    // Exporters omit the dye attribute on entirely fixed parts, e.g. a wizard's
+    // staff and face. Only infer a garment layout for models with no authored mask.
+    let inferGarments = !!dyes;
+    if (inferGarments) this.model.traverse((part) => {
+      if (part instanceof THREE.Mesh && (part.geometry.hasAttribute('_inkdye') || part.geometry.hasAttribute('_swatch')))
+        inferGarments = false;
+    });
     this.model.traverse((object) => {
       if (object instanceof THREE.Bone && /^head$/i.test(object.name)) this.head = object;
       if (!(object instanceof THREE.Mesh)) return;
@@ -127,7 +164,7 @@ export class ResidentFigure {
       const surface = new Float32Array(count);
       const swatch = object.geometry.getAttribute('_swatch');
       const tiles = swatch ? Array.from({ length: 32 }, (_, tile) => kaykitDyeRole(object.name, tile)) : null;
-      const fallbackZones = dyes && !mask && !tiles ? classifySkinnedZones(object, pigment) : null;
+      const fallbackZones = inferGarments ? classifySkinnedZones(object, pigment) : null;
       const dyed = dyes && (mask || tiles || fallbackZones) ? new Float32Array(count) : null;
       for (let i = 0; i < count; i++) {
         const index = pigment.getX(i);
@@ -144,15 +181,17 @@ export class ResidentFigure {
         new THREE.Float32BufferAttribute(new Float32Array(count).fill(-2), 1),
       );
       object.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
-      object.material = this.material;
+      object.material = characterAlbedoMaterial(object, this.material);
       object.frustumCulled = false;
       this.meshes.push(object);
     });
     this.mixer = new THREE.AnimationMixer(this.model);
     this.clips = new Map(source.animations.map((clip) => [clip.name, clip]));
-    this.current = this.action('Idle');
-    this.current.play();
-    this.mixer.update(phase % this.current.getClip().duration);
+    if (this.clips.has('Idle')) {
+      this.current = this.action('Idle');
+      this.current.play();
+      this.mixer.update(phase % this.current.getClip().duration);
+    }
     const pose = sampleSolePose(this.model),
       box = pose.bounds;
     const scale = 1.65 / (box.max.y - box.min.y);
@@ -175,18 +214,22 @@ export class ResidentFigure {
     const existing = this.mixer.existingAction(clip);
     if (existing) return existing;
     const action = this.mixer.clipAction(clip);
-    if (name !== 'Idle' && name !== this.motions.walk.clip && name !== this.motions.run?.clip) {
+    if (name !== 'Idle' && name !== this.motions.walk.clip && name !== this.motions.run?.clip &&
+        !Object.values(WATER_AIR_MOTIONS).some(m => m.clip === name)) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
     }
     return action;
   }
 
-  private play(name: string): void {
+  private play(name: string, fade = 0.25): void {
+    this.aim?.reset();
+    this.footwork?.stop();
+    if (!this.clips.has(name)) return;
     const next = this.action(name);
     if (this.current === next) return;
     next.reset().setEffectiveWeight(1).play();
-    this.current.crossFadeTo(next, 0.25, false);
+    this.current?.crossFadeTo(next, fade, false);
     this.current = next;
   }
 
@@ -205,10 +248,12 @@ export class ResidentFigure {
   }
 
   combatPose(dt: number, fighter: NpcFighter, distanceSquared = 0): void {
-    this.work?.resetPose();
+
     const freshSwing = fighter.swing >= 0 && (this.attackPhase < 0 || fighter.swing < this.attackPhase);
     dt = this.cadence.step(dt, distanceSquared < 18 * 18 || freshSwing ? 0 : distanceSquared);
     if (!dt) return;
+    this.work?.resetPose();
+    this.resetGaze();
     if (!this.equipment) {
       this.equipment = npcEquipment(this.model, fighter.job, this.material);
       if (!this.shadowCast) {
@@ -218,49 +263,152 @@ export class ResidentFigure {
     for (const prop of this.equipment) prop.visible = fighter.down <= 0;
     const doGround = fighter.down <= 0 && (distanceSquared <= 32 * 32 || !this.groundedOnce);
     if (doGround || fighter.down > 0) this.resetGrounding();
-    this.resetGaze();
+
     this.preview = true; // Hold a completed down animation instead of returning to idle.
-    const names =
-      fighter.down > 0
-        ? ['Death', 'Death_A', 'Defeat']
-        : fighter.blocking > 0 && fighter.job.shield
-          ? ['Block', 'Idle_Weapon', this.motions.idle.clip]
-        : fighter.hurt > 0
-          ? ['Hit_React', 'RecieveHit', 'Hit_A']
-          : fighter.swing >= 0
-            ? fighter.job.projectile
-              ? [this.motions.shoot?.clip ?? '', 'Bow_Shoot', 'Spell1', this.motions.interact.clip]
-              : fighter.job.weapon === 'fist'
-                ? ['Punch', this.motions.slash?.clip ?? '', '1H_Melee_Attack_Chop']
-                : [this.motions.slash?.clip ?? '', '1H_Melee_Attack_Chop', 'Punch']
-            : fighter.healing > 0
-              ? ['Spell1', this.motions.interact.clip]
-              : [fighter.approachHeading !== undefined
-                  ? (fighter.running ? this.motions.run?.clip ?? this.motions.walk.clip : this.motions.walk.clip)
-                  : this.motions.idle.clip];
+    const timing = NPC_SWINGS[fighter.job.weapon];
+    const swinging = fighter.down <= 0 && fighter.swing >= 0;
+    const bowDraw = swinging && fighter.job.projectile === 'arrow' && this.clips.has('Bow_Draw');
+    const drawing = bowDraw && fighter.swing < timing.contact;
+    const slash = this.motions.slash?.clip;
+    const shot = this.motions.shoot?.clip;
+    let names: string[];
+    if (fighter.down > 0) names = ['Death', 'Death_A', 'Defeat'];
+    else if (swinging) {
+      if (fighter.job.projectile === 'arrow') names = [drawing ? 'Bow_Draw' : 'Bow_Shoot', shot ?? '', 'Shoot_1_Hand'];
+      else if (fighter.job.projectile === 'magic') names = ['Spell1', shot ?? '', '1H_Ranged_Shoot', 'Shoot_1_Hand'];
+      else if (fighter.job.weapon === 'fist') names = [slash === 'Sword_Slash' ? 'Punch' : slash ?? 'Punch', 'Punch', '1H_Melee_Attack_Chop'];
+      else names = ['Sword_Slash', slash ?? '', '1H_Melee_Attack_Chop', 'Punch'];
+    } else if (fighter.blocking > 0 && fighter.job.shield) names = ['Block', 'Idle_Weapon'];
+    else if (fighter.hurt > 0) names = ['Hit_React', 'RecieveHit', 'Hit_A'];
+    else if (fighter.healing > 0) {
+      names = fighter.job.support === 'heal' ? ['Spell1', this.motions.interact.clip] : [this.motions.interact.clip];
+    } else if (fighter.approachHeading !== undefined) {
+      names = [fighter.running ? this.motions.run?.clip ?? this.motions.walk.clip : this.motions.walk.clip];
+    } else names = [this.motions.idle.clip];
     const clip = names.find((name) => this.clips.has(name)) ?? this.motions.idle.clip;
     // Repeat fast consecutive strikes even when the previous clip has not changed.
-    if (freshSwing) this.action(clip).reset();
+    if (freshSwing && this.clips.has(clip)) this.action(clip).reset();
     this.attackPhase = fighter.swing;
-    this.play(clip);
+    this.play(clip, swinging ? 0.065 : 0.14);
+    if (swinging && this.current && this.current.getClip().name === clip && clip !== this.motions.idle.clip) {
+      // Sample authored poses on the simulation clock, including when a distant actor skips frames.
+      const windup = Math.min(1, fighter.swing / timing.contact);
+      const follow = Math.max(0, (fighter.swing - timing.contact) / (timing.end - timing.contact));
+      const phase = drawing ? windup : bowDraw ? timing.beat + follow * (1 - timing.beat)
+        : timing.beat * windup * windup + (1 - timing.beat) * (1 - (1 - follow) ** 2);
+      this.current.time = Math.min(0.9999, phase) * this.current.getClip().duration;
+      this.current.paused = true;
+    }
     this.mixer.update(dt);
-    if (!names.some((name) => this.clips.has(name)) && fighter.down > 0) this.root.rotation.z = Math.PI / 2;
-    else this.root.rotation.z = 0;
+    if (swinging && this.current && clip !== this.motions.idle.clip) this.current.paused = false;
+    this.root.rotation.z = 0;
     if (doGround) this.groundFeet();
+  }
+
+  /** Keep the shoulder line behind the eye and the forearms reaching forward. */
+  frameHands(camera?: THREE.Camera): void {
+    this.root.rotation.set(0.96, Math.PI, 0, 'XYZ');
+    this.root.position.set(0, this.handViewHeight, -0.99);
+    if (camera) {
+      this.root.quaternion.premultiply(camera.quaternion);
+      this.root.position.applyQuaternion(camera.quaternion).add(camera.position);
+    }
+  }
+
+  private armMeshes?: { mesh: THREE.Mesh; full: THREE.BufferAttribute | null; arms: THREE.BufferAttribute | null; visible: boolean }[];
+  private armsShown = false;
+
+  keepArms(): void {
+    this.setArmsOnly(true);
+  }
+
+  private setArmsOnly(enabled: boolean): void {
+    if (this.armsShown === enabled) return;
+    this.armsShown = enabled;
+    this.armMeshes ??= this.prepareArmMeshes();
+    for (const { mesh, full, arms, visible } of this.armMeshes) {
+      mesh.geometry.setIndex(enabled ? arms : full);
+      mesh.visible = !enabled || visible;
+    }
+  }
+
+  private prepareArmMeshes() {
+    const parts = [];
+    for (const mesh of this.meshes) {
+      const full = mesh.geometry.index;
+      if (/arm(left|right)|^(1H_|2H_|Badge_)|_(Staff|Bow)$/i.test(mesh.name)) continue;
+      const joints = mesh.geometry.getAttribute('skinIndex');
+      const weights = mesh.geometry.getAttribute('skinWeight');
+      if (!(mesh instanceof THREE.SkinnedMesh) || !joints || !weights) {
+        parts.push({ mesh, full, arms: full, visible: false });
+        continue;
+      }
+      const arm = mesh.skeleton.bones.map(b => /arm|hand|wrist|finger|thumb|fist/i.test(b.name));
+      const keep = (v: number) => {
+        let w = 0;
+        for (let j = 0; j < 4; j++) if (arm[joints.getComponent(v, j)]) w += weights.getComponent(v, j);
+        return w > 0.5;
+      };
+      const index = mesh.geometry.index;
+      const count = index?.count ?? joints.count;
+      const triangles: number[] = [];
+      for (let i = 0; i + 2 < count; i += 3) {
+        const a = index?.getX(i) ?? i, b = index?.getX(i+1) ?? i+1, c = index?.getX(i+2) ?? i+2;
+        if (keep(a) && keep(b) && keep(c)) triangles.push(a,b,c);
+      }
+      mesh.geometry.setIndex(triangles);
+      parts.push({ mesh, full, arms: mesh.geometry.index, visible: triangles.length > 0 });
+    }
+    return parts;
+  }
+  private lastTime?: number;
+  alignSwimmingHips(height: number): void {
+    if (this.pelvis) this.root.position.y += height - this.pelvis.getWorldPosition(this.headAt).y;
+  }
+  poseAttack(name: string, phase: number, steps?: GroundSteps): void {
+    this.aim?.reset();
+    const clip = this.clips.get(name);
+    if (!clip) return;
+    this.preview = true;
+    if (steps?.moving) {
+      const gaitName = this.motions.walk.clip;
+      const gait = this.clips.get(gaitName);
+      if (gait) {
+        this.footwork ??= new AttackFootwork(this.mixer);
+        this.footwork.sample(clip, phase, gait, steps);
+        this.current = undefined;
+        return;
+      }
+    }
+    this.footwork?.stop();
+    const action = this.action(name);
+    if (this.current !== action) {
+      this.mixer.stopAllAction();
+      action.reset().setEffectiveWeight(1).play();
+      this.current = action;
+    }
+    action.time = Math.min(0.9999, Math.max(0, phase)) * action.getClip().duration;
+    this.mixer.update(0);
+  }
+
+  poseAt(names: readonly string[], time: number): void {
+    this.preview = true; // Keep one-shot actions at their final pose until gameplay changes state.
+    const dt = Math.min(0.1, Math.max(0, time - (this.lastTime ?? time)));
+    this.lastTime = time;
+    const name = names.find(clip => this.clips.has(clip));
+    if (name) this.play(name);
+    this.mixer.update(dt);
   }
 
   previewMotion(motion: VillagerMotion, firstPerson: boolean, dt: number): void {
     this.resetGrounding();
-    this.resetGaze();
+
     this.preview = true;
+    this.setArmsOnly(firstPerson);
     const name = this.motions[motion]!.clip;
+    if (!this.clips.has(name)) return;
     this.action(name).setLoop(THREE.LoopRepeat, Infinity);
     this.play(name);
-    this.model.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      // Retain the original arms, hands and bone-attached profession equipment.
-      object.visible = !firstPerson || /_Arm(Left|Right)$|^(1H_|2H_|Badge_)/.test(object.name);
-    });
     this.mixer.update(dt);
     if (!firstPerson && (motion === 'idle' || motion === 'walk' || motion === 'run')) this.groundFeet();
   }
@@ -272,9 +420,11 @@ export class ResidentFigure {
     lookAt?: { x: number; y: number; z: number },
     distanceSquared = 0,
   ): void {
-    this.work?.resetPose();
+
     dt = this.cadence.step(dt, close ? 0 : distanceSquared);
     if (!dt) return;
+    this.work?.resetPose();
+    this.resetGaze();
     for (const prop of this.equipment ?? []) prop.visible = false;
     this.attackPhase = -1;
     const doGround = close || distanceSquared <= 32 * 32 || !this.groundedOnce;
@@ -282,14 +432,14 @@ export class ResidentFigure {
     if (this.preview) this.play(this.motions.idle.clip);
     this.preview = false;
     this.root.rotation.z = 0;
-    this.resetGaze();
+
     if (close) this.play(this.motions.idle.clip);
     else if (motion === 'walk') this.play(this.motions.walk.clip);
     else if (
-      this.current.getClip().name === 'Idle' ||
-      this.current.getClip().name === this.motions.walk.clip
+      this.current?.getClip().name === 'Idle' ||
+      this.current?.getClip().name === this.motions.walk.clip
     ) {
-      this.play(this.motions[motion]!.clip);
+      this.play(this.motions[motion]?.clip ?? this.motions.idle.clip);
     }
     this.mixer.update(dt);
     this.applyGaze(dt, lookAt);
@@ -314,7 +464,7 @@ export class ResidentFigure {
   }
 
   private applyGaze(dt: number, target?: { x: number; y: number; z: number }): void {
-    if (!this.head?.parent) return;
+    if (!this.head?.parent || !this.clips.size) return;
     if (!target && Math.abs(this.gazeYaw) + Math.abs(this.gazePitch) < 0.0001) return;
     this.head.getWorldPosition(this.headAt);
     const bodyYaw = this.root.rotation.y;

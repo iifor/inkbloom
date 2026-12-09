@@ -53,7 +53,7 @@ it('shares server-timed drain and both NPC/player cleanup with peers and late ar
   expect(host.patch(a.id, bad)).toMatchObject({ ok: false, fix: { wildOccupations: [['99,99:0', null]] } });
 });
 
-it('shares a fallen monster and grants only one resident when two players colour the same pool', () => {
+it('shares a fallen monster but neither player can convert its pool into a resident', () => {
   const state = createWorldState('pool-net', 1);
   const host = new WorldHost(state);
   const site = { x: 64, y: 1, z: 64, scene: { kind: 'wild' as const } };
@@ -71,12 +71,12 @@ it('shares a fallen monster and grants only one resident when two players colour
   host.tick(4);
   const paint = { kind: 'paintInkPool' as const, pool: person };
   const rescue = host.patch(b.id, paint);
-  expect(rescue).toMatchObject({ ok: true, shared: true });
+  expect(rescue).toMatchObject({ ok: false, shared: false });
   applyFix(peer, rescue.fix);
-  expect(peer.inkPools.size).toBe(0);
+  expect(peer.inkPools.size).toBe(1);
   expect(peer.rescueHomes).toEqual(state.rescueHomes);
   expect(host.patch(a.id, paint).ok).toBe(false);
-  expect(WorldHost.load(host.save()).state.rescueHomes.size).toBe(1);
+  expect(WorldHost.load(host.save()).state.rescueHomes.size).toBe(0);
 });
 
 useResidentPlayers();

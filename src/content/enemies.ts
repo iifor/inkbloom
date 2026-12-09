@@ -1,7 +1,10 @@
 // Ink monsters as data. Saves store the type index of stronghold monsters, so append new types
 // at the end. AI behaviour is picked by `attack.kind`.
-import { WILD_MODELS } from './wild-models';
+import { INK_AVATARS, WILD_MODELS } from './wild-models';
 import { color } from './palette';
+import clips from './ink-clips';
+import { inkPlayerModel } from './player-model-roster';
+import { ROLE_ATTACKS } from './role-combat';
 
 export interface MeleeAttack {
   readonly kind: 'melee';
@@ -35,6 +38,7 @@ export interface LungeAttack {
 }
 
 export interface EnemyDef {
+  readonly nativeAttackSeconds?: number;
   readonly key: string;
   readonly name: string;
   readonly hp: number;
@@ -252,7 +256,7 @@ export const ENEMIES = [
     body: color('ink'),
     eyes: color('orange'),
   },
-  ...WILD_MODELS.map((model) => {
+  ...[...WILD_MODELS, ...INK_AVATARS].map((model) => {
     const bulky =
       model.key.startsWith('big/') ||
       ('halfLength' in model && model.height >= 1.5) ||
@@ -260,7 +264,8 @@ export const ENEMIES = [
       model.key === 'cube/Giant' ||
       model.key === 'cube/Yeti' ||
       model.key === 'cyber/Enemy_Large';
-    const ranged =
+    const avatar = inkPlayerModel(model.key);
+    const ranged = (avatar && ROLE_ATTACKS[avatar.key].kind === 'ranged') ||
       model.key === 'skeleton/Skeleton_Mage' || model.key === 'blob/Wizard' || model.key === 'cube/Wizard';
     const lunges =
       'hitBottom' in model ||
@@ -278,6 +283,7 @@ export const ENEMIES = [
           };
     return {
       ...model,
+      nativeAttackSeconds: clips[model.key].Attack,
       hp: bulky ? 85 : 40,
       speed: bulky ? 3.1 : 4,
       aggro: 22,

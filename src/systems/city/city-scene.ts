@@ -361,6 +361,8 @@ export class CityScene implements GameScene {
     return cz * side + cx;
   }
 
+  pushInkCurtain(dt: number): void { this.tide.push(dt); }
+
   brushStop(eye: THREE.Vector3, forward: THREE.Vector3): number | null {
     return this.tide.curtainDistance(eye, forward);
   }

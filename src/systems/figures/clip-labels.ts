@@ -16,6 +16,12 @@ export interface NativeClipInfo {
 export function shortClipName(raw: string): string {
   const pipe = raw.lastIndexOf('|');
   const trimmed = pipe >= 0 ? raw.slice(pipe + 1) : raw;
+  // Older creature rigs use "FrogArmature|Frog_Attack".
+  if (pipe >= 0) {
+    const animal = raw.slice(0, pipe).replace(/Armature$/i, '');
+    if (animal && trimmed.toLowerCase().startsWith(animal.toLowerCase() + '_'))
+      return trimmed.slice(animal.length + 1);
+  }
   const under = trimmed.lastIndexOf('_');
   // Preserve names like "Attack_1" or "Idle_2" while stripping "Rig_Idle" / "Armature_Walk".
   if (under > 0 && !/^\d+$/.test(trimmed.slice(under + 1))) {

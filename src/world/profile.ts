@@ -1,8 +1,9 @@
+import { humanPlayerModel } from '@/content/player-model-roster';
 // The player's character: a name and a look, kept per browser like the settings, so it carries
 // across worlds. Chosen on the character screen before the first game; null until then.
 // Later the world server keeps it per player (docs/game-design.md section 10).
 import { CHARACTER_KEYS, type CharacterKey, HAIR_COLORS, type Look, SKIN_TONES } from '@/content/characters';
-import { isValidInkModel, normalizeContinents, type ContinentName } from '@/content/continent-unlocks';
+import { isPlayableInkModel, normalizeContinents, type ContinentName } from '@/content/continent-unlocks';
 import type { WildModelKey } from '@/content/wild-models';
 import { PALETTE } from '@/content/palette';
 import type { KeyValue } from './store';
@@ -40,7 +41,7 @@ export function loadProfile(kv: KeyValue): Profile | null {
   }
   const look = validLook(raw?.look);
   if (!look) return null;
-  const inkModel = isValidInkModel(raw?.inkModel) ? raw.inkModel : undefined;
+  const inkModel = isPlayableInkModel(raw?.inkModel) ? raw.inkModel : undefined;
   const continents = Array.isArray(raw?.continents) ? normalizeContinents(raw.continents) : undefined;
   return {
     name: cleanName(raw?.name),
@@ -63,7 +64,7 @@ export function validLook(v: unknown): Look | null {
   const pants = l.pants === undefined ? undefined : (index(l.pants, PALETTE.length) ?? undefined);
   const boots = l.boots === undefined ? undefined : (index(l.boots, PALETTE.length) ?? undefined);
   return {
-    character: l.character as CharacterKey,
+    character: humanPlayerModel(String(l.character))?.look ?? 'boatman',
     skin,
     hair,
     accent,
@@ -76,9 +77,9 @@ export function validLook(v: unknown): Look | null {
 export function saveProfile(kv: KeyValue, p: Profile): void {
   const payload: Record<string, unknown> = {
     name: cleanName(p.name),
-    look: p.look,
+    look: validLook(p.look),
   };
-  if (p.inkModel && isValidInkModel(p.inkModel)) payload.inkModel = p.inkModel;
+  if (p.inkModel && isPlayableInkModel(p.inkModel)) payload.inkModel = p.inkModel;
   if (p.continents) payload.continents = normalizeContinents(p.continents);
   kv.setItem(KEY, JSON.stringify(payload));
 }

@@ -61,14 +61,6 @@ const stockCoat = {
   Eye_Dark: color('ink'),
   Eye_White: color('cream'),
 };
-const ANIMAL_NAMES: Record<string, string> = {
-  fox: '狐狸', cow: '奶牛', donkey: '驴', horse: '马', rabbit: '兔子', bird: '鸽子',
-  boar: '野猪', chick: '小鸡', cat: '猫', bee: '蜜蜂', frog: '青蛙', dog: '狗',
-  crab: '螃蟹', bat: '蝙蝠', panda: '熊猫', mushroom: '蘑菇精灵', penguin: '企鹅',
-  berrybird: '浆果鸟', springSpirit: '泉灵', ridgeDragon: '山脊飞龙',
-  fieldMouse: '田鼠', grassSnake: '草蛇', oreSpirit: '矿石精灵', elderSpirit: '树灵',
-  silkSpider: '织网蜘蛛', ruinGhost: '遗迹幽灵',
-};
 const feedReach = { cow: 1.30, horse: 1.34, donkey: 1.13 } as const;
 const isLivestock = (kind: string) => kind === 'cow' || kind === 'horse' || kind === 'donkey';
 const stockMin = new THREE.Vector3(), stockMax = new THREE.Vector3();
@@ -290,7 +282,7 @@ export class WildAmbientLife {
           a.next = clock + 3;
         }
         a.person.showInfection(recoveryMelt(this.ctx, id));
-        a.fighter ??= inkFighter(this.ctx, this.physics, a.at, id);
+        a.fighter ??= inkFighter(this.ctx, this.physics, a.at, id, undefined, PEOPLE[a.site.kind]?.key);
         a.fighter.update(step, this.physics.ground, this.visitors.people);
         if (a.fighter.busy) {
           a.attention.hold(clock);
@@ -700,26 +692,6 @@ export class WildAmbientLife {
       this.root.add(a.web);
     }
     this.actors.set(id, a);
-    if (a.animal) {
-      const name = ANIMAL_NAMES[site.kind] ?? '野生生物';
-      a.off = this.ctx.interactions.add({
-        observationName: name,
-        scene: sceneKey(this.ctx.scenes.active.ref),
-        pos: a.at,
-        radius: 6,
-        label: () => {
-          // Only identify the animal being looked at, never one behind a hill or the player.
-          this.direction.copy(a.at).sub(this.ctx.player.eye);
-          const distance = this.direction.length();
-          this.ctx.renderer.camera.getWorldDirection(this.ray);
-          this.direction.normalize();
-          if (distance > 6 || this.ray.dot(this.direction) < 0.92) return null;
-          const hit = this.physics.raycast(this.ctx.player.eye, this.direction, Math.max(0, distance - 0.35));
-          return hit ? null : `E 观察${name}`;
-        },
-        activate: () => this.ctx.events.emit('toast', { text: name, seconds: 2 }),
-      });
-    }
     if (person)
       a.off = this.ctx.interactions.add({
         requiresHuman: true,

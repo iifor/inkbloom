@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OBB } from 'three/examples/jsm/math/OBB.js';
-import { defaultLook } from '@/content/characters';
+import { CHARACTER_KEYS, defaultLook, type Look } from '@/content/characters';
+import { hashAt } from '@/world/math/hash';
 import { TUNING } from '@/content/tuning';
 import { PhysicsWorld, type Box } from '@/engine/physics/world';
 import { sceneKey, type GameContext } from '@/game/types';
-import { PlayerFigures } from '@/systems/figures/player-figure';
+import { CourierFigures } from '@/systems/figures/quaternius-courier';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import type { CountrySite } from '@/world/wilderness/countryside';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
@@ -18,6 +19,7 @@ import { makeInkMaterial } from '@/engine/render/ink-material';
 import { color } from '@/content/palette';
 
 interface Boat {
+  crewLook: Look;
   root: THREE.Group;
   site: CountrySite;
   group: string;
@@ -38,7 +40,6 @@ interface Boat {
   mooring?: { line: THREE.Mesh; cleat: THREE.Mesh; post: THREE.Vector3 };
 }
 
-const boatman = defaultLook('boatman');
 const min = new THREE.Vector3(),
   max = new THREE.Vector3();
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -102,7 +103,7 @@ export class RiverBoats {
     return this.underway;
   }
   private readonly fleet = new Map<string, Boat>();
-  private crew?: PlayerFigures;
+  private crew?: CourierFigures;
   private sailDeckGeometry?: THREE.BufferGeometry;
   private readonly boatMaterial = makeInkMaterial({ boat: true });
   private aboard?: Boat;
@@ -185,7 +186,9 @@ export class RiverBoats {
     const root = new THREE.Group();
     root.position.set(site.x, site.y, site.z);
     root.rotation.y = site.yaw;
+    const crewSeed = hashAt(this.ctx.wilderness.seed, 'boat-crew-look', site.x, site.z);
     const boat: Boat = {
+      crewLook: defaultLook(crewSeed % 3 === 0 ? CHARACTER_KEYS[Math.floor(crewSeed / 3) % CHARACTER_KEYS.length]! : 'boatman'),
       root,
       site,
       group,
@@ -681,9 +684,9 @@ export class RiverBoats {
       }
       this.row(b, dt, b.speed, wrap(b.root.rotation.y - before) / Math.max(dt, 0.001), false);
       if (Math.abs(b.speed) > 0.25) this.underway.push(p);
-      this.crew ??= new PlayerFigures(this.parent, this.material);
+      this.crew ??= new CourierFigures(this.parent, this.material);
       locateSeat(b, seatPosition);
-      this.crew.draw(boatman, {
+      this.crew.draw(b.crewLook, {
         x: seatPosition.x,
         y: seatPosition.y,
         z: seatPosition.z,

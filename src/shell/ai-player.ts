@@ -1,7 +1,8 @@
 import type { Action } from '@/content/bindings';
-import { inkKit } from '@/content/ink-player';
+import clips from '@/content/ink-clips';
+import { STARTING_INK_MODEL } from '@/content/wild-models';
+import { localInk } from '@/systems/figures/ink-transition';
 import type { OpenWorld } from '@/modes/open-world';
-import { INK_MOVES } from '@/world/infection';
 import { engineView } from './ai-perception';
 import { AiWalking, isWalkDirection, walkingTurn } from './ai-walking';
 import { aiRequest, AiRequestError, type AiRun } from './ai-session';
@@ -36,15 +37,15 @@ export function playerControls(
       back: player.grounded ? '转身向后走' : '后退',
       left: player.grounded ? '左转后向前走' : '向左',
       right: player.grounded ? '右转后向前走' : '向右',
-      jump: '跳跃',
       interact: '执行当前互动提示，必要时长按',
-      sit: '坐下',
-      lieDown: '躺下',
     };
     if (!combat.alive) return { wait: '等待复活' };
     if (!combat.infected)
       return {
         ...common,
+        jump: '跳跃',
+        sit: '坐下',
+        lieDown: '躺下',
         secondary: '次要互动',
         talk: '交谈',
         use: '使用手持物品',
@@ -55,13 +56,13 @@ export function playerControls(
         slot3: '快捷栏3',
         slot4: '快捷栏4',
       };
-    const kills = state.infectedAt?.kills ?? 0;
-    const kit = inkKit(kills);
+    const native = clips[localInk.get(game.ctx)?.model ?? STARTING_INK_MODEL];
     return {
       ...common,
-      use: kit.attack,
-      skill: kit.skill,
-      ...Object.fromEntries(INK_MOVES.filter((m) => kills >= m.kills).map((m) => [m.key, m.name])),
+      sprint: '奔跑',
+      debugFly: '切换飞行',
+      ...(native.Attack ? { use: '攻击' } : {}),
+      ...(native.Jump ? { jump: '跳跃' } : {}),
     };
   }
   function check() {

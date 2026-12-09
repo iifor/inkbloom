@@ -6,10 +6,14 @@
 // they change, block progress when it moves, what the tool in hand is doing when that changes
 // (or while aiming it at something), health when hurt, a title card on arriving somewhere.
 // Lessons (toast `once`) show the first time only.
-import { inkForm, infectionCount } from '@/world/infection';
-import { inkKit } from '@/content/ink-player';
+import { infectionCount } from '@/world/infection';
+import { windupHint, windups } from '@/systems/tools/role-trigger';
+import { inkPlayerModel } from '@/content/player-model-roster';
+import { roleMove } from '@/content/role-combat';
+import { inkAttackControl } from '@/content/ink-controls';
+import clips from '@/content/ink-clips';
+import { STARTING_INK_MODEL } from '@/content/wild-models';
 import { localInk } from '@/systems/figures/ink-transition';
-import { ENEMIES } from '@/content/enemies';
 import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { type GameContext, type System, sceneKey } from '@/game/types';
@@ -322,10 +326,10 @@ export class Hud implements System {
     this.set('friend', this.el.friend, friend);
     this.shown('friend', this.el.friend, !!friend);
     const t = now();
-    const hideCross = t >= this.attackUntil || !this.ctx.combat.alive;
+    const hideCross = (t >= this.attackUntil && !windups.has(this.ctx)) || !this.ctx.combat.alive;
     if (this.el.cross.hidden !== hideCross) this.el.cross.hidden = hideCross;
     const scene = this.scenes.active;
-    const brush = !this.ctx.combat.infected && this.belt.active?.id === 'brush';
+    const brush = !this.ctx.combat.infected && !!this.belt.brush?.painting;
     if (this.ctx.input.pressed('goal')) this.recallUntil = t + SHOW.recall;
     if (this.objectives.changedAt !== this.goalSeenAt) {
       this.goalSeenAt = this.objectives.changedAt;
@@ -420,12 +424,15 @@ export class Hud implements System {
     }
     this.shown('slots', this.el.slots, !this.ctx.state.observing && !this.ctx.combat.infected && (recall || t < this.slotsUntil));
     const form = this.ctx.state.infectedAt;
-    const kit = inkKit(form?.kills);
-    const cooldown = Math.ceil(localInk.get(this.ctx)?.skillCooldown ?? 0);
+    const model = localInk.get(this.ctx)?.model ?? STARTING_INK_MODEL;
+    const inkAction = this.ctx.combat.infected && inkAttackControl(model);
+    const windup = windups.get(this.ctx);
+    const inkRole = inkPlayerModel(model);
+    const move = inkRole && roleMove(inkRole.key, localInk.get(this.ctx)?.alternate ? 'alternate' : undefined);
+    const inkHint = move ? move.name + ' · 左键普通 / 右键蓄力' : inkAction && inkAction.join(' ');
     const hud = this.ctx.state.observing ? undefined :
-      this.ctx.combat.infected ? {lines:[ENEMIES[inkForm(form?.kills)].name +
-      ` · 左键${kit.attack} · 右键玄墨弹 · 1 墨球轰击 · 2 翻滚 · G ${kit.skill}${cooldown ? `（${cooldown} 秒）` : ''} · 已感染 ${infectionCount(form)} 人`],progress:null,swatch:null} :
-      this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.active?.hud();
+      this.ctx.combat.infected ? {lines:[`玄墨${inkHint ? ' · ' + inkHint : ''}${clips[model].Jump ? ' · 空格跳跃' : ''} · 已感染 ${infectionCount(form)} 人`, ...(windup ? [windupHint(windup)] : [])],progress:windup?.fraction ?? null,swatch:null} :
+      this.ctx.player.waterMode === 'swimming' ? undefined : this.belt.brush?.prompt ? this.belt.brush.hud() : this.belt.active?.hud();
     // the tool's own line (mode and pigment, weapon and ammo) is news when it changes; the rest
     // (what the brush is aimed at, a skill cooling down) shows for as long as it is there
     const [own = '', ...rest] = hud?.lines ?? [];

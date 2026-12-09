@@ -1,3 +1,5 @@
+import { windups } from '@/systems/tools/role-trigger';
+import { RoleStrokes } from './role-stroke';
 // Visual feedback: ink and colour flecks, and camera shake. Listens to game events only, like
 // the audio system, so effects can be removed or restyled without touching gameplay.
 import * as THREE from 'three';
@@ -8,7 +10,8 @@ import { dropGeometry } from '@/engine/render/soft-shapes';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { Point3 } from '@/game/events';
 import type { GameContext, System } from '@/game/types';
-import { NpcBattleFx } from './npc-battle-fx';
+import { npcStrokeModel, NpcBattleFx } from './npc-battle-fx';
+import { inkPlayerModel } from '@/content/player-model-roster';
 
 const MAX = 700;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -28,6 +31,7 @@ interface Fleck {
 }
 
 interface Burst {
+  readonly drift?: Point3;
   readonly count: number;
   readonly color: number;
   readonly speed: number;
@@ -61,9 +65,11 @@ export class EffectsSystem implements System {
   private readonly s = new THREE.Vector3();
   private readonly c = new THREE.Color();
   private dirty = false;
+  private readonly strokes: RoleStrokes;
   private readonly npc: NpcBattleFx;
 
   constructor(private readonly ctx: GameContext) {
+    this.strokes = new RoleStrokes(ctx.renderer.scene);
     this.npc = new NpcBattleFx(ctx);
     const g = new GeometryBuilder();
     g.meshSmooth(dropGeometry(), new THREE.Matrix4(), 0, ALWAYS_COLOR);
@@ -92,8 +98,17 @@ export class EffectsSystem implements System {
       if (d < reach) ctx.player.shake(amount * (1 - d / reach));
     };
     this.release.push(
-      on('ink:attack', ({ at, yaw, color: tint, size, stage }) => {
-        if (stage !== 'swing') return;
+      on('role:stroke', event => this.strokes.add(event)),
+      on('monster:trail', event => this.strokes.addTip(event)),
+      on('npc:strike', ({ origin, target, job, model, stage }) => {
+        const at = stage === 'impact' ? target : origin;
+        if (Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 45) return;
+        const direction = new THREE.Vector3().subVectors(target, origin).normalize();
+        this.strokes.add({ model: model ?? npcStrokeModel[job], stage, at, end: target, direction }, 0.82, true);
+      }),
+      on('scene:entered', () => this.strokes.clear()),
+      on('ink:attack', ({ at, yaw, color: tint, size, stage, modelAttack }) => {
+        if (stage !== 'swing' || modelAttack) return;
         // A short crescent of wet ink follows the hands across the front of the body.
         for (let i = 0; i < 9; i++) {
           const angle = yaw + (i / 8 - 0.5) * 1.7;
@@ -179,9 +194,20 @@ export class EffectsSystem implements System {
         this.ripple(at, Math.max(2.5, radius * 1.25), 0.48);
         shakeNear(at, radius * 6, 0.85);
       }),
-      on('monster:spit', ({ at }) =>
-        this.burst(at, { count: 4, color: blot, speed: 1.5, size: 0.07, lift: -9 }),
-      ),
+      on('monster:stroke', ({ kind, stage, at, forward, model, size, tint }) => {
+        if (Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 45) return;
+        const avatar = inkPlayerModel(model);
+        if (avatar) {
+          this.strokes.add({ stage, at, direction: forward, end: at, model: avatar.key }, 0.86, true);
+          return;
+        }
+        const recoil = kind === 'lunge' && stage === 'release';
+        const push = stage === 'ready' ? 0.3 : recoil ? -3 : 2.4;
+        const drift = { x: forward.x * push, y: forward.y * push, z: forward.z * push };
+        this.burst(at, { color: recoil ? color('sand') : tint, drift, count: stage === 'ready' ? 3 : Math.round(6 + 4 * size),
+          speed: stage === 'ready' ? 0.55 : 1.4 * size, up: recoil ? 0.85 : 0.38, lift: -4,
+          size: (kind === 'spit' ? 0.085 : 0.060) * size, life: stage === 'impact' ? 0.30 : 0.22 });
+      }),
       on('player:hurt', ({ melee }) => {
         ctx.player.shake(0.45);
         // a blow up close tips the view up for a moment
@@ -237,9 +263,9 @@ export class EffectsSystem implements System {
         x: at.x,
         y: at.y,
         z: at.z,
-        vx: Math.sin(phi) * Math.cos(theta) * sp,
-        vy: Math.cos(phi) * sp + (b.up ?? 0),
-        vz: Math.sin(phi) * Math.sin(theta) * sp,
+        vx: Math.sin(phi) * Math.cos(theta) * sp + (b.drift?.x ?? 0),
+        vy: Math.cos(phi) * sp + (b.up ?? 0) + (b.drift?.y ?? 0),
+        vz: Math.sin(phi) * Math.sin(theta) * sp + (b.drift?.z ?? 0),
         lift: b.lift ?? -9,
         size: (b.size ?? 0.1) * (0.6 + 0.8 * Math.random()),
         life,
@@ -267,6 +293,8 @@ export class EffectsSystem implements System {
 
   update(dt: number): void {
     this.npc.update();
+    const winding = windups.get(this.ctx);
+    this.strokes.update(dt, winding && { ...winding, eye: this.ctx.player.eye, forward: this.ctx.player.forward });
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i]!;
       r.t += dt;
@@ -313,6 +341,7 @@ export class EffectsSystem implements System {
 
   dispose(): void {
     this.npc.dispose();
+    this.strokes.dispose();
     for (const r of this.release) r();
     for (const r of this.ripples) r.mesh.removeFromParent();
     this.ripples.length = 0;

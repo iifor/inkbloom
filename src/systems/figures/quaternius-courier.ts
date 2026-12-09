@@ -17,7 +17,12 @@ import { posePlayer, type PlayerPose } from './player-pose';
 import { alignGrips, heldIn } from './player-hold';
 import type { Rig } from './player-rig';
 import { SoleSupport } from './sole-support';
-import { characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
+import {
+  characterAlbedoMaterial,
+  characterMaterial,
+  enableCharacterPaint,
+  updateCharacterTint,
+} from '@/engine/render/character-paint';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
 
 const FIXED: Record<string, ColorKey> = {
@@ -200,6 +205,9 @@ export class CourierActor {
     curl: number;
   }[] = [];
   private readonly material: THREE.ShaderMaterial;
+  private readonly motionMixer: THREE.AnimationMixer;
+  private readonly motionActions = new Map<string, THREE.AnimationAction>();
+  private activeMotion?: THREE.AnimationAction;
   private readonly q = new THREE.Quaternion();
   private readonly parentQ = new THREE.Quaternion();
   private readonly position = new THREE.Vector3();
@@ -222,8 +230,10 @@ export class CourierActor {
     }
   >();
 
-  constructor(source: THREE.Object3D, material: THREE.ShaderMaterial) {
+  constructor(source: THREE.Object3D, material: THREE.ShaderMaterial, clips: readonly THREE.AnimationClip[] = []) {
     this.model = clone(source);
+    this.motionMixer = new THREE.AnimationMixer(this.model);
+    for (const clip of clips) this.motionActions.set(clip.name, this.motionMixer.clipAction(clip));
     useLocalSkinning(this.model, this.model);
     this.soles = new SoleSupport(this.model);
     this.brushSocket = this.model.getObjectByName('grip_r');
@@ -272,13 +282,12 @@ export class CourierActor {
       const slot = obj.material.name;
       obj.geometry = obj.geometry.clone();
       const n = obj.geometry.getAttribute('position').count;
-      const pigments = slot === 'ResidentPigments' ? obj.geometry.getAttribute('_inkcolor') : undefined;
-      const original = pigments ? Float32Array.from({ length: n }, (_, i) => pigments.getX(i)) : undefined;
+      const baked = obj.geometry.getAttribute('_inkcolor');
+      const pigments = slot.startsWith('ResidentPigments') ? baked : undefined;
+      const colors = baked ? Float32Array.from({ length: n }, (_, i) => baked.getX(i)) : new Float32Array(n);
+      const original = pigments ? colors.slice() : undefined;
       const zones = pigments ? classifySkinnedZones(obj, pigments) : undefined;
-      obj.geometry.setAttribute(
-        'aColor',
-        new THREE.Float32BufferAttribute(original ? original.slice() : new Float32Array(n), 1),
-      );
+      obj.geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 1));
       const surface = new Float32Array(n);
       if (pigments) {
         for (let i = 0; i < n; i++) {
@@ -295,11 +304,31 @@ export class CourierActor {
         new THREE.Float32BufferAttribute(new Float32Array(n).fill(-2), 1),
       );
       obj.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
-      obj.material = this.material;
+      obj.material = characterAlbedoMaterial(obj, this.material);
       obj.frustumCulled = false;
       this.paints.push({ mesh: obj, slot, original, zones });
     });
     this.model.name = 'QuaterniusCourier';
+  }
+
+  playBasicMotion(pose: PlayerPose): void {
+    let name = 'Idle', progress: number | undefined;
+    if (pose.dying >= 0) { name = 'Death'; progress = pose.dying; }
+    else if (pose.hurt > 0) { name = 'Hit'; progress = 1 - pose.hurt; }
+    else if (pose.action) { name = 'Attack'; progress = pose.action.t; }
+    else if (pose.air && !pose.glide && !pose.swim) name = 'Jump';
+    else if (pose.stride > 1.15) name = 'Run';
+    else if (pose.stride > 0.05) name = 'Walk';
+    const next = this.motionActions.get(name);
+    if (!next) return;
+    if (next !== this.activeMotion) {
+      this.activeMotion?.stop();
+      next.reset().play();
+      this.activeMotion = next;
+    }
+    const duration = next.getClip().duration;
+    next.time = progress === undefined ? pose.t % duration : THREE.MathUtils.clamp(progress, 0, 0.99999) * duration;
+    this.motionMixer.update(0);
   }
 
   /** Keep first-person triangles by their skin weights without changing the shared model. */
@@ -500,8 +529,7 @@ export class CourierActor {
       for (const { mesh, slot, original, zones } of this.paints) {
         const attr = mesh.geometry.getAttribute('aColor') as THREE.BufferAttribute;
         const arr = attr.array as Float32Array;
-        if (slot === 'ResidentPigments') {
-          if (!original || !zones) continue;
+        if (original && zones) {
           const hasCustom =
             look.coat !== undefined || look.pants !== undefined || look.boots !== undefined;
           if (!hasCustom) {
@@ -520,6 +548,7 @@ export class CourierActor {
             }
           }
           attr.needsUpdate = true;
+          if (mesh.material !== this.material) updateCharacterTint(mesh.geometry);
           continue;
         }
         const role = slotDyeRole(slot);
@@ -541,11 +570,14 @@ export class CourierActor {
                         : (paletteSlots.get(slot) ?? color('cream'));
         arr.fill(pigment);
         attr.needsUpdate = true;
+        if (mesh.material !== this.material) updateCharacterTint(mesh.geometry);
       }
     }
   }
 
   dispose(): void {
+    this.motionMixer.stopAllAction();
+    this.motionMixer.uncacheRoot(this.model);
     this.model.removeFromParent();
     for (const { mesh } of this.paints) mesh.geometry.dispose();
     const skeletons = new Set<THREE.Skeleton>();
@@ -628,14 +660,22 @@ export class CourierFigures {
     }
     let actor = pool.actors[pool.used++];
     if (!actor) {
-      actor = new CourierActor(template, this.material);
+      actor = new CourierActor(template, this.material, courierRawClips(look.character));
       // Keep the neck/collar seam: removing neck-weighted triangles also cuts holes into
       // loose shirts and shoulders when the player looks down while resting.
-      if (this.hideHead) actor.retainTriangles(['Head'], (weight) => weight < 0.5);
+      if (this.hideHead) actor.retainTriangles(['Head'], (weight) => weight < 0.5, true);
       this.parent.add(actor.model);
       pool.actors.push(actor);
     }
-    actor.pose(look, pose);
+    if (pose.rowing) {
+      actor.pose(look, pose);
+      return actor.rig;
+    }
+    actor.applyLook(look);
+    actor.model.visible = true;
+    actor.model.position.set(pose.x, pose.y, pose.z);
+    actor.model.rotation.set(0, pose.yaw + Math.PI, 0);
+    actor.playBasicMotion(pose);
     return actor.rig;
   }
   end(): void {

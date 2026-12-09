@@ -246,6 +246,29 @@ ${skyGLSL}
 
 ${wakeGLSL}
 
+bool paintedProp(vec4 s) { return s.r <= -1.5; }
+bool texturedFigure(vec4 s) { return s.b <= -16.0; }
+
+vec3 authoredAlbedo(vec4 s) {
+  if (paintedProp(s)) return vec3(mod(s.ga, 128.0), mod(s.b, 64.0)) / vec3(127.0, 127.0, 63.0);
+  float red = s.g < 0.0 ? -1.0 - s.g : s.g;
+  return vec3(mod(vec2(red, s.a), 256.0), floor((-16.0 - s.b) * 0.25)) / 255.0;
+}
+
+// Return ordinary shade, pigment and normal for lighting, outlines and reflections.
+vec4 unpackSurface(vec4 s) {
+  if (paintedProp(s)) {
+    return vec4(-2.0 - s.r, floor(s.b / 64.0) + 0.9, floor(s.ga / 128.0) / 7.5 - 1.0);
+  }
+  if (!texturedFigure(s)) return s;
+  bool skin = s.g < 0.0;
+  float red = skin ? -1.0 - s.g : s.g;
+  float packedBlue = -16.0 - s.b;
+  vec2 low = mod(vec2(floor(packedBlue * 0.5), packedBlue), 2.0);
+  vec2 n = (2.0 * floor(vec2(red, s.a) / 256.0) + low) / 7.5 - 1.0;
+  return vec4(s.r, skin ? ${color('skinLight')}.9 : ${color('charcoal')}.9, n.x + 4.0, n.y);
+}
+
 ${mirrorGLSL}
 
 ${rainRingsGLSL}
@@ -274,9 +297,14 @@ ${oceanGLSL}
 void main() {
   vec2 px = 1.0 / uRes;
   vec4 s = texture2D(tScene, vUv);
+  if (s.r >= 3.0) {
+    vec3 pigment = mix(paletteColor(s.g), vec3(1.0), 0.16);
+    gl_FragColor = vec4(pigment * (1.02 + 0.20 * (s.r - 3.0)), 0.90);
+    return;
+  }
   float raw = texture2D(tDepth, vUv).x;
   // (what the G-buffer held, before it is read apart below: the pen's outlines compare it)
-  vec4 held = s;
+  vec4 held = unpackSurface(s);
   float d = linDepth(raw);
   bool sky = uReversedDepth > 0.5 ? raw <= 0.0 : raw >= 1.0;
   vec2 pp = gl_FragCoord.xy;
@@ -360,6 +388,13 @@ void main() {
     }
     // a window pane carries where on the pane this is instead of its normal (ink-material.ts):
     // its normal is found from the lie of the surface
+    bool authored = texturedFigure(s);
+    bool propPaint = paintedProp(s);
+    vec3 albedo = vec3(0.0);
+    if (authored || propPaint) {
+      albedo = authoredAlbedo(s);
+      s = unpackSurface(s);
+    }
     bool tilled = abs(s.b) <= 1.0 && s.a > 2.5;
     if (tilled) s.a -= 4.0;
     bool pane = s.b > 7.0;
@@ -373,11 +408,11 @@ void main() {
       s.ba = (flat_.z < 0.0 ? -flat_ : flat_).xy;
     }
     // people in cloth carry their normal's x lifted out of range (ink-material.ts CLOTH)
-    bool figure = s.b > 3.0;
+    bool figure = s.b >= 3.0;
     if (figure) {
       s.b -= 4.0;
-      // people are cels laid over the painting: flat colour that the brush pass leaves alone
-      paintAlpha = 1.0;
+      // Leave authored atlas details out of the directional brush filter.
+      paintAlpha = authored ? 0.90 : 1.0;
     }
     bool fish = s.b < -1.5;
     vec3 fishPaint = vec3(-2.0 - s.b, s.g, s.a);
@@ -399,15 +434,18 @@ void main() {
     float petalWash = fract(s.g);
     if (petal) s.g = floor(s.g) - (meadowPetal ? ${2 * MAX_COLORS}.0 : ${MAX_COLORS}.0) + 0.9;
     float meadow = clamp(-1.0 - s.g, 0.0, 1.0);
-    float sat = (ground || meadowPetal) ? derivedSat(wpos) * uSceneSat : satOf(s.g);
+    float sat = (ground || meadowPetal || propPaint) ? derivedSat(wpos) * uSceneSat : satOf(s.g);
     if (ground) s.g = float(uGrass);
     float tex = fish ? 0.0 : textureOf(s.g);
     float seasonKind = seasonKindOf(s.g);
-    vec3 base = seasonal(paletteColor(s.g), seasonKind, lpos.xz);
+    vec3 base = seasonal(propPaint ? albedo : paletteColor(s.g), seasonKind, lpos.xz);
     int pigment = indexOf(s.g);
     bool skinPigment = pigment == ${color('skinLight')} || pigment == ${color('skinWarm')} || pigment == ${color('skinDeep')};
     if (figure && skinPigment) tex = 0.0;
-    if (figure && !skinPigment) {
+    if (authored) {
+      base = albedo;
+      tex = 0.0;
+    } else if (figure && !skinPigment) {
       // Clothes use sun-faded pigments and warm paper whites. Palette/save data
       // remains unchanged; the environment keeps its existing painted colours.
       float luminance = dot(base, vec3(0.3, 0.59, 0.11));
@@ -714,7 +752,8 @@ void main() {
     // (a person's shade keeps a slightly softer edge: the shadow of an arm across a chest is
     // only a few of the shadow map's steps wide, and a hard edge would show them)
     if (figure || boat) lit = smoothstep(-0.12, 0.36, turned);
-    if (figure && skinPigment) lit = smoothstep(-0.3, 0.5, turned);
+    if (authored) lit = mix(0.22, 0.98, smoothstep(-0.72, 0.78, turned));
+    if (!authored && figure && skinPigment) lit = smoothstep(-0.3, 0.5, turned);
     if (nearSkin) {
       // Broad fill preserves the palm and knuckle volume when the world shadow
       // map covers the whole hand with the same value.
@@ -842,7 +881,7 @@ void main() {
       float line = 0.0;
       for (int k = 0; k < 4; k++) {
         vec2 o = (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * wide * px;
-        vec4 beside = texture2D(tScene, vUv + o);
+        vec4 beside = unpackSurface(texture2D(tScene, vUv + o));
         float besideDepth = linDepth(texture2D(tDepth, vUv + o).x);
         if (beside.b < 3.0 || beside.b > 7.0 || besideDepth - d > 0.05 + 0.02 * d) line = 1.0;
         else line = max(line, smoothstep(0.95, 1.35, distance(vec2(beside.b - 4.0, beside.a), s.ba)));
@@ -873,7 +912,7 @@ void main() {
       float line = 0.0;
       for (int k = 0; k < 4; k++) {
         vec2 o = (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * wide * px;
-        vec4 beside = texture2D(tScene, vUv + o);
+        vec4 beside = unpackSurface(texture2D(tScene, vUv + o));
         float besideDepth = linDepth(texture2D(tDepth, vUv + o).x);
         // (drawn on the nearer side of a step, so a thing is outlined on itself)
         line = max(line, smoothstep(0.04 + 0.03 * d, 0.08 + 0.06 * d, besideDepth - d));

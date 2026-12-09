@@ -121,6 +121,13 @@ it.each([false, true])('rests on a town lawn, wakes on movement, and checks clea
   };
   place(x, z);
   act('sit');
+  if (infected) {
+    expect(p.resting).toBeNull();
+    act('lieDown');
+    expect(p.resting).toBeNull();
+    p.dispose();
+    return;
+  }
   expect(p.resting).toBe('sitting');
   for (let i = 0; i < 50; i++) step();
   expect(p.restMotion).toMatchObject({ sitting: 1, lying: 0 });
