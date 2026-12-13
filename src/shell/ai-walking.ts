@@ -13,7 +13,10 @@ export class AiWalking {
   interrupted = false;
   onStop?: (interrupted: boolean) => void;
 
-  constructor(private readonly input: { setHeld(key: Action, on: boolean): void }) {}
+  constructor(
+    private readonly input: { setHeld(key: Action, on: boolean): void },
+    private readonly now = () => performance.now(),
+  ) {}
 
   start(direction: WalkDirection, duration: number, safe: () => boolean, grace = 3000): void {
     if (direction !== this.direction) {
@@ -23,7 +26,7 @@ export class AiWalking {
     }
     clearInterval(this.timer);
     this.interrupted = false;
-    const deadline = performance.now() + Math.min(12000, duration + grace);
+    const deadline = this.now() + Math.min(12000, duration + grace);
     this.timer = setInterval(() => {
       let changed = true;
       try {
@@ -31,7 +34,7 @@ export class AiWalking {
       } catch {
         /* An unloading scene cannot be traversed. */
       }
-      if (changed || performance.now() >= deadline) {
+      if (changed || this.now() >= deadline) {
         this.stop(changed);
       }
     }, 80);

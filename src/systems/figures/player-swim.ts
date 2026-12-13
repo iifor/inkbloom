@@ -25,6 +25,8 @@ export class SwimRig {
   private readonly at = new Vector3();
   private head?: Object3D;
   private raised = 0;
+  private lastTime?: number;
+  private drive = 0;
   private readonly hidden: Mesh[] = [];
 
   constructor(model: Object3D) {
@@ -45,14 +47,19 @@ export class SwimRig {
     } else {
       for (const mesh of this.hidden) mesh.visible = true;
       this.hidden.length = this.raised = 0;
+      this.lastTime = undefined;
     }
   }
 
   align(root: Object3D, hipY: number, time: number, moving: boolean, stroke?: ReturnType<typeof strokeEmitter>): void {
     if (!this.head) return;
     const surface = hipY + HIP_DEPTH;
-    const bob = moving ? 0.016 * Math.sin(time * 10) : 0.027 * Math.sin(time * 3.5);
-    root.position.y += surface + (moving ? 0.015 : 0.055) + bob - this.head.getWorldPosition(this.at).y;
+    const dt = this.lastTime === undefined ? Infinity : Math.max(0, time - this.lastTime);
+    this.lastTime = time;
+    this.drive += (Number(moving) - this.drive) * -Math.expm1(-14 * dt);
+    const idle = 0.055 + 0.027 * Math.sin(time * 3.5);
+    const crawl = 0.015 + 0.016 * Math.sin(time * 10);
+    root.position.y += surface + idle + (crawl - idle) * this.drive - this.head.getWorldPosition(this.at).y;
     if (!moving || !stroke) { this.raised = 0; return; }
     for (let i = 0; i < this.hands.length; i++) {
       const bit = 1 << i;

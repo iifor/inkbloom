@@ -1,10 +1,9 @@
-// The character on the character select screen: the chosen look standing in the real world a
-// few metres in front of the camera, in the same light and brush pass
-// as the game. It turns slowly to show its silhouette and hops when the look changes. Runs on
-// its own animation frame while shown, since the menu is up and nothing else drives it.
+// The two playable characters use a lit portrait stage. NPCs and first-person
+// views are inspected in the active world with the original game renderer.
 import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { DuoStudio } from './duo-studio';
+import { PLAYER_MODEL_ROSTER, inkPlayerModel } from '@/content/player-model-roster';
 import '@/shell/character-motion-preview.css';
 import { characterDef, characterModel, defaultLook, type Look } from '@/content/characters';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
@@ -48,7 +47,7 @@ type PreviewAct =
   | `hclip:${string}`
   | `rmot:${string}`;
 
-const DISTANCE = 3.1;
+const DISTANCE = 2.75;
 const BODY_CENTER = 0.9;
 // A swimmer is posed relative to the waterline. On the dry preview stage its
 // underwater pull needs clearance, and the outstretched arm reaches toward the camera.
@@ -58,6 +57,7 @@ const TURN_SECONDS = 12;
 type Perspective = 'first' | 'third';
 
 export class CharacterPreview {
+  private studio?: DuoStudio;
   private readonly group = new THREE.Group();
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly figures = new PlayerFigures(this.group, this.material);
@@ -74,7 +74,7 @@ export class CharacterPreview {
   private frame = 0;
   private act: PreviewAct = 'idle';
   private turn = 0;
-  private automatic = true;
+  private automatic = false;
   private motionButtons: HTMLButtonElement[] = [];
   private turnInput?: HTMLInputElement;
   private perspective: Perspective = 'third';
@@ -113,7 +113,8 @@ export class CharacterPreview {
   }
 
   /** Show `look`, or hide the preview with null. */
-  show(look: Look | null): void {
+  show(look: Look | null, containerOnly = false): void {
+    this.studio?.clear();
     this.clearVillager();
     this.clearInk();
     this.perspective = 'third';
@@ -171,7 +172,7 @@ export class CharacterPreview {
     this.charResident?.applyPlayerLook(look);
     this.showControls();
     const status = this.controls!.querySelector<HTMLElement>('[data-status]')!;
-    if (characterModel(look.character)) {
+    if (!containerOnly && characterModel(look.character)) {
       status.textContent = `${characterDef(look.character).name}模型载入中…`;
       void loadCourier(look.character)
         .then(() => {
@@ -204,9 +205,12 @@ export class CharacterPreview {
       this.villager?.applyPlayerLook(look);
       return;
     }
-    this.show(defaultLook('courier'));
+    this.show(defaultLook('courier'), true);
     this.residentClips.clear();
     this.villagerKey = key;
+    if (key.startsWith('inkbloom/')) this.studio ??= new DuoStudio();
+    this.turn = 0;
+    this.actionT = 0;
     this.villagerLook = look;
     this.applyPerspective();
     this.act = 'idle';
@@ -224,6 +228,7 @@ export class CharacterPreview {
     void loadResident(key)
       .then((source) => {
         if (generation !== this.villagerGeneration || this.villagerKey !== key) return;
+        if (key.startsWith('inkbloom/')) (this.studio ??= new DuoStudio()).show(source, false);
         this.villager = new ResidentFigure(source, 0, residentMotions(key));
         if (this.villagerLook) this.villager.applyPlayerLook(this.villagerLook);
         this.ctx.renderer.scene.add(this.villager.root);
@@ -242,9 +247,10 @@ export class CharacterPreview {
 
   /** Read-only 3D Ink Monster preview with authentic Ink combat & movement actions. */
   showInk(key?: WildModelKey): void {
-    this.show(defaultLook('courier'));
+    this.show(defaultLook('courier'), true);
     this.inkMode = true;
     this.inkKey = key;
+    this.turn = 0;
     this.inkNativeClips = key ? animalClipList(key) : [];
     this.perspective = 'third';
     this.applyPerspective();
@@ -258,6 +264,12 @@ export class CharacterPreview {
     this.figures.end();
     this.rebuildControls();
     const generation = ++this.inkGeneration;
+    if (key && inkPlayerModel(key)) {
+      this.studio ??= new DuoStudio();
+      void preloadAnimal(key).then(source => {
+        if (source && generation === this.inkGeneration && this.inkMode) this.studio?.show(source,true);
+      });
+    }
     const status = this.controls!.querySelector<HTMLElement>('[data-status]')!;
     if (key) {
       if (this.inkNativeClips.length) {
@@ -384,6 +396,14 @@ export class CharacterPreview {
     const renderer = this.ctx.renderer;
     this.controlsHost = controls;
     stage.append(renderer.renderer.domElement);
+    if (this.studio && (this.villagerKey?.startsWith('inkbloom/') || inkPlayerModel(this.inkKey))) {
+      this.studio.mount(stage, delta => {
+        this.turn = THREE.MathUtils.euclideanModulo(this.turn + delta, Math.PI * 2);
+        this.automatic = false;
+        this.controls?.querySelector('[data-auto]')?.setAttribute('aria-pressed','false');
+        if (this.turnInput) this.turnInput.value = String(Math.round(THREE.MathUtils.radToDeg(this.turn)));
+      });
+    }
     if (this.controls) controls.append(this.controls);
     this.stageObserver ??= new ResizeObserver(() => renderer.resize());
     this.stageObserver.disconnect();
@@ -453,6 +473,17 @@ export class CharacterPreview {
         const index = this.motionButtons.findIndex(b => b.dataset.motion === this.act);
         this.selectMotion(this.motionButtons[(index + 1) % this.motionButtons.length]!);
       }
+    }
+    if (this.studio && (this.villagerKey?.startsWith('inkbloom/') || inkPlayerModel(this.inkKey))) {
+      const first = this.perspective === 'first';
+      this.controlsHost?.closest('.picker')?.classList.toggle('view-hands', first);
+      if (!first) {
+        if (this.villager) this.villager.root.visible = false;
+        const name = this.villagerKey ? residentMotions(this.villagerKey)[this.act as VillagerMotion]?.clip : this.act.slice(5);
+        this.studio.draw(dt, name ?? 'Idle', this.turn, this.villagerLook);
+        return;
+      }
+      if (this.villager) this.villager.root.visible = true;
     }
     if (this.inkMode) {
       this.t += dt;
@@ -588,6 +619,8 @@ export class CharacterPreview {
   }
 
   private hide(): void {
+    this.studio?.dispose();
+    this.studio = undefined;
     this.ctx.renderer.previewOccluders = undefined;
     this.occluders.clear();
     this.nextOcclusionCheck = 0;
@@ -626,7 +659,7 @@ export class CharacterPreview {
     this.controls = null;
     this.turn = 0;
     this.fallFraming = 0;
-    this.automatic = true;
+    this.automatic = false;
     this.actionT = 0;
     this.motionButtons = [];
     this.turnInput = undefined;

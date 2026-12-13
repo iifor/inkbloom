@@ -3,6 +3,7 @@ import { isAlternate, isHeavy, ROLE_ATTACKS, type ModelKey, type MoveVariant } f
 export function roleArea(model: ModelKey, variant?: MoveVariant) {
   const heavy = isHeavy(variant);
   switch (model) {
+    case 'feiling':
     case 'mage': return { kind: 'chain', radius: 4, factors: heavy ? [0.65, 0.5, 0.35, 0.25] : [0.55, 0.35] } as const;
     case 'rpg/Wizard': return isAlternate(variant) ? undefined :
       { kind: 'field', radius: heavy ? 4 : 2.6, factors: [0.7, 0.7, 0.7, 0.7] } as const;

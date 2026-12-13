@@ -42,6 +42,7 @@ const CLIP_LABELS: readonly [RegExp, string][] = [
   [/^idle/i, '待机'],
   [/^fly(ing)?[_\s-]?fast|fly[_\s-]?run/i, '疾飞'],
   [/^fly(ing)?[_\s-]?attack/i, '俯冲攻击'],
+  [/^hover$/i, '悬停'],
   [/^fly(ing)?|hover|float/i, '飞翔'],
   [/^walk[_\s-]?carry|carry/i, '搬运'],
   [/^walk|crawl|slither|creep/i, '行走'],
@@ -68,6 +69,7 @@ const CLIP_LABELS: readonly [RegExp, string][] = [
   [/^eat|graz|peck/i, '觅食'],
   [/^sit/i, '坐下'],
   [/^sleep|lie|rest/i, '歇息'],
+  [/^treadwater/i, '浮水'],
   [/^swim/i, '游泳'],
   [/^block|guard|shield/i, '格挡'],
 ];

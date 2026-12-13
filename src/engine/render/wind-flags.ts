@@ -98,12 +98,16 @@ export class FlagCloth {
             : Math.sin(u * 10 - time * 4.2 + phase + v * 1.8) +
               0.3 * Math.sin(u * 19 - time * 6.3 + phase - v * 2.5);
         const fold = Math.sin(v * Math.PI * 4 + u * 2 + phase) * width * 0.045 * u;
-        const along = width * u * (0.24 + 0.76 * lift);
-        const cross = fold * (1 - lift) + width * 0.095 * u ** 1.4 * wave * lift;
+        // A passing fold also draws the hem inward and lifts it. This keeps
+        // the ripple visible when looking straight at the broad side.
+        const flutter = u * u * lift;
+        const along = width * (u * (0.24 + 0.76 * lift) - 0.035 * flutter * wave * wave);
+        const cross = fold * (1 - lift) + width * 0.115 * u ** 1.4 * wave * lift;
+        const hem = 0.066 * wave + 0.025 * Math.sin(u * 7 - time * 2.7 + phase + v);
         this.position.setXYZ(
           row * (this.columns + 1) + col,
           dx * along - dz * cross,
-          -height * v - width * u * (0.88 * (1 - lift) + 0.06 * lift) + width * 0.025 * u * wave * lift,
+          -height * v - width * u * (0.88 * (1 - lift) + 0.06 * lift) + width * flutter * hem,
           dz * along + dx * cross,
         );
       }
@@ -150,13 +154,15 @@ export class WindFlags {
     };
   }
 
-  update(dt: number, viewer?: THREE.Vector3): void {
+  update(dt: number, viewer?: THREE.Vector3, zoom = 1): void {
     for (const flag of this.flags) {
       let interval = 0;
       if (viewer) {
         flag.mesh.getWorldPosition(this.location);
-        const distance = this.location.distanceToSquared(viewer);
-        interval = distance > 80 ** 2 ? 0.2 : distance > 30 ** 2 ? 0.05 : 0;
+        // A studio banner fills the same angle as a small pennant much farther away.
+        const scale = Math.max(1, flag.spec.width) * zoom;
+        const distance = this.location.distanceToSquared(viewer) / (scale * scale);
+        interval = distance > 80 ** 2 ? 0.2 : distance > 30 ** 2 ? 1 / 30 : 0;
       }
       const elapsed = (this.pending.get(flag) ?? 0) + dt;
       if (elapsed + 1e-8 < interval) {

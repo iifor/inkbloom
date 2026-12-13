@@ -1,6 +1,7 @@
 // "What should I do now?" as a pure function of the situation. The objectives system gathers
 // the facts each tick; this decides the text and what to point at. Edit the wording or the
 // order of the rules here.
+import { defenceLabel, type StrongholdThreat } from './stronghold-status';
 
 export interface Point {
   readonly x: number;
@@ -8,6 +9,8 @@ export interface Point {
 }
 
 export interface Situation {
+  readonly faction?: 'villager' | 'ink';
+  readonly nearbyWell?: Point & { readonly threat: StrongholdThreat };
   readonly scene: 'wild' | 'city';
   readonly generic: number;
   readonly ink: number;
@@ -22,6 +25,8 @@ export interface Situation {
   readonly nextCity: (Point & { readonly name: string }) | null;
   /** Inside a city: */
   readonly city?: {
+    readonly threat?: StrongholdThreat;
+    readonly altar?: Point | null;
     readonly name: string;
     readonly completed: boolean;
     readonly peaceful?: boolean;
@@ -48,15 +53,26 @@ export interface Objective {
 
 export function objective(s: Situation): Objective {
   if (s.drop && s.drop.ink > 0) return { text: `捡回掉落的 ${s.drop.ink} 墨`, target: s.drop };
+  const ink = s.faction === 'ink';
   if (s.scene === 'city' && s.city) {
     const c = s.city;
-    if (c.completed) return { text: `${c.name}恢复了 · 去找下一座城`, target: c.gate };
+    const friendly = ink ? !c.completed && !c.peaceful : c.completed || c.peaceful;
+    if (friendly) {
+      const threat = c.threat ?? { count: 0, nearest: null };
+      return { text: `${c.name} · ${defenceLabel(ink ? '墨池' : '祭坛', threat)}`,
+        target: threat.count ? threat.nearest : c.gate };
+    }
+    if (ink) return {
+      text: `${c.name} · 接近祭坛，击退中心的明澜守卫`,
+      target: c.altar ?? c.gate,
+      teach: { id: 'ink-assault', text: '落地后按住左键攻击；中心仍有守卫时无法占领' },
+    };
     if (!c.peaceful && c.liberation) {
       const p = c.liberation;
       if (!p.unlocked) return {
         text: `清剿墨怪 ${p.defeated}/${p.required} · 达到全村 50% 后进攻祭坛`,
         target: c.nearestGuard,
-        teach: { id: 'altar-unlock', text: c.holdsWeapon ? '按住左键攻击' : '按 2 拿武器' },
+        teach: { id: 'altar-unlock', text: '按住左键攻击' },
       };
       if (!p.captured) return {
         text: `攻下祭坛大本营 · 驻守墨怪剩 ${p.remaining} 只`, target: p.altar,
@@ -68,11 +84,8 @@ export function objective(s: Situation): Objective {
       return {
         text: `赶走这个街区的 ${c.guards} 只墨怪`,
         target: c.nearestGuard,
-        teach: c.holdsWeapon
-          ? { id: 'attack', text: '按住左键攻击' }
-          : { id: 'draw-weapon', text: '按 2 拿武器' },
+        teach: { id: 'attack', text: '按住左键攻击' },
       };
-    if (c.peaceful) return { text: `${c.name}安然无恙 · 出村探索`, target: c.gate };
     if (s.generic < 1) {
       if (s.ink >= s.inkPerGeneric && c.studio)
         return { text: '去画室提炼颜料', target: c.studio, teach: { id: 'studio', text: '橙色招牌，按 E' } };
@@ -82,7 +95,7 @@ export function objective(s: Situation): Objective {
           target: c.stain,
           teach: { id: 'stains', text: '走过墨渍就能吸墨，再去画室提炼' },
         };
-      return { text: '颜料用完了 · 回野外采', target: c.gate };
+      return { text: '继续探索，击败墨怪可获得墨', target: c.gate };
     }
     return {
       text: `涂回颜色 · 有色街区 ${c.coloredBlocks}/${c.blocks}`,
@@ -90,17 +103,18 @@ export function objective(s: Situation): Objective {
       teach: { id: 'paint', text: '对准褪色表面按住 E 还色；每个街区要 70%' },
     };
   }
+  if (ink) {
+    if (s.nearbyWell) return { text: defenceLabel('墨泉', s.nearbyWell.threat),
+      target: s.nearbyWell.threat.nearest };
+    return s.nextCity
+      ? { text: `前往${s.nextCity.name} · 寻找明澜据点`, target: s.nextCity }
+      : { text: '探索周围，寻找墨泉或明澜据点', target: null };
+  }
   if (!s.visitedCity && s.nextCity)
     return {
       text: `走进${s.nextCity.name}`,
       target: s.nextCity,
       teach: { id: 'enter-city', text: '跟着箭头走到城门，直接走进去' },
-    };
-  if (s.generic < 1 && s.ink < s.inkPerGeneric)
-    return {
-      text: '去野外采颜料',
-      target: null,
-      teach: { id: 'harvest', text: '花田、浆果丛、矿脉、芦苇丛，走近按 E' },
     };
   if (s.nextCity)
     return {

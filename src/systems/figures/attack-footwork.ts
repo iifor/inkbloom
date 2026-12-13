@@ -1,9 +1,21 @@
 import * as THREE from 'three';
 import type { ModelKey } from '@/content/role-combat';
+import { TUNING } from '@/content/tuning';
+
+// These rigs already move the planted ankle at constant speed. Match their
+// measured cycle at 1.65 m, independently of the combat movement speed cap.
+const plantedWalkMetres: Partial<Record<ModelKey, number>> = {
+  'inkbloom/Yanzhou': TUNING.player.walkCycleMetres.yanzhou,
+  'inkbloom/Zhutang': TUNING.player.walkCycleMetres.zhutang,
+};
 
 // Net travel of the supporting ankle in one planted walk cycle, in character heights.
 // Sprinting during a strike uses faster planted steps, including the recovery.
 const strideByModel: Record<ModelKey, number> = {
+  'inkbloom/Yanzhou': 0.69178,
+  'inkbloom/Zhutang': 0.69178,
+  yongchao: 0.69,
+  feiling: 0.69,
   rogue: 0.32463,
   barbarian: 0.29598,
   knight: 0.28767,
@@ -55,7 +67,8 @@ export class GroundSteps {
     this.turn = Math.atan2(Math.sin(facing), Math.cos(facing));
     const stride = model && strideByModel[model];
     this.running = distance / dt > (stride ? stride * height * 2.35 : 3.5);
-    const length = stride ? stride * height : this.running ? 2.4 : 1.45;
+    const cycle = model && plantedWalkMetres[model];
+    const length = cycle ? (cycle * height) / 1.65 : stride ? stride * height : this.running ? 2.4 : 1.45;
     this.phase = THREE.MathUtils.euclideanModulo(this.phase + (distance * (backwards ? -1 : 1)) / length, 1);
   }
 }
@@ -131,7 +144,7 @@ export class AttackFootwork {
     leg.time = steps.phase * gait.duration;
     this.mixer.update(0);
 
-    if (steps.model) {
+    if (steps.model && !plantedWalkMetres[steps.model]) {
       const curve = steps.model.startsWith('rpg/')
         ? rpgContact
         : steps.model === 'animated/BaseCharacter'

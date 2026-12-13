@@ -245,7 +245,11 @@ var Rules = (() => {
       swimBodyDepth: 0.72,
       swimStrokeRate: 4.2,
       swimSpeed: 3,
-      walkSpeed: 6,
+      walkSpeed: 1.25,
+      // Net support-foot travel per full cycle at the in-game model height.
+      walkCycleMetres: { yanzhou: 1.1159, zhutang: 1.1566 },
+      walkAcceleration: 8,
+      walkBraking: 10,
       sprintSpeed: 10,
       inkWalkSpeed: 6,
       inkSprintSpeed: 10.2,
@@ -487,7 +491,7 @@ var Rules = (() => {
   };
 
   // src/content/player-model-roster.ts
-  var PLAYER_MODEL_ROSTER = {
+  var NPC_MODEL_ROSTER = {
     human: [
       { key: "rogue", look: "boatman", name: "\u8F7B\u88C5\u6751\u6C11" },
       { key: "barbarian", look: "mason", name: "\u4F10\u6728\u5DE5" },
@@ -504,8 +508,26 @@ var Rules = (() => {
       { key: "rpg/Wizard", name: "\u6301\u6756\u6CD5\u5E08" }
     ]
   };
+  var PLAYER_MODEL_ROSTER = {
+    human: [
+      { key: "inkbloom/Yanzhou", look: "yanzhou", name: "\u781A\u821F", ink: "yongchao" },
+      { key: "inkbloom/Zhutang", look: "zhutang", name: "\u6731\u68E0", ink: "feiling" }
+    ],
+    ink: [
+      { key: "yongchao", name: "\u6D8C\u6F6E", file: "Yanzhou-Ink" },
+      { key: "feiling", name: "\u7EEF\u7FCE", file: "Zhutang-Ink" }
+    ]
+  };
+  function pairedInk(look) {
+    var _a2;
+    return ((_a2 = humanPlayerModel(look)) != null ? _a2 : PLAYER_MODEL_ROSTER.human[0]).ink;
+  }
   function humanPlayerModel(look) {
     return PLAYER_MODEL_ROSTER.human.find((model) => model.look === look);
+  }
+  function inkCombatModel(key) {
+    var _a2;
+    return (_a2 = inkPlayerModel(key)) != null ? _a2 : NPC_MODEL_ROSTER.ink.find((model) => model.key === key);
   }
   function inkPlayerModel(key) {
     return PLAYER_MODEL_ROSTER.ink.find((model) => model.key === key);
@@ -610,8 +632,8 @@ var Rules = (() => {
     { key: "cyber/Enemy_Flying", name: "\u60AC\u6D6E\u5DE1\u903B\u673A", halfWidth: 0.76, height: 1.25, hitBottom: 0.3375 },
     { key: "cyber/Enemy_Large", name: "\u91CD\u88C5\u5DE1\u903B\u673A", halfWidth: 1.32, height: 1.7 }
   ];
+  var NPC_INK_MODELS = NPC_MODEL_ROSTER.ink.map((model) => __spreadProps(__spreadValues({}, model), { height: 1.65, halfWidth: 0.4 }));
   var INK_AVATARS = PLAYER_MODEL_ROSTER.ink.map((model) => __spreadProps(__spreadValues({}, model), { height: 1.65, halfWidth: 0.4 }));
-  var STARTING_INK_MODEL = "mage";
 
   // src/content/palette.ts
   var PALETTE = [
@@ -678,6 +700,32 @@ var Rules = (() => {
       Death: 1.100000023841858,
       Hit: 0.41999998688697815
     },
+    yongchao: {
+      Idle: 3.5999999046325684,
+      Walk: 1.159999966621399,
+      Run: 0.6800000071525574,
+      Jump: 1.1200000047683716,
+      Attack: 0.9399999976158142,
+      Hit: 0.550000011920929,
+      Death: 1.5199999809265137,
+      TreadWater: 1.840000033378601,
+      Swim: 1.2599999904632568,
+      Hover: 2.240000009536743,
+      Flying: 1.440000057220459
+    },
+    feiling: {
+      Idle: 3.5999999046325684,
+      Walk: 1.159999966621399,
+      Run: 0.6800000071525574,
+      Jump: 1.1200000047683716,
+      Attack: 0.9399999976158142,
+      Hit: 0.550000011920929,
+      Death: 1.5199999809265137,
+      TreadWater: 1.840000033378601,
+      Swim: 1.2599999904632568,
+      Hover: 2.240000009536743,
+      Flying: 1.440000057220459
+    },
     "rogue-hooded": {
       Attack: 1.0666667222976685,
       Walk: 1.0666667222976685,
@@ -690,19 +738,6 @@ var Rules = (() => {
       Hover: 2,
       Death: 1.100000023841858,
       Hit: 0.41999998688697815
-    },
-    "rpg/Rogue": {
-      Attack: 0.75,
-      Walk: 1.25,
-      Run: 0.8333333134651184,
-      Hit: 0.5833333134651184,
-      Death: 1.1666666269302368,
-      Idle: 3.0833332538604736,
-      Swim: 1.25,
-      TreadWater: 1.7999999523162842,
-      Flying: 1.600000023841858,
-      Hover: 2,
-      Jump: 0.800000011920929
     },
     "rpg/Warrior": {
       Attack: 0.8333333134651184,
@@ -718,6 +753,19 @@ var Rules = (() => {
       Jump: 0.800000011920929
     },
     "rpg/Wizard": {
+      Attack: 0.75,
+      Walk: 1.25,
+      Run: 0.8333333134651184,
+      Hit: 0.5833333134651184,
+      Death: 1.1666666269302368,
+      Idle: 3.0833332538604736,
+      Swim: 1.25,
+      TreadWater: 1.7999999523162842,
+      Flying: 1.600000023841858,
+      Hover: 2,
+      Jump: 0.800000011920929
+    },
+    "rpg/Rogue": {
       Attack: 0.75,
       Walk: 1.25,
       Run: 0.8333333134651184,
@@ -838,6 +886,10 @@ var Rules = (() => {
 
   // src/content/role-combat.ts
   var ROLE_ATTACKS = {
+    "inkbloom/Yanzhou": { name: "\u6325\u6BEB", clip: "Sword_Slash", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 1.07 },
+    "inkbloom/Zhutang": { name: "\u70B9\u5F69", clip: "Shoot_1_Hand", kind: "ranged", hp: 90, damage: 20, range: 24, interval: 1.1 },
+    yongchao: { name: "\u8E0F\u6D6A", clip: "Attack", kind: "melee", hp: 105, damage: 27, range: 2.1, interval: 0.94 },
+    feiling: { name: "\u7EEF\u7130", clip: "Attack", kind: "ranged", hp: 90, damage: 17, range: 16, interval: 0.94 },
     rogue: { name: "\u6D41\u98CE\u6A2A\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 1.07 },
     barbarian: { name: "\u64BC\u5730\u91CD\u5288", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 115, damage: 34, range: 2.4, interval: 1.45 },
     knight: { name: "\u76FE\u536B\u65A9", clip: "1H_Melee_Attack_Chop", kind: "melee", hp: 130, damage: 24, range: 2.5, interval: 1.2 },
@@ -895,6 +947,10 @@ var Rules = (() => {
     }
   }
   var ROLE_TRAITS = {
+    "inkbloom/Yanzhou": "\u8FD1\u8EAB\u6A2A\u626B",
+    "inkbloom/Zhutang": "\u8FDC\u7A0B\u70B9\u5C04",
+    yongchao: "\u8FD1\u8EAB\u6251\u51FB",
+    feiling: "\u58A8\u7130\u5728\u76F8\u90BB\u76EE\u6807\u95F4\u4F20\u9012\uFF0C\u6700\u591A\u547D\u4E2D 3 \u4EBA\uFF0C\u84C4\u529B 5 \u4EBA",
     rogue: "\u5927\u8303\u56F4\u6A2A\u65A9\uFF0C\u84C4\u529B\u6269\u5927\u6247\u9762",
     barbarian: "\u96C6\u4E2D\u91CD\u5288\uFF0C\u84C4\u529B\u5927\u5E45\u51FB\u9000\u602A\u7269",
     knight: "\u84C4\u529B\u83B7\u5F97 18 \u70B9\u62A4\u76FE\uFF0C\u62B5\u6321\u602A\u7269\u4F24\u5BB3 2 \u79D2",
@@ -1102,9 +1158,9 @@ var Rules = (() => {
       body: color("ink"),
       eyes: color("orange")
     },
-    ...[...WILD_MODELS, ...INK_AVATARS].map((model) => {
+    ...[...WILD_MODELS, ...NPC_INK_MODELS, ...INK_AVATARS].map((model) => {
       const bulky = model.key.startsWith("big/") || "halfLength" in model && model.height >= 1.5 || model.key === "outbreak/Zombie_Chubby" || model.key === "cube/Giant" || model.key === "cube/Yeti" || model.key === "cyber/Enemy_Large";
-      const avatar = inkPlayerModel(model.key);
+      const avatar = inkCombatModel(model.key);
       const ranged = avatar && ROLE_ATTACKS[avatar.key].kind === "ranged" || model.key === "skeleton/Skeleton_Mage" || model.key === "blob/Wizard" || model.key === "cube/Wizard";
       const lunges = "hitBottom" in model || model.key === "skeleton/Skeleton_Rogue" || model.key === "dinosaurs/Velociraptor";
       const attack = ranged ? { kind: "spit", keepAway: [6, 12], range: 20, damage: 10, cooldown: 2.1, speed: 15 } : lunges ? { kind: "lunge", range: 5, damage: 11, cooldown: 2.5, dash: 11 } : {
@@ -2098,6 +2154,11 @@ var Rules = (() => {
     peek(key) {
       return this.values.get(key);
     }
+    /** A worker completed the same deterministic job. Existing readers will see
+     * the result on their next step and close their suspended generator. */
+    supply(key, value) {
+      if (!this.values.has(key)) this.values.set(key, value);
+    }
     *prepare(key, make) {
       if (this.values.has(key)) return this.values.get(key);
       let work = this.pending.get(key);
@@ -2399,7 +2460,15 @@ var Rules = (() => {
         maxZ: maxZ + margin
       };
     };
-    const trail = (id, make) => trails.prepare(id, make);
+    let recording;
+    const trail = (id, make) => {
+      if (!recording) return trails.prepare(id, make);
+      return trails.prepare(id, function* () {
+        const result = yield* __yieldStar(make());
+        recording == null ? void 0 : recording.push([id, result]);
+        return result;
+      });
+    };
     const road = (gx, gz, dx, dz) => trail(`t${gx}_${gz}${dx ? "e" : "s"}`, function* () {
       const a = w.entranceInCell(gx, gz);
       const b = w.entranceInCell(gx + dx, gz + dz);
@@ -2531,6 +2600,18 @@ var Rules = (() => {
       return segs;
     };
     return {
+      recordTrails(output, run) {
+        const previous = recording;
+        recording = output;
+        try {
+          return run();
+        } finally {
+          recording = previous;
+        }
+      },
+      supplyTrails(results) {
+        for (const [id, result] of results) trails.supply(id, result);
+      },
       prepare,
       groundReady(x0, z0, x1, z1) {
         for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)
@@ -3382,15 +3463,15 @@ var Rules = (() => {
     };
     const riverHalf = (z) => 11 + 15 * smoothstep(0.1, 0.7, bends(4.3, z / 270));
     const riverDistance = (x, z) => Math.abs(x - riverMiddle(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z));
-    const legacyClimate = (x, z) => {
-      const dist = Math.hypot(x, z);
-      return {
-        relief: fbm(reliefN, x / 1100, z / 1100, 3),
-        moisture: fbm(moistN, x / 800, z / 800, 3),
-        water: Math.abs(fbm(waterN, x / 1400, z / 1400, 3)),
-        wildness: smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, dist)
-      };
-    };
+    const reliefAt = (x, z) => fbm(reliefN, x / 1100, z / 1100, 3);
+    const waterAt = (x, z) => Math.abs(fbm(waterN, x / 1400, z / 1400, 3));
+    const wildnessAt = (x, z) => smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, Math.hypot(x, z));
+    const legacyClimate = (x, z) => ({
+      relief: reliefAt(x, z),
+      moisture: fbm(moistN, x / 800, z / 800, 3),
+      water: waterAt(x, z),
+      wildness: wildnessAt(x, z)
+    });
     const climate = (x, z) => {
       var _a2, _b, _c, _d;
       const shore = (_a2 = planet == null ? void 0 : planet.shore(x, z)) != null ? _a2 : Infinity;
@@ -3417,17 +3498,15 @@ var Rules = (() => {
       if (terrainHeightAt(x, z) <= WATER_LEVEL + 0.2) return BIOME_INDEX.get("water");
       return BIOME_INDEX.get(climateBiome(climate(x, z)));
     };
-    const inlandHeight = (x, z) => {
+    const inlandHeight = (x, z, blend = regional(x, z)) => {
       var _a2, _b;
-      const blend = regional(x, z);
       if (blend === 1) return landforms.heightAt(x, z) * ((_b = (_a2 = planet == null ? void 0 : planet.region(x, z)) == null ? void 0 : _a2.relief) != null ? _b : 1);
-      const s = legacyClimate(x, z);
-      const wild = s.wildness;
+      const wild = wildnessAt(x, z);
       let h = 2.5 * fbm(baseN, x / 300, z / 300, 3) + 1.5;
       h += 6 * fbm(hillN, x / 140, z / 140, 3) * (0.25 + 0.75 * wild);
-      const mountain = smoothstep(0.2, 0.7, s.relief) * smoothstep(0.4, 0.8, wild);
+      const mountain = smoothstep(0.2, 0.7, reliefAt(x, z)) * smoothstep(0.4, 0.8, wild);
       if (mountain > 0) h += mountain * 26 * (0.65 + 0.35 * fbm(peakN, x / 60, z / 60, 2));
-      const river2 = smoothstep(0.09, 0.025, s.water) * smoothstep(0.25, 0.5, wild);
+      const river2 = smoothstep(0.09, 0.025, waterAt(x, z)) * smoothstep(0.25, 0.5, wild);
       h = lerp(h, -2, river2);
       return blend ? lerp(h, landforms.heightAt(x, z), blend) : h;
     };
@@ -3602,8 +3681,8 @@ var Rules = (() => {
       return null;
     };
     const skirt = S3.townSkirt;
-    const river = (h, x, z) => {
-      if (terrainVersion >= 2) return drainage.riverGround(h, x, z, riverAt, regional(x, z));
+    const river = (h, x, z, blend) => {
+      if (terrainVersion >= 2) return drainage.riverGround(h, x, z, riverAt, blend);
       const bank = riverDistance(x, z);
       const width = riverHalf(z);
       const channel = lerp(WATER_LEVEL - 2.8, WATER_LEVEL, smoothstep(0, width, bank));
@@ -3632,7 +3711,8 @@ var Rules = (() => {
         const shelf = planet.coastalHeight(shore, 0, WATER_LEVEL);
         return shore <= -180 ? shelf : outletBed(shelf, x, z, shore);
       }
-      let h = inlandHeight(x, z);
+      const blend = regional(x, z);
+      let h = inlandHeight(x, z, blend);
       if (planet && shore < 450) h = planet.coastalHeight(shore, h, WATER_LEVEL);
       if (h < WATER_LEVEL - 0.45) {
         const rim = Math.max(
@@ -3645,8 +3725,7 @@ var Rules = (() => {
       }
       const start = 1 - smoothstep(16, 43, Math.hypot(x - spawn, z - spawn));
       h = lerp(h, Math.max(h, WATER_LEVEL + 2), start);
-      h = river(h, x, z);
-      const blend = regional(x, z);
+      h = river(h, x, z, blend);
       const beforeBasin = h;
       if (blend < 1) {
         const basin = legacyLakeDistance(x, z);
@@ -3664,9 +3743,9 @@ var Rules = (() => {
         const dz = Math.max(e.oz - z, 0, z - e.oz - e.size);
         if (dx >= skirt || dz >= skirt) continue;
         const surveyed = regional(e.x, e.z) === 1;
-        const base = surveyed ? drainage.basinGround(river(rawHeightAt(x, z), x, z), x, z) : rawHeightAt(x, z);
+        const base = surveyed ? drainage.basinGround(river(rawHeightAt(x, z), x, z, blend), x, z) : rawHeightAt(x, z);
         const grade = Math.max(WATER_LEVEL + 0.6, e.y + S3.townRelief * (base - e.y));
-        const town = surveyed ? drainage.crossChannelGround(drainage.riverGround(grade, x, z, riverAt, 0), x, z) : river(grade, x, z);
+        const town = surveyed ? drainage.crossChannelGround(drainage.riverGround(grade, x, z, riverAt, 0), x, z) : river(grade, x, z, blend);
         if (dx === 0 && dz === 0) return town;
         h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
       }
@@ -4809,8 +4888,25 @@ var Rules = (() => {
     );
   }
 
+  // src/world/counterattack.ts
+  var COUNTERATTACK = { size: 3, cooldown: 900, warmup: 180, lifetime: 360, spawnDistance: 60 };
+  function validCounterattack(value) {
+    if (!value || typeof value !== "object") return false;
+    const v2 = value;
+    return Number.isFinite(v2.at) && v2.at >= 0 && (v2.mode === "raid" || v2.mode === "expedition") && Number.isInteger(v2.gate) && v2.gate >= 0 && v2.gate < 16 && (v2.finished === void 0 || typeof v2.finished === "boolean");
+  }
+  function canStartCounterattack(state, city) {
+    const saved = state.cities.get(city);
+    if (!saved || saved.counterattack || !(saved.peaceful || saved.completed) || state.clock < COUNTERATTACK.warmup) return false;
+    for (const other of state.cities.values()) {
+      const trial = other.counterattack;
+      if (trial && (state.clock - trial.at < COUNTERATTACK.cooldown || !trial.finished && state.clock - trial.at < COUNTERATTACK.lifetime)) return false;
+    }
+    return true;
+  }
+
   // src/world/state.ts
-  var SAVE_VERSION = 19;
+  var SAVE_VERSION = 20;
   var newTide = () => ({ nextIn: TUNING.tide.firstDelay, wave: null });
   function validTide(t) {
     const j = t;
@@ -4992,12 +5088,12 @@ var Rules = (() => {
             var _a2;
             return v2.fingerprint === null ? [k, toBase64(v2.states)] : [
               k,
-              __spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
+              __spreadProps(__spreadValues(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
                 f: v2.fingerprint,
                 s: toBase64(v2.states)
               }, v2.stainFingerprint === null ? {} : { sf: v2.stainFingerprint, st: toBase64(v2.stains) }), v2.completed ? { c: 1, restoredAt: (_a2 = v2.restoredAt) != null ? _a2 : state.clock } : {}), v2.peaceful ? { p: 1 } : {}), v2.monsterFingerprint === null ? {} : { mf: v2.monsterFingerprint, d: toBase64(v2.defeated) }), {
                 co: toBase64(v2.coloredOnce)
-              }), v2.altarGuards ? { ag: v2.altarGuards } : {}), {
+              }), v2.altarGuards ? { ag: v2.altarGuards } : {}), v2.counterattack ? { ca: v2.counterattack } : {}), {
                 sk: v2.stockFrom,
                 td: __spreadValues({
                   n: Math.round(v2.tide.nextIn * 10) / 10
@@ -5052,7 +5148,7 @@ var Rules = (() => {
     } catch (e) {
       throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
     }
-    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== SAVE_VERSION)
+    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== 19 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
     if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
@@ -5072,7 +5168,7 @@ var Rules = (() => {
     const marks = ((_d = json.marks) != null ? _d : []).filter(
       (m) => typeof (m == null ? void 0 : m.id) === "string" && [m.x, m.y, m.z].every(Number.isFinite)
     );
-    if (json.version === 16 && json.terrainVersion === 7) {
+    if (json.version === 16 && hasPlanet) {
       const planet = new PlanetSurface(json.circumference);
       if (json.player) recordFootprint(explored, planet, json.player);
       for (const mark of marks) recordFootprint(explored, planet, mark);
@@ -5116,7 +5212,7 @@ var Rules = (() => {
             }
           ] : [
             k,
-            {
+            __spreadProps(__spreadValues({
               fingerprint: Number.isInteger(v2.f) ? v2.f : null,
               states: fromBase64(v2.s),
               stainFingerprint: Number.isInteger(v2.sf) ? v2.sf : null,
@@ -5126,11 +5222,12 @@ var Rules = (() => {
               peaceful: json.version >= 3 && v2.p === 1,
               monsterFingerprint: Number.isInteger(v2.mf) ? v2.mf : null,
               defeated: v2.d ? fromBase64(v2.d) : new Uint8Array(),
-              altarGuards: Number.isInteger(v2.ag) && v2.ag >= 0 && v2.ag <= 7 ? v2.ag : 0,
+              altarGuards: Number.isInteger(v2.ag) && v2.ag >= 0 && v2.ag <= 7 ? v2.ag : 0
+            }, validCounterattack(v2.ca) ? { counterattack: __spreadValues({}, v2.ca) } : {}), {
               coloredOnce: v2.co ? fromBase64(v2.co) : new Uint8Array(),
               stockFrom: Array.isArray(v2.sk) ? v2.sk.map((t) => Number.isFinite(t) ? t : -1) : [],
               tide: validTide(v2.td)
-            }
+            })
           ]
         )
       ),
@@ -5188,6 +5285,7 @@ var Rules = (() => {
   function roleArea(model, variant) {
     const heavy = isHeavy(variant);
     switch (model) {
+      case "feiling":
       case "mage":
         return { kind: "chain", radius: 4, factors: heavy ? [0.65, 0.5, 0.35, 0.25] : [0.55, 0.35] };
       case "rpg/Wizard":
@@ -5208,6 +5306,10 @@ var Rules = (() => {
     return { shape, tint: color(pigment), tilt, width, beat };
   }
   var ATTACK_MOTION = {
+    "inkbloom/Yanzhou": stroke("cut", "teal", -0.54, 0.044, 0.49),
+    "inkbloom/Zhutang": stroke("bolt", "red", 0, 0.047, 0.42),
+    yongchao: stroke("sweep", "teal", 0.2, 0.065, 0.46),
+    feiling: stroke("bolt", "pink", 0, 0.047, 0.46),
     rogue: stroke("cut", "teal", -0.54, 0.044, 0.49),
     barbarian: stroke("chop", "orange", -1.2, 0.095, 0.58),
     knight: stroke("sweep", "sky", 0.18, 0.063, 0.53),
@@ -6247,6 +6349,8 @@ var Rules = (() => {
       case "captureVillage":
       case "rescueInvader":
       case "replenishNpc":
+      case "startCounterattack":
+      case "finishCounterattack":
         return true;
       case "infectNpc":
       case "defeatNpc":
@@ -6599,6 +6703,18 @@ var Rules = (() => {
           return fail("\u6CA1\u6709\u8FD9\u540D\u5165\u4FB5\u8005");
         return OK;
       }
+      case "startCounterattack": {
+        if (!canStartCounterattack(state, patch.city)) return fail("\u672C\u6B21\u53CD\u653B\u672A\u5C31\u7EEA");
+        if (!Number.isInteger(patch.gate) || patch.gate < 0 || patch.gate >= 16) return fail("\u65E0\u6548\u7684\u51FA\u5F81\u5165\u53E3");
+        state.cities.get(patch.city).counterattack = { at: state.clock, mode: patch.mode, gate: patch.gate };
+        return OK;
+      }
+      case "finishCounterattack": {
+        const trial = state.cities.get(patch.city).counterattack;
+        if (!trial || trial.finished) return fail("\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u53CD\u653B");
+        trial.finished = true;
+        return OK;
+      }
       case "captureVillage": {
         const saved = state.cities.get(patch.city);
         const site = state.infectedPeople.get(patch.person);
@@ -6891,6 +7007,22 @@ var Rules = (() => {
   };
   var CHARACTERS = [
     {
+      key: "yanzhou",
+      name: "\u781A\u821F",
+      model: "inkbloom/Yanzhou",
+      blurb: "\u7ED8\u56FE\u5E08 \xB7 \u5316\u5F62\u4E3A\u679D\u89D2\u58A8\u517D\u6D8C\u6F6E",
+      colors: { coat: "teal", trousers: "charcoal", boots: "brown" },
+      defaults: { skin: 1, hair: 0, accent: "orange" }
+    },
+    {
+      key: "zhutang",
+      name: "\u6731\u68E0",
+      model: "inkbloom/Zhutang",
+      blurb: "\u91C7\u8272\u5E08 \xB7 \u5316\u5F62\u4E3A\u4E09\u5C3E\u58A8\u517D\u7EEF\u7FCE",
+      colors: { coat: "red", trousers: "charcoal", boots: "brown" },
+      defaults: { skin: 0, hair: 1, accent: "teal" }
+    },
+    {
       key: "knight",
       name: "\u5B88\u536B",
       model: "kaykit:knight",
@@ -7173,7 +7305,7 @@ var Rules = (() => {
     const pants = l.pants === void 0 ? void 0 : (_b = index(l.pants, PALETTE.length)) != null ? _b : void 0;
     const boots = l.boots === void 0 ? void 0 : (_c = index(l.boots, PALETTE.length)) != null ? _c : void 0;
     return __spreadValues(__spreadValues(__spreadValues({
-      character: (_e = (_d = humanPlayerModel(String(l.character))) == null ? void 0 : _d.look) != null ? _e : "boatman",
+      character: (_e = (_d = humanPlayerModel(String(l.character))) == null ? void 0 : _d.look) != null ? _e : "yanzhou",
       skin,
       hair,
       accent
@@ -8324,6 +8456,10 @@ var Rules = (() => {
         }, p.npc === true ? { npc: true } : {}) : null;
       case "rescueInvader":
         return validCity(p.city) && (p.wave === "raid" || p.wave === "tide") && isIndex(p.slot) ? __spreadValues({ kind: p.kind, city: p.city, wave: p.wave, slot: p.slot }, Number.isSafeInteger(p.waveStart) ? { waveStart: p.waveStart } : {}) : null;
+      case "startCounterattack":
+        return validCity(p.city) && (p.mode === "raid" || p.mode === "expedition") && isIndex(p.gate, 16) ? { kind: p.kind, city: p.city, mode: p.mode, gate: p.gate } : null;
+      case "finishCounterattack":
+        return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
       case "captureVillage":
         return validCity(p.city) && typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "captureVillage", city: p.city, person: p.person } : null;
       case "defeatAltarGuard":
@@ -8388,7 +8524,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 24;
+  var PROTOCOL = 25;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GROUNDED = 1;
@@ -8426,6 +8562,8 @@ var Rules = (() => {
     staff: ["shot", "field"]
   };
   var SHARED_KINDS = /* @__PURE__ */ new Set([
+    "startCounterattack",
+    "finishCounterattack",
     "occupyWild",
     "restore",
     "paint",
@@ -8888,6 +9026,8 @@ var Rules = (() => {
   function cityFix(id, before, after) {
     var _a2, _b, _c;
     const fix = { id };
+    if (!before || JSON.stringify(before.counterattack) !== JSON.stringify(after.counterattack))
+      fix.counterattack = after.counterattack ? __spreadValues({}, after.counterattack) : null;
     for (const k of ARRAYS) {
       const d = diff(before == null ? void 0 : before[k], after[k]);
       if (d) fix[k] = d;
@@ -9009,6 +9149,7 @@ var Rules = (() => {
         return null;
       member.name = name;
       member.look = look;
+      if (member.motion && (member.slice.infectedAt || member.motion.inkModel)) member.motion = __spreadProps(__spreadValues({}, member.motion), { inkModel: pairedInk(look.character) });
       const saved = this.players.get(member.token);
       saved.name = name;
       saved.look = look;
@@ -9022,6 +9163,9 @@ var Rules = (() => {
      */
     join(token, name, look) {
       var _a2;
+      const clean = validLook(look);
+      if (!clean) return { ok: false, reason: "\u89D2\u8272\u5916\u89C2\u65E0\u6548" };
+      look = clean;
       const old = [...this.members.values()].find((m) => m.token === token);
       if (old) this.leave(old.id);
       if (this.members.size >= this.max) return { ok: false, reason: `\u670D\u52A1\u5668\u5DF2\u6EE1\uFF08${this.max} \u4EBA\uFF09` };
@@ -9034,6 +9178,7 @@ var Rules = (() => {
       saved.name = name;
       saved.look = look;
       saved.seen = this.state.clock;
+      delete saved.offlineSlice;
       const id = this.nextId++;
       this.members.set(id, {
         id,
@@ -9091,7 +9236,7 @@ var Rules = (() => {
           return;
       }
       if (motion.h || !(motion.f & GROUNDED) || motion.f & (FLYING | GLIDING | DOWNED | DASHING)) m.roleCharge = void 0;
-      m.motion = __spreadProps(__spreadValues({}, motion), { inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~(INFECTED | OBSERVING) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
+      m.motion = __spreadProps(__spreadValues({}, motion), { inkModel: m.slice.infectedAt || motion.inkModel ? pairedInk(m.look.character) : void 0, inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~(INFECTED | OBSERVING) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
       m.motionAt = this.uptime;
       const inTown = !inArena && town !== null && this.near(motion, { kind: "complete", city: town }) ? town : null;
       if (inTown !== m.town) {
@@ -9155,15 +9300,15 @@ var Rules = (() => {
       return member && !member.slice.observing ? this.arena.join(id) : [];
     }
     chargeRole(id, active) {
-      var _a2, _b, _c;
+      var _a2;
       const m = this.members.get(id);
       if (!m) return;
       if (!active) {
         m.roleCharge = void 0;
         return;
       }
-      const role = m.slice.infectedAt ? inkPlayerModel((_b = (_a2 = m.motion) == null ? void 0 : _a2.inkModel) != null ? _b : STARTING_INK_MODEL) : humanPlayerModel(m.look.character);
-      if (role && ((_c = m.roleCharge) == null ? void 0 : _c.model) !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && m.motion.f & GROUNDED && !m.slice.observing && !this.arena.has(id))
+      const role = m.slice.infectedAt ? inkPlayerModel(pairedInk(m.look.character)) : humanPlayerModel(m.look.character);
+      if (role && ((_a2 = m.roleCharge) == null ? void 0 : _a2.model) !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && m.motion.f & GROUNDED && !m.slice.observing && !this.arena.has(id))
         m.roleCharge = { model: role.key, at: this.uptime };
     }
     inkTouch(id, target, cure, variant, extras) {
@@ -9171,15 +9316,15 @@ var Rules = (() => {
       return this.roleHit(id, target, true, variant, extras);
     }
     roleHit(id, target, ink, variant, extras) {
-      var _a2, _b;
+      var _a2;
       const a = this.members.get(id), b = this.members.get(target);
       if (!(a == null ? void 0 : a.motion) || a.motion.h || !(a.motion.f & GROUNDED) || a.motion.f & (FLYING | GLIDING | DASHING)) return [];
-      const model = inkPlayerModel((_a2 = a.motion.inkModel) != null ? _a2 : STARTING_INK_MODEL);
+      const model = inkCombatModel(pairedInk(a.look.character));
       const role = ink ? model : humanPlayerModel(a.look.character);
       const attack = role && roleMove(role.key, variant);
       if (!role || !attack) return [];
       if (isHeavy(variant)) {
-        if (((_b = a.roleCharge) == null ? void 0 : _b.model) !== role.key) return [];
+        if (((_a2 = a.roleCharge) == null ? void 0 : _a2.model) !== role.key) return [];
         const held = this.uptime - a.roleCharge.at;
         const latest = MAX_CHARGE_SECONDS + attack.interval * contactPhase(role.key, variant) + 0.2;
         if (held > latest) {
@@ -9229,13 +9374,12 @@ var Rules = (() => {
       return hits;
     }
     issueRoleHit(id, from, b, model, variant, ink, damage, ranged) {
-      var _a2;
       if (!b.motion) return [];
       for (const [key, blow] of b.blows)
         if (this.uptime - blow.at > 3) b.blows.delete(key);
       const serial = ++this.blowSerial;
       if (ink) b.blows.set(serial, { attacker: id, at: this.uptime });
-      const defender = b.slice.infectedAt ? inkPlayerModel((_a2 = b.motion.inkModel) != null ? _a2 : STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
+      const defender = b.slice.infectedAt ? inkPlayerModel(pairedInk(b.look.character)) : humanPlayerModel(b.look.character);
       const baseHp = defender ? ROLE_ATTACKS[defender.key].hp : TUNING.combat.playerHp;
       const duelMaxHp = baseHp * factionCombatScale(b.slice.growth, b.slice.infectedAt);
       for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
@@ -9280,7 +9424,7 @@ var Rules = (() => {
     }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
-      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m;
+      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
       const fail2 = (reason) => ({
         ok: false,
         reason,
@@ -9289,6 +9433,24 @@ var Rules = (() => {
       });
       const m = this.members.get(id);
       if (!m) return fail2("\u4E0D\u5728\u8FD9\u4E2A\u4E16\u754C\u91CC");
+      if (patch.kind === "startCounterattack") {
+        if (this.arena.has(id)) return fail2("\u7ADE\u6280\u573A\u5185\u4E0D\u89E6\u53D1\u53CD\u653B");
+        if (!this.near(m.motion, patch)) return fail2("\u79BB\u90A3\u91CC\u592A\u8FDC\u4E86");
+        const layout = this.patchContext.cityOf(patch.city);
+        const gate = (_a2 = layout == null ? void 0 : layout.gates) == null ? void 0 : _a2[patch.gate];
+        if (!layout || !gate) return fail2("\u6CA1\u6709\u5B89\u5168\u7684\u51FA\u5F81\u5165\u53E3");
+        if (patch.mode === "raid") {
+          const x = layout.ox + (gate.ix + 0.5) * layout.cell;
+          const z = layout.oz + (gate.iz + 0.5) * layout.cell;
+          for (const peer of this.members.values()) {
+            if (!peer.motion || this.uptime - peer.motionAt > 5) return fail2("\u7B49\u5F85\u73A9\u5BB6\u4F4D\u7F6E\u540C\u6B65");
+            const dx = x - peer.motion.p[0], dz = z - peer.motion.p[2];
+            const distance = Math.hypot(dx, dz);
+            if (distance < COUNTERATTACK.spawnDistance + 3 || distance <= TUNING.world.landscape.far && -dx * Math.sin(peer.motion.yaw) - dz * Math.cos(peer.motion.yaw) >= -0.15 * distance)
+              return fail2("\u73A9\u5BB6\u9644\u8FD1\u6216\u89C6\u91CE\u5185\u4E0D\u5237\u65B0\u53CD\u653B\u961F\u4F0D");
+          }
+        }
+      }
       if (patch.kind === "chooseFaction") {
         if (this.arena.has(id) || !m.motion || m.motion.f & DOWNED)
           return fail2("\u5F53\u524D\u65E0\u6CD5\u9009\u62E9\u8EAB\u4EFD");
@@ -9299,7 +9461,7 @@ var Rules = (() => {
         return fail2("\u7ADE\u6280\u573A\u4E0D\u53D7\u91CE\u5916\u62BD\u8272\u5F71\u54CD");
       if (patch.kind === "replenishNpc") {
         const slot = this.state.infectedPeople.get(patch.person);
-        const home = (_a2 = slot == null ? void 0 : slot.home) != null ? _a2 : slot;
+        const home = (_b = slot == null ? void 0 : slot.home) != null ? _b : slot;
         if (!slot || this.arena.has(id) || [...this.members.values()].some((p) => !p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60))
           return fail2("\u73A9\u5BB6\u9644\u8FD1\u4E0D\u8865\u5145\u4EBA\u53E3");
       }
@@ -9317,9 +9479,9 @@ var Rules = (() => {
         if ((patch.kind === "infectNpc" || patch.kind === "defeatNpc") && patch.byPlayer) {
           if (!(m.motion.f & GROUNDED) || m.motion.f & (FLYING | GLIDING)) return fail2("\u7A7A\u4E2D\u65E0\u6CD5\u653B\u51FB");
           const form = m.slice.infectedAt;
-          if (!form || patch.thrown || !((_c = ink_clips_default2[(_b = m.motion.inkModel) != null ? _b : STARTING_INK_MODEL]) == null ? void 0 : _c.Attack))
+          if (!form || patch.thrown || !((_c = ink_clips_default2[pairedInk(m.look.character)]) == null ? void 0 : _c.Attack))
             return fail2("\u65E0\u6CD5\u4F7F\u7528\u8FD9\u6B21\u611F\u67D3\u653B\u51FB");
-          const model = inkPlayerModel((_d = m.motion.inkModel) != null ? _d : STARTING_INK_MODEL);
+          const model = inkPlayerModel(pairedInk(m.look.character));
           if (!model) return fail2("\u672A\u77E5\u7684\u73A9\u5BB6\u5F62\u6001");
           const range = ROLE_ATTACKS[model.key].range + 0.35;
           if (Math.hypot(m.motion.p[0] - site.x, m.motion.p[1] - site.y, m.motion.p[2] - site.z) > range)
@@ -9328,7 +9490,7 @@ var Rules = (() => {
       }
       if (patch.kind === "enterInkWell") {
         if (!m.motion || this.arena.has(id) || m.motion.f & (DOWNED | FLYING) || !this.near(m.motion, patch)) return fail2("\u8BF7\u7AD9\u8FDB\u58A8\u6CC9");
-        const site = (_f = (_e = this.patchContext).inkWellOf) == null ? void 0 : _f.call(_e, patch.well);
+        const site = (_e = (_d = this.patchContext).inkWellOf) == null ? void 0 : _e.call(_d, patch.well);
         if (!site || !inWellPool(site.well, ...m.motion.p)) return fail2("\u8BF7\u7AD9\u8FDB\u58A8\u6CC9");
       }
       const target = patch.kind === "paintInkPool" ? this.state.inkPools.get(patch.pool) : patch.fall;
@@ -9340,12 +9502,12 @@ var Rules = (() => {
       if (!this.near(m.motion, patch)) return fail2("\u79BB\u90A3\u91CC\u592A\u8FDC\u4E86");
       if ("city" in patch && !this.townAllowed(m, patch.city)) return fail2("\u4E00\u4E0B\u5B50\u53BB\u4E86\u592A\u591A\u57CE");
       if (patch.kind === "baptize") {
-        const altar = (_h = (_g = this.patchContext).altarOf) == null ? void 0 : _h.call(_g, patch.city);
+        const altar = (_g = (_f = this.patchContext).altarOf) == null ? void 0 : _g.call(_f, patch.city);
         if (!altar || !m.motion || this.arena.has(id) || !(m.motion.f & GROUNDED) || m.motion.f & (DOWNED | GLIDING | FLYING) || Math.hypot(m.motion.p[0] - altar.x, m.motion.p[1] - (altar.y + 0.21), m.motion.p[2] - altar.z) > ALTAR_RADIUS)
           return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u6D17\u793C");
       }
       if (patch.kind === "restoreAltar") {
-        const altar = (_j = (_i = this.patchContext).altarOf) == null ? void 0 : _j.call(_i, patch.city);
+        const altar = (_i = (_h = this.patchContext).altarOf) == null ? void 0 : _i.call(_h, patch.city);
         if (!altar || !m.motion || this.arena.has(id) || m.slice.infectedAt || Math.hypot(m.motion.p[0] - altar.x, m.motion.p[1] - (altar.y + 0.21), m.motion.p[2] - altar.z) > 3.5)
           return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u4FEE\u590D");
       }
@@ -9354,7 +9516,7 @@ var Rules = (() => {
       }
       if (patch.kind === "drain") {
         if (m.drains < 1) return fail2("\u62BD\u8272\u592A\u5FEB\u4E86");
-        if (((_l = (_k = this.state.cities.get(patch.city)) == null ? void 0 : _k.states[patch.surface]) != null ? _l : DRAINED) === DRAINED)
+        if (((_k = (_j = this.state.cities.get(patch.city)) == null ? void 0 : _j.states[patch.surface]) != null ? _k : DRAINED) === DRAINED)
           return fail2("\u5DF2\u7ECF\u6CA1\u6709\u989C\u8272\u4E86");
         m.drains -= 1;
       }
@@ -9373,7 +9535,7 @@ var Rules = (() => {
         if (firstInfection && patch.inkMonster && blow && this.uptime - blow.at <= 3) {
           const attacker = this.members.get(blow.attacker);
           if (attacker == null ? void 0 : attacker.slice.infectedAt) {
-            const kills = ((_m = attacker.slice.infectedAt.kills) != null ? _m : 0) + 1;
+            const kills = ((_l = attacker.slice.infectedAt.kills) != null ? _l : 0) + 1;
             attacker.slice.infectedAt = __spreadProps(__spreadValues({}, attacker.slice.infectedAt), { kills });
             this.outbox.push({ to: attacker.id, m: { t: "inkStatus", kills } });
           }
@@ -9501,7 +9663,8 @@ var Rules = (() => {
       me.visitAt = this.uptime;
       return { t: "visit", request, target: friend, reason: "" };
     }
-    nearby(id) {
+    /** Snapshot reuse is scoped to one tick. Cross-chart projections are always viewer-specific. */
+    nearby(id, sameChart) {
       var _a2, _b;
       const me = (_a2 = this.members.get(id)) == null ? void 0 : _a2.motion;
       if (!me) return [];
@@ -9524,7 +9687,12 @@ var Rules = (() => {
             v: [c * vx + s * vz, vy, c * vz - s * vx]
           }), motion.rest ? { rest: __spreadProps(__spreadValues({}, motion.rest), { yaw: motion.rest.yaw + p.turn }) } : {}));
         } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
-          out.push(__spreadValues({ id: m.id }, motion));
+          let sample = sameChart == null ? void 0 : sameChart.get(m.id);
+          if (!sample) {
+            sample = __spreadValues({ id: m.id }, motion);
+            sameChart == null ? void 0 : sameChart.set(m.id, sample);
+          }
+          out.push(sample);
         }
       }
       return out;
@@ -9539,9 +9707,13 @@ var Rules = (() => {
     }
     /** The save file: the shared world and every player remembered. */
     save() {
+      var _a2;
       const players = {};
-      for (const [token, p] of this.players)
-        players[token] = { name: p.name, look: p.look, slice: serializeSlice(p.slice), seen: p.seen };
+      const online = new Set([...this.members.values()].map((m) => m.token));
+      for (const [token, p] of this.players) {
+        const slice = online.has(token) ? serializeSlice(p.slice) : (_a2 = p.offlineSlice) != null ? _a2 : p.offlineSlice = serializeSlice(p.slice);
+        players[token] = { name: p.name, look: p.look, slice, seen: p.seen };
+      }
       this.dirty = false;
       return JSON.stringify({ v: 1, world: serializeWorld(this.state), players });
     }
@@ -9672,13 +9844,22 @@ var Rules = (() => {
   }
   function tick(dt, directory) {
     const events = arena(host.tick(dt));
-    const keepers = [...host.keepers()];
-    const views = host.everyone().map(({ id }) => ({
-      id,
-      players: host.nearby(id),
-      friends: directory ? host.locations(id) : void 0,
-      keeps: keepers.filter(([, keeper]) => keeper === id).map(([town]) => town)
-    }));
+    const shared = /* @__PURE__ */ new Map();
+    const towns = /* @__PURE__ */ new Map();
+    for (const [town, keeper] of host.keepers()) {
+      const list = towns.get(keeper);
+      if (list) list.push(town);
+      else towns.set(keeper, [town]);
+    }
+    const views = host.everyone().map(({ id }) => {
+      var _a2;
+      return {
+        id,
+        players: host.nearby(id, shared),
+        friends: directory ? host.locations(id) : void 0,
+        keeps: (_a2 = towns.get(id)) != null ? _a2 : []
+      };
+    });
     return JSON.stringify({ clock: host.state.clock, events, views });
   }
   var pendingPlan = null;

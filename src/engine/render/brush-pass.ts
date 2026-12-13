@@ -23,7 +23,7 @@ uniform float uTime;
 const float PI = 3.14159265;
 
 /** Mean and spread of colour in one wedge of the circle around the pixel: the centre plus
- * two rings of three rays, 15 degrees apart. dir is the wedge's middle direction. */
+ * one inner dab and three outer rays, 15 degrees apart. dir is the middle direction. */
 void wedge(vec2 dir, vec3 centre, out vec3 mean, out float variance) {
   // ±15 degrees, without trigonometry per tap
   const float C = 0.9659258;
@@ -32,16 +32,16 @@ void wedge(vec2 dir, vec3 centre, out vec3 mean, out float variance) {
   rays[0] = vec2(dir.x * C - dir.y * S, dir.x * S + dir.y * C);
   rays[1] = dir;
   rays[2] = vec2(dir.x * C + dir.y * S, -dir.x * S + dir.y * C);
-  vec3 sum = centre;
-  vec3 sum2 = centre * centre;
-  for (int ring = 1; ring <= 2; ring++)
-    for (int ray = 0; ray < 3; ray++) {
-      vec3 c = texture2D(tSrc, vUv + rays[ray] * (float(ring) * 1.5 * uSpread) * uTexel).rgb;
-      sum += c;
-      sum2 += c * c;
-    }
-  mean = sum / 7.0;
-  vec3 v = abs(sum2 / 7.0 - mean * mean);
+  vec3 innerDab = texture2D(tSrc, vUv + dir * uSpread * uTexel).rgb;
+  vec3 sum = centre + innerDab;
+  vec3 sum2 = centre * centre + innerDab * innerDab;
+  for (int ray = 0; ray < 3; ray++) {
+    vec3 c = texture2D(tSrc, vUv + rays[ray] * (2.0 * uSpread) * uTexel).rgb;
+    sum += c;
+    sum2 += c * c;
+  }
+  mean = sum / 5.0;
+  vec3 v = abs(sum2 / 5.0 - mean * mean);
   variance = v.r + v.g + v.b;
 }
 
@@ -68,7 +68,7 @@ void main() {
     col = mix(behind, centre.rgb, 0.90 * clamp(centre.a / 0.75, 0.0, 1.0));
   } else if (centre.a < 0.95) {
     // Fish already carry painted, mip-filtered marks, and the sky is already soft gradients
-    // and painted clouds; skip the 36-tap Kuwahara kernel on both while keeping colour grading.
+    // and painted clouds; skip the wedge filter while keeping colour grading.
     col = centre.rgb;
   } else {
     vec3 acc = vec3(0.0);
@@ -90,7 +90,7 @@ void main() {
       acc += mean * w;
       total += w;
     }
-    col = acc / total;
+    col = mix(acc / total, centre.rgb, 0.26);
     // brush streaks: fine ridges of paint dragged along the forms (across the local gradient),
     // stronger where the picture has structure, a soft cross-hatch of strokes where it is flat
     vec2 e = uTexel * uSpread * 2.0;
@@ -112,14 +112,14 @@ void main() {
   }
 
   // grade like a painting: warm lift, gentle S-curve, a little more colour
-  col = clamp(col * vec3(1.03, 1.0, 0.95) + vec3(0.022, 0.016, 0.004), 0.0, 1.0);
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+  col = clamp(col * vec3(1.015, 1.0, 0.99) + vec3(0.018, 0.016, 0.012), 0.0, 1.0);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
   float l = dot(col, vec3(0.3, 0.59, 0.11));
-  col = mix(vec3(l), col, 1.1);
+  col = mix(vec3(l), col, 1.025);
   // warm vignette
   vec2 q = vUv - 0.5;
   q.x *= uAspect;
-  col *= mix(vec3(0.9, 0.87, 0.84), vec3(1.0), smoothstep(0.95, 0.38, length(q)));
+  col *= mix(vec3(1.0), vec3(0.94, 0.935, 0.95), smoothstep(0.38, 0.98, length(q)));
   // fine paper grain: static screen-space interleaved gradient noise (no per-frame flicker)
   vec2 pp = gl_FragCoord.xy;
   float ign = fract(52.9829189 * fract(dot(pp, vec2(0.06711056, 0.00583715))));

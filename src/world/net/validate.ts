@@ -131,6 +131,11 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
     case 'rescueInvader':
       return validCity(p.city) && (p.wave === 'raid' || p.wave === 'tide') && isIndex(p.slot)
         ? { kind: p.kind, city: p.city, wave: p.wave, slot: p.slot, ...(Number.isSafeInteger(p.waveStart) ? { waveStart: p.waveStart as number } : {}) } : null;
+    case 'startCounterattack':
+      return validCity(p.city) && (p.mode === 'raid' || p.mode === 'expedition') && isIndex(p.gate, 16)
+        ? { kind: p.kind, city: p.city, mode: p.mode, gate: p.gate } : null;
+    case 'finishCounterattack':
+      return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
     case 'captureVillage':
       return validCity(p.city) && typeof p.person === 'string' && PERSON_ID.test(p.person)
         ? { kind: 'captureVillage', city: p.city, person: p.person } : null;

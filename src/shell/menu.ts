@@ -1,5 +1,5 @@
 import { ROLE_ATTACKS, humanAttack, roleControls } from '@/content/role-combat';
-import { PLAYER_MODEL_ROSTER, humanGarmentSlots, humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
+import { NPC_MODEL_ROSTER, PLAYER_MODEL_ROSTER, humanGarmentSlots, humanPlayerModel, pairedInk } from '@/content/player-model-roster';
 import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 // The overlay menus: main menu at start, pause menu on Escape, and the
 // character, settings and controls screens.
@@ -42,21 +42,16 @@ import type { PlanetGeography } from '@/world/planet/geography';
 import type { SurfacePoint } from '@/world/planet/surface';
 import { RESIDENT_MODELS, residentInfo, residentModelForCharacter, type ResidentModel } from '@/systems/figures/resident-models';
 import type { TravelDestination } from '@/systems/scenes/scene-manager';
+import { mountTravelPicker, travelPickerPage } from './travel-picker';
 import { STARTING_INK_MODEL, INK_AVATARS, WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import {
-  CONTINENT_ORDER,
-  characterContinent,
-  inkModelContinent,
-  isCharacterUnlocked,
-  isInkModelUnlocked,
-  isPlayableInkModel,
   normalizeContinents,
 } from '@/content/continent-unlocks';
 
 // NPC identity is independent of whether a model can be equipped by a player.
 const npcModels = [
   ...RESIDENT_MODELS.map((key) => ({
-    kind: 'resident' as const, key, faction: inkPlayerModel(key) ? '玄墨' : '明澜', name: residentInfo(key).name,
+    kind: 'resident' as const, key, faction: NPC_MODEL_ROSTER.ink.some(m => m.key === key) ? '玄墨' : '明澜', name: residentInfo(key).name,
   })),
   ...CHARACTERS.filter((model) => !residentModelForCharacter(model.key)).map(({ key, name }) => ({
     kind: 'character' as const, key, faction: '明澜', name,
@@ -97,8 +92,11 @@ export interface MenuActions {
     planet: PlanetGeography;
     position: SurfacePoint | null;
     elevation: (x: number, z: number) => number;
+    debugTravel?: (point: SurfacePoint) => boolean;
+    waypoints?: readonly { x: number; z: number; name: string; unlocked: boolean }[];
   };
   play(): void;
+  openFaction(): void;
   chooseFaction(faction: Faction, altar?: string): Promise<PatchResult>;
   newWorld(seed?: number): void;
   settings(): Settings;
@@ -132,7 +130,7 @@ export interface MenuActions {
   /** All discovered teleport destinations for the player's faction. */
   travelDestinations?(atGate?: boolean): readonly TravelDestination[];
   /** Teleport directly to a discovered altar, ink pool, or ink mark. */
-  travelTo?(id: string): void;
+  travelTo?(id: string): boolean;
   /** The arena, or null when playing alone (there is one only on a server). */
   arena(): ArenaInfo | null;
   arenaJoin(): void;
@@ -147,22 +145,21 @@ export class Menu {
   private screen: Screen = 'main';
   private back: Screen = 'main';
   /** The character being edited on the character screen. */
-  private draft: Profile = { name: DEFAULT_NAME, look: defaultLook('boatman') };
+  private draft: Profile = { name: DEFAULT_NAME, look: defaultLook('yanzhou') };
   /** The accent was picked by hand, so switching character keeps it. */
-  private accentPicked = false;
   /** Choosing the first character, on the way into the game. */
   private firstRun = false;
   private stopPanel: (() => void) | null = null;
   private npcPreview: NpcModel | null = null;
+  private pickerActions = false;
+  private readonly draftsByCharacter = new Map<Look['character'],Look>();
   private inkPicker = false;
-  private inkContinent = '';
   private npcFaction = '';
-  private characterPack = '';
   private factionAltar: string | undefined;
   private factionPending = false;
   private factionError = '';
   private travelAtGate = false;
-  private holdRaf = 0;
+  private cancelHold?: () => void;
 
   constructor(
     private readonly root: HTMLElement,
@@ -182,15 +179,8 @@ export class Menu {
     void this.render();
   }
 
-  private stopHold(): void {
-    if (this.holdRaf) {
-      cancelAnimationFrame(this.holdRaf);
-      this.holdRaf = 0;
-    }
-  }
-
   hide(): void {
-    this.stopHold();
+    this.cancelHold?.();
     this.stopPanel?.();
     this.stopPanel = null;
     this.root.hidden = true;
@@ -204,22 +194,34 @@ export class Menu {
   }
 
   selectFaction(altar?: string): void {
-    this.stopHold();
+    this.cancelHold?.();
     this.factionAltar = altar;
     this.factionError = '';
     this.show('faction');
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat || this.factionPending) return;
+      e.preventDefault();
+      this.act('faction-cancel');
+    };
+    window.addEventListener('keydown', cancel);
+    this.stopPanel = () => window.removeEventListener('keydown', cancel);
     this.root.querySelector<HTMLHeadingElement>('#faction-title')?.focus();
   }
 
   private async confirmFaction(faction: Faction): Promise<void> {
     if (this.factionPending) return;
-    this.stopHold();
+    this.cancelHold?.();
     this.factionPending = true;
     this.factionError = '';
     void this.render();
     const result = await this.actions.chooseFaction(faction, this.factionAltar);
     this.factionPending = false;
     if (result.ok) {
+      // J keeps the traveller's chosen appearance and returns straight to the world.
+      if (!this.factionAltar) {
+        this.actions.play();
+        return;
+      }
       // After the baptism ritual succeeds, invite the player to pick their matching appearance
       // (human outfit for Villager/绘色者, or 3D ink beast form for Ink Monster).
       this.firstRun = true;
@@ -237,17 +239,16 @@ export class Menu {
     this.inkPicker =
       startOnInk !== undefined ? startOnInk : !previewKey && !this.firstRun && !!this.world.infectedAt;
     const p = this.actions.profile();
+    this.draftsByCharacter.clear();
+    this.pickerActions = false;
     const candidate = previewKey ? defaultLook(previewKey) : p?.look;
-    const look = candidate && humanPlayerModel(candidate.character) ? candidate : defaultLook('boatman');
-    const pack = playerPack(look.character);
-    this.characterPack = pack === 'classic' ? '' : pack;
+    const look = candidate && humanPlayerModel(candidate.character) ? candidate : defaultLook('yanzhou');
     this.draft = {
       name: p?.name ?? DEFAULT_NAME,
       look: { ...look },
-      inkModel: inkPlayerModel(p?.inkModel)?.key ?? STARTING_INK_MODEL,
+      inkModel: pairedInk(look.character),
       continents: normalizeContinents(p?.continents),
     };
-    this.accentPicked = !previewKey && p !== null;
     this.show('character');
     this.root.querySelector('.chars .on')?.scrollIntoView({ block: 'nearest' });
   }
@@ -305,6 +306,7 @@ export class Menu {
       case 'pause':
         body = `<h2>暂停</h2><p>${esc(summary)}</p>${net}
           <button class="primary" data-a="play">继续游戏</button>
+          ${w.observing ? '<button data-a="faction">选择身份 · J</button>' : ''}
           ${!arena?.inside && !w.observing ? '<button data-a="travel">弥澜传送阵</button>' : ''}
           ${mapButton}
           ${arena?.inside ? '<button data-a="arena-leave">退出竞技场</button>' : ''}
@@ -325,65 +327,23 @@ export class Menu {
         const target = this.factionAltar ? (village?.peaceful || village?.completed ? 'villager' : 'ink') : null;
         const disable = (faction: Faction) => this.factionPending || (this.factionAltar && current === faction)
           ? 'disabled' : '';
-        const villagerLabel = target ? '长按 · 接受祭坛洗礼（明澜）' : '长按 · 归入明澜（执笔绘世）';
-        const inkLabel = target ? '长按 · 步入墨池洗礼（玄墨）' : '长按 · 归入玄墨（化墨而行）';
-        body = `<h2 id="faction-title" tabindex="-1">${target === 'ink' ? '墨池洗礼 · 玄墨' : target === 'villager' ? '祭坛洗礼 · 明澜' : '弥澜洗礼 · 择阵营'}</h2>
-          <p>${target === 'ink' ? '此地已沉入墨潮，长按接受墨池洗礼后归入玄墨，随后可挑选你的玄墨形态。' : target === 'villager' ? '此地灯火长明，长按接受祭坛洗礼后归入明澜，随后可挑选你的明澜装束。' : '祭坛洗礼归入「明澜」，墨池洗礼归入「玄墨」。长按完成洗礼后，即可挑选你的专属外观。'}</p>
-          <p class="ritual-hint">按住按钮蓄满流光即可完成洗礼，松手可随时取消。</p>
+        const villagerLabel = target ? '长按 · 接受祭坛洗礼（明澜）' : '人类 · 明澜';
+        const inkLabel = target ? '长按 · 步入墨池洗礼（玄墨）' : '墨怪 · 玄墨';
+        body = `<h2 id="faction-title" tabindex="-1">${target === 'ink' ? '墨池洗礼 · 玄墨' : target === 'villager' ? '祭坛洗礼 · 明澜' : '选择身份'}</h2>
+          <p>${target === 'ink' ? '此地已沉入墨潮，长按接受墨池洗礼后归入玄墨，随后可挑选你的玄墨形态。' : target === 'villager' ? '此地灯火长明，长按接受祭坛洗礼后归入明澜，随后可挑选你的明澜装束。' : '你可以继续以旅人的身份自由探索。'}</p>
           ${this.factionAltar && w.infectedAt && ((w.infectedAt.kills ?? 0) > 0 || infectionCount(w.infectedAt) > 0)
             ? '<p>转投明澜会清除当前玄墨的进化与浸染进度。</p>' : ''}
-          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span></button>` : ''}
-          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span></button>` : ''}
-          <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '返回主菜单'}</button>
+          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span>${target ? '' : '<small>用画笔恢复色彩，守护村庄</small>'}</button>` : ''}
+          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span>${target ? '' : '<small>化身墨怪，浸染村庄，扩张领地</small>'}</button>` : ''}
+          <p class="ritual-hint">长按确认，松开取消。${target ? '' : '此后可在祭坛或墨泉改变身份。'}</p>
+          <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '继续探索'} · Esc</button>
           ${this.factionPending ? '<p class="inkling-busy" role="status">流光已成，正在凝聚身份…</p>' : ''}
           ${this.factionError ? `<p role="alert">${esc(this.factionError)}</p>` : ''}`;
         break;
       }
-      case 'travel': {
-        const list = this.actions.travelDestinations?.(this.travelAtGate) ?? [];
-        const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${Math.round(m)} 米`);
-        const gates = list.filter((d) => d.kind === 'gate');
-        const others = list.filter((d) => d.kind !== 'gate');
-        const gateSection = gates.length
-          ? `<h3>四大洲 · 跨洲大传送阵</h3>${gates
-              .map(
-                (d) =>
-                  `<button data-travel-to="${d.id}"${d.here || d.lockedReason ? ' disabled' : ''}>${esc(d.name)} · ${
-                    d.here ? '当前所在' : d.lockedReason ? `🔒 ${d.lockedReason}` : fmtDist(d.distance)
-                  }</button>`,
-              )
-              .join('')}`
-          : '';
-        const groups = new Map<string, TravelDestination[]>();
-        for (const item of others) {
-          const key = item.kind === 'mark' ? '野外墨迹标记' : `${item.continent} · 已点亮村镇`;
-          const bucket = groups.get(key) ?? [];
-          bucket.push(item);
-          groups.set(key, bucket);
-        }
-        const order = [...CONTINENT_ORDER.map((c) => `${c} · 已点亮村镇`), '弥澜 · 已点亮村镇', '野外墨迹标记'];
-        const sections = order
-          .filter((k) => groups.has(k))
-          .map((k) => {
-            const items = groups.get(k)!.sort((a, b) => a.distance - b.distance);
-            const btns = items
-              .map(
-                (d) =>
-                  `<button data-travel-to="${d.id}"${d.here ? ' disabled' : ''}>${esc(d.name)} · ${
-                    d.here ? '当前所在' : fmtDist(d.distance)
-                  }</button>`,
-              )
-              .join('');
-            return `<h3>${esc(k)}（${items.length}）</h3>${btns}`;
-          })
-          .join('');
-        body = `<h2>${ink ? '玄墨传送阵' : '明澜传送阵'}</h2>
-          <p class="hint">仅大城（主城）内置「跨洲大传送阵」，抵达任意大城即可免任务跨洲直达其他大洲主城；在各洲点亮小村祭坛后，便可随时跨洲直传具体村子。</p>
-          ${gateSection}
-          ${sections}
-          <button data-a="back">返回</button>`;
+      case 'travel':
+        body = travelPickerPage(!!ink);
         break;
-      }
       case 'planet': {
         atlas = this.actions.planetMap();
         body = planetMapPage(atlas.position === null);
@@ -467,41 +427,12 @@ export class Menu {
         const npc = this.npcPreview;
         const inkMode = this.inkPicker && !npc;
         const d = this.draft;
-        const here = this.actions.currentContinent?.();
-        const visited = normalizeContinents([
-          ...(this.actions.profile()?.continents ?? d.continents ?? []),
-          ...(here ? [here] : []),
-        ]);
         const accents = this.actions.accents().includes(d.look.accent)
           ? this.actions.accents()
           : [...this.actions.accents(), d.look.accent];
         let chars: string;
-        let packOptions: string;
-        if (inkMode) {
-          const models = INK_AVATARS.filter(
-            (m) => isPlayableInkModel(m.key) && (!this.inkContinent || inkModelContinent(m.key) === this.inkContinent),
-          ).sort(
-            (a, b) =>
-              Number(isInkModelUnlocked(b.key, visited)) - Number(isInkModelUnlocked(a.key, visited)),
-          );
-          chars = models
-              .map((m) => {
-                const need = inkModelContinent(m.key);
-                const unlocked = isInkModelUnlocked(m.key, visited);
-                const selected = d.inkModel === m.key;
-                return `<button class="char${selected ? ' on' : ''}" aria-pressed="${selected}" data-ink-model="${m.key}"${unlocked ? '' : ' disabled'}><b>${esc(m.name)}</b><small>${unlocked ? need : `🔒 踏足${need}解锁`}</small></button>`;
-              })
-              .join('');
-          packOptions = [
-            ['', '全部大洲玄墨'],
-            ...CONTINENT_ORDER.map((c) => [c, `${c}${visited.includes(c) ? '' : '（未解锁）'}`] as const),
-          ]
-            .map(
-              ([key, label]) =>
-                `<option value="${key}" ${key === this.inkContinent ? 'selected' : ''}>${label}</option>`,
-            )
-            .join('');
-        } else if (npc) {
+        let packOptions = '';
+        if (npc) {
           chars = this.filteredNpcs().map((model) => {
             const selected = model === npc;
             return `<button class="char${selected ? ' on' : ''}" aria-pressed="${selected}" data-npc="${model.kind}:${model.key}"><b>${esc(model.name)}</b></button>`;
@@ -513,29 +444,16 @@ export class Menu {
             )
             .join('');
         } else {
-          const choices = [...this.filteredCharacters()].sort(
-            (a, b) =>
-              Number(isCharacterUnlocked(b.key, visited)) - Number(isCharacterUnlocked(a.key, visited)),
-          );
-          chars = choices
-            .map(({ key, name }) => {
-              const need = characterContinent(key);
-              const unlocked = isCharacterUnlocked(key, visited);
-              const selected = key === d.look.character;
-              return `<button class="char${selected ? ' on' : ''}" aria-pressed="${selected}" data-char="${key}"${unlocked ? '' : ' disabled'}><b>${name}</b><small>${unlocked ? need : `🔒 踏足${need}解锁`}</small></button>`;
-            })
-            .join('');
-          packOptions = [
-            ['', '全部素材包'],
-            ['classic', '原有角色'],
-            ['animated', '动画角色包'],
-            ['rpg', 'RPG 角色包'],
-          ]
-            .map(
-              ([key, label]) =>
-                `<option value="${key}" ${key === this.characterPack ? 'selected' : ''}>${label}</option>`,
-            )
-            .join('');
+          chars = PLAYER_MODEL_ROSTER.human.map(({ look, name, ink }) => {
+            const selected = d.look.character === look;
+            const beast = INK_AVATARS.find(m => m.key === ink)!.name;
+            const attr = inkMode ? `data-ink-model="${ink}"` : `data-char="${look}"`;
+            const file = look === 'yanzhou' ? 'Yanzhou' : 'Zhutang';
+            return `<button class="char hero${selected ? ' on' : ''}" aria-pressed="${selected}" ${attr}>
+              <img alt="" src="${import.meta.env.BASE_URL}models/inkbloom/${file}${inkMode ? '-Ink' : ''}.webp">
+              <span><b>${inkMode ? beast : name}</b><small>${inkMode ? name : look === 'yanzhou' ? '绘图师' : '采色师'}</small></span>
+              ${selected ? '<i>✓</i>' : ''}</button>`;
+          }).join('');
         }
         const current = characterDef(d.look.character);
         const garments = humanGarmentSlots(d.look.character);
@@ -566,13 +484,12 @@ export class Menu {
         const attack = inkMode ? ROLE_ATTACKS[currentInk.key] : humanAttack(d.look.character);
         const controlsKey = inkMode ? currentInk.key : humanPlayerModel(d.look.character)?.key;
         const bindings = controlsKey ? roleControls(controlsKey).map(row => row.join(' · ')).join('<br>') : '';
-        const attackInfo = attack ? `<p class="hint">${bindings}<br>基础生命 ${attack.hp} · 伤害 ${attack.damage} · ${attack.range} 米 · ${attack.interval} 秒/次</p>` : '';
+        const info = attack ? `<div class="skill"><b>${attack.name}</b><span>${attack.kind === 'melee' ? '近战' : '远程'}</span>
+          <dl><div><dt>生命</dt><dd>${attack.hp}</dd></div><div><dt>伤害</dt><dd>${attack.damage}</dd></div><div><dt>距离</dt><dd>${attack.range} 米</dd></div></dl>${bindings}</div>` : '';
         const colors = inkMode
-          ? `<section class="picker-colors"><h3>玄墨形态</h3>${attackInfo}
-              <p class="hint">动作取自当前模型，可在右侧逐项预览。踏足枕岚、落灯、赭泉后，将永久解锁对应大洲的玄墨形态。</p>
-            </section>`
+          ? `<section class="beast-info"><h3>${currentInk.name}</h3><p>${current.name}的墨兽形态</p>${info}</section>`
           : `<section class="picker-colors">
-              ${attackInfo}<div class="picker-colors-head"><h3>外观配色</h3><button type="button" class="picker-random-btn" data-random-look>随机搭配</button></div>
+              <div class="picker-colors-head"><b>外观配色</b><button data-random-look>随机搭配</button></div>
               ${
                 playerPack(d.look.character) === 'classic'
                   ? `${row('肤色', SKIN_TONES.map((k, i) => swatch('skin', i, color(k), SKIN_NAMES[i]!, d.look.skin === i)).join(''))}
@@ -583,56 +500,48 @@ export class Menu {
               ${garmentRow('裤装', 'pants', PANTS_COLORS, d.look.pants)}
               ${garmentRow('鞋靴', 'boots', BOOTS_COLORS, d.look.boots)}
               ${row(playerPack(d.look.character) === 'classic' ? '强调色' : '画笔色', accents.map((c) => swatch('accent', c, c, PALETTE[c]!.name, d.look.accent === c)).join(''))}
+              <details><summary>角色能力</summary>${info}</details>
             </section>`;
-        const captionTitle = npc
-          ? npc.name
-          : inkMode
-            ? currentInk.name
-            : humanPlayerModel(current.key)?.name ?? current.name;
-        const captionSub = npc
-          ? `${npc.faction} NPC`
-          : inkMode
-            ? `玄墨阵营 · ${inkModelContinent(currentInk.key)}玄墨形态`
-            : esc(current.blurb);
-        const continentPills = CONTINENT_ORDER.map((c) => {
-          const on = visited.includes(c);
-          return `<span class="continent-pill${on ? ' unlocked' : ''}" title="${on ? `${c}已解锁` : `踏足${c}后解锁`}">${c}${on ? ' ✓' : ''}</span>`;
-        }).join('');
-        const modeTabs = `<nav class="picker-tabs" aria-label="外观模式">
-          <button class="${!npc && !inkMode ? 'on' : ''}" data-a="player-preview">明澜装束</button>
-          <button class="${inkMode ? 'on' : ''}" data-a="ink-preview">玄墨形态</button>
-          <button class="${npc ? 'on' : ''}" data-a="npc-preview">NPC 预览</button>
-        </nav>`;
-        body = `<section class="picker${inkMode ? ' ink-theme' : ''}" role="dialog" aria-labelledby="picker-title">
-          <header>
-            <div class="picker-title-group">
-              <h2 id="picker-title">${npc ? 'NPC 预览' : inkMode ? '玄墨形态' : '明澜装束'}</h2>
-              ${modeTabs}
-            </div>
-            ${npc ? '' : `<label class="picker-name"><span>旅人名号</span><input type="text" data-name maxlength="${NAME_MAX}" value="${esc(d.name)}" placeholder="输入名号"></label>`}
+        const title = npc?.name ?? (inkMode ? currentInk.name : current.name);
+        const job = current.key === 'yanzhou' ? '绘图师' : '采色师';
+        const role = npc ? npc.faction : inkMode ? (current.key === 'yanzhou' ? '枝角墨兽' : '三尾墨兽') : job;
+        const actions = this.pickerActions || !!npc;
+        body = `<section class="picker${inkMode ? ' ink-theme' : ''}${npc ? ' catalogue' : ''}" role="dialog" aria-labelledby="picker-title">
+          <header><h2 id="picker-title"><i></i>${npc ? 'NPC 图鉴' : '选择角色'}</h2>
+            <nav aria-label="形态" class="picker-tabs">
+              <button aria-pressed="${!npc && !inkMode}" data-a="player-preview">人形</button>
+              <button aria-pressed="${inkMode}" data-a="ink-preview">墨兽</button>
+            </nav>
+            <button class="index-link" data-a="${npc ? 'player-preview' : 'npc-preview'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20M5 9L9 10M15 10L19 9"/></svg>${npc ? '返回选角' : 'NPC 图鉴'}</button>
           </header>
-          <div class="picker-main">
-            <aside class="picker-list">
-              ${npc ? '' : `<div class="continent-strip" aria-label="已解锁大洲">${continentPills}</div>`}
-              <select ${npc ? 'data-npc-faction' : inkMode ? 'data-ink-continent' : 'data-character-pack'} aria-label="筛选">${packOptions}</select>
-              <div class="chars">${chars}</div>
-            </aside>
-            <figure><div class="picker-stage"></div><figcaption><b>${captionTitle}</b>
-              <span>${captionSub}</span></figcaption></figure>
-            <aside class="picker-tools"><div data-motion-host></div>${npc ? '' : colors}</aside>
-          </div><footer>
-            <span class="picker-foot-hint">${npc ? '预览明澜与玄墨 NPC' : `已解锁 ${visited.length} / ${CONTINENT_ORDER.length} 座大洲外观 · 远行新大洲自动解锁`}</span>
-            <div class="picker-foot-actions">${
-              npc
-                ? '<button class="primary" data-a="player-preview">返回明澜装束</button>'
-                : `<button data-a="back">返回</button><button class="primary" data-a="char-ok">${this.firstRun ? '确认并开始' : '确认选择'}</button>`
-            }</div>
+          <aside class="picker-list">
+            <div class="hero-title"><h3>${esc(title)}</h3><em>${role}</em></div>
+            ${npc ? `<select data-npc-faction aria-label="筛选">${packOptions}</select>` :
+              `<p class="kin">${inkMode ? '人形' : '墨兽'}<span>${inkMode ? current.name : currentInk.name}</span></p>`}
+            <div class="chars">${chars}</div>
+            ${npc ? '' : `<label class="picker-name">旅人名号<input type="text" data-name maxlength="${NAME_MAX}" value="${esc(d.name)}" placeholder="输入名号"></label>`}
+          </aside>
+          <figure><div class="sun-disc"></div><div class="ripples"></div><div class="picker-stage"></div>
+            <figcaption>${npc ? '仅供预览' : '拖动旋转　·　滚轮缩放'}</figcaption>
+          </figure>
+          <aside class="inspector">
+            ${npc ? '<h3>动作预览</h3>' : `<div class="sheets">
+              <button data-sheet="look" aria-pressed="${!actions}">${inkMode ? '图鉴' : '配色'}</button>
+              <button data-sheet="motion" aria-pressed="${actions}">动作</button>
+            </div>`}
+            <div class="picker-tools">
+              <div data-motion-host ${actions ? '' : 'hidden'}></div>
+              <div data-colors ${actions ? 'hidden' : ''}>${npc ? '' : colors}</div>
+            </div>
+          </aside>
+          <footer><button class="leave" data-a="${npc ? 'player-preview' : 'back'}">←　${npc ? '返回选角' : '返回'}</button>
+            ${npc ? '' : `<button class="primary" data-a="char-ok">${this.firstRun ? '确认并开始' : '确认选择'}<i></i></button>`}
           </footer></section>`;
         break;
       }
       case 'controls': {
         const role = humanPlayerModel(profile?.look.character ?? '');
-        body = controlsGuide(ink ? profile?.inkModel ?? STARTING_INK_MODEL : null, arena?.inside ? undefined : role?.key, !!online);
+        body = controlsGuide(ink ? profile?.inkModel ?? STARTING_INK_MODEL : null, arena?.inside ? undefined : role?.key, !!online, w.observing);
         break;
       }
     }
@@ -654,6 +563,12 @@ export class Menu {
         atlas.position,
         this.world.explored,
         atlas.elevation,
+        atlas.debugTravel && ((point) => {
+          if (!atlas.debugTravel!(point)) return false;
+          void this.actions.play();
+          return true;
+        }),
+        atlas.waypoints,
       );
     if (this.screen === 'join') {
       this.stopPanel?.();
@@ -677,12 +592,9 @@ export class Menu {
   }
 
   private previewPlayer(): void {
-    const key = this.inkPicker ? inkPlayerModel(this.draft.inkModel)?.key : humanPlayerModel(this.draft.look.character)?.key;
-    this.actions.previewVillager?.(key ?? (this.inkPicker ? STARTING_INK_MODEL : 'rogue'), this.inkPicker ? undefined : this.draft.look);
-  }
-
-  private filteredCharacters() {
-    return PLAYER_MODEL_ROSTER.human.map(m => ({ key: m.look, name: m.name })).filter(c => !this.characterPack || playerPack(c.key) === this.characterPack);
+    const role = humanPlayerModel(this.draft.look.character) ?? PLAYER_MODEL_ROSTER.human[0];
+    if (this.inkPicker) this.actions.previewInk?.(role.ink);
+    else this.actions.previewVillager?.(role.key, this.draft.look);
   }
 
   private filteredNpcs() {
@@ -698,6 +610,14 @@ export class Menu {
   }
 
   private bind(): void {
+    const tabs = this.root.querySelectorAll<HTMLButtonElement>('[data-sheet]');
+    tabs.forEach(tab => tab.onclick = () => {
+      this.pickerActions = tab.dataset.sheet === 'motion';
+      this.root.querySelector<HTMLElement>('[data-motion-host]')!.hidden = !this.pickerActions;
+      this.root.querySelector<HTMLElement>('[data-colors]')!.hidden = this.pickerActions;
+      this.root.querySelector('.picker-tools')!.scrollTop = 0;
+      tabs.forEach(t => t.setAttribute('aria-pressed', String(t === tab)));
+    });
     const body = this.root.querySelector<HTMLElement>('.menu-body')!;
     body.querySelectorAll<HTMLFormElement>('[data-join-action]').forEach((form) => {
       form.onsubmit = (event) => {
@@ -705,75 +625,60 @@ export class Menu {
         this.act(form.dataset.joinAction!);
       };
     });
-    body.querySelectorAll<HTMLButtonElement>('button[data-travel-to]').forEach((b) => {
-      b.onclick = () => {
-        const id = b.dataset.travelTo;
-        if (!id) return;
-        this.actions.travelTo?.(id);
-        this.actions.play();
-      };
+    const travelPicker = body.querySelector<HTMLElement>('.travel-picker');
+    if (travelPicker) mountTravelPicker(travelPicker, () => this.actions.travelDestinations?.(this.travelAtGate) ?? [], (id) => {
+      if (!this.actions.travelTo?.(id)) return false;
+      void this.actions.play();
+      return true;
     });
     body.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach((b) => {
       b.onclick = () => this.act(b.dataset.a!);
     });
-    // Hold-to-confirm baptism ritual buttons (~1.35s smooth charge & decay on release).
+    // Only one continuous hold may confirm an identity, even when switching buttons.
     const HOLD_MS = 1350;
     body.querySelectorAll<HTMLButtonElement>('button[data-hold-faction]').forEach((btn) => {
       const faction = btn.dataset.holdFaction as Faction;
       const baseLabel = btn.dataset.baseLabel ?? btn.textContent ?? '';
       const labelEl = btn.querySelector<HTMLElement>('.ritual-label')!;
-      let holding = false;
-      let progress = 0;
-      let last = 0;
-      const paint = () => {
-        btn.style.setProperty('--hold', progress.toFixed(4));
-        btn.classList.toggle('holding', holding || progress > 0.02);
-        if (progress <= 0.01) {
-          labelEl.textContent = baseLabel;
-        } else {
-          const pctVal = Math.min(100, Math.round(progress * 100));
-          labelEl.textContent =
-            faction === 'villager'
-              ? progress < 0.6
-                ? `祭坛流光汇聚中… ${pctVal}%`
-                : `色彩正在苏醒… ${pctVal}%`
-              : progress < 0.6
-                ? `墨潮正在浸染… ${pctVal}%`
-                : `墨形正在凝聚… ${pctVal}%`;
-        }
+      let frame = 0;
+      let started = 0;
+      const cancel = () => {
+        if (this.cancelHold !== cancel) return;
+        this.cancelHold = undefined;
+        cancelAnimationFrame(frame);
+        window.removeEventListener('blur', cancel);
+        btn.style.removeProperty('--hold');
+        btn.classList.remove('holding');
+        labelEl.textContent = baseLabel;
       };
       const tick = (now: number) => {
-        const dt = Math.min(60, Math.max(0, now - last));
-        last = now;
-        progress = holding ? Math.min(1, progress + dt / HOLD_MS) : Math.max(0, progress - (dt / HOLD_MS) * 2.2);
-        paint();
-        if (progress >= 1 && holding) {
-          holding = false;
-          this.stopHold();
+        const progress = Math.max(0, now - started) / HOLD_MS;
+        if (progress >= 1) {
           void this.confirmFaction(faction);
           return;
         }
-        if (holding || progress > 0) this.holdRaf = requestAnimationFrame(tick);
-        else this.holdRaf = 0;
+        btn.style.setProperty('--hold', progress.toFixed(4));
+        const verb = faction === 'villager' ? '色彩正在苏醒' : '墨形正在凝聚';
+        labelEl.textContent = `${verb}… ${Math.floor(progress * 100)}%`;
+        frame = requestAnimationFrame(tick);
       };
       const start = () => {
-        if (btn.disabled || this.factionPending || holding) return;
-        this.stopHold();
-        holding = true;
-        last = performance.now();
-        this.holdRaf = requestAnimationFrame(tick);
-      };
-      const cancel = () => {
-        holding = false;
+        if (btn.disabled || this.factionPending || this.cancelHold === cancel) return;
+        this.cancelHold?.();
+        this.cancelHold = cancel;
+        window.addEventListener('blur', cancel);
+        btn.classList.add('holding');
+        started = performance.now();
+        frame = requestAnimationFrame(tick);
       };
       btn.onpointerdown = (e) => {
         if (e.button !== 0) return;
-        btn.setPointerCapture?.(e.pointerId);
         start();
       };
       btn.onpointerup = cancel;
       btn.onpointercancel = cancel;
       btn.onpointerleave = cancel;
+      btn.onblur = cancel;
       btn.onkeydown = (e) => {
         if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
           e.preventDefault();
@@ -790,40 +695,20 @@ export class Menu {
       void this.render();
     };
     const selectCharacter = (key: Look['character']) => {
-      const look = defaultLook(key);
-      edit({ character: key, accent: this.accentPicked ? this.draft.look.accent : look.accent });
+      if (!humanPlayerModel(key) || key === this.draft.look.character) return;
+      this.draftsByCharacter.set(this.draft.look.character, this.draft.look);
+      const look = this.draftsByCharacter.get(key) ?? defaultLook(key);
+      this.draft.inkModel = pairedInk(key);
+      this.draft.look = look;
+      this.previewPlayer();
+      void this.render();
     };
-    const inkFilter = body.querySelector<HTMLSelectElement>('[data-ink-continent]');
-    if (inkFilter)
-      inkFilter.onchange = () => {
-        this.inkContinent = inkFilter.value;
-        body.querySelector('.chars')!.scrollTop = 0;
-        void this.render();
-      };
-    body.querySelectorAll<HTMLButtonElement>('[data-ink-model]').forEach((button) => {
+    body.querySelectorAll<HTMLButtonElement>('[data-ink-model]').forEach(button => {
       button.onclick = () => {
-        const val = button.dataset.inkModel;
-        this.draft.inkModel = val ? (val as WildModelKey) : undefined;
-        this.previewPlayer();
-        void this.render();
+        const role = PLAYER_MODEL_ROSTER.human.find(m => m.ink === button.dataset.inkModel);
+        if (role && role.look !== this.draft.look.character) selectCharacter(role.look);
       };
     });
-    const playerFilter = body.querySelector<HTMLSelectElement>('[data-character-pack]');
-    if (playerFilter)
-      playerFilter.onchange = () => {
-        this.characterPack = playerFilter.value;
-        body.querySelector('.chars')!.scrollTop = 0;
-        const here = this.actions.currentContinent?.();
-        const visited = normalizeContinents([
-          ...(this.actions.profile()?.continents ?? this.draft.continents ?? []),
-          ...(here ? [here] : []),
-        ]);
-        const firstUnlocked = this.filteredCharacters().find((c) => isCharacterUnlocked(c.key, visited));
-        if (this.characterPack && playerPack(this.draft.look.character) !== this.characterPack && firstUnlocked)
-          selectCharacter(firstUnlocked.key);
-        else void this.render();
-        body.querySelector('.chars .on')?.scrollIntoView({ block: 'nearest' });
-      };
     const faction = body.querySelector<HTMLSelectElement>('[data-npc-faction]');
     if (faction) faction.onchange = () => {
       this.npcFaction = faction.value;
@@ -847,7 +732,6 @@ export class Menu {
     });
     body.querySelectorAll<HTMLButtonElement>('button[data-accent]').forEach((b) => {
       b.onclick = () => {
-        this.accentPicked = true;
         edit({ accent: Number(b.dataset.accent) });
       };
     });
@@ -868,7 +752,6 @@ export class Menu {
         const garments = humanGarmentSlots(this.draft.look.character);
         let pants = color(pick(PANTS_COLORS));
         if (pants === coat) pants = color(pick(PANTS_COLORS));
-        this.accentPicked = true;
         edit({
           skin: Math.floor(Math.random() * SKIN_TONES.length),
           hair: Math.floor(Math.random() * HAIR_COLORS.length),
@@ -920,13 +803,11 @@ export class Menu {
 
   private act(a: string): void {
     switch (a) {
-      case 'faction-villager':
-      case 'faction-ink':
-        void this.confirmFaction(a === 'faction-ink' ? 'ink' : 'villager');
+      case 'faction':
+        if (this.world.observing) this.actions.openFaction();
         break;
       case 'faction-cancel':
-        if (this.factionAltar) this.actions.play();
-        else this.show('main');
+        if (!this.factionPending) this.actions.play();
         break;
       case 'ink-preview':
         this.npcPreview = null;

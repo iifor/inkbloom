@@ -6,10 +6,11 @@ import { type CityLayout, townLayout } from '@/world/city/layout';
 import { TUNING } from '@/content/tuning';
 import { savedProgress } from '@/world/state';
 import type { Entrance } from '@/world/wilderness/generator';
-import type { CityJob, CityResult } from './city-worker';
+import type { CityJob, CityResult, OutingBatch } from './city-worker';
+import type { Outing, OutingRequest } from '@/world/city/resident-routine';
 import { cityColliders } from './city-colliders';
 
-/** Prebuilt cities kept waiting at most (a big one is ~12 MB of geometry). */
+/** At most two unclaimed towns. Near houses and yard trees are built separately. */
 const KEEP_BUILT = 2;
 
 export class CityRegistry implements CityApi {
@@ -21,6 +22,8 @@ export class CityRegistry implements CityApi {
   private worker: Worker | null = null;
   /** A worker that failed once is not tried again this session. */
   private workerFailed = false;
+  private nextBatch = 0;
+  private routes?: { batch: number; finish: (outings: Outing[]) => void };
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -63,10 +66,41 @@ export class CityRegistry implements CityApi {
     return b;
   }
 
+  /** Never queue routes behind mesh builds, or let a lost worker reply block startup. */
+  planOutings(cityId: string, requests: OutingRequest[]): Promise<Outing[]> | undefined {
+    const worker = this.worker;
+    if (!worker || this.pending.size || this.routes) return;
+    const batch = ++this.nextBatch;
+    return new Promise((resolve) => {
+      const finish = (outings: Outing[]) => {
+        clearTimeout(timeout);
+        this.routes = undefined;
+        resolve(outings);
+      };
+      const timeout = setTimeout(() => finish([]), 1000);
+      this.routes = { batch, finish };
+      try {
+        worker.postMessage({ cityId, batch, requests } satisfies OutingBatch);
+      } catch {
+        finish([]);
+      }
+    });
+  }
+
   private ensureWorker(): Worker | null {
     if (this.worker || this.workerFailed || typeof Worker === 'undefined') return this.worker;
-    this.worker = new Worker(new URL('./city-worker.ts', import.meta.url), { type: 'module' });
+    try {
+      this.worker = new Worker(new URL('./city-worker.ts', import.meta.url), { type: 'module' });
+    } catch (error) {
+      console.warn('city worker unavailable; using incremental local construction', error);
+      this.workerFailed = true;
+      return null;
+    }
     this.worker.addEventListener('message', (event: MessageEvent<CityResult>) => {
+      if ('batch' in event.data) {
+        if (this.routes?.batch === event.data.batch) this.routes.finish(event.data.outings);
+        return;
+      }
       const { cityId, layout, built } = event.data;
       // a layout made on the main thread meanwhile is identical; keep whichever came first
       if (layout && !this.layouts.has(cityId)) this.layouts.set(cityId, layout);
@@ -84,11 +118,13 @@ export class CityRegistry implements CityApi {
       this.worker = null;
       this.workerFailed = true;
       this.pending.clear();
+      this.routes?.finish([]);
     });
     return this.worker;
   }
 
   dispose(): void {
+    this.routes?.finish([]);
     this.worker?.terminate();
     this.worker = null;
   }

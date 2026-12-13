@@ -22,7 +22,7 @@ export async function authorizeAiWatch(
   const connection = await connect(url, {
     token,
     name,
-    look: defaultLook('boatman'),
+    look: defaultLook('yanzhou'),
     password: kv.getItem(`inkbloom:pw:${url}`) ?? '',
     ...(room && {
       room: { action: 'join' as const, code: room },

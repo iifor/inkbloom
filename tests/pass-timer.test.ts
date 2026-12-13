@@ -28,6 +28,27 @@ function setup() {
 }
 
 describe('GPU pass profiling', () => {
+  it('separates CPU submission stalls from GPU queries, even without the timer extension', () => {
+    const s = setup();
+    let wall = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => wall);
+    const noTimer = { getContext: () => ({ getExtension: () => null }) } as unknown as THREE.WebGLRenderer;
+    try {
+      s.timer.pass(noTimer, 'shadows');
+      wall += 172;
+      s.timer.pass(noTimer, 'scene');
+      wall += 4;
+      s.timer.pass(noTimer, null);
+      expect(s.timer.submissionTimes.get('shadows')).toBe(172);
+      expect(s.timer.submissionTimes.get('scene')).toBe(4);
+      expect(s.timer.frames).toBe(0);
+      s.timer.times = new Map();
+      expect(s.timer.submissionTimes.size).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('bounds outstanding queries while the GPU is busy and resumes when results arrive', () => {
     const s = setup();
     for (let i = 0; i < 100; i++) s.frame();

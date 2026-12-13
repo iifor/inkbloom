@@ -1,8 +1,24 @@
 import { expect, it } from 'vitest';
+import { Matrix4 } from 'three';
+import { color } from '@/content/palette';
+import { appendTree } from '@/systems/wilderness/tree-geometry';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { Lamps } from '@/engine/render/lamps';
 
 const player = { x: 0, y: 4, z: 0 };
+
+it('keeps village foliage out of the smoke slots even at mealtime', () => {
+  const builder = new GeometryBuilder();
+  appendTree(builder, color('canopy'), new Matrix4().makeScale(2, 5, 2), false);
+  const tree = builder.build();
+  const roof = chimneys(1, 5);
+  const lamps = new Lamps();
+  lamps.add(tree);
+  lamps.add(roof);
+  expect(lamps.chimneysNear(player, 10, 12).map(({ x }) => x)).toEqual([20]);
+  tree.dispose();
+  roof.dispose();
+});
 
 function chimneys(count: number, start = 0) {
   const geometry = new GeometryBuilder();

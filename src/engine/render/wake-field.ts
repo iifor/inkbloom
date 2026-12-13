@@ -19,6 +19,9 @@ export class WakeField {
   private readonly drift = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector2());
   private readonly trail = Array.from({ length: TRAIL_COUNT }, () => new THREE.Vector4());
   private readonly flow = Array.from({ length: TRAIL_COUNT }, () => new THREE.Vector4());
+  // The 12.5 cm wake texels blur the small waves around a treading swimmer.
+  // Keep their source in world space and resolve the near crests in the paint pass.
+  readonly tread = new THREE.Vector4(0, 0, -10, -10);
   private readonly bow = new THREE.Vector4();
   private readonly heading = new THREE.Vector3();
   private trailIndex = 0;
@@ -131,6 +134,11 @@ export class WakeField {
   }
 
   swimmer(x: number, z: number, time: number, vx: number, vz: number, flowX: number, flowZ: number): void {
+    if (vx * vx + vz * vz <= 0.25 * 0.25) {
+      const t = this.tread;
+      if (time - t.z > 0.6 || Math.abs(x - t.x) + Math.abs(z - t.y) > 1) t.w = time;
+      t.set(x, z, time, t.w);
+    }
     const dx = vx - flowX, dz = vz - flowZ;
     const speed = Math.hypot(dx, dz);
     if (speed < 0.18) return;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiEntryUrl } from '@/shell/ai-party';
-import { nextAiView, resolveAiView } from '@/shell/ai-view-selection';
+import { aiPartyStatus, nextAiView, resolveAiView } from '@/shell/ai-view-selection';
 import { authorizeAiWatch } from '@/shell/ai-watch-session';
 import { aiRequest } from '@/shell/ai-session';
 import { connect, playerToken } from '@/systems/net/connection';
@@ -18,6 +18,15 @@ afterEach(() => {
 });
 
 describe('separate play and watch flows', () => {
+  it('counts only active players but keeps waiting cameras available until recovery', () => {
+    expect(aiPartyStatus(['error', 'error', 'error'])).toBe('0 位 AI 正在游玩 · 3 位已停止');
+    expect(aiPartyStatus(['ready', 'waiting', 'joining', 'error'])).toBe(
+      '1 位 AI 正在游玩 · 1 位等待重试 · 1 位加入中 · 1 位已停止',
+    );
+    const clients = [{ id: 'a', phase: 'waiting' }, { id: 'b', phase: 'error' }] as const;
+    expect(resolveAiView('a', clients, false)).toBe('a');
+    expect(nextAiView('a', clients, true)).toBe('a');
+  });
   it('keeps invitation in the human game and opens watching on its own route', () => {
     const current =
       'https://game.test/ai?profile=one&embedded=1&partyLeader=me&room=AABBCC&inviteAi=1#invitation=secret';

@@ -15,19 +15,59 @@ import { place, sheet } from './plant-geometry';
 const VIEW = 92;
 const TAU = Math.PI * 2;
 
+// Broad arching leaves. Folded at the shoulder, tapering to a single point.
+// The wind material is double-sided. One strip per leaf is sufficient.
+function buildSedge(): THREE.BufferGeometry {
+  const vertices: number[] = [],
+    normals: number[] = [],
+    indices: number[] = [];
+  const rng = new Rng(9176);
+  for (let i = 0; i < 21; i++) {
+    const angle = 2.4 * i,
+      x = Math.cos(angle),
+      z = Math.sin(angle);
+    const reach = rng.range(0.14, 0.62),
+      height = rng.range(0.55, 1.05) - reach * 0.55;
+    const width = rng.range(0.01, 0.026);
+    const joint = (t: number, side: number) => {
+      const r = reach * (0.18 + t * t);
+      vertices.push(r * x - z * side, height * t * (1.68 - t * (0.46 + reach)), r * z + x * side);
+      normals.push(x * 0.58, 0.34 + t, z * 0.58);
+    };
+    const a = vertices.length / 3;
+    joint(0, -width * 0.5);
+    joint(0, width * 0.5);
+    joint(0.63, -width);
+    joint(0.63, width);
+    joint(1, 0);
+    for (let j = a; j < a + 3; j++) indices.push(j, j + 1, j + 2);
+  }
+  const mesh = new THREE.BufferGeometry();
+  mesh.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  mesh.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  mesh.setIndex(indices);
+  const count = vertices.length / 3;
+  const hue = Float32Array.from({ length: count }, (_, i) =>
+    Math.floor(i / 5) % 3 ? color('sprout') : color('canopy'),
+  );
+  mesh.setAttribute('aColor', new THREE.BufferAttribute(hue, 1));
+  mesh.setAttribute('aSurface', new THREE.BufferAttribute(new Float32Array(count).fill(-1), 1));
+  return mesh;
+}
+
 function reedCentre(t: number): [number, number, number] {
   return [0.024 * t + 0.28 * t ** 3, t - 0.08 * t ** 4, 0.04 * t * t];
 }
 
 /** Graceful botanical lakeside reed tuft: curved tapered canes, arching sword leaves,
  *  and feathery watercolor-washed cream/wheat panicles (matching pigment-reeds craft). */
-function buildReedClump(): THREE.BufferGeometry {
+function buildReedClump(distant = false): THREE.BufferGeometry {
   const g = new GeometryBuilder();
   const rng = new Rng(719);
 
   const stem = new THREE.LatheGeometry(
     [0, 0.25, 0.5, 0.72, 0.86, 1].map((t) => new THREE.Vector2(0.014 * (1 - t) + 0.002, t)),
-    5,
+    distant ? 3 : 5,
   );
   const pos = stem.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -36,7 +76,7 @@ function buildReedClump(): THREE.BufferGeometry {
   }
   stem.computeVertexNormals();
 
-  const leaf = sheet(5, 2, (t, side) => {
+  const leaf = sheet(distant ? 2 : 5, distant ? 1 : 2, (t, side) => {
     const width = 0.001 + 0.028 * Math.sin(Math.PI * t) ** 0.82;
     return new THREE.Vector3(
       0.48 * t,
@@ -46,7 +86,7 @@ function buildReedClump(): THREE.BufferGeometry {
   });
 
   const wash: number[] = [];
-  const spray = sheet(4, 2, (t, side) => {
+  const spray = sheet(distant ? 2 : 4, distant ? 1 : 2, (t, side) => {
     const width = 0.0008 + 0.015 * Math.sin(Math.PI * t) * (1.3 - 0.7 * t);
     wash.push(0.28 + 0.52 * t + 0.14 * (1 - Math.abs(side)));
     return new THREE.Vector3(
@@ -89,7 +129,7 @@ function buildReedClump(): THREE.BufferGeometry {
 
     // Feathery nodding reed flower plume (芦花穗) at the upper quarter
     const openness = rng.range(0.7, 1.12);
-    for (let j = 0; j < 8; j++) {
+    for (let j = 0; j < 8; j += distant ? 2 : 1) {
       const t = j / 8;
       const scale = 0.52 + 0.54 * Math.sin(Math.PI * (0.2 + 0.8 * t));
       const branch = place(
@@ -175,6 +215,8 @@ function buildPilings(): THREE.BufferGeometry {
 
 export class LakeFlora {
   private readonly reedGeo = buildReedClump();
+  private readonly farReedGeo = buildReedClump(true);
+  private readonly sedgeGeo = buildSedge();
   private readonly lotusGeo = buildLotusCluster(false);
   private readonly lilyGeo = buildLotusCluster(true);
   private readonly pilingGeo = buildPilings();
@@ -182,7 +224,10 @@ export class LakeFlora {
   private readonly solidMat = makeInkMaterial();
   private readonly groups = new Map<THREE.Group, WildChunk>();
 
-  constructor(private readonly root: THREE.Group, windMap?: THREE.Texture) {
+  constructor(
+    private readonly root: THREE.Group,
+    windMap?: THREE.Texture,
+  ) {
     this.reedMat = makeInkMaterial({ side: THREE.DoubleSide, wind: windMap });
   }
 
@@ -191,13 +236,34 @@ export class LakeFlora {
       const size = c.n * c.cell;
       const dx = Math.max(c.x0 - p.x, p.x - (c.x0 + size), 0);
       const dz = Math.max(c.z0 - p.z, p.z - (c.z0 + size), 0);
-      group.visible = Math.hypot(dx, dz) < VIEW;
+      group.visible = dx * dx + dz * dz < VIEW * VIEW;
+      if (!group.visible) continue;
+      for (const obj of group.children) {
+        if (!(obj instanceof THREE.InstancedMesh) || !obj.boundingSphere) continue;
+        const { center, radius } = obj.boundingSphere;
+        const distance = Math.hypot(center.x + c.x0 - p.x, center.z + c.z0 - p.z) - radius;
+        obj.visible = distance < (obj.geometry === this.sedgeGeo ? 60 : VIEW);
+        if (obj.geometry === this.reedGeo || obj.geometry === this.farReedGeo) {
+          // The two variants share every root and tip. Keep the bounds of
+          // the full one as a conservative envelope for the simpler sprays.
+          const near = distance < (obj.geometry === this.reedGeo ? 34 : 29);
+          obj.geometry = near ? this.reedGeo : this.farReedGeo;
+        }
+      }
     }
   }
 
   add(chunk: WildChunk, w: Wilderness): () => void {
     if (!chunk.hasWater) return () => {};
-    const reeds: THREE.Matrix4[] = [];
+    // Small local groups let even a 128 m river chunk shed its far plumes.
+    const sedges = new Map<number, THREE.Matrix4[]>(),
+      reeds = new Map<number, THREE.Matrix4[]>();
+    const add = (groups: Map<number, THREE.Matrix4[]>, m: THREE.Matrix4) => {
+      const key = Math.floor(m.elements[12] / 32) * 16 + Math.floor(m.elements[14] / 32);
+      let list = groups.get(key);
+      if (!list) groups.set(key, (list = []));
+      list.push(m.clone());
+    };
     const lotuses: THREE.Matrix4[] = [];
     const lilies: THREE.Matrix4[] = [];
     const pilings: THREE.Matrix4[] = [];
@@ -221,6 +287,32 @@ export class LakeFlora {
         const basin = w.waterGuidesAt(cx, cz).basin;
         const isLake = basin > 0.12;
 
+        // A lower fringe along wet shelves. Independent random stream keeps
+        // reeds, lilies and mooring sites identical in existing worlds.
+        if (
+          y > WATER_LEVEL - 0.12 &&
+          y < WATER_LEVEL + 0.55 &&
+          arid < 0.36 &&
+          paths.edgeDistance(cx, cz) > 3.5
+        ) {
+          const bank = new Rng(seed ^ 0x76ba4a);
+          if (bank.chance(0.68)) {
+            const count = bank.int(6, 13);
+            for (let j = 0; j < count; j++) {
+              const x = cx + bank.range(-1.75, 1.75),
+                z = cz + bank.range(-1.75, 1.75);
+              const level = w.heightAt(x, z);
+              if (level < WATER_LEVEL - 0.085 || level > WATER_LEVEL + 0.64) continue;
+              const size = bank.range(0.5, 1.28);
+              pose.position.set(x - chunk.x0, level - 0.06, z - chunk.z0);
+              pose.rotation.set(0, bank.next() * TAU, 0);
+              pose.scale.set(size, size * bank.range(0.66, 1.08), size);
+              pose.updateMatrix();
+              add(sedges, pose.matrix);
+            }
+          }
+        }
+
         // 1. Dense lakeside & calm-bank reed beds (芦苇荡): concentrated around lakes and islands.
         if (y >= WATER_LEVEL - 0.62 && y <= WATER_LEVEL + 0.42) {
           const chance = isLake ? 0.68 : 0.24;
@@ -236,7 +328,7 @@ export class LakeFlora {
               pose.rotation.set(0, rng.range(0, Math.PI * 2), 0);
               pose.scale.set(sc, sc * rng.range(0.9, 1.2), sc);
               pose.updateMatrix();
-              reeds.push(pose.matrix.clone());
+              add(reeds, pose.matrix);
             }
           }
         }
@@ -270,7 +362,7 @@ export class LakeFlora {
       }
     }
 
-    if (!reeds.length && !lotuses.length && !lilies.length && !pilings.length) return () => {};
+    if (!reeds.size && !sedges.size && !lotuses.length && !lilies.length && !pilings.length) return () => {};
 
     const group = new THREE.Group();
     group.name = '湖畔生态';
@@ -291,7 +383,8 @@ export class LakeFlora {
       group.add(mesh);
     };
 
-    mount(this.reedGeo, this.reedMat, reeds, '芦苇荡');
+    for (const list of reeds.values()) mount(this.reedGeo, this.reedMat, list, '芦苇荡');
+    for (const list of sedges.values()) mount(this.sedgeGeo, this.reedMat, list, '岸草');
     mount(this.lotusGeo, this.solidMat, lotuses, '荷叶');
     mount(this.lilyGeo, this.solidMat, lilies, '睡莲');
     mount(this.pilingGeo, this.solidMat, pilings, '湖畔木桩');
@@ -316,6 +409,8 @@ export class LakeFlora {
     }
     this.groups.clear();
     this.reedGeo.dispose();
+    this.farReedGeo.dispose();
+    this.sedgeGeo.dispose();
     this.lotusGeo.dispose();
     this.lilyGeo.dispose();
     this.pilingGeo.dispose();

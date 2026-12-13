@@ -28,7 +28,7 @@ function stairs(angle = 0, sprint = false, inkKills?: number) {
   let jump = false;
   const ctx = {
     wilderness: { heightAt: () => 10 },
-    scenes: { active: { physics } },
+    scenes: { active: { physics, ref: { kind: 'city', id: 'test' } } },
     input: {
       takeLook: () => ({ yaw: 0, pitch: 0 }),
       held: (k: string) => held.has(k),
@@ -41,7 +41,7 @@ function stairs(angle = 0, sprint = false, inkKills?: number) {
       },
     },
     combat: { alive: true, infected: inkKills !== undefined },
-    state: { clock: 0, inventory: { glider: false }, infectedAt: inkKills === undefined ? null : { kills: inkKills } },
+    state: { clock: 0, cities: new Map([['test', { peaceful: true }]]), inventory: { glider: false }, infectedAt: inkKills === undefined ? null : { kills: inkKills } },
     events: new EventBus<GameEvents>(),
     renderer: { camera },
   };
@@ -70,7 +70,7 @@ it.each([0, 2, 5])('accelerates ink form %i while sprint is held and slows on re
     const walking = settledSpeed();
     expect(walking).toBeGreaterThan(0);
     h.held.add('sprint');
-    expect(settledSpeed()).toBeCloseTo(walking * 3);
+    expect(settledSpeed()).toBeCloseTo(TUNING.player.inkSprintSpeed);
     h.held.delete('sprint');
     expect(settledSpeed()).toBeCloseTo(walking);
   } finally {
@@ -85,7 +85,7 @@ it.each([0, 0.6, Math.PI / 2])(
     let minSpeed = Infinity,
       maxEyeStep = 0,
       rises = 0;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 60 * 8 / TUNING.player.walkSpeed; i++) {
       const y = h.player.position.y,
         eye = h.camera.position.y;
       h.player.update(1 / 60);
@@ -135,7 +135,7 @@ it.each([30, 60, 120])('smooths ascent and descent at %i Hz, including sprinting
 
 it('keeps jumps immediate and clears stair offsets on teleport and flight', () => {
   const h = stairs();
-  for (let i = 0; i < 180 && h.along() < 2; i++) h.player.update(1 / 60);
+  for (let i = 0; i < 60 * 5 / TUNING.player.walkSpeed && h.along() < 2; i++) h.player.update(1 / 60);
   expect(h.along()).toBeGreaterThanOrEqual(2);
   expect(h.player.eye.y - h.player.position.y).toBeLessThan(TUNING.player.eyeHeight - 0.01);
   h.jump();
@@ -159,4 +159,27 @@ it('does not lift the body through a low ceiling when a step is obstructed', () 
   expect(h.player.position.y).toBeCloseTo(10, 3);
   expect(h.player.eye.y).toBeCloseTo(10 + TUNING.player.eyeHeight, 3);
   h.player.dispose();
+});
+
+it('eases into human walking pace and preserves Shift sprint speed', () => {
+  const h = stairs();
+  h.player.teleport(new THREE.Vector3(20, 10, 0), 0, true);
+  try {
+    h.player.update(1 / 60);
+    expect(h.player.speed).toBeGreaterThan(0);
+    expect(h.player.speed).toBeLessThan(TUNING.player.walkSpeed);
+    for (let i = 0; i < 30; i++) h.player.update(1 / 60);
+    expect(h.player.speed).toBeCloseTo(1.6);
+    const startZ = h.player.position.z;
+    for (let i = 0; i < 60; i++) h.player.update(1 / 60);
+    expect(startZ - h.player.position.z).toBeCloseTo(1.6);
+    h.held.add('sprint');
+    for (let i = 0; i < 30; i++) h.player.update(1 / 60);
+    expect(h.player.speed).toBeCloseTo(10);
+    h.held.clear();
+    for (let i = 0; i < 30; i++) h.player.update(1 / 60);
+    expect(h.player.speed).toBe(0);
+  } finally {
+    h.player.dispose();
+  }
 });

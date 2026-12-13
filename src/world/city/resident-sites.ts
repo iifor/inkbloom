@@ -28,6 +28,7 @@ function walkingGrid(
     ox,
     oz,
     cell,
+    staticSide: n,
     walkable(ix: number, iz: number) {
       if (ix < 0 || iz < 0 || ix >= n || iz >= n) return false;
       const index = iz * n + ix;
@@ -59,9 +60,9 @@ function walkingGrid(
 }
 
 function fishingBanks(ox: number, oz: number, n: number, cell: number, wet: (i: number) => boolean,
-  ground: Neighbourhood['ground'], grid: Neighbourhood['grid']): ActivitySite[] {
+  ground: Neighbourhood['ground'], grid: Neighbourhood['grid'], row = 1, end = n - 1): ActivitySite[] {
   const banks: ActivitySite[] = [];
-  for (let iz = 1; iz < n - 1; iz++) for (let ix = 1; ix < n - 1; ix++) {
+  for (let iz = row; iz < end; iz++) for (let ix = 1; ix < n - 1; ix++) {
     const i = iz*n + ix;
     if ((ix + iz) % 4 || !wet(i)) continue;
     for (const [dx, dz] of [[1,0], [-1,0], [0,1], [0,-1]] as const) {
@@ -82,6 +83,15 @@ function fishingBanks(ox: number, oz: number, n: number, cell: number, wet: (i: 
 
 const trailLines = new WeakMap<Trail, Waypoint[]>();
 export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neighbourhood {
+  const steps = villageActivitySteps(l, wilderness);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+/** Build the resident grid under the same budget as its first route. Only publish
+ * the grid after all obstacles are in place, so cached exits stay valid. */
+export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): Generator<void, Neighbourhood> {
   const base = cityNav(l);
   const ground = (x: number, z: number) => groundAt(l, x, z);
   const { grid, block } = walkingGrid(l.ox, l.oz, l.size, 2, (x, z) => {
@@ -90,7 +100,9 @@ export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neigh
     return (base.walkable(ix, iz) || !!l.buildingOf[iz * l.n + ix]) && ground(x, z) > WATER_LEVEL + 0.2;
   });
   const gardens: ActivitySite[] = [];
+  let placed = 0;
   for (const b of l.buildings) {
+    if (++placed % 32 === 0) yield;
     block(b.x, b.z, b.hw, b.hd, b.angle);
     if (!b.garden) continue;
     // Leave the opening in the front fence clear.
@@ -105,10 +117,13 @@ export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neigh
       block(front.x + dx * offset, front.z + dz * offset, (wide - 1.3) / 2, 0.18, b.angle);
     }
   }
-  const timber = l.trees.map((t) => {
+  const timber: ActivitySite[] = [];
+  for (const t of l.trees) {
+    if (++placed % 128 === 0) yield;
     block(t.x, t.z, 0.65, 0.65);
-    return { x: t.x + 1.6, z: t.z, facing: -Math.PI / 2, task: 'chop' as const };
-  });
+    timber.push({ x: t.x + 1.6, z: t.z, facing: -Math.PI / 2, task: 'chop' });
+  }
+  yield;
   block(l.square.x, l.square.z, 1.5, 1.5);
   const square = { x: l.square.x + 3.5, z: l.square.z };
   const homes = l.buildings.map((b) => doorFront(b, b.garden + 2));
@@ -151,8 +166,17 @@ export function villageActivities(l: CityLayout, wilderness?: Wilderness): Neigh
     block(altar.x, altar.z, 2, 2);
     studios.push({ x: altar.x + 3.5, z: altar.z, facing: -Math.PI / 2 });
   }
-  const banks = fishingBanks(l.ox, l.oz, l.n, l.cell, i => !!l.water[i], ground, grid);
-  const fieldwork: ActivitySite[] = [...timber, ...banks].filter(p => outlineDistance(l, p.x, p.z) > 0);
+  const banks: ActivitySite[] = [];
+  for (let row = 1; row < l.n - 1; row += 8) {
+    yield;
+    banks.push(...fishingBanks(l.ox, l.oz, l.n, l.cell, i => !!l.water[i], ground, grid, row, Math.min(row + 8, l.n - 1)));
+  }
+  const fieldwork: ActivitySite[] = [];
+  for (const p of [...timber, ...banks]) {
+    if (++placed % 64 === 0) yield;
+    if (outlineDistance(l, p.x, p.z) > 0) fieldwork.push(p);
+  }
+  yield;
   for (const f of villageFields(l)) {
     block(f.x,f.z,f.rows*0.6-0.4,f.length/2+0.5);
     for (const side of [-1,1]) for(const along of [-0.32,0,0.32]) {

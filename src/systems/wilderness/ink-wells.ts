@@ -26,6 +26,8 @@ import { chunkSaturation } from '@/world/wilderness/wild-monsters';
 import { WellGarrison } from './well-garrison';
 import { BOULDER } from './stone-shape';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
+import { strongholdThreats } from '@/systems/combat/stronghold-threats';
+import { defenceLabel } from '@/world/stronghold-status';
 
 type Look = 'seeping' | 'clear' | 'dry';
 
@@ -195,10 +197,26 @@ export class WildInkWells {
     };
   }
 
+  /** HUD queries only loaded wells; never performs a new terrain survey. */
+  nearby(): InkWell | null {
+    const p = this.ctx.player.position;
+    let best: InkWell | null = null, distance = 30;
+    for (const { well, look } of this.shown.values()) {
+      if (look !== 'seeping' || this.ctx.state.heldWells.has(well.id)) continue;
+      const d = Math.hypot(well.x - p.x, well.z - p.z);
+      if (d < distance) { best = well; distance = d; }
+    }
+    return best;
+  }
+
+  private guardLabel(well: InkWell): string {
+    return defenceLabel('墨泉', strongholdThreats(this.ctx, this.ctx.scenes.active.physics, well, true));
+  }
+
   private label(well: InkWell): string {
     const look = this.lookOf(well);
-    if (look === 'seeping' && this.ctx.state.infectedAt) return '守护墨泉，防止人类入侵';
-    if (this.ctx.state.heldWells.has(well.id)) return '驻防墨泉 · 禁止靠近';
+    if (this.ctx.state.heldWells.has(well.id)) return this.ctx.state.infectedAt ? '墨泉已被明澜封锁' : '明澜驻防 · 墨泉已封锁';
+    if (look === 'seeping' && this.ctx.state.infectedAt) return this.guardLabel(well);
     if (look === 'clear') return '清泉：颜色回来了';
     if (look === 'dry') return '干涸的墨泉';
     const p = this.ctx.player.position;
@@ -315,7 +333,7 @@ export class WildInkWells {
     for (const s of this.shown.values())
       if (!this.ctx.state.heldWells.has(s.well.id) && s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
         this.ctx.events.emit('toast', {
-          text: this.ctx.state.infectedAt ? '守护墨泉，防止人类入侵。' : '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
+          text: this.ctx.state.infectedAt ? this.guardLabel(s.well) : '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
           seconds: 7,
           once: this.ctx.state.infectedAt ? 'ink-well:defend' : 'ink-well:visitor',
         });

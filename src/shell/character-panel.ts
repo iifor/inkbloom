@@ -34,12 +34,12 @@ export class CharacterPanel implements System {
   update(): void {
     const { input } = this.ctx;
     // in the arena Tab holds up the scoreboard instead (shell/arena-hud.ts)
-    if (this.ctx.arena?.inside) this.open = false;
+    if (this.ctx.arena?.inside || (this.ctx.state.observing && input.pressed('goal'))) this.open = false;
     else if (input.consume('character')) this.open = !this.open;
     this.el.hidden = !this.open;
     if (!this.open) return;
     SLOTS.forEach((slot, i) => {
-      if (this.ctx.combat.infected || !input.consume(slot)) return;
+      if (this.ctx.state.observing || this.ctx.combat.infected || !input.consume(slot)) return;
       const attr = ATTRIBUTES[i];
       if (!attr) return;
       const r = this.ctx.apply({ kind: 'assign', attr: attr.key });
@@ -91,12 +91,15 @@ export class CharacterPanel implements System {
     const where = region
       ? `${wildPlace.name}（${region.landscape}）`
       : wildPlace.name;
-    const html = `<h2>旅人 · 弥澜行记</h2>
-      <p>等级 ${lp.level}${lp.need ? ` · 经验 ${lp.into} / ${lp.need}` : ' · 满级'} · 画笔：${brushName}</p>
+    const details = state.observing
+      ? '<p>按 J 选择身份，也可前往村庄祭坛或野外墨泉接受洗礼。</p>'
+      : `<p>等级 ${lp.level}${lp.need ? ` · 经验 ${lp.into} / ${lp.need}` : ' · 满级'} · 画笔：${brushName}</p>
       <p>${g.points > 0 ? `<b>有 ${g.points} 个属性点</b>：按 1–4 分配` : '暂无可分配属性点（探索与唤醒城池获得）'}</p>
       <table>${rows}</table>
       ${attack ? `<p>角色普攻 · ${attack.name} · ${Math.round(attack.damage * s.weapon / 100)} 伤害 · ${attack.range} 米 · ${attack.interval} 秒</p>` : ''}
-      ${role ? roleControls(role.key).map(row => '<p>' + row.join(' · ') + '</p>').join('') : ''}
+      ${role ? roleControls(role.key).map(row => '<p>' + row.join(' · ') + '</p>').join('') : ''}`;
+    const html = `<h2>旅人 · 弥澜行记</h2>
+      ${details}
       <h3>弥澜风物志</h3>
       <table>
         <tr><td>所在之地</td><td>${where}</td></tr>

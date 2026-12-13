@@ -40,7 +40,13 @@ export interface Trail {
   readonly maxZ: number;
 }
 
+/** Include failed searches: proving there is no traversable route is expensive too. */
+export type TrailResult = readonly [string, Trail | null];
+
 export interface PathNetwork {
+  /** Only completed cache misses from this synchronous worker job are returned. */
+  recordTrails<T>(output: TrailResult[], run: () => T): T;
+  supplyTrails(results: readonly TrailResult[]): void;
   /** Prewarm route searches one at a time before streaming terrain samples. */
   prepare(x0: number, z0: number, x1: number, z1: number): Generator<void, readonly Trail[], void>;
   /** Prepare the distance/earthwork buckets before a distant landmark samples ground there. */
@@ -406,7 +412,15 @@ function createNetwork(w: Wilderness): PathNetwork {
       minZ: minZ - margin, maxZ: maxZ + margin };
   };
 
-  const trail = (id: string, make: () => Generator<void, Trail | null>) => trails.prepare(id, make);
+  let recording: TrailResult[] | undefined;
+  const trail = (id: string, make: () => Generator<void, Trail | null>) => {
+    if (!recording) return trails.prepare(id, make);
+    return trails.prepare(id, function* () {
+      const result = yield* make();
+      recording?.push([id, result]);
+      return result;
+    });
+  };
 
   /** The road from town cell (gx, gz) to the next cell east (dx 1) or south (dz 1). */
   const road = (gx: number, gz: number, dx: number, dz: number) =>
@@ -579,6 +593,18 @@ function createNetwork(w: Wilderness): PathNetwork {
   };
 
   return {
+    recordTrails(output, run) {
+      const previous = recording;
+      recording = output;
+      try {
+        return run();
+      } finally {
+        recording = previous;
+      }
+    },
+    supplyTrails(results) {
+      for (const [id, result] of results) trails.supply(id, result);
+    },
     prepare,
     groundReady(x0, z0, x1, z1) {
       for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++)

@@ -9,22 +9,31 @@ import (
 
 // Feedback reports observed effects, not whether an intended interaction succeeded.
 type Feedback struct {
-	ID           string  `json:"id"`
-	Action       string  `json:"action"`
-	Source       string  `json:"source,omitempty"`
-	Intent       string  `json:"intent,omitempty"`
-	Status       string  `json:"status"`
-	Reason       string  `json:"reason,omitempty"`
-	ElapsedMS    int64   `json:"elapsedMs"`
-	Meters       float64 `json:"meters"`
-	HPDelta      float64 `json:"hpDelta"`
-	Scene        string  `json:"scene"`
-	Form         string  `json:"form"`
-	SceneChanged bool    `json:"sceneChanged,omitempty"`
-	FormChanged  bool    `json:"formChanged,omitempty"`
+	Events       []string `json:"events,omitempty"`
+	ID           string   `json:"id"`
+	Action       string   `json:"action"`
+	Source       string   `json:"source,omitempty"`
+	Intent       string   `json:"intent,omitempty"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason,omitempty"`
+	ElapsedMS    int64    `json:"elapsedMs"`
+	Meters       float64  `json:"meters"`
+	HPDelta      float64  `json:"hpDelta"`
+	Scene        string   `json:"scene"`
+	Form         string   `json:"form"`
+	SceneChanged bool     `json:"sceneChanged,omitempty"`
+	FormChanged  bool     `json:"formChanged,omitempty"`
 }
 
 func (f Feedback) Validate() error {
+	if len(f.Events) > 6 {
+		return fmt.Errorf("too many observed events")
+	}
+	for _, event := range f.Events {
+		if len(event) > 640 {
+			return fmt.Errorf("oversized observed event")
+		}
+	}
 	if f.Source != "" && f.Source != "model" && f.Source != "instinct" {
 		return fmt.Errorf("invalid feedback source")
 	}
@@ -84,7 +93,7 @@ func FeedbackSummary(history []Feedback) string {
 		if f.Source == "instinct" {
 			source = "本能"
 		}
-		lines = append(lines, fmt.Sprintf("%s: [%s] %s / %s，位移 %.1f 米，生命变化 %+.0f，%s", f.ID, source, f.Action, f.Status, f.Meters, f.HPDelta, f.Reason))
+		lines = append(lines, fmt.Sprintf("[%s] %s / %s，位移 %.1f 米，生命变化 %+.0f，%s", source, f.Action, f.Status, f.Meters, f.HPDelta, f.Reason))
 	}
 	return strings.Join(lines, "\n")
 }

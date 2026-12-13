@@ -4,12 +4,13 @@
 // typed-array buffers are transferred zero-copy via postMessage Transferables.
 import { GeometryBuilder, geometryData, type GeometryData } from '@/engine/render/geometry-builder';
 import { startsPeaceful } from '@/world/city/origin';
-import { habitatAnimals, type LifeSite } from '@/world/wilderness/ambient-life';
+import { habitatAnimals, lifeInChunk, type LifeSite } from '@/world/wilderness/ambient-life';
 import { chunkKey, generateWildChunkSteps, type WildChunk } from '@/world/wilderness/chunk';
 import { countrysideSites, type CountrySite } from '@/world/wilderness/countryside';
 import { createWilderness, type Wilderness } from '@/world/wilderness/generator';
 import type { LandscapeTile } from '@/world/wilderness/landscape';
 import type { TerrainVersion } from '@/world/wilderness/terrain-version';
+import { pathsOf, type TrailResult } from '@/world/wilderness/paths';
 import { buildTerrainSteps } from './build-chunk';
 import { landscapeGeometry } from './distant-terrain';
 
@@ -41,6 +42,8 @@ export interface PrebuiltChunk {
   readonly chunk: WildChunk;
   readonly terrain: GeometryData;
   readonly fauna: LifeSite[];
+  readonly outings: LifeSite[];
+  readonly routes: TrailResult[];
   readonly sites: CountrySite[];
 }
 
@@ -61,6 +64,20 @@ export function buildChunkPayload(
   peacefulVillageChance: number,
   peacefulOverrides: readonly (readonly [string, boolean])[],
 ): { result: Extract<WildernessResult, { kind: 'chunk' }>; transfer: ArrayBuffer[] } {
+  const routes: TrailResult[] = [];
+  return pathsOf(w).recordTrails(routes, () =>
+    buildRecordedChunk(w, cx, cz, peacefulVillageChance, peacefulOverrides, routes),
+  );
+}
+
+function buildRecordedChunk(
+  w: Wilderness,
+  cx: number,
+  cz: number,
+  peacefulVillageChance: number,
+  peacefulOverrides: readonly (readonly [string, boolean])[],
+  routes: TrailResult[],
+): ReturnType<typeof buildChunkPayload> {
   const overrides = peacefulOverrides.length ? new Map(peacefulOverrides) : null;
   const isPeaceful = (cityId: string): boolean =>
     overrides?.get(cityId) ?? startsPeaceful(w.seed, cityId, peacefulVillageChance);
@@ -88,7 +105,11 @@ export function buildChunkPayload(
       cz,
       chunk,
       terrain: packed.data,
+      routes,
       fauna,
+      // Includes a neighbouring trail query. Use the worker's warm path cache
+      // so the first frame in a remote region never computes these routes.
+      outings: lifeInChunk(w, cx, cz),
       sites,
     },
     transfer,

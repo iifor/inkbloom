@@ -131,7 +131,7 @@ export class PaintedTextures {
 
   /** Fetch the baked images and fill the textures as each arrives. A missing image is
    * reported and left as its placeholder. */
-  async load(base = 'textures/', progress?: WorkProgress): Promise<void> {
+  async load(base = `${import.meta.env.BASE_URL}textures/`, progress?: WorkProgress): Promise<void> {
     const jobs = SURFACE_LAYERS.map(async (name, layer) => {
       const data = await pixels(`${base}surface_${name}.webp`, TILE, TILE);
       if (this.disposed) return;

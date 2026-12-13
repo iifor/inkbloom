@@ -145,6 +145,7 @@ export class Birds {
     const active = level <= 0.01 ? 0 : Math.min(FLOCKS, Math.ceil(level * FLOCKS));
     this.geometry.setDrawRange(0, active * PER_FLOCK);
     if (!active) return;
+    this.scene.position.set(x, 0, z);
     const t = this.time;
     for (let n = 0; n < active; n++) {
       const f = this.flocks[n]!;
@@ -168,9 +169,9 @@ export class Birds {
         const a = f.phase + f.turn * t - Math.sign(f.turn) * p.lag;
         // out from the circle a little either side, and bobbing as they fly
         const r = f.radius + p.side;
-        this.pos[i * 3] = f.x + Math.cos(a) * r;
+        this.pos[i * 3] = f.x - x + Math.cos(a) * r;
         this.pos[i * 3 + 1] = f.y + p.up + Math.sin(t * 0.7 + p.beat * 6) * 0.6;
-        this.pos[i * 3 + 2] = f.z + Math.sin(a) * r;
+        this.pos[i * 3 + 2] = f.z - z + Math.sin(a) * r;
         // a few quick beats, then a glide with the wings held level
         const cycle = (t * 0.45 + p.beat) % 1;
         this.flap[i] = cycle < 0.45 ? Math.sin(t * 11 + p.beat * 20) : 0.15;

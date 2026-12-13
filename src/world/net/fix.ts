@@ -7,11 +7,13 @@
 import type { CitySave, RescueHome, WorldState } from '../state';
 import { validInkPool, type InkSite, type InkPool, type InfectedPerson } from '../infection';
 import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
+import { validCounterattack, type Counterattack } from '../counterattack';
 
 /** Index -> value pairs. */
 type Pairs = [number, number][];
 
 export interface CityFix {
+  readonly counterattack?: Counterattack | null;
   readonly id: string;
   readonly states?: Pairs;
   readonly stains?: Pairs;
@@ -52,6 +54,8 @@ function diff(before: ArrayLike<number> | undefined, after: ArrayLike<number>): 
 /** What changed in a town between two of its saves (everything, with no `before`). */
 export function cityFix(id: string, before: CitySave | undefined, after: CitySave): CityFix | undefined {
   const fix: Record<string, unknown> = { id };
+  if (!before || JSON.stringify(before.counterattack) !== JSON.stringify(after.counterattack))
+    fix.counterattack = after.counterattack ? { ...after.counterattack } : null;
   for (const k of ARRAYS) {
     const d = diff(before?.[k], after[k]);
     if (d) fix[k] = d;
@@ -107,6 +111,8 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
   const c = fix.city;
   const saved = c ? state.cities.get(c.id) : undefined;
   if (c && saved) {
+    if (c.counterattack === null) delete saved.counterattack;
+    else if (validCounterattack(c.counterattack)) saved.counterattack = { ...c.counterattack };
     const set = (arr: Uint8Array | number[], pairs: Pairs | undefined, out?: number[]): void => {
       for (const [i, v] of pairs ?? []) {
         if (!Number.isInteger(i) || i < 0 || i >= arr.length || !Number.isFinite(v)) continue;

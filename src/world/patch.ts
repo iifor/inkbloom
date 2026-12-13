@@ -23,11 +23,14 @@ import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount,
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import { atTravelAltar, type AltarSite } from './city/travel-altar';
+import { canStartCounterattack } from './counterattack';
 
 export type Faction = 'villager' | 'ink';
 export type FactionPatch = { readonly kind: 'chooseFaction'; readonly faction: Faction; readonly altar?: string };
 
 export type Patch = { readonly fall?: InkSite } & (
+  | { readonly kind: 'startCounterattack'; readonly city: string; readonly mode: 'raid' | 'expedition'; readonly gate: number }
+  | { readonly kind: 'finishCounterattack'; readonly city: string }
   | { readonly kind: 'paintInkPool'; readonly pool: string }
   | { readonly kind: 'defeatReborn'; readonly pool: string; readonly npc?: true }
   | {
@@ -198,6 +201,7 @@ function observerAction(patch: Patch): boolean {
     case 'baptize': case 'enterInkWell': case 'chooseFaction':
     case 'occupyWild': case 'drain': case 'overrun': case 'residentArrived':
     case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
+    case 'startCounterattack': case 'finishCounterattack':
       return true;
     case 'infectNpc': case 'defeatNpc': return !patch.byPlayer;
     case 'defeat': case 'defeatAltarGuard': case 'hunt': case 'defeatInfected': case 'defeatReborn': return !!patch.npc;
@@ -541,6 +545,18 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     case 'rescueInvader': {
       if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === 'raid' ? 3 : skel.chunks ** 2 * 16))
         return fail('没有这名入侵者');
+      return OK;
+    }
+    case 'startCounterattack': {
+      if (!canStartCounterattack(state, patch.city)) return fail('本次反攻未就绪');
+      if (!Number.isInteger(patch.gate) || patch.gate < 0 || patch.gate >= 16) return fail('无效的出征入口');
+      state.cities.get(patch.city)!.counterattack = { at: state.clock, mode: patch.mode, gate: patch.gate };
+      return OK;
+    }
+    case 'finishCounterattack': {
+      const trial = state.cities.get(patch.city)!.counterattack;
+      if (!trial || trial.finished) return fail('没有进行中的反攻');
+      trial.finished = true;
       return OK;
     }
     case 'captureVillage': {

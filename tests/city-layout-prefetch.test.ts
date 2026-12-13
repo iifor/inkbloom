@@ -34,6 +34,38 @@ function setup() {
   return { registry, worker: worker!, town, heightAt };
 }
 
+it('bounds route jobs and releases them on lost replies, worker errors and disposal', async () => {
+  vi.useFakeTimers();
+  const { worker, registry, town } = setup();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const id = town.cityId;
+    const submit = () => registry.planOutings(id, []);
+    expect(submit()).toBeUndefined(); // Meshes take priority.
+    worker.result({ cityId: id, built: { tiles: [], boxes: packCityColliders([]) } });
+    const lost = submit();
+    expect(submit()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(lost).resolves.toEqual([]);
+    const current = submit();
+    worker.result({ cityId: id, batch: 1, outings: [] });
+    expect(submit()).toBeUndefined(); // Late data cannot release the current job.
+    worker.dispatchEvent(new Event('error'));
+    await expect(current).resolves.toEqual([]);
+    expect(submit()).toBeUndefined();
+    const other = setup();
+    other.worker.result({ cityId: id, built: { tiles: [], boxes: packCityColliders([]) } });
+    const pending = other.registry.planOutings(id, []);
+    other.registry.dispose();
+    await expect(pending).resolves.toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    registry.dispose();
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it('lets an arriving player use the layout while geometry is pending, without duplicating the worker job', () => {
   const { registry, worker, town, heightAt } = setup();
   const layout = { id: town.cityId, name: 'Early town' } as CityLayout;

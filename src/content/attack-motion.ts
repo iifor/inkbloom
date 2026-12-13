@@ -8,6 +8,10 @@ function stroke(shape: Stroke, pigment: ColorKey, tilt: number, width: number, b
 
 // Tilt sets the plane of the stroke. Beat is the impact pose within the source clip.
 export const ATTACK_MOTION = {
+  'inkbloom/Yanzhou': stroke('cut', 'teal', -0.54, 0.044, 0.49),
+  'inkbloom/Zhutang': stroke('bolt', 'red', 0, 0.047, 0.42),
+  yongchao: stroke('sweep', 'teal', 0.2, 0.065, 0.46),
+  feiling: stroke('bolt', 'pink', 0, 0.047, 0.46),
   rogue: stroke('cut', 'teal', -0.54, 0.044, 0.49),
   barbarian: stroke('chop', 'orange', -1.20, 0.095, 0.58),
   knight: stroke('sweep', 'sky', 0.18, 0.063, 0.53),

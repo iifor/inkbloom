@@ -29,7 +29,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names", "011_ai_agent_state"} {
+	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names", "011_ai_agent_state", "013_ai_player_memories"} {
 		if name == "008_ai_shared_prompts" {
 			if _, err = db.Exec(`INSERT INTO ai_player_profiles (id,nickname,model_source) VALUES ('legacy-profile','迁移玩家','default')`); err != nil {
 				t.Fatal(err)
@@ -63,6 +63,7 @@ func TestManagedAIProfiles(t *testing.T) {
 	const note = "河边看到了摆渡船"
 	inputs := make(chan string, 4)
 	var failModel atomic.Bool
+	var skillReply atomic.Value
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key || !strings.Contains(string(body), goal) || !strings.Contains(string(body), model) {
@@ -71,6 +72,10 @@ func TestManagedAIProfiles(t *testing.T) {
 		inputs <- string(body)
 		if failModel.Load() {
 			http.Error(w, "temporary failure", 503)
+			return
+		}
+		if reply, ok := skillReply.Load().(string); ok {
+			respond(w, map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": reply}}}})
 			return
 		}
 		respond(w, map[string]any{"model": "private-upstream-model", "choices": []any{map[string]any{"message": map[string]string{"content": `{"action":"wait","ms":300,"remember":"河边看到了摆渡船","goal":{"objective":"找到安全的渡河路线","nextStep":"查看渡船是否靠岸","status":"active"}}`}}}})
@@ -191,7 +196,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 24, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 25, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
 			conn.CloseNow()
 			t.Fatal(err)
@@ -366,6 +371,60 @@ func TestManagedAIProfiles(t *testing.T) {
 	if payload := <-inputs; strings.Contains(payload, common.Background) || strings.Contains(payload, extra.Content) {
 		t.Fatal("an empty selection received shared prompts")
 	}
+	// Exercise the real public handler and context store across a temporary goal.
+	obs := map[string]any{
+		"scene": "河谷", "sceneKey": "wild", "position": []float64{7, 0, 8}, "feedbackEpoch": 1,
+		"actions": map[string]string{"talkTo": "交谈", "explore": "探索", "retrace": "回溯"},
+		"objects": []any{map[string]any{"id": 7, "kind": "interactable", "name": "旅行者", "canTalk": true}},
+	}
+	decision["observation"] = obs
+	skillReply.Store(`{"control":{"action":"talkTo","targetId":7},"detour":true,"goal":{"objective":"询问旅行者","status":"active"}}`)
+	player = NewPlayerAPI(admin)
+	w = call("POST", decide, decision, false)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &issued) != nil || !strings.Contains(w.Body.String(), `"targetId":7`) {
+		t.Fatal("skill not delivered", w.Code, w.Body.String())
+	}
+	if !strings.Contains(<-inputs, "持续行动") {
+		t.Fatal("skill contract missing")
+	}
+	obs["feedback"] = []playeragent.Feedback{{ID: issued.ID, Action: "talkTo", Status: "input_finished", Events: []string{"旅行者说：向北走"}}}
+	obs["position"] = []float64{17, 0, 8}
+	obs["worldEvents"] = []playeragent.WorldFact{{ID: "growth", Text: "获得成长点 7", Scene: "河谷", At: 123}}
+	skillReply.Store(`{"control":{"action":"explore"},"goal":{"objective":"询问旅行者","status":"completed"},"remember":{"kind":"place","subject":"渡口","source":"heard","note":"北边有渡口","important":true}}`)
+	player = NewPlayerAPI(admin)
+	if w = call("POST", decide, decision, false); w.Code != 200 {
+		t.Fatal("could not resume", w.Code, w.Body.String())
+	}
+	if payload := <-inputs; !strings.Contains(payload, "旅行者说：向北走") || !strings.Contains(payload, "询问旅行者") || !strings.Contains(payload, "找到安全的渡河路线") || strings.Count(payload, "获得成长点 7") != 1 {
+		t.Fatal("missing detour, parent or outcome")
+	}
+	agentState, _, err = store.Load(context.Background(), saved.ID, "profiles-test", 1)
+	if err != nil || agentState.Goal == nil || agentState.Goal.Objective != "找到安全的渡河路线" || len(agentState.Suspended) != 0 {
+		t.Fatal("parent goal not restored", err, agentState)
+	}
+	if json.Unmarshal(call("GET", memoryPath, nil, true).Body.Bytes(), &notes) != nil || len(notes) == 0 || notes[0].Source != "heard" || notes[0].Subject != "渡口" {
+		t.Fatal("typed memory missing")
+	}
+	skillReply.Store(`{"control":{"action":"retrace","destination":[0,0,0]}}`)
+	player = NewPlayerAPI(admin)
+	if w = call("POST", decide, decision, false); w.Code != 200 || !strings.Contains(w.Body.String(), `"destination":[7,0,8]`) {
+		t.Fatal("wrong breadcrumb", w.Code, w.Body.String())
+	}
+	if payload := <-inputs; strings.Count(payload, "获得成长点 7") != 1 {
+		t.Fatal("world event replayed")
+	}
+	obs["sceneKey"] = "other"
+	player = NewPlayerAPI(admin)
+	if w = call("POST", decide, decision, false); w.Code != 502 {
+		t.Fatal("cross-scene breadcrumb", w.Code)
+	}
+	<-inputs
+	skillReply.Store(`{"control":{"action":"talkTo","targetId":8}}`)
+	player = NewPlayerAPI(admin)
+	if w = call("POST", decide, decision, false); w.Code != 502 {
+		t.Fatal("invisible target accepted", w.Code)
+	}
+	<-inputs
 	profile["enabled"] = false
 	if w = call("POST", editor, profile, true); w.Code != 200 {
 		t.Fatal("disable profile failed", w.Code, w.Body.String())

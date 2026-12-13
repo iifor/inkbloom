@@ -20,7 +20,8 @@ import { type PlayerInfection, type InkSite, type InfectedPerson, validInkSite }
 import { type WildOccupation, validOccupation, wildId, occupationAmount } from './wilderness/occupation';
 
 import { validInkPool, type InkPool } from './infection';
-export const SAVE_VERSION = 19;
+import { validCounterattack, type Counterattack } from './counterattack';
+export const SAVE_VERSION = 20;
 export interface RescueHome { city: string; since: number }
 
 export type SceneRef = { readonly kind: 'wild' } | { readonly kind: 'city'; readonly id: string };
@@ -105,6 +106,7 @@ export interface WorldState {
 }
 
 export interface CitySave {
+  counterattack?: Counterattack;
   /** surfaceFingerprint of the skeleton the states belong to; null for v1 saves. */
   fingerprint: number | null;
   states: Uint8Array;
@@ -390,6 +392,7 @@ interface WorldJson {
         mf?: number;
         d?: string;
         ag?: number;
+        ca?: Counterattack;
         co?: string;
         sk?: number[];
         /** Tide: n = nextIn, w = [chunk, from, startsIn, endsIn, front]. */
@@ -461,6 +464,7 @@ export function serializeWorld(state: WorldState): string {
                   : { mf: v.monsterFingerprint, d: toBase64(v.defeated) }),
                 co: toBase64(v.coloredOnce),
                 ...(v.altarGuards ? { ag: v.altarGuards } : {}),
+                ...(v.counterattack ? { ca: v.counterattack } : {}),
                 sk: v.stockFrom,
                 td: {
                   n: Math.round(v.tide.nextIn * 10) / 10,
@@ -537,6 +541,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== 16 &&
     json.version !== 17 &&
     json.version !== 18 &&
+    json.version !== 19 &&
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
@@ -563,7 +568,7 @@ export function deserializeWorld(text: string): WorldState {
   const marks = (json.marks ?? []).filter(
     (m) => typeof m?.id === 'string' && [m.x, m.y, m.z].every(Number.isFinite),
   );
-  if (json.version === 16 && json.terrainVersion === 7) {
+  if (json.version === 16 && hasPlanet) {
     // These are known stops. Shared towns and the route between stops are not personal history.
     const planet = new PlanetSurface(json.circumference);
     if (json.player) recordFootprint(explored, planet, json.player);
@@ -628,6 +633,7 @@ export function deserializeWorld(text: string): WorldState {
                 monsterFingerprint: Number.isInteger(v.mf) ? v.mf! : null,
                 defeated: v.d ? fromBase64(v.d) : new Uint8Array(),
                 altarGuards: Number.isInteger(v.ag) && v.ag! >= 0 && v.ag! <= 7 ? v.ag : 0,
+                ...(validCounterattack(v.ca) ? { counterattack: { ...v.ca } } : {}),
                 coloredOnce: v.co ? fromBase64(v.co) : new Uint8Array(),
                 stockFrom: Array.isArray(v.sk) ? v.sk.map((t) => (Number.isFinite(t) ? t : -1)) : [],
                 tide: validTide(v.td),

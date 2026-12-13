@@ -2,6 +2,7 @@ import { color } from '@/content/palette';
 import * as THREE from 'three';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { boundarySpans } from '@/world/city/boundary';
+import { DX } from '@/world/city/site';
 import { groundAt, type CityLayout } from '@/world/city/layout';
 import { isGrandHubCity } from '@/world/planet/continent-gates';
 import { hashAt, unit } from '@/world/math/hash';
@@ -128,10 +129,17 @@ export function* buildBoundarySteps(
         }
       }
       both(lo, hi, 0.54, top - 0.05, top + 0.1, color('rock'));
-      if (grand && (ix + iz) % 2 === 0) {
+      const merlon = grand && (ix + iz) % 2 === 0;
+      if (merlon) {
         both(-0.55, 0.55, 0.56, top + 0.1, top + 0.72, color('stone'));
       }
-      collider(0.55, base - 0.35, top + (grand ? 0.72 : 0.08));
+      collider(0.48, base - 0.35, top + 0.1);
+      if (merlon) physics.addBox(
+        `city:${city.id}`,
+        { x: x - 0.55, y: top + 0.1, z: z - 0.56 },
+        { x: x + 0.55, y: top + 0.72, z: z + 0.56 },
+        {}, angle,
+      );
     }
     yield;
   }
@@ -155,6 +163,8 @@ export function* buildBoundarySteps(
       const c = { px: tint, nx: tint, py: tint, ny: tint, pz: tint, nz: tint };
       tile.full.box({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, c);
       tile.far.box({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, c);
+      // Use the same extents for the bridge, roofs and piers at both detail levels.
+      physics.addBox(`city:${city.id}`, { x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, {});
     };
     const inset = city.cell * 0.75;
     const corners: readonly [number, number][] = [
@@ -173,12 +183,6 @@ export function* buildBoundarySteps(
       addBox(tile, cx - 3.1, gy + 9.2, cz - 3.1, cx + 3.1, gy + 9.85, cz + 3.1, slate);
       addBox(tile, cx - 2.0, gy + 9.85, cz - 2.0, cx + 2.0, gy + 10.65, cz + 2.0, slate);
       addBox(tile, cx - 0.7, gy + 10.65, cz - 0.7, cx + 0.7, gy + 11.4, cz + 0.7, gold);
-      physics.addBox(
-        `city:${city.id}`,
-        { x: cx - 2.6, y: gy - 1.2, z: cz - 2.6 },
-        { x: cx + 2.6, y: gy + 9.4, z: cz + 2.6 },
-        {},
-      );
       yield;
     }
     // Tall double-pier gatehouses spanning each main city gate (leaving the roadway clear below).
@@ -187,20 +191,16 @@ export function* buildBoundarySteps(
       const gz = city.oz + (gate.iz + 0.5) * city.cell;
       const gy = groundAt(city, gx, gz);
       const tile = tileAt(gx, gz);
-      const alongX = gate.dir === 0 || gate.dir === 2;
+      // The gate direction points down the road. The bridge spans across it.
+      const alongX = DX[gate.dir] === 0;
       const span = 5.4;
       const pier = 1.65;
       for (const side of [-1, 1]) {
         const px = alongX ? gx + side * span : gx;
         const pz = alongX ? gz : gz + side * span;
-        addBox(tile, px - pier, gy - 1.2, pz - pier, px + pier, gy + 6.4, pz + pier, rock);
+        const footing = Math.min(gy, groundAt(city, px, pz)) - 1.2;
+        addBox(tile, px - pier, footing, pz - pier, px + pier, gy + 6.4, pz + pier, rock);
         addBox(tile, px - pier - 0.2, gy + 6.2, pz - pier - 0.2, px + pier + 0.2, gy + 6.7, pz + pier + 0.2, stone);
-        physics.addBox(
-          `city:${city.id}`,
-          { x: px - pier, y: gy - 1.2, z: pz - pier },
-          { x: px + pier, y: gy + 6.7, z: pz + pier },
-          {},
-        );
       }
       // Overhead gatehouse bridge & roof spanning clear above the street (y >= gy + 5.2)
       const hx = alongX ? span + pier + 0.6 : pier + 0.9;

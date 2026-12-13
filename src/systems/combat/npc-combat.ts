@@ -477,6 +477,7 @@ export class NpcFighter {
       this.searchIn = 0.75;
       for (const ally of this.battles.people) {
         if (ally === this || ally.physics !== this.physics || !ally.alive || ally.target || ally.alarmRole ||
+            (this.expedition && ally.expedition?.village !== this.expedition.village) ||
             ally.position.distanceToSquared(this.position) > 7 ** 2 ||
             this.battles.alarms.standsDown(ally, this.target) || !this.battles.alarms.canNotice(ally, this.target)) continue;
         ally.target = this.target;

@@ -16,11 +16,13 @@ import { blockState, type BlockState } from '@/world/city/blocks';
 import { type TideSave, cityStates } from '@/world/state';
 import type { Entrance } from '@/world/wilderness/generator';
 import { buildCitySteps, cityGroup } from './build-city';
+import { CityDistrict, updateDistricts } from './city-district';
+import { WildTrees } from '../wilderness/wild-trees';
 import { Erosion } from './erosion';
 import { InkStains } from './ink-stains';
 import { InkTide } from './ink-tide';
 import { CityMonsters } from './city-monsters';
-import { villageActivities } from '@/world/city/resident-sites';
+import { villageActivitySteps } from '@/world/city/resident-sites';
 import { outlineDistance } from '@/world/city/outline';
 import type { Homecomings } from '@/world/city/homecoming';
 import { Residents, villagePopulation } from './residents';
@@ -31,10 +33,6 @@ import { TravelAltar } from './travel-altar';
 import { npcBattles } from '../combat/npc-combat';
 import { travelAltar } from '@/world/city/travel-altar';
 
-/** Metres from a district's middle beyond which its houses are drawn as shells. A district is
- * 128 m across, so its nearest houses are then some 70 m off, where a window frame is about a
- * pixel; a district in full is some 200 thousand triangles, as a shell a tenth of that. */
-const FAR_DETAIL = 105;
 /** Radians a second the waterwheel turns. */
 const WHEEL_TURN = 0.45;
 
@@ -51,8 +49,8 @@ export class CityScene implements GameScene {
   private readonly texture: SurfaceStateTexture;
   private readonly material: THREE.ShaderMaterial;
   private readonly release: (() => void)[] = [];
-  /** One per district: its geometry in full, and with the houses as shells. */
-  private readonly detail: THREE.LOD[] = [];
+  private readonly detail: CityDistrict[] = [];
+  private readonly trees = new WildTrees(this.root);
   /** The mill's waterwheel, when a river runs through. */
   private wheel: THREE.Mesh | null = null;
   private wheelWater?: WheelWater;
@@ -160,11 +158,17 @@ export class CityScene implements GameScene {
         if (++added % 128 === 0) yield;
       }
     }
-    const local = built ? null : yield* buildCitySteps(layout, this.physics);
+    const local = built ? null : yield* buildCitySteps(layout, this.physics, true);
     yield;
     // a district at a time, so what is out of view (or out of the sun's shadow square) is not
     // drawn; its houses as shells once the district is far off
     const per = layout.size / layout.chunks;
+    const groups = Array.from({ length: layout.chunks ** 2 }, () => ({
+      houses: [] as CityLayout['buildings'][number][],
+      trees: [] as CityLayout['trees'][number][],
+    }));
+    for (const house of layout.buildings) groups[this.chunkAt(house)]!.houses.push(house);
+    for (const tree of layout.trees) groups[this.chunkAt(tree)]!.trees.push(tree);
     for (let i = 0; i < layout.chunks * layout.chunks; i++) {
       // Occupied or drained districts stay cold and dark: no chimney smoke until restored.
       const hearthsLit = () => (this.peaceful || this.completed) && this.progress(i) > 0.65;
@@ -174,24 +178,14 @@ export class CityScene implements GameScene {
       const origin = { x, z };
       const full = built ? fromGeometryData(built.tiles[i]!.full) : local![i]!.full.build(origin);
       const far = built ? fromGeometryData(built.tiles[i]!.far) : local![i]!.far.build(origin);
-      const lod = new THREE.LOD();
-      lod.position.set(x, groundAt(layout, x, z), z);
-      for (const [geometry, from] of [
-        [full, 0],
-        [far, FAR_DETAIL],
-      ] as const) {
-        const mesh = new THREE.Mesh(geometry, this.material);
-        // its lit windows shine on the street and its chimneys smoke (the shells mark the same)
-        if (geometry === full) this.release.push(ctx.renderer.lamps.add(geometry, hearthsLit, origin));
-        // geometry x/z is local to the tile centre (Float64-subtracted); only y is in world space
-        mesh.position.set(0, -lod.position.y, 0);
-        lod.addLevel(mesh, from, 0.08);
-      }
-      // levels follow the player's camera only (see updateDetail): the sun's camera stands far
-      // off and would otherwise always see shells, losing the near houses' smaller shadows
-      lod.autoUpdate = false;
-      this.detail.push(lod);
-      this.root.add(lod);
+      const { houses, trees } = groups[i]!;
+      const district = new CityDistrict(
+        layout, houses, new THREE.Vector3(x, groundAt(layout, x, z), z),
+        this.material, full, far, (geometry) => ctx.renderer.lamps.add(geometry, hearthsLit, origin),
+      );
+      this.detail.push(district);
+      this.root.add(district.root);
+      if (trees.length) this.trees.add({ trees, x0: x, z0: z }, ctx.renderer.camera.position);
       // a district a frame at most: its first draw also uploads it to the GPU
       yield;
     }
@@ -223,6 +217,8 @@ export class CityScene implements GameScene {
         if (patch.kind === 'captureVillage') {
           this.celebrated = false;
           for (let i = 0; i < this.states.length; i++) this.sync(i, layout.square, i % 24 === 0, 6);
+          if (ctx.scenes.active === this) ctx.events.emit('title', { text: `${layout.name}归入玄墨`,
+            sub: ctx.state.infectedAt ? '祭坛化为墨池 · 留意附近的明澜守卫' : '祭坛已被占领 · 可清剿守军后修复' });
           return;
         }
         if (patch.kind === 'restoreAltar') {
@@ -258,7 +254,7 @@ export class CityScene implements GameScene {
         this.ctx,
         villagePopulation(this.ctx, this.layout, this.entrance, this.homecomings),
         this.root,
-        () => villageActivities(this.layout, this.ctx.wilderness),
+        () => villageActivitySteps(this.layout, this.ctx.wilderness),
         this.physics,
         { id: this.layout.id, altar: travelAltar(this.layout),
           contains: p => outlineDistance(this.layout, p.x, p.z) <= 0,
@@ -334,7 +330,8 @@ export class CityScene implements GameScene {
   private celebrate(): void {
     if (this.celebrated || !this.completed) return;
     this.celebrated = true;
-    this.ctx.events.emit('title', { text: `${this.layout.name}恢复了颜色`, sub: '墨怪退散，祭坛苏醒 · 周围的野外也亮了起来' });
+    this.ctx.events.emit('title', { text: `${this.layout.name}归入明澜`,
+      sub: this.ctx.state.infectedAt ? '墨池化为祭坛 · 明澜重新守护这里' : '祭坛恢复 · 留意附近的玄墨来袭' });
     this.ctx.events.emit('city:completed', { city: this.layout.id, name: this.layout.name });
   }
 
@@ -357,7 +354,7 @@ export class CityScene implements GameScene {
   }
 
   /** Which city chunk (0..chunks²-1) a position is in. */
-  chunkAt(pos: THREE.Vector3): number {
+  chunkAt(pos: Pick<THREE.Vector3, 'x' | 'z'>): number {
     const side = this.layout.chunks;
     const per = this.layout.size / side;
     const cx = Math.min(side - 1, Math.max(0, Math.floor((pos.x - this.layout.ox) / per)));
@@ -372,14 +369,18 @@ export class CityScene implements GameScene {
   }
 
   /** Pick each district's level of detail by its distance from the camera. */
-  updateDetail(camera: THREE.Camera, dt: number): void {
+  updateDetail(camera: THREE.PerspectiveCamera, dt: number, arrival?: THREE.Vector3): boolean {
     this.texture.update(dt);
-    for (const lod of this.detail) lod.update(camera);
+    // Cloth follows the rendered view even outside the guards' simulation radius.
+    this.studios?.update(dt, camera);
+    this.trees.update(arrival ?? camera.position);
+    const detailed = updateDistricts(this.detail, arrival ?? camera.position, arrival ? 1 : camera.zoom);
     // the river turns the mill's wheel, downstream (the rivers run along z)
     if (this.wheel) {
       this.wheel.rotation.x = this.ctx.state.clock * WHEEL_TURN;
       this.wheelWater?.update(this.wheel.rotation.x, WHEEL_TURN, camera.position);
     }
+    return detailed;
   }
 
   /** While the player is inside. In a server world only the town's keeper runs its erosion and
@@ -391,7 +392,6 @@ export class CityScene implements GameScene {
     const keeper = !this.ctx.net || this.ctx.net.keeps(this.layout.id);
     if (keeper && !this.peaceful && !this.completed) this.erosion.update(dt);
     this.monsters.update(dt);
-    this.studios.update(dt);
     if (keeper && !this.peaceful) this.tide.update(dt);
   }
 
@@ -400,7 +400,6 @@ export class CityScene implements GameScene {
   updateOutside(dt: number): void {
     if (this.ready) {
       this.monsters.update(dt);
-      this.studios.update(dt);
     }
   }
 
@@ -416,6 +415,8 @@ export class CityScene implements GameScene {
     this.residents?.dispose();
     for (const r of this.release) r();
     this.physics.removeGroup(cityGroup(this.layout.id));
+    for (const district of this.detail) district.dispose();
+    this.trees.dispose();
     this.texture.dispose();
     this.material.dispose();
     disposeTree(this.root);

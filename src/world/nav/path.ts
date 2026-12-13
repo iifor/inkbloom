@@ -10,6 +10,8 @@ export interface NavGrid {
   /** World position of cell (0, 0)'s corner; the origin when left out. */
   readonly ox?: number;
   readonly oz?: number;
+  /** Opt in only for immutable N x N walking grids, after placing all obstacles. */
+  readonly staticSide?: number;
   /** Optional cooperative preparation of cold terrain. Does not change walkability. */
   prepare?: NavPreparation;
   /** Can a monster stand in this cell? */
@@ -33,6 +35,24 @@ const DIRS = [
   [-1, 1, Math.SQRT2],
   [-1, -1, Math.SQRT2],
 ] as const;
+
+// Each bit records an open direction in DIRS, including the no-corner-cut rule.
+// Zero is a cache miss (a completely isolated cell can be checked again).
+const exits = new WeakMap<NavGrid, Uint8Array>();
+
+// Reuse one finished search per local grid. A suspended generator exclusively owns
+// its arrays until the parent chain has been read, even if another search starts.
+class GridSearch {
+  readonly state: Uint8Array; // unseen, open, settled
+  readonly cost: Float64Array;
+  readonly parent: Uint32Array;
+  constructor(side: number) {
+    this.state = new Uint8Array(side * side);
+    this.cost = new Float64Array(side * side);
+    this.parent = new Uint32Array(side * side);
+  }
+}
+const idleSearch = new WeakMap<NavGrid, GridSearch>();
 
 /** Binary min-heap of node keys by f-score. */
 /** Min-heap of integer keys by priority. */
@@ -111,15 +131,29 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
   const gx = Math.floor((to.x - ox) / c);
   const gz = Math.floor((to.z - oz) / c);
   if (sx === gx && sz === gz) return [to];
+  const n = !g.prepare && !g.passable ? g.staticSide ?? 0 : 0;
+  const side = sx >= 0 && sz >= 0 && gx >= 0 && gz >= 0 &&
+    sx < n && sz < n && gx < n && gz < n ? n : 0;
   // The frontier can travel at most one cell per expansion. Pack relative to the
   // starting cell so the same search works on every continent and in legacy worlds.
   const reach = Math.ceil(maxExpand) + 1;
-  const stride = 2 * reach + 1;
-  const baseX = sx - reach, baseZ = sz - reach;
+  const stride = side || 2 * reach + 1;
+  const baseX = side ? 0 : sx - reach, baseZ = side ? 0 : sz - reach;
   const key = (ix: number, iz: number) => (ix - baseX) * stride + iz - baseZ;
   const goalWork = g.prepare?.(gx, gz, gx, gz);
   if (goalWork) yield* goalWork;
   const goalOpen = g.walkable(gx, gz);
+  let masks = side ? exits.get(g) : undefined;
+  let grid: GridSearch | undefined;
+  if (side) {
+    if (!masks) {
+      masks = new Uint8Array(side * side);
+      exits.set(g, masks);
+    }
+    grid = idleSearch.get(g) ?? new GridSearch(side);
+    idleSearch.delete(g);
+    grid.state.fill(0);
+  }
   const h = (ix: number, iz: number): number => {
     const dx = Math.abs(ix - gx);
     const dz = Math.abs(iz - gz);
@@ -128,9 +162,12 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
   const open = new Heap();
   // Keep search state together: each neighbour needs one lookup instead of separate
   // score, parent and settled tables. State stays local to this suspended search.
-  const nodes = new Map<number, { cost: number; parent: number; settled: boolean }>();
+  const nodes = grid ? undefined : new Map<number, { cost: number; parent: number; settled: boolean }>();
   const start = key(sx, sz);
-  nodes.set(start, { cost: 0, parent: start, settled: false });
+  if (grid) {
+    grid.state[start] = 1;
+    grid.cost[start] = 0;
+  } else nodes!.set(start, { cost: 0, parent: start, settled: false });
   open.push(start, h(sx, sz));
   let best = start;
   let bestH = h(sx, sz);
@@ -140,9 +177,17 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     const k = open.pop();
     // Octile distance is consistent with our edge costs. The first expansion is final;
     // improved entries can leave older copies in the heap, but must not expand again.
-    const node = nodes.get(k)!;
-    if (node.settled) continue;
-    node.settled = true;
+    let gk: number;
+    if (grid) {
+      if (grid.state[k] === 2) continue;
+      grid.state[k] = 2;
+      gk = grid.cost[k]!;
+    } else {
+      const node = nodes!.get(k)!;
+      if (node.settled) continue;
+      node.settled = true;
+      gk = node.cost;
+    }
     const ix = Math.floor(k / stride) + baseX;
     const iz = (k % stride) + baseZ;
     expanded++;
@@ -159,7 +204,8 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
     // small rectangle. Cold road generation must yield inside the same path budget.
     const work = g.prepare?.(ix - 1, iz - 1, ix + 1, iz + 1);
     if (work) yield* work;
-    const gk = node.cost;
+    const cached = masks?.[k] ?? 0;
+    let mask = 0;
     // A generator can retain for-of/destructuring iterator objects across its yields.
     // The fixed neighbour table needs no temporary arrays or iterators per expansion.
     for (let direction = 0; direction < DIRS.length; direction++) {
@@ -169,28 +215,44 @@ export function* findPathSteps(g: NavGrid, from: Waypoint, to: Waypoint, maxExpa
         cost = delta[2];
       const nx = ix + dx;
       const nz = iz + dz;
-      if (!step(g, ix, iz, nx, nz)) continue;
-      // no cutting corners past a blocked cell
-      if (dx !== 0 && dz !== 0 && (!step(g, ix, iz, ix + dx, iz) || !step(g, ix, iz, ix, iz + dz))) continue;
+      if (cached) {
+        if (!(cached & (1 << direction))) continue;
+      } else {
+        if (!step(g, ix, iz, nx, nz)) continue;
+        // no cutting corners past a blocked cell
+        if (dx !== 0 && dz !== 0 && (!step(g, ix, iz, ix + dx, iz) || !step(g, ix, iz, ix, iz + dz))) continue;
+        mask |= 1 << direction;
+      }
       const nk = key(nx, nz);
       const ng = gk + cost;
-      const next = nodes.get(nk);
-      if (ng >= (next?.cost ?? Infinity)) continue;
-      if (next) {
-        next.cost = ng;
-        next.parent = k;
-      } else nodes.set(nk, { cost: ng, parent: k, settled: false });
+      if (grid) {
+        if (grid.state[nk] && ng >= grid.cost[nk]!) continue;
+        // A rounding-level improvement must not re-open an already settled cell.
+        if (!grid.state[nk]) grid.state[nk] = 1;
+        grid.cost[nk] = ng;
+        grid.parent[nk] = k;
+      } else {
+        const next = nodes!.get(nk);
+        if (ng >= (next?.cost ?? Infinity)) continue;
+        if (next) {
+          next.cost = ng;
+          next.parent = k;
+        } else nodes!.set(nk, { cost: ng, parent: k, settled: false });
+      }
       open.push(nk, ng + h(nx, nz));
     }
+    if (masks && !cached) masks[k] = mask;
     if (expanded % yieldEvery === 0) yield;
   }
+  // No more yields until the parent chain has been copied into cells.
+  if (grid) idleSearch.set(g, grid);
   if (reached < 0) {
     // unreachable within budget: only accept a partial path for a blocked goal
     if (goalOpen || bestH > 2.5) return null;
     reached = best;
   }
   const cells: [number, number][] = [];
-  for (let k = reached; k !== start; k = nodes.get(k)!.parent)
+  for (let k = reached; k !== start; k = grid ? grid.parent[k]! : nodes!.get(k)!.parent)
     cells.push([Math.floor(k / stride) + baseX, (k % stride) + baseZ]);
   cells.reverse();
   const pts = (yield* smooth(g, [sx, sz], cells)).map(([ix, iz]) => ({

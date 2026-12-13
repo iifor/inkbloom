@@ -1,5 +1,5 @@
 // Debounced autosave: after any accepted patch, on scene changes, and periodically for the
-// player's position. Saving never blocks the frame.
+// player's position. Browser storage is synchronous, so prefer idle time for autosaves.
 import { TUNING } from '@/content/tuning';
 import type { GameContext, System } from '@/game/types';
 import type { WorldStore } from '@/world/store';
@@ -10,6 +10,7 @@ export class SaveSystem implements System {
   private dirtyAt: number | null = null;
   private positionT = 10;
   private saving = false;
+  private idleSave: number | undefined;
   private exploring = false;
   private lastX = NaN;
   private lastZ = NaN;
@@ -48,10 +49,24 @@ export class SaveSystem implements System {
       this.positionT = 10;
       this.markDirty();
     }
-    if (this.dirtyAt !== null && performance.now() - this.dirtyAt > TUNING.save.debounceMs) void this.flush();
+    if (this.saving || this.idleSave !== undefined || this.dirtyAt === null ||
+        performance.now() - this.dirtyAt <= TUNING.save.debounceMs) return;
+    if (!this.ctx.net && typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+      this.idleSave = requestIdleCallback(() => {
+        this.idleSave = undefined;
+        void this.flush();
+      }, { timeout: 500 });
+    } else void this.flush();
+  }
+
+  private cancelPending(): void {
+    if (this.idleSave === undefined) return;
+    cancelIdleCallback(this.idleSave);
+    this.idleSave = undefined;
   }
 
   async flush(): Promise<void> {
+    this.cancelPending();
     if (this.saving) return;
     this.visit();
     this.saving = true;
@@ -74,6 +89,7 @@ export class SaveSystem implements System {
   }
 
   dispose(): void {
+    this.cancelPending();
     for (const r of this.release) r();
   }
 }

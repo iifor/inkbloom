@@ -289,3 +289,62 @@ describe('monster hit flash', () => {
     expect(new Set(colours(true))).toEqual(new Set([color('red')]));
   });
 });
+
+describe('sculpted ink creatures', () => {
+  const bird = ENEMIES[enemyIndex('spitter')]!;
+  it('keeps the beak level in the static proxy and opens it as the throat releases', () => {
+    const rig = monsterRig(bird);
+    if (rig.kind.type !== 'spitter') throw new Error('missing bird rig');
+    const { head, jaw, wings } = rig.kind;
+    rig.root.updateMatrixWorld(true);
+    expect(head.getWorldDirection(new THREE.Vector3()).z).toBeCloseTo(1, 5);
+    posedTop(rig, rest);
+    const idle = head.matrixWorld.clone();
+    posedTop(rig, { ...rest, attack: 0.32 });
+    expect(rig.glow.scale.y).toBeGreaterThan(1.4);
+    expect(wings[0]!.rotation.y).toBeCloseTo(-wings[1]!.rotation.y);
+    expect(Math.abs(wings[0]!.rotation.y)).toBeGreaterThan(0.3);
+    posedTop(rig, { ...rest, attack: 0.45 });
+    expect(jaw.rotation.x).toBeLessThan(-0.25);
+    expect(jaw.getWorldPosition(new THREE.Vector3()).y / bird.height).toBeCloseTo(0.8, 1);
+    posedTop(rig, { ...rest, attack: 1 });
+    expect(head.matrixWorld.equals(idle)).toBe(true);
+    expect(jaw.rotation.x).toBeCloseTo(0);
+    expect(rig.glow.scale.y).toBeCloseTo(1);
+  });
+
+  it('packs the entire crowd in two batches and clears both when it leaves', () => {
+    const group = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial();
+    const figures = new MonsterFigures(group, material);
+    try {
+      const count = 40;
+      const rig = monsterRig(bird);
+      const origin = 1_100_000.0625;
+      figures.begin();
+      for (let i = 0; i < count; i++) figures.draw(bird, { ...rest, x: origin + i, attack: i / count });
+      figures.end();
+      const batches = group.children as THREE.InstancedMesh[];
+      expect(batches).toHaveLength(2);
+      expect(batches.reduce((sum, m) => sum + m.count, 0)).toBe(count * rig.parts.length);
+      for (const batch of batches) {
+        expect(batch.count).toBeGreaterThan(256);
+        const perBird = batch.count / count;
+        for (let i = 0; i < count; i++) {
+          const at = new THREE.Matrix4();
+          batch.getMatrixAt(i * perBird, at);
+          expect(Math.abs(at.elements[12])).toBeLessThan(80);
+          expect(at.elements[12] + batch.position.x - (origin + i)).toBeCloseTo(rig.legL.position.x * rig.fit, 4);
+          expect(at.determinant()).toBeGreaterThan(0);
+        }
+      }
+      figures.begin();
+      figures.end();
+      expect(batches.every((m) => m.count === 0)).toBe(true);
+    } finally {
+      figures.dispose();
+      material.dispose();
+    }
+    expect(group.children).toHaveLength(0);
+  });
+});

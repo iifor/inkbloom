@@ -27,10 +27,11 @@ function clipsForPose(p: PlayerPose): string[] {
 
 type Source = Awaited<ReturnType<typeof loadResident>>;
 export class NativeModelActors {
+  private readonly back = new THREE.Vector3();
   private pools = new Map<ResidentModel, { source?: Source; actors: ResidentFigure[]; used: number }>();
   constructor(private parent: THREE.Object3D, private armsOnly = false) {}
   begin(): void { for (const pool of this.pools.values()) pool.used = 0; }
-  draw(look: Look, p: PlayerPose, head?: THREE.Vector3): boolean {
+  draw(look: Look, p: PlayerPose, head?: THREE.Vector3, anchor?: THREE.Vector3): boolean {
     const character = look.character;
     const key = residentModelForCharacter(character);
     if (!key) return false;
@@ -42,7 +43,7 @@ export class NativeModelActors {
       if (typeof window !== 'undefined') void loadResident(key).then(source => { target.source = source; })
         .catch(() => { if (this.pools.get(key) === target) this.pools.delete(key); });
     }
-    if (!pool.source) return true;
+    if (!pool.source) return !this.armsOnly;
     let actor = pool.actors[pool.used++];
     if (!actor) {
       actor = new ResidentFigure(pool.source, 0, residentMotions(key));
@@ -56,7 +57,7 @@ export class NativeModelActors {
       actor.frameHands();
     } else {
       actor.root.position.set(p.x, p.y, p.z);
-      actor.root.rotation.y = p.yaw + Math.PI;
+      actor.root.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
     }
     const role = humanPlayerModel(character);
     const attack = role && roleMove(role.key, p.action?.variant);
@@ -75,26 +76,49 @@ export class NativeModelActors {
       const moving = p.stride > 0.05;
       actor.poseAt([moving ? 'Swim' : 'TreadWater'], p.t);
       if (!this.armsOnly) swimRig?.align(actor.root, p.y, p.t, moving, p.onStroke);
+    } else if (role && p.rest && !p.rowing && p.dying < 0) {
+      const weight = p.rest.sitting + p.rest.lying;
+      actor.root.rotation.set(-p.rest.groundPitch * weight, p.yaw + Math.PI, -p.rest.groundRoll * weight, 'YXZ');
+      actor.poseAt(['Sit_Down'], p.t, p);
     } else if (role && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
       const move = roleMove(role.key, p.prep.variant);
       if (move) {
-        const clip = actor.poseAttack(role.key === 'rpg/Ranger' ? 'Bow_Draw' : move.clip,
-          role.key === 'rpg/Ranger' ? p.prep.fraction : attackClipPhase(role.key, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps);
+        const clip = actor.poseAttack(move.clip,
+          attackClipPhase(role.key, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps, p.t);
         steer(move.kind === 'ranged', p.prep.fraction, true, clip);
       }
     } else if (role && !p.held && p.dying < 0 && p.hurt <= 0 && p.action?.kind === 'attack' && attack) {
       const phase = releasePhase(role.key, p.action.variant, p.action.t);
-      const clip = actor.poseAttack(attack.clip, attackClipPhase(role.key, phase, p.action.variant), steps);
+      const clip = actor.poseAttack(attack.clip, attackClipPhase(role.key, phase, p.action.variant), steps, p.t);
       steer(attack.kind === 'ranged', phase, false, clip);
     } else if (role && p.action && p.dying < 0 && p.hurt <= 0) {
       const clips = pool.source.animations;
       const name = clipsForPose(p).find(option => clips.some(clip => clip.name === option));
       if (name) {
-        actor.poseAttack(name, p.action.t, steps);
+        actor.poseAttack(name, p.action.t, steps, p.t);
         steer(/shoot|ranged|bow/i.test(name), p.action.t);
       }
     }
-    else actor.poseAt(clipsForPose(p), p.t);
+    else {
+      const free = !this.armsOnly && !p.air && !p.glide && !p.flight?.blend && !p.rest &&
+        !p.rowing && !p.action && !p.prep && !p.paint && !p.swim && p.hurt <= 0 && p.dying < 0;
+      actor.poseAt(clipsForPose(p), p.t, free ? p : undefined, p.verticalSpeed, p.groundSpeed);
+    }
+    if (anchor && p.flight && !this.armsOnly) {
+      const f = p.flight;
+      const weight = THREE.MathUtils.smoothstep(f.blend, 0, 1);
+      const lean = (0.09 + (f.drive ?? 0) * 0.55 - f.pitch) * weight;
+      actor.root.rotation.set(lean, p.yaw + Math.PI, -f.bank * weight, 'YXZ');
+      // Rotate about the pelvis, keeping the collision centre underneath the pilot.
+      actor.root.position.y += 0.9;
+      actor.root.translateY(-0.9);
+      const neck = actor.root.getObjectByName('Neck');
+      if (neck) {
+        neck.getWorldPosition(anchor);
+        this.parent.worldToLocal(anchor);
+        anchor.add(this.back.set(0, -0.135, -0.105).applyQuaternion(actor.root.quaternion));
+      }
+    }
     if (head && (p.rest || p.swim)) actor.headPosition(head);
     return true;
   }

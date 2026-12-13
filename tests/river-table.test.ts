@@ -51,6 +51,29 @@ it('publishes complete current fields atomically and reuses the overlapping samp
   table.dispose();
 });
 
+it('copies the right part of each row when travelling west and resamples off-grid moves', () => {
+  const table = new RiverTable();
+  let calls = 0;
+  const sample = (x: number, z: number) => {
+    calls++;
+    return flow(x, z);
+  };
+  table.request(0, 0, sample);
+  finish(table);
+  const x = -5 * CURRENT_STEP, z = 3 * CURRENT_STEP;
+  calls = 0;
+  table.request(x, z, sample);
+  finish(table);
+  matches(table, x, z);
+  expect(calls).toBe(RIVER_SAMPLES ** 2 - (RIVER_SAMPLES - 5) * (RIVER_SAMPLES - 3));
+  calls = 0;
+  table.request(x + 0.5, z, sample);
+  finish(table);
+  matches(table, x + 0.5, z);
+  expect(calls).toBe(RIVER_SAMPLES ** 2);
+  table.dispose();
+});
+
 it('replaces obsolete requests during a teleport and cancels pending work on disposal', () => {
   const table = new RiverTable();
   table.request(0, 0, flow);

@@ -18,10 +18,11 @@ import (
 )
 
 type playerAPI struct {
-	admin API
-	mu    sync.Mutex
-	uses  map[string]playerUse
-	busy  int
+	admin  API
+	mu     sync.Mutex
+	uses   map[string]playerUse
+	busy   int
+	limits modelLimits
 }
 
 type playerUse struct {
@@ -136,8 +137,8 @@ func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	p := aiProfile{publicAIProfile: publicAIProfile{ID: in.ID}}
 	var encrypted, memoryJSON, promptIDs []byte
 	var epoch int64
-	err := db.QueryRowContext(ctx, `SELECT nickname,room,goal,model_source,base_url,model_id,api_key,memories,memory_epoch,array_to_json(prompt_ids) FROM ai_player_profiles WHERE id=$1 AND enabled`, in.ID).
-		Scan(&p.Nickname, &p.Room, &p.Goal, &p.Source, &p.BaseURL, &p.Model, &encrypted, &memoryJSON, &epoch, &promptIDs)
+	err := db.QueryRowContext(ctx, `SELECT nickname,room,goal,model_source,base_url,model_id,api_key,memory_epoch,array_to_json(prompt_ids) FROM ai_player_profiles WHERE id=$1 AND enabled`, in.ID).
+		Scan(&p.Nickname, &p.Room, &p.Goal, &p.Source, &p.BaseURL, &p.Model, &encrypted, &epoch, &promptIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "该 AI 玩家已停用或不存在，请返回名单重新选择", 404)
 		return
@@ -159,6 +160,8 @@ func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		http.Error(w, "该 AI 玩家正在其他页面运行", status)
 		return
 	case 429:
+		w.Header().Set("Retry-After", "1")
+		w.Header().Set("X-AI-Limit", "local")
 		http.Error(w, "AI 决策请求过于频繁", status)
 		return
 	}
@@ -182,20 +185,16 @@ func (a *playerAPI) decide(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		http.Error(w, "该 AI 玩家的模型配置暂不可用", 409)
 		return
 	}
-	var observation struct {
-		Scene string `json:"scene"`
-	}
-	if json.Unmarshal(in.Observation, &observation) != nil {
-		http.Error(w, "无法解析玩家观察", 400)
+	if a.limits.blocked(w, m) {
 		return
 	}
-	notes, err := playeragent.Recall(memoryJSON, world, observation.Scene)
+	memoryJSON, err = playeragent.LoadMemories(ctx, db, p.ID, world, epoch)
 	if err != nil {
-		http.Error(w, "无法读取玩家记忆", 503)
+		http.Error(w, "无法读取玩家记忆，请检查迁移 013", 503)
 		return
 	}
 	cancel()
-	a.admin.aiDecision(w, r, db, m, aiDecisionInput{Observation: in.Observation, Goal: p.Goal, Nickname: p.Nickname, Room: p.Room, worldID: world, profileID: p.ID, memoryEpoch: epoch, memories: notes, promptIDs: p.PromptIDs, social: party != ""}, false)
+	a.admin.aiDecision(w, r, db, m, aiDecisionInput{Observation: in.Observation, Goal: p.Goal, Nickname: p.Nickname, Room: p.Room, worldID: world, profileID: p.ID, memoryEpoch: epoch, memoryJSON: memoryJSON, promptIDs: p.PromptIDs, social: party != "", limits: &a.limits}, false)
 }
 
 func (a *playerAPI) claim(live *multiplayer.Server, profile publicAIProfile, token [32]byte) (string, int) {

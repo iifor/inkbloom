@@ -4,6 +4,7 @@ import { PhysicsWorld } from '@/engine/physics/world';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { buildBoundary } from '@/systems/city/build-boundary';
 import { boundarySpans } from '@/world/city/boundary';
+import { DX, DZ } from '@/world/city/site';
 import { generateCity, groundAt, townLayout } from '@/world/city/layout';
 import { settlementBoundary, settlementChunks, type BoundaryKind } from '@/world/city/settlement';
 import { cityNav } from '@/world/nav/grids';
@@ -87,6 +88,27 @@ describe('varied settlements', () => {
 });
 
 describe('settlement boundaries', () => {
+  it.each(['px', 'nx', 'pz', 'nz'] as const)('keeps the %s gate road clear between solid piers and under the bridge', (face) => {
+    const layout = generateCity('gate-route', 77, 4, face, () => 12);
+    const physics = new PhysicsWorld(8);
+    const tile = { full: new GeometryBuilder(), far: new GeometryBuilder(), paving: [] };
+    buildBoundary(layout, () => tile, physics);
+    const gate = layout.gates.find(g => g.main)!;
+    const x = layout.ox + (gate.ix + 0.5) * layout.cell;
+    const z = layout.oz + (gate.iz + 0.5) * layout.cell;
+    const y = groundAt(layout, x, z) + 1;
+    const dx = DX[gate.dir]!, dz = DZ[gate.dir]!;
+    for (const offset of [-2, 0, 2]) {
+      const start = { x: x - dx * 9 + dz * offset, y, z: z - dz * 9 - dx * offset };
+      expect(physics.raycast(start, { x: dx, y: 0, z: dz }, 18)).toBeNull();
+    }
+    for (const side of [-1, 1]) {
+      const across = { x: side * dz, y: 0, z: -side * dx };
+      expect(physics.raycast({ x, y, z }, across, 8)?.dist).toBeCloseTo(3.75);
+    }
+    expect(physics.raycast({ x, y, z }, { x: 0, y: 1, z: 0 }, 8)?.dist).toBeCloseTo(4.3);
+  });
+
   const city = generateCity('boundary-test', 77, 1, 'pz', (x, z) => 2 + x * 0.005 + z * 0.01);
   it.each(['fence', 'wall', 'stone', 'none'] as const)(
     '%s keeps gates open and has matching geometry and collisions',

@@ -25,6 +25,10 @@ export function recordFootprint(visited: Set<number>, planet: PlanetSurface, at:
   return true;
 }
 
+export function hasFootprint(visited: ReadonlySet<number>, planet: PlanetSurface, at: SurfacePoint): boolean {
+  return visited.has(cellOf(planet.direction(at.x, at.z), BANDS));
+}
+
 export function validFootprint(id: unknown): id is number {
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) return false;
   const band = Math.floor(id / (2 * BANDS));

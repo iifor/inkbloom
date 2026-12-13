@@ -96,33 +96,54 @@ void main() {
 }`;
 
 const snowVert = /* glsl */ `
-${dropPlace}
-uniform float uScale;
-varying float vDepth;
-varying float vFade;
+uniform float uTime, uLevel, uScale;
+uniform vec3 uTravel, uSnowEye;
+attribute vec4 aSeed;
+varying float vDepth, vFade, vTurn;
 void main() {
-  vec3 p = dropPlace();
-  // flakes drift side to side as they fall
-  p.x += sin(uTime * 1.3 + aSeed.w * 40.0) * 0.35;
-  p.z += cos(uTime * 1.1 + aSeed.x * 40.0) * 0.35;
-  vec4 view = viewMatrix * vec4(p, 1.0);
+  // Nest three volumes in one pool. Both BOX and the distance each layer
+  // travels when uTravel wraps must be whole multiples of its own span.
+  int lane = gl_VertexID % 8;
+  float span = ${BOX.toFixed(1)} / (lane == 0 ? 3.0 : lane < 4 ? 2.0 : 1.0);
+  float speed = lane == 0 ? 2.0 / 3.0 : lane < 4 ? 0.5 : 1.0;
+  vec3 local = (fract(aSeed.xyz + (uTravel * speed - uSnowEye) / span) - 0.5) * span;
+  float phase = aSeed.x * 71.0 + aSeed.y * 39.0;
+  float sway = uTime * (0.83 + 0.68 * aSeed.z) + phase;
+  vTurn = sin(1.74 * sway + phase);
+  vec3 drift = vec3(sin(sway), 0.28 * vTurn, cos(0.81 * sway + phase));
+  local += drift * (0.13 + 0.24 * aSeed.y);
+  // Remove translation before projecting. On distant continents converting
+  // a world-space flake to float first would quantise its motion to decimetres.
+  vec3 view = mat3(viewMatrix) * local;
   vDepth = -view.z;
-  vFade = step(aSeed.w, uLevel) * (1.0 - smoothstep(${(BOX * 0.3).toFixed(1)}, ${(BOX * 0.5).toFixed(1)}, length(p - cameraPosition)));
-  gl_Position = projectionMatrix * view;
-  gl_PointSize = clamp(uScale * (0.05 + 0.04 * aSeed.y) / max(vDepth, 0.1), 1.5, 9.0);
+  float amount = min(1.0, uLevel * 1.16);
+  float edge = 1.0 - smoothstep(0.34, 0.49, length(local) / span);
+  vFade = smoothstep(0.0, 0.065, amount - 0.935 * aSeed.w) * edge
+        * smoothstep(0.5, 1.7, vDepth) * (0.88 + 0.12 * vTurn);
+  gl_Position = projectionMatrix * vec4(view, 1.0);
+  float size = 0.018 + 0.044 * aSeed.y * aSeed.y;
+  gl_PointSize = clamp(uScale * size / max(vDepth, 0.1), 1.9, 10.5);
 }`;
 
 const snowFrag = /* glsl */ `
 precision highp float;
 ${OVERLAY_DEPTH}
 uniform vec3 uColor;
-varying float vFade;
+varying float vFade, vTurn;
 void main() {
-  if (vFade <= 0.0) discard;
-  float r = length(gl_PointCoord - 0.5);
-  float a = (1.0 - smoothstep(0.3, 0.5, r)) * 0.9 * vFade * visible();
-  if (a <= 0.0) discard;
-  gl_FragColor = vec4(uColor, a);
+  if (vFade < 0.005) discard;
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  q.x += q.y * 0.23 * vTurn;
+  q.y *= 1.0 + 0.28 * abs(vTurn);
+  float radius = length(q);
+  if (radius >= 1.0) discard;
+  // A cool underside remains visible over sunlit snow. Fade the last few
+  // centimetres into the depth buffer where a flake meets a slope or a sleeve.
+  float gap = linDepth(texture2D(uDepth, gl_FragCoord.xy / uRes).x) - vDepth;
+  float alpha = vFade * (1.0 - smoothstep(0.40, 1.0, radius)) * smoothstep(0.0, 0.10, gap);
+  float glint = smoothstep(-0.56, 0.58, 0.27 - 0.83 * radius - q.y + vTurn * 0.38);
+  vec3 tint = mix(vec3(0.50, 0.64, 0.84), vec3(1.09, 1.11, 1.15), glint);
+  gl_FragColor = vec4(uColor * tint, alpha);
 }`;
 
 const litterVert = /* glsl */ `
@@ -289,7 +310,10 @@ export class Precipitation {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SNOW_FLAKES * 3), 3));
     sg.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds(SNOW_FLAKES, 1), 4));
-    this.snowMat = drops(snowFrag, snowVert, { uScale: { value: 600 } });
+    this.snowMat = drops(snowFrag, snowVert, {
+      uScale: { value: 600 },
+      uSnowEye: { value: new THREE.Vector3() },
+    });
     this.snow = new THREE.Points(sg, this.snowMat);
 
     const lg = new THREE.BufferGeometry();
@@ -394,7 +418,10 @@ export class Precipitation {
         this.bolts.splice(i, 1);
       }
     }
-    if (look.rain < 0.01 && look.snowfall < 0.01 && look.litter < 0.01 && this.bolts.length === 0) return;
+    this.rain.visible = look.rain >= 0.01;
+    this.snow.visible = look.snowfall >= 0.01;
+    this.litter.visible = look.litter >= 0.01;
+    if (!this.rain.visible && !this.snow.visible && !this.litter.visible && this.bolts.length === 0) return;
     this.shared.uNear!.value = camera.near;
     this.shared.uFar!.value = camera.far;
     const light = 1 - 0.65 * look.night;
@@ -419,7 +446,12 @@ export class Precipitation {
       (m.uniforms.uColor!.value as THREE.Color).set(colour).multiplyScalar(light);
     };
     set(this.rainMat, look.rain, 11, 1, 0xc4ccdc);
-    set(this.snowMat, look.snowfall, 1.4, 1, 0xffffff);
+    if (this.snow.visible) {
+      set(this.snowMat, look.snowfall, 1.38, 0.86, 0xffffff);
+      const eye = this.snowMat.uniforms.uSnowEye!.value as THREE.Vector3;
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      eye.set(eye.x % BOX, eye.y % BOX, eye.z % BOX);
+    }
     // leaves ride the wind more than they fall
     set(this.litterMat, look.litter, 0.8, 0.9, 0xffffff);
     const colors = this.litterMat.uniforms.uColors!.value as THREE.Color[];
@@ -428,9 +460,6 @@ export class Precipitation {
     const scale = (camera.projectionMatrix.elements[5]! * (this.shared.uRes!.value as THREE.Vector2).y) / 2;
     this.snowMat.uniforms.uScale!.value = scale;
     this.litterMat.uniforms.uScale!.value = scale;
-    this.rain.visible = look.rain >= 0.01;
-    this.snow.visible = look.snowfall >= 0.01;
-    this.litter.visible = look.litter >= 0.01;
     r.render(this.scene, camera);
   }
 

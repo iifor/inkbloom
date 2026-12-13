@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function fixture(steps = 8) {
   const h = headless();
-  Object.assign(h.ctx, { wilderness: {} });
+  Object.assign(h.ctx, { wilderness: { townAt: () => null } });
   const site = { scene: { kind: 'wild' as const }, x: 30, y: 0.1, z: 0 };
   h.ctx.state.infectedPeople.set('traveller:cold', site);
   let ready = false,
@@ -18,6 +18,8 @@ function fixture(steps = 8) {
     clock = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => clock++);
   vi.spyOn(paths, 'pathsOf').mockReturnValue({
+    recordTrails: (_output, run) => run(),
+    supplyTrails: () => {},
     *prepare() {
       return [];
     },

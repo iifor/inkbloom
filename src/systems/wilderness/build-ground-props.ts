@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { color } from '@/content/palette';
 import type { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { Rng } from '@/world/math/rng';
 import { type GroundProp, propFootprint } from '@/world/wilderness/ground-props';
-import { BOULDER } from './stone-shape';
+import { BASALT, BOULDER, PEBBLE, SANDSTONE, SHORE_ROCK } from './stone-shape';
 
 const bark = color('bark'),
   wood = color('brown'),
@@ -12,19 +13,27 @@ const bark = color('bark'),
 const stem = new THREE.CylinderGeometry(0.84, 1, 1, 9);
 const twig = new THREE.CylinderGeometry(0.28, 1, 1, 6);
 const up = new THREE.Vector3(0, 1, 0);
+const heads = { sandstone: SANDSTONE, basalt: BASALT, reef: SHORE_ROCK, cluster: BOULDER };
+
 // Moss follows the actual facets, leaving broken edges and exposed stone between patches.
-const moss = BOULDER.clone();
-const idx = moss.index!,
-  pos = moss.getAttribute('position'),
-  patch: number[] = [];
-for (let i = 0; i < idx.count; i += 3) {
-  const a = idx.getX(i),
-    b = idx.getX(i + 1),
-    c = idx.getX(i + 2);
-  const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
-  if (y > 0.45 + 0.32 * Math.sin(pos.getX(a) * 4 + pos.getZ(c) * 2)) patch.push(a, b, c);
+function mossPatch(shape: THREE.BufferGeometry): THREE.BufferGeometry {
+  const idx = shape.index!,
+    pos = shape.getAttribute('position'),
+    patch: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i),
+      b = idx.getX(i + 1),
+      c = idx.getX(i + 2);
+    const y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    if (y > 0.45 + 0.32 * Math.sin(pos.getX(a) * 4 + pos.getZ(c) * 2)) patch.push(a, b, c);
+  }
+  // Drop unused vertices before the patch is copied into each terrain batch.
+  return mergeVertices(shape.clone().setIndex(patch));
 }
-moss.setIndex(patch);
+const mossByShape = new Map([
+  [BOULDER, mossPatch(BOULDER)],
+  [SHORE_ROCK, mossPatch(SHORE_ROCK)],
+]);
 
 export function appendGroundProp(
   g: GeometryBuilder,
@@ -53,8 +62,10 @@ export function appendGroundProp(
     at.y = ground(at.x, at.z) + h * s * 0.18;
     rotation.setFromEuler(new THREE.Euler(0, p.yaw + angle, 0));
     matrix.compose(at, rotation, new THREE.Vector3(hw * s, h * s, hd * s));
-    g.meshSmooth(BOULDER, matrix, tint);
-    if (green) {
+    const shape = Math.max(hw, h, hd) < 0.5 ? PEBBLE : heads[p.variant ?? 'cluster'];
+    g.meshSmooth(shape, matrix, tint);
+    const moss = green && mossByShape.get(shape);
+    if (moss) {
       matrix.scale(new THREE.Vector3(1.008, 1.014, 1.008));
       g.meshSmooth(moss, matrix, color('forest'));
     }

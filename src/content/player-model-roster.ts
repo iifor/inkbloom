@@ -1,5 +1,5 @@
-/** Keys refer to the original animated models, including the KayKit NPC meshes. */
-export const PLAYER_MODEL_ROSTER = {
+/** Former playable models remain available to residents and their combat effects. */
+export const NPC_MODEL_ROSTER = {
   human: [
     { key: 'rogue', look: 'boatman', name: '轻装村民' },
     { key: 'barbarian', look: 'mason', name: '伐木工' },
@@ -17,6 +17,25 @@ export const PLAYER_MODEL_ROSTER = {
   ],
 } as const;
 
+export const PLAYER_MODEL_ROSTER = {
+  human: [
+    { key: 'inkbloom/Yanzhou', look: 'yanzhou', name: '砚舟', ink: 'yongchao' },
+    { key: 'inkbloom/Zhutang', look: 'zhutang', name: '朱棠', ink: 'feiling' },
+  ],
+  ink: [
+    { key: 'yongchao', name: '涌潮', file: 'Yanzhou-Ink' },
+    { key: 'feiling', name: '绯翎', file: 'Zhutang-Ink' },
+  ],
+} as const;
+
+export function humanCombatModel(look: string) {
+  return humanPlayerModel(look) ?? NPC_MODEL_ROSTER.human.find(model => model.look === look);
+}
+
+export function pairedInk(look: string) {
+  return (humanPlayerModel(look) ?? PLAYER_MODEL_ROSTER.human[0]).ink;
+}
+
 export function humanPlayerModel(look: string) {
   return PLAYER_MODEL_ROSTER.human.find(model => model.look === look);
 }
@@ -28,6 +47,10 @@ export function humanGarmentSlots(look: string): readonly GarmentSlot[] {
   if (look === 'rpg/Ranger') return ['coat', 'pants'];
   return ['coat', 'pants', 'boots'];
 }
+export function inkCombatModel(key: unknown) {
+  return inkPlayerModel(key) ?? NPC_MODEL_ROSTER.ink.find(model => model.key === key);
+}
+
 export function inkPlayerModel(key: unknown) {
   return PLAYER_MODEL_ROSTER.ink.find(model => model.key === key);
 }

@@ -1,10 +1,19 @@
+import { TUNING } from '@/content/tuning';
 import { modelLoading } from '@/engine/render/model-loading';
 import * as THREE from 'three';
+import { MotionBlend } from './motion-blend';
+import { DuoLegs } from './duo-legs';
+import { DuoRest, seatPhase } from './duo-rest';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
-import { characterAlbedoMaterial, characterMaterial, enableCharacterPaint } from '@/engine/render/character-paint';
+import {
+  characterAlbedoMaterial,
+  characterMaterial,
+  cloneCharacterGeometry,
+  enableCharacterPaint,
+} from '@/engine/render/character-paint';
 import type { Occupation, ResidentMotion } from '@/world/city/resident-routine';
 import { color } from '@/content/palette';
 import type { NpcFighter } from '@/systems/combat/npc-combat';
@@ -14,6 +23,7 @@ import { NPC_SWINGS } from '@/content/npc-jobs';
 import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { classifySkinnedZones } from './garment-zones';
 import { SoleSupport } from './sole-support';
+import type { PlayerPose } from './player-pose';
 import { canReuseSolePose, fallenLift, sampleSolePose } from './sole-pose';
 import { residentBounds } from './resident-bounds';
 import { shareResidentSkeletons } from './resident-skeletons';
@@ -25,6 +35,7 @@ import { SwimRig } from './player-swim';
 
 import { ResidentWork } from './resident-work';
 import { NativeOutfit } from './native-outfit';
+import { duoFace } from './duo-face';
 import type { Look } from '@/content/characters';
 import type { ActivitySite } from '@/world/city/resident-routine';
 
@@ -83,10 +94,40 @@ export class ResidentFigure {
   private readonly cadence: AnimationCadence;
   private readonly soles: SoleSupport;
   private readonly meshes: THREE.Mesh[] = [];
+  private readonly face: ReturnType<typeof duoFace>;
   private outfit?: NativeOutfit;
   private readonly handViewHeight: number;
 
+  private locomotion?: MotionBlend;
+  private legs?: DuoLegs;
+  private restPose?: DuoRest;
+  private airbornePhase = 0.48;
+  private walkCycleMetres = 0;
+
   applyPlayerLook(look: Look): void {
+    const id = look.character;
+    if (!this.outfit && (id === 'zhutang' || id === 'yanzhou')) {
+      this.locomotion = new MotionBlend();
+      this.legs = new DuoLegs(this.model);
+      // Cancel the authored arc at the parent of both torso and independent
+      // foot targets. Physics owns the height, including during crossfades.
+      const jump = this.clips.get('Jump');
+      const body = jump?.tracks.find(track => track.name === 'Body.position');
+      const root = jump?.tracks.find(track => track.name === 'Bone.position');
+      const idleY = this.clips.get('Idle')?.tracks.find(track => track.name === 'Body.position')?.values[1];
+      if (jump && body && root && idleY !== undefined) {
+        const offsets = new Float32Array(body.values.length);
+        for (let i = 0; i < offsets.length; i += 3) {
+          offsets[i] = root.values[0]!;
+          offsets[i + 1] = root.values[1]! + idleY - body.values[i + 1]!;
+          offsets[i + 2] = root.values[2]!;
+        }
+        const lift = new THREE.VectorKeyframeTrack(root.name, body.times, offsets);
+        this.clips.set('Jump_Loop', new THREE.AnimationClip('Jump_Loop', jump.duration,
+          jump.tracks.map(track => track === root ? lift : track)));
+      }
+    }
+    this.walkCycleMetres = id === 'zhutang' || id === 'yanzhou' ? TUNING.player.walkCycleMetres[id] : 0;
     (this.outfit ??= new NativeOutfit(this.meshes)).apply(look);
   }
   private groundLift = 0;
@@ -145,6 +186,7 @@ export class ResidentFigure {
     enableCharacterPaint(this.material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     this.model = clone(source.scene);
+    this.face = duoFace(this.model);
     // The unarmed rogue rests both wrists below the weapon-carrying rigs.
     this.handViewHeight = this.model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
     shareResidentSkeletons(this.model);
@@ -162,7 +204,7 @@ export class ResidentFigure {
     this.model.traverse((object) => {
       if (object instanceof THREE.Bone && /^head$/i.test(object.name)) this.head = object;
       if (!(object instanceof THREE.Mesh)) return;
-      object.geometry = object.geometry.clone();
+      object.geometry = cloneCharacterGeometry(object.geometry);
       const count = object.geometry.getAttribute('position').count;
       const pigment = object.geometry.getAttribute('_inkcolor');
       if (!pigment) throw new Error('Resident model is missing baked palette colors');
@@ -180,13 +222,39 @@ export class ResidentFigure {
         const leather = role === 4 || index === color('brown') || index === color('bark');
         surface[i] = hair ? 3 : dyed && role && role !== 5 ? 0 : characterMaterial(leather ? 'brown' : '', index);
       }
+      // The fraction of slot 3 carries hair tip freedom below its rounding
+      // boundary. Leave the scalp, face and headwear pinned.
+      if (object.name.endsWith('_Head') && tiles) {
+        const pos = object.geometry.getAttribute('position');
+        const bounds = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute);
+        const height = Math.max(1e-6, bounds.max.y - bounds.min.y);
+        for (let i = 0; i < count; i++) {
+          if (surface[i] !== 3) continue;
+          const down = (bounds.max.y - pos.getY(i)) / height;
+          surface[i] = 3 + 0.4 * THREE.MathUtils.smoothstep(down, 0.16, 0.85);
+        }
+      }
       object.geometry.setAttribute('aColor', dyed ? new THREE.Float32BufferAttribute(dyed, 1) : pigment);
       object.geometry.setAttribute('aCharacterMaterial', new THREE.Float32BufferAttribute(surface, 1));
       object.geometry.setAttribute(
         'aSurface',
         new THREE.Float32BufferAttribute(new Float32Array(count).fill(-2), 1),
       );
-      object.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+      // This cape uses a single colour swatch. Give the stitching its own
+      // bind-space coordinates in the unused pane channel, above the zero
+      // reserved for ordinary garments. The player's dye still comes from UV0.
+      const pane = new Float32Array(count * 2);
+      if (object.name === 'Rogue_Cape') {
+        const pos = object.geometry.getAttribute('position');
+        const bounds = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute);
+        const w = Math.max(1e-6, bounds.max.x - bounds.min.x);
+        const h = Math.max(1e-6, bounds.max.y - bounds.min.y);
+        for (let i = 0; i < count; i++) {
+          pane[2 * i] = 1 + (pos.getX(i) - bounds.min.x) / w;
+          pane[2 * i + 1] = (pos.getY(i) - bounds.min.y) / h;
+        }
+      }
+      object.geometry.setAttribute('aPane', new THREE.BufferAttribute(pane, 2));
       object.material = characterAlbedoMaterial(object, this.material);
       object.frustumCulled = false;
       this.meshes.push(object);
@@ -228,7 +296,7 @@ export class ResidentFigure {
     const existing = this.mixer.existingAction(clip);
     if (existing) return existing;
     const action = this.mixer.clipAction(clip);
-    if (name !== 'Idle' && name !== this.motions.walk.clip && name !== this.motions.run?.clip &&
+    if (name !== 'Idle' && name !== 'Sprint' && name !== this.motions.walk.clip && name !== this.motions.run?.clip &&
         !Object.values(WATER_AIR_MOTIONS).some(m => m.clip === name)) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
@@ -242,8 +310,15 @@ export class ResidentFigure {
     if (!this.clips.has(name)) return;
     const next = this.action(name);
     if (this.current === next) return;
-    next.reset().setEffectiveWeight(1).play();
-    this.current?.crossFadeTo(next, fade, false);
+    const previous = this.current?.getClip();
+    if (this.locomotion) {
+      // Give the arms a quarter stride to leave or return to the relaxed pose.
+      const starting = previous?.name === 'Idle' && name === 'Walk';
+      const stopping = previous?.name === 'Walk' && name === 'Idle';
+      const settle = this.walkCycleMetres / TUNING.player.walkSpeed * 0.25;
+      this.locomotion.start(this.current, next, starting || stopping ? settle : fade);
+    } else next.reset().setEffectiveWeight(1).play();
+    if (!this.locomotion) this.current?.crossFadeTo(next, fade, false);
     this.current = next;
   }
 
@@ -390,7 +465,12 @@ export class ResidentFigure {
     this.swimRig?.stow(active);
     return this.swimRig;
   }
-  poseAttack(name: string, phase: number, steps?: GroundSteps): THREE.AnimationClip | undefined {
+  poseAttack(name: string, phase: number, steps?: GroundSteps, time?: number): THREE.AnimationClip | undefined {
+    const dt = time === undefined || this.lastTime === undefined ? 1 / 60 : THREE.MathUtils.clamp(time - this.lastTime, 0, 0.1);
+    this.lastTime = time;
+    this.locomotion?.clear();
+    this.face?.(dt, name);
+    this.resetGaze();
     this.resetGrounding();
     this.aim?.reset();
     const clip = this.clips.get(name);
@@ -418,15 +498,59 @@ export class ResidentFigure {
     return clip;
   }
 
-  poseAt(names: readonly string[], time: number): void {
+  poseAt(names: readonly string[], time: number, stance?: PlayerPose, verticalSpeed = 0, groundSpeed = stance?.groundSpeed): void {
+    this.resetGaze();
     this.resetGrounding();
     this.preview = true; // Keep one-shot actions at their final pose until gameplay changes state.
     const dt = Math.min(0.1, Math.max(0, time - (this.lastTime ?? time)));
     this.lastTime = time;
     const name = names.find(clip => this.clips.has(clip));
-    if (name) this.play(name);
+    const resting = this.locomotion && name === 'Sit_Down' ? stance?.rest : undefined;
+    const wasAirborne = this.current?.getClip().name === 'Jump_Loop';
+    const leavingSplitGait = !this.current && stance?.groundSteps?.moving;
+    if (name) this.play(name, stance ? 0.16 : name === 'Jump_Loop' ? 0.15 : 0.25);
+    if (this.locomotion && this.current && this.walkCycleMetres && (name === 'Walk' || name === 'Run')) {
+      const speed = groundSpeed ?? (stance?.stride ?? (name === 'Run' ? 1.7 : 1)) * TUNING.player.walkSpeed;
+      const sprint = name === 'Run' && this.clips.has('Sprint') ? this.action('Sprint') : undefined;
+      this.locomotion.ground(
+        this.current, dt, stance?.backpedal ? -speed : speed, this.walkCycleMetres, sprint,
+        leavingSplitGait ? stance?.groundSteps?.phase : undefined,
+      );
+    } else this.locomotion?.advance(dt);
+    if (resting && this.current) {
+      // The same reversible phase follows the camera into and out of rest.
+      this.current.setEffectiveTimeScale(0);
+      this.current.time = Math.min(0.99999, seatPhase(resting)) * this.current.getClip().duration;
+    }
+    if (this.locomotion && this.current && name === 'Jump_Loop') {
+      // Flight occupies 24–72% of Jump. Skip the grounded frames and
+      // ease through velocity resets on double jumps.
+      const target = 0.48 - 0.21 * THREE.MathUtils.clamp(verticalSpeed / TUNING.player.jumpSpeed, -1, 1);
+      const phase = THREE.MathUtils.damp(this.airbornePhase, target, 20, dt);
+      this.airbornePhase = wasAirborne
+        ? THREE.MathUtils.clamp(phase, this.airbornePhase - 1.65 * dt, this.airbornePhase + 1.65 * dt)
+        : target;
+      this.current.setEffectiveTimeScale(0);
+      this.current.time = this.airbornePhase * this.current.getClip().duration;
+    }
     this.mixer.update(dt);
+    if (!resting && this.locomotion?.blendingLegs) this.legs?.align();
+    this.face?.(dt, name ?? '');
     if (name === 'Death') this.groundFall();
+    if (resting) {
+      (this.restPose ??= new DuoRest(this.root)).apply(resting);
+      this.legs?.align(this.restPose.kneeDirection(resting));
+    } else if (stance && name) {
+      const moving = THREE.MathUtils.smoothstep(stance.stride, 0, 1);
+      // Ground idle feet, but leave the airborne phase of a run intact.
+      if (moving < 1 && stance.ground) {
+        this.groundLift = this.soles.lift(stance.y, stance.ground, true) * (1 - moving);
+        this.model.position.y += this.groundLift;
+      }
+      const pitch = THREE.MathUtils.clamp(stance.pitch * 0.42, -0.26, 0.29);
+      const glance = 0.045 * Math.sin(time * 0.83) * (1 - moving);
+      this.turnHead(dt, glance, pitch + 0.012 * Math.sin(time * 2.1));
+    }
   }
 
   previewMotion(motion: VillagerMotion, firstPerson: boolean, dt: number): void {
@@ -439,7 +563,10 @@ export class ResidentFigure {
     if (!this.clips.has(name)) return;
     this.action(name).setLoop(THREE.LoopRepeat, Infinity);
     this.play(name);
+    this.locomotion?.advance(dt);
     this.mixer.update(dt);
+    if (this.locomotion?.blendingLegs) this.legs?.align();
+    this.face?.(dt, name);
     if (!firstPerson && name === 'Death') this.groundFall();
     if (!firstPerson && (motion === 'idle' || motion === 'walk' || motion === 'run')) this.groundFeet();
   }
@@ -478,6 +605,8 @@ export class ResidentFigure {
   }
 
   private resetGrounding(): void {
+    this.legs?.restore();
+    this.restPose?.restore();
     this.model.position.y -= this.groundLift;
     this.groundLift = 0;
   }
@@ -524,6 +653,12 @@ export class ResidentFigure {
       yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(difference), Math.cos(difference)), -0.5, 0.5);
       pitch = THREE.MathUtils.clamp(Math.atan2(target.y - this.headAt.y, Math.hypot(dx, dz)), -0.35, 0.3);
     }
+    this.turnHead(dt, yaw, pitch);
+  }
+
+  private turnHead(dt: number, yaw: number, pitch: number): void {
+    if (!this.head?.parent) return;
+    const bodyYaw = this.root.rotation.y;
     const ease = 1 - Math.exp(-9 * dt);
     this.gazeYaw += (yaw - this.gazeYaw) * ease;
     this.gazePitch += (pitch - this.gazePitch) * ease;

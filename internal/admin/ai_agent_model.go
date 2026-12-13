@@ -73,6 +73,10 @@ func agentModel(c modelConfig, trace *traveller.Trace, early func(aiCommand)) (p
 		}
 		defer resp.Body.Close()
 		tr.HTTP = resp.StatusCode
+		if resp.StatusCode == http.StatusTooManyRequests {
+			readModelLimit(resp, &tr)
+			return nil, errors.New(tr.Status)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			tr.Status = "模型返回 " + resp.Status
 			return nil, errors.New(tr.Status)

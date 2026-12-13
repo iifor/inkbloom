@@ -1,8 +1,16 @@
+const MAX_PENDING = 4;
+
 /** Keep a few complete frames in flight, without waiting on the main thread. A full
  * queue drops an obsolete view; input and simulation can still advance to the next one. */
 export class GpuFrameQueue {
   private readonly pending: WebGLSync[] = [];
   private failed = false;
+  /** Views withheld specifically because the oldest fence had not signalled. */
+  deferred = 0;
+
+  get depth(): number {
+    return this.pending.length;
+  }
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
@@ -29,7 +37,9 @@ export class GpuFrameQueue {
     // Leave one more slot for the browser's delayed fence notifications. With
     // only three, a regular 60 Hz simulation can discard otherwise usable views.
     // Keep a hard bound instead of queueing stale cameras indefinitely.
-    return this.pending.length < 4;
+    if (this.pending.length < MAX_PENDING) return true;
+    this.deferred++;
+    return false;
   }
 
   submitted(): void {
@@ -40,7 +50,9 @@ export class GpuFrameQueue {
       return;
     }
     this.pending.push(sync);
-    this.gl.flush();
+    // Gameplay presents at the end of the animation callback. Force a flush
+    // only at capacity, when we may skip the next draw until a fence signals.
+    if (this.pending.length === MAX_PENDING) this.gl.flush();
   }
 
   private fail(): void {

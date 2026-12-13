@@ -3,6 +3,29 @@ import { Loop } from '@/game/loop';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it('opens one streaming budget across catch-up steps and resumes presentation after a switch', () => {
+  vi.useFakeTimers();
+  const before = vi.fn(), update = vi.fn(), interpolate = vi.fn(), hud = vi.fn();
+  const loop = new Loop([
+    { id: 'world', update, interpolate },
+    { id: 'hud', presentationOnly: true, update: hud },
+  ], before, vi.fn(), vi.fn());
+  loop.setSimulationOnly(true);
+  loop.step(0);
+  before.mockClear();
+  vi.advanceTimersByTime(51);
+  loop.step();
+  expect(before.mock.calls).toEqual([[true, true], [false, true], [false, true]]);
+  expect(update).toHaveBeenCalledTimes(4);
+  expect(hud).not.toHaveBeenCalled();
+  expect(interpolate).not.toHaveBeenCalled();
+  loop.setSimulationOnly(false);
+  loop.step(1 / 60);
+  expect(before).toHaveBeenLastCalledWith(true, false);
+  expect(hud).toHaveBeenCalledOnce();
+  expect(interpolate).toHaveBeenCalledWith(1);
+});
+
 it('keeps unobserved AI simulating without drawing, and resumes the same loop on view switch', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 17));

@@ -238,7 +238,7 @@ it('shows the attacked villager’s remaining health at their live position', ()
   sys.update(0.05);
   h.run(clips[STARTING_INK_MODEL].Attack!, (dt) => sys.update(dt));
   expect(h.log).toContainEqual({ type: 'villager:hit', payload: {
-    id: defender.barId, amount: 17, hp: 43 / 60, anchor: defender.position,
+    id: defender.barId, amount: 27, hp: 33 / 60, anchor: defender.position,
   } });
   sys.dispose();
   defender.dispose();
@@ -268,7 +268,7 @@ it('credits a lethal player swipe once, strengthens the next swipe and reduces i
   h.combat.damagePlayer(21);
   expect(h.combat.hp).toBeCloseTo(base - 30);
   h.run(clips[STARTING_INK_MODEL].Attack! + 0.06, dt => sys.update(dt));
-  expect(next.hp).toBe(next.maxHp - 19);
+  expect(next.hp).toBe(next.maxHp - 29);
   h.ctx.state.infectedAt = null;
   h.combat.update(0);
   expect(h.combat.maxHp).toBe(TUNING.combat.playerHp);

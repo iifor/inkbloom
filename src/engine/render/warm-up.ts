@@ -6,8 +6,8 @@
 // each kind at start-up (behind the start menu) compiles them all up front. The materials are
 // kept: three.js frees a program as soon as no material uses it, which would undo the work.
 import * as THREE from 'three';
-import { SurfaceStateTexture, makeInkMaterial } from './ink-material';
-import { enableCharacterPaint } from './character-paint';
+import { SurfaceStateTexture, makeInkMaterial, makeWingMaterial } from './ink-material';
+import { characterAlbedoMaterial, enableCharacterPaint } from './character-paint';
 import type { InkRenderer } from './renderer';
 import type { WorkProgress } from '@/game/loading';
 
@@ -69,6 +69,8 @@ export async function warmShaders(
   group.add(new THREE.Mesh(geometry, cloth));
   group.add(new THREE.Mesh(geometry, viewModel));
   group.add(new THREE.Mesh(geometry, inkPool));
+  const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  wind.needsUpdate = true;
   // Residents use CLOTH, but river crews inherit the wilderness's plain material.
   // CHARACTER_PAINT without CLOTH is a separate program, even for the same imported rig.
   for (const cloth of [false, true]) {
@@ -77,9 +79,25 @@ export async function warmShaders(
     materials.push(character);
     group.add(new THREE.Mesh(geometry, character));
     skinned(character);
+    if (!cloth) {
+      // Textured rigs around large town altars first appear after the dissolve.
+      // Exercise the real albedo material factory and both joint index widths.
+      geometry.setAttribute('_inkcolor', geometry.getAttribute('aColor'));
+      const source = new THREE.MeshBasicMaterial({ map: wind });
+      const albedo = characterAlbedoMaterial(new THREE.Mesh(geometry, source), character);
+      source.dispose();
+      materials.push(albedo);
+      skinned(albedo);
+    }
   }
-  const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-  wind.needsUpdate = true;
+  // First takeoff should not compile the double-sided wing variant.
+  const wing = makeWingMaterial();
+  materials.push(wing);
+  geometry.setAttribute('aCharacterTint', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+  const wings = new THREE.InstancedMesh(geometry, wing, 1);
+  wings.setMatrixAt(0, new THREE.Matrix4());
+  wings.setColorAt(0, new THREE.Color(0, 0, 0));
+  group.add(wings);
   // Tree batches can first become visible far from spawn. Their TREE program is
   // distinct from the generic instanced ink mesh.
   const tree = makeInkMaterial({ tree: true });

@@ -105,7 +105,7 @@ export function installDevTools(game: OpenWorld): void {
     /** Where a frame's time goes, averaged over `seconds`: each system's update on the CPU and
      * each render pass on the GPU (timer queries), in milliseconds per frame. */
     async profile(seconds = 4) {
-      const { cpu, gpu, frames, steps, calls, triangles, manual, elapsedMs } = await profileLoop(
+      const { cpu, gpu, frames, steps, calls, triangles, manual, elapsedMs, timing } = await profileLoop(
         game.loop,
         ctx.renderer,
         seconds,
@@ -119,6 +119,7 @@ export function installDevTools(game: OpenWorld): void {
       const size = ctx.renderer.renderer.getDrawingBufferSize(new THREE.Vector2());
       return {
         hidden: manual,
+        timing,
         mode: manual ? 'paced-60hz' : 'animation-frame',
         fps: Math.round((frames * 1000) / elapsedMs),
         elapsedMs: Math.round(elapsedMs),

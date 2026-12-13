@@ -25,9 +25,9 @@ describe('player profile', () => {
 
   it('round-trips a name and a look', () => {
     const kv = memory();
-    const look = { ...defaultLook('knight'), skin: 2, hair: 3, accent: color('blue') };
+    const look = { ...defaultLook('zhutang'), skin: 2, hair: 3, accent: color('blue') };
     saveProfile(kv, { name: '  小满  ', look });
-    expect(loadProfile(kv)).toEqual({ name: '小满', look });
+    expect(loadProfile(kv)).toEqual({ name: '小满', look, inkModel: 'feiling' });
   });
 
   it('drops a profile that no longer fits the game', () => {
@@ -54,8 +54,8 @@ describe('player profile', () => {
     const kv = memory();
     const profile = { name: '小满', look: defaultLook('boatman'), continents: ['洄禾', '枕岚'] };
     kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'flying/Demon' }));
-    expect(loadProfile(kv)).toEqual(profile);
+    expect(loadProfile(kv)).toEqual({ ...profile, look: { ...profile.look, character: 'yanzhou' }, inkModel: 'yongchao' });
     kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'mage' }));
-    expect(loadProfile(kv)?.inkModel).toBe('mage');
+    expect(loadProfile(kv)?.inkModel).toBe('yongchao');
   });
 });

@@ -3,6 +3,11 @@
 import type * as THREE from 'three';
 
 export class PassTimer {
+  /** Wall time inside each render pass on the submitting thread, including
+   * driver waits. Keep separate from the asynchronous GPU query results. */
+  readonly submissionTimes = new Map<string, number>();
+  private stage: string | null = null;
+  private began = 0;
   /** GPU milliseconds per pass, summed over the frames measured (`frames`); null when not
    * profiling. */
   private totals: Map<string, number> | null = null;
@@ -23,7 +28,10 @@ export class PassTimer {
     this.collect();
     this.dispose();
     this.totals = times;
-    if (times) this.frames = 0;
+    if (times) {
+      this.frames = 0;
+      this.submissionTimes.clear();
+    }
   }
 
   /** Read only complete frames, once per frame, without waiting for the GPU. */
@@ -49,6 +57,7 @@ export class PassTimer {
   }
 
   dispose(): void {
+    this.stage = null;
     const gl = this.gl;
     if (gl) {
       if (this.current) {
@@ -68,6 +77,16 @@ export class PassTimer {
   /** End the pass being timed, if any, and start timing `next` (null: the frame is done). */
   pass(renderer: THREE.WebGLRenderer, next: string | null): void {
     if (!this.times) return;
+    const now = performance.now();
+    const times = this.submissionTimes;
+    if (this.stage) times.set(this.stage, (times.get(this.stage) ?? 0) + now - this.began);
+    this.query(renderer, next);
+    this.stage = next;
+    this.began = performance.now();
+    times.set('(queries)', (times.get('(queries)') ?? 0) + this.began - now);
+  }
+
+  private query(renderer: THREE.WebGLRenderer, next: string | null): void {
     const gl = (this.gl = renderer.getContext() as WebGL2RenderingContext);
     if (this.timer === undefined) this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     const ext = this.timer;

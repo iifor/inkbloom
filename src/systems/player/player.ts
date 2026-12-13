@@ -25,9 +25,10 @@ import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { pathsOf } from '@/world/wilderness/paths';
 import { spawnStoneDistance } from '@/world/wilderness/spawn-circle';
 import { villageLawnKind } from '@/world/city/lawn';
+import { Footfalls } from './footfall';
 import { JumpWindow } from './jump-window';
 import { RestBody } from './rest-body';
-import { walkHeading } from '../figures/walk-heading';
+import { backpedaling, walkHeading } from '../figures/walk-heading';
 import { combatStepSpeed, GroundSteps } from '../figures/attack-footwork';
 import { FlightBody } from './flight-body';
 import { SwimArms } from './swim-arms';
@@ -64,6 +65,7 @@ export class PlayerSystem implements System, PlayerApi {
   pitch = 0;
   private inFlight = false;
   private liftSpeed = 0;
+  private launchHeight: number | null = null;
   private flightDrop = false;
   private landRecovery = 0;
   private waitForGliderRelease = false;
@@ -86,7 +88,7 @@ export class PlayerSystem implements System, PlayerApi {
   private beforeRestPitch = 0;
   private restBody: RestBody | null = null;
   private flightBody: FlightBody | null = null;
-  private look = defaultLook('boatman');
+  private look = defaultLook('yanzhou');
   private nativeArms: NativeModelActors;
   private strikeVariant?: import('@/content/role-combat').MoveVariant;
   private strikeUntil = 0;
@@ -117,6 +119,7 @@ export class PlayerSystem implements System, PlayerApi {
   /** How far the camera has dipped from a landing, springing back. */
   private dip = 0;
   private stepOffset = 0;
+  private readonly footfalls = new Footfalls();
   private readonly wish = new THREE.Vector3();
 
   constructor(private readonly ctx: GameContext, private readonly spectated = false, private readonly thirdPerson = false) {
@@ -145,6 +148,11 @@ export class PlayerSystem implements System, PlayerApi {
   set flying(value: boolean) {
     if (value && this.ctx.arena?.inside) return;
     if (this.inFlight === value) return;
+    this.launchHeight = value && this.body.onGround ? this.body.pos.y + 1.35 : null;
+    if (!value && this.knockT <= 0) {
+      // Never carry cruise speed into the walking controller.
+      this.body.vel.clampLength(0, this.ctx.combat.infected ? P.inkWalkSpeed : P.walkSpeed);
+    }
     this.inFlight = value;
     this.liftSpeed = 0;
     this.flightDrop = !value;
@@ -236,6 +244,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.pilotBoat = undefined;
     this.body.pos.copy(pos);
     this.liftSpeed = 0;
+    this.launchHeight = null;
     this.body.vel.set(0, 0, 0);
     this.body.onGround = onGround;
     this.body.landVel = 0;
@@ -247,6 +256,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.restBody?.hide();
     this.swimBlend = 0;
     this.stepOffset = 0;
+    this.footfalls.reset();
     this.dip = 0;
     this.body.groundStep = 0;
     this.dashT = 0;
@@ -511,13 +521,23 @@ export class PlayerSystem implements System, PlayerApi {
       if (!this.thirdPerson) this.walkYaw = this.yaw;
     } else if (!turnToWalk && this.grounded && dt > 0 && !this.resting && !this.dashing && this.knockT <= 0 && this.wish.lengthSq()) {
       const dx = p.x - startX, dz = p.z - startZ;
-      if (Math.hypot(dx, dz) < 2) this.walkYaw = walkHeading(this.walkYaw, dx / dt, dz / dt, dt);
+      if (Math.hypot(dx, dz) < 2) {
+        const faceView = !form && role && !this.ctx.state.observing &&
+          ((!mx && mz !== 0) || backpedaling(this.yaw, dx / dt, dz / dt));
+        this.walkYaw = faceView ? this.yaw : walkHeading(this.walkYaw, dx / dt, dz / dt, dt);
+      }
     } else if (!this.grounded || this.resting) this.walkYaw = this.yaw;
     if (this.flying || this.waterMode === 'swimming') this.stepOffset = 0;
     else {
       this.stepOffset =
         THREE.MathUtils.clamp(this.stepOffset - this.body.groundStep, -P.stepHeight, P.stepHeight) *
         Math.exp(-dt * STEP_RETURN);
+    }
+    if ((this.grounded || this.waterMode === 'wading') && this.waterMode !== 'swimming' &&
+        !this.flying && !this.resting && !this.dashing && this.knockT <= 0 && this.ctx.combat.alive) {
+      const cycle = P.walkCycleMetres[this.look.character === 'zhutang' ? 'zhutang' : 'yanzhou'];
+      const side = this.footfalls.advance(Math.hypot(p.x - startX, p.z - startZ), dt, cycle, this.waterMode === 'wading');
+      if (side !== null) this.ctx.events.emit('player:step', { side });
     }
     this.stepFeel(dt);
     const kicked = this.arms.update(dt, this.ctx.combat.infected || humanPlayerModel(this.look.character) ? 0 : this.swimBlend, this.body.vel, this.yaw, this.pitch);
@@ -568,7 +588,11 @@ export class PlayerSystem implements System, PlayerApi {
     const pace = Math.min(attackPace, basePace * (sprint ? sprintFactor : 1));
     const speed = pace * (this.slowT > 0 ? this.slowFactor : 1);
     // while shoved the body slides with the push; the player can't steer against it
-    const accel = this.knockT > 0 ? 0 : b.onGround ? P.accelGround : P.accelAir;
+    // Ease through the first and last fraction of a step. Keep full braking
+    // when coming out of a sprint, and leave swimming and knockback alone.
+    const walking = !ink && !sprint && !swim && this.speed <= P.walkSpeed + 0.001;
+    const groundAccel = walking ? (this.wish.lengthSq() ? P.walkAcceleration : P.walkBraking) : P.accelGround;
+    const accel = this.knockT > 0 ? 0 : b.onGround ? groundAccel : P.accelAir;
     if (swim && this.thirdPerson && this.knockT <= 0) {
       // Steer the body independently of the camera. Coast through a turn, then
       // resume thrust as the swimmer faces the requested direction.
@@ -676,6 +700,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.flightDrop = false;
     this.gliding = false;
     if (speed <= 4) return;
+    this.footfalls.land();
     if (depth > 0) this.waterMode = 'wading';
     const impact = Math.min(1, speed / 20);
     this.dip = Math.max(this.dip, impact * P.landDip);
@@ -696,21 +721,41 @@ export class PlayerSystem implements System, PlayerApi {
     const multiplier = (input.held('sprint') ? 3 : 1) * (this.slowT > 0 ? this.slowFactor : 1);
     const speed = THREE.MathUtils.lerp(P.flySpeed, P.flyCruiseSpeed, cruise) * multiplier;
     const pushed = this.knockT > 0;
-    if (!pushed) b.vel.set(this.wish.x * speed, 0, this.wish.z * speed);
+    if (!pushed) {
+      // Smooth direction changes, including an about-face. Braking is faster than turning.
+      const moving = this.wish.lengthSq() > 0;
+      const turning = this.speed > 0.1 && b.vel.dot(this.wish) < this.speed * 0.99999;
+      const response = !moving ? 22 : turning ? 12 : Infinity;
+      b.vel.x = THREE.MathUtils.damp(b.vel.x, this.wish.x * speed, response, dt);
+      b.vel.z = THREE.MathUtils.damp(b.vel.z, this.wish.z * speed, response, dt);
+      if (!this.wish.lengthSq() && Math.hypot(b.vel.x, b.vel.z) < 0.01) b.vel.x = b.vel.z = 0;
+    }
     const up = Number(input.held('jump')) - Number(input.held('crouch'));
     const verticalSpeed = up ? this.advanceLift(up, dt) * multiplier : speed;
     if (!up) this.liftSpeed = 0;
     // Flight steers without gravity. Use the same swept body as walking and gliding so fast
     // travel and vertical steering are both stopped by solid scenery.
-    const floor = surface + 0.2;
+    if (up) this.launchHeight = null;
+    const landing = up < 0 && surface > WATER_LEVEL;
+    const floor = landing ? surface - 0.05 : surface + 0.2;
     const ceiling = this.ctx.wilderness.planet ? surface + P.planetFlightHeight : Math.max(floor, P.flyCeiling);
-    const targetY = THREE.MathUtils.clamp(b.pos.y + up * verticalSpeed * dt, floor, ceiling);
+    const clearance = Math.max(0, b.pos.y - surface);
+    const vertical = landing ? -Math.min(verticalSpeed, 2 + 4 * clearance) : up * verticalSpeed;
+    let targetY = THREE.MathUtils.clamp(b.pos.y + vertical * dt, floor, ceiling);
+    if (this.launchHeight !== null) {
+      targetY = THREE.MathUtils.clamp(THREE.MathUtils.damp(b.pos.y, this.launchHeight, 7, dt), floor, ceiling);
+      if (Math.abs(targetY - this.launchHeight) < 0.015 || targetY === ceiling) this.launchHeight = null;
+    }
     const descent = this.ctx.wilderness.planet && b.pos.y > ceiling && up >= 0 ? Math.min(verticalSpeed, 5) : verticalSpeed;
     b.vel.y = THREE.MathUtils.clamp((targetY - b.pos.y) / dt, -descent, verticalSpeed);
     this.moveBody(dt);
+    if (up < 0 && b.onGround) {
+      this.flying = false;
+      this.flightDrop = false;
+      b.onGround = true;
+      return;
+    }
     b.onGround = false;
-    if (!pushed) b.vel.set(0, 0, 0);
-    else b.vel.y = 0;
   }
 
   /** Mean speed over this tick, including any time spent at cruise speed. */
@@ -761,10 +806,12 @@ export class PlayerSystem implements System, PlayerApi {
   /** Head bob from walking and the spring back from a landing dip (presentation only). */
   private stepFeel(dt: number): void {
     const walking = this.body.onGround && !this.flying && this.waterMode !== 'swimming';
-    const pace = walking ? Math.min(1.6, this.speed / P.walkSpeed) : 0;
+    const pace = walking ? Math.min(1.6, this.speed / (this.ctx.combat.infected ? P.inkWalkSpeed : P.walkSpeed)) : 0;
     this.bobAmt = THREE.MathUtils.damp(this.bobAmt, pace, 10, dt);
     // about two steps a second at a walk, quicker at a run
-    this.bobPhase += dt * (5.5 + 3 * Math.max(0, pace - 1)) * Math.min(1, pace * 2);
+    const cycle = P.walkCycleMetres[this.look.character === 'zhutang' ? 'zhutang' : 'yanzhou'];
+    const frequency = this.ctx.combat.infected ? 5.5 : 2 * Math.PI * P.walkSpeed / cycle;
+    this.bobPhase += dt * (frequency * Math.min(1, pace) + 3 * Math.max(0, pace - 1));
     this.dip *= Math.exp(-dt * 9);
   }
 
@@ -862,6 +909,7 @@ export class PlayerSystem implements System, PlayerApi {
   }
 
   setLook(look: Look): void {
+    if (!humanPlayerModel(look.character)) look = { ...look, character: 'yanzhou' };
     this.look = look;
     this.arms.setLook(look);
     this.walkArms.setLook(look);
@@ -870,13 +918,14 @@ export class PlayerSystem implements System, PlayerApi {
   /** Runs after the tool belt so switching/swimming never draws two sets of hands. */
   updateHands(dt: number, held: InHand): void {
     this.nativeArms.begin();
+    let armsReady = false;
     const native = humanPlayerModel(this.look.character);
     if (native && !this.ctx.state.observing && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing
         && this.ctx.combat.alive && !this.pilotBoat && !this.resting && !this.gettingUp) {
       const now = this.ctx.state.clock;
-      this.nativeArms.draw(this.look, { x: 0, y: 0, z: 0, yaw: 0,
-        stride: Math.min(1.7, this.speed / P.walkSpeed), hurt: Math.max(0, this.hurtUntil - now), dying: -1, t: now,
-        pitch: 0, walk: 0, air: !this.grounded, glide: this.gliding || this.flying,
+      armsReady = this.nativeArms.draw(this.look, { x: 0, y: 0, z: 0, yaw: 0,
+        stride: Math.min(1.7, this.speed / P.walkSpeed), groundSpeed: this.speed, hurt: Math.max(0, this.hurtUntil - now), dying: -1, t: now,
+        pitch: 0, walk: 0, air: !this.grounded, verticalSpeed: this.body.vel.y, glide: this.gliding || this.flying,
         swim: this.waterMode === 'swimming', held: held.item, paint: Number(held.painting), aim: Number(held.aiming), prep: windups.get(this.ctx),
         action: this.strikeUntil > now ? { kind: 'attack', variant: this.strikeVariant, t: 1 - (this.strikeUntil - now) / this.strikeDuration } : null });
     }
@@ -890,7 +939,7 @@ export class PlayerSystem implements System, PlayerApi {
       dt,
       this,
       held,
-      !native && this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
+      !armsReady && !this.ctx.state.observing && this.ctx.combat.alive && !this.pilotBoat && !this.ctx.combat.infected && !localInk.get(this.ctx)?.changing && this.swimBlend <= 0.025 && !this.resting && !this.gettingUp,
       brace,
       this.cheerLift(),
     );

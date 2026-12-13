@@ -1,4 +1,4 @@
-// A town as one static mesh and its colliders, where it stands in the world: its ground laid
+// A town's district meshes and colliders, where it stands in the world: its ground laid
 // over the land's own triangles (yards carry their surfaces), streets as strips draped over it,
 // country houses turned to face their street on stone plinths, and the low wall round it.
 import * as THREE from 'three';
@@ -93,8 +93,8 @@ export interface CityTile {
 
 /** A town's geometry, a tile per district, so the camera and the sun's shadow camera draw only
  * the tiles they see. Colliders go to `physics` once. */
-export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
-  const steps = buildCitySteps(city, physics);
+export function buildCity(city: CityLayout, physics: ColliderSink, streamed = false): CityTile[] {
+  const steps = buildCitySteps(city, physics, streamed);
   for (;;) {
     const next = steps.next();
     if (next.done) return next.value;
@@ -103,7 +103,11 @@ export function buildCity(city: CityLayout, physics: ColliderSink): CityTile[] {
 
 /** Main-thread fallback when the worker has not finished: keep the same geometry
  * and collider order, but allow the scene's build budget to interrupt the work. */
-export function* buildCitySteps(city: CityLayout, physics: ColliderSink): Generator<void, CityTile[], void> {
+export function* buildCitySteps(
+  city: CityLayout,
+  physics: ColliderSink,
+  streamed = false,
+): Generator<void, CityTile[], void> {
   const group = cityGroup(city.id);
   const { n, cell, roads, groundOf, ox, oz, heights, chunks } = city;
   const tiles = Array.from({ length: chunks * chunks }, () => ({
@@ -284,17 +288,19 @@ export function* buildCitySteps(city: CityLayout, physics: ColliderSink): Genera
 
   for (const b of city.buildings) {
     const t = tileAt(b.x, b.z);
-    buildHouse(t.full, t.far, city, b, group, physics);
+    buildHouse(streamed ? null : t.full, t.far, city, b, group, physics);
     yield;
   }
 
-  // yard trees: the wilderness's own, full near by and simplified far off; trunks block
+  // Streamed towns instance trees separately. Their colliders still live with the town.
   for (const t of city.trees) {
-    const tile = tileAt(t.x, t.z);
-    const palette = treePalette(t);
-    const m = treeMatrix(t);
-    appendTree(tile.full, palette, m, false, t.kind);
-    appendTree(tile.far, palette, m, true, t.kind);
+    if (!streamed) {
+      const tile = tileAt(t.x, t.z);
+      const palette = treePalette(t);
+      const m = treeMatrix(t);
+      appendTree(tile.full, palette, m, false, t.kind);
+      appendTree(tile.far, palette, m, true, t.kind);
+    }
     addTrunk(physics, group, t);
     yield;
   }
@@ -315,17 +321,40 @@ export function* buildCitySteps(city: CityLayout, physics: ColliderSink): Genera
   return result;
 }
 
+/** Only the disposable visuals. The shell pass has already installed every collider. */
+export function* buildDistrictHouses(
+  city: CityLayout,
+  buildings: readonly Building[],
+  origin: { x: number; z: number },
+): Generator<void, THREE.BufferGeometry[], void> {
+  // Packing attributes and computing bounds is synchronous. Bound that final
+  // step too, especially on dense streets with many cottages and gardens.
+  const batch = 8;
+  const meshes: THREE.BufferGeometry[] = [];
+  for (let start = 0; start < buildings.length; start += batch) {
+    const g = new GeometryBuilder();
+    for (let i = start; i < Math.min(start + batch, buildings.length); i++) {
+      buildHouse(g, null, city, buildings[i]!, cityGroup(city.id), null);
+      yield;
+    }
+    meshes.push(g.build(origin));
+    yield;
+  }
+  return meshes;
+}
+
 /** A country house built in its own frame (front +z, floor at 0), then turned and set on its
  * pad, with a stone plinth down to the ground and steps up to the door where it needs them. */
 function buildHouse(
-  g: GeometryBuilder,
-  shell: GeometryBuilder,
+  g: GeometryBuilder | null,
+  shell: GeometryBuilder | null,
   city: CityLayout,
   b: Building,
   group: string,
-  physics: ColliderSink,
+  physics: ColliderSink | null,
 ): void {
-  const h = new GeometryBuilder();
+  const h = g && new GeometryBuilder();
+  const far = shell && new GeometryBuilder();
   const stone = color('rock');
   const { hw, hd } = b;
   const inset = 0.25;
@@ -348,15 +377,15 @@ function buildHouse(
     surfaces: b,
   } as const;
   // the walls reach down through the plinth, so nothing walks in under a house on a slope
-  buildCountryHouse(h, house, (min, max, data) =>
-    boxes.push({ min: { ...min, y: min.y <= 0 ? down : min.y }, max, data }),
-  );
-  const far = new GeometryBuilder();
-  buildCountryHouse(far, house, () => {}, false);
+  const record = (min: Vec3Like, max: Vec3Like, data: ColliderData) => {
+    if (physics) boxes.push({ min: { ...min, y: min.y <= 0 ? down : min.y }, max, data });
+  };
+  if (h) buildCountryHouse(h, house, record);
+  if (far) buildCountryHouse(far, house, h ? () => {} : record, false);
   const all = (c: number) => ({ px: c, nx: c, pz: c, nz: c, py: c });
   const plinthMin = { x: -hw - inset, y: down, z: -hd - inset };
   const plinthMax = { x: hw + inset, y: 0.03, z: hd + inset };
-  for (const k of [h, far]) k.box(plinthMin, plinthMax, all(stone));
+  for (const k of [h, far]) k?.box(plinthMin, plinthMax, all(stone));
   boxes.push({ min: plinthMin, max: plinthMax, data: { tag: 'walk-surface' } });
   // steps down from the door to the street
   const rise = b.base - b.step;
@@ -365,13 +394,14 @@ function buildHouse(
     const top = -k * (rise / flights);
     const min = { x: -1.1, y: down, z: hd + inset };
     const max = { x: 1.1, y: top, z: hd + inset + 0.42 * (k + 1) };
-    for (const k of [h, far]) k.box(min, max, all(stone));
+    for (const k of [h, far]) k?.box(min, max, all(stone));
     boxes.push({ min, max, data: { tag: 'walk-surface' } });
   }
   if (b.garden > 0) fenceGarden(h, b, boxes);
   const turn = new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z);
-  g.append(h, turn);
-  shell.append(far, turn);
+  if (h) g!.append(h, turn);
+  if (far) shell!.append(far, turn);
+  if (!physics) return;
   const c = Math.cos(b.angle);
   const s = Math.sin(b.angle);
   for (const box of boxes) {
@@ -547,7 +577,7 @@ function buildBridge(
 /** A white picket fence round a house's front garden, in the house's own frame (front +z,
  * floor at 0), standing on the ground before the door, open at the path. */
 function fenceGarden(
-  h: GeometryBuilder,
+  h: GeometryBuilder | null,
   b: Building,
   boxes: { min: Vec3Like; max: Vec3Like; data: ColliderData }[],
 ): void {
@@ -562,7 +592,7 @@ function fenceGarden(
   const run = (x0: number, z0: number, x1: number, z1: number): void => {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const posts = Math.max(1, Math.round(len / FENCE.post));
-    for (let k = 0; k <= posts; k++) {
+    for (let k = 0; h && k <= posts; k++) {
       const x = x0 + ((x1 - x0) * k) / posts;
       const z = z0 + ((z1 - z0) * k) / posts;
       h.box({ x: x - 0.05, y: bottom, z: z - 0.05 }, { x: x + 0.05, y: top, z: z + 0.05 }, all);
@@ -570,7 +600,7 @@ function fenceGarden(
     const lo = { x: Math.min(x0, x1) - 0.03, z: Math.min(z0, z1) - 0.03 };
     const hi = { x: Math.max(x0, x1) + 0.03, z: Math.max(z0, z1) + 0.03 };
     for (const y of [foot + 0.35, top - 0.15])
-      h.box({ x: lo.x, y: y - 0.04, z: lo.z }, { x: hi.x, y: y + 0.04, z: hi.z }, all);
+      h?.box({ x: lo.x, y: y - 0.04, z: lo.z }, { x: hi.x, y: y + 0.04, z: hi.z }, all);
     boxes.push({
       min: { x: lo.x, y: bottom, z: lo.z },
       max: { x: hi.x, y: top, z: hi.z },

@@ -42,7 +42,7 @@ it('preserves a distinct F2 flight flag through the server parser', () => {
   expect(FLYING & GLIDING).toBe(0);
 });
 
-it('suspends every character under the glider with trailing legs and hands on the control bar', () => {
+it('balances the flight pose with trailing legs and outstretched arms', () => {
   for (const c of CHARACTERS) {
     const r = characterRig(c.key);
     posePlayer(r, pose);
@@ -53,7 +53,7 @@ it('suspends every character under the glider with trailing legs and hands on th
     r.root.updateMatrixWorld(true);
     for (const side of ['L', 'R'] as const) {
       const palm = r.root.worldToLocal(r[`palm${side}`].getWorldPosition(new THREE.Vector3()));
-      expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.36 : 0.36, 1.25, -0.78))).toBeLessThan(
+      expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.61 : 0.61, 1.26, -0.27))).toBeLessThan(
         0.035,
       );
       const foot = r.root.worldToLocal(r[`foot${side}`].getWorldPosition(new THREE.Vector3()));
@@ -81,7 +81,7 @@ it('banks smoothly across wrapped network yaw, settles, unfolds and folds comple
   expect(f.blend).toBe(0);
 });
 
-it('instances planes only for living riders, supports a crowd, and removes them after flight', () => {
+it('instances paired wings only for living players, supports a crowd, and removes them after flight', () => {
   const parent = new THREE.Group();
   const material = new THREE.MeshBasicMaterial();
   const figures = new PlayerFigures(parent, material);
@@ -89,18 +89,18 @@ it('instances planes only for living riders, supports a crowd, and removes them 
   for (let i = 0; i < 20; i++) figures.draw(defaultLook('ranger'), { ...pose, x: i });
   figures.draw(defaultLook('ranger'), { ...pose, dying: 0.2 });
   figures.end();
-  const plane = parent.getObjectByName('paper-plane-vehicles') as THREE.InstancedMesh;
-  expect(plane.count).toBe(20);
-  expect(plane.geometry.boundingBox!.max.x - plane.geometry.boundingBox!.min.x).toBeGreaterThan(5);
+  const plane = parent.getObjectByName('ink-feather-wings') as THREE.InstancedMesh;
+  expect(plane.count).toBe(40);
+  expect(plane.geometry.boundingBox!.max.x - plane.geometry.boundingBox!.min.x).toBeGreaterThan(2);
   const matrix = new THREE.Matrix4();
-  plane.getMatrixAt(19, matrix);
+  plane.getMatrixAt(39, matrix);
   expect(new THREE.Vector3().setFromMatrixPosition(matrix).x).toBe(19);
   figures.begin();
   figures.draw(defaultLook('ranger'), { ...pose, flight: undefined });
   figures.end();
   expect(plane.count).toBe(0);
   figures.dispose();
-  expect(parent.getObjectByName('paper-plane-vehicles')).toBeUndefined();
+  expect(parent.getObjectByName('ink-feather-wings')).toBeUndefined();
   material.dispose();
 });
 
@@ -112,7 +112,7 @@ it.each(['unaffiliated', 'human', 'ink'])('F2 toggles first-person flight for th
   let action = '';
   Object.assign(h.ctx, {
     renderer: { scene, camera: new THREE.PerspectiveCamera() },
-    wilderness: { heightAt: () => 2, townAt: () => null },
+    wilderness: { heightAt: () => 2, townAt: () => null, entrancesNear: () => [] },
   });
   Object.assign(h.ctx.input, {
     takeLook: () => ({ yaw: 0, pitch: 0 }),
@@ -130,7 +130,7 @@ it.each(['unaffiliated', 'human', 'ink'])('F2 toggles first-person flight for th
   h.run(0.6, (dt) => player.update(dt), 1 / 60);
   expect(player.flying).toBe(true);
   expect(player.gliding).toBe(false);
-  expect(scene.getObjectByName('paper-plane-vehicles')).toBeUndefined();
+  expect(scene.getObjectByName('ink-feather-wings')).toBeUndefined();
   expect(scene.getObjectByName('paper-plane-pilot')).toBeUndefined();
   expect(player.position.z).toBeCloseTo(-30 * 0.6);
   expect(player.position.y).toBeCloseTo(20 + 13.68);
@@ -147,8 +147,39 @@ it.each(['unaffiliated', 'human', 'ink'])('F2 toggles first-person flight for th
   action = '';
   h.run(0.6, (dt) => player.update(dt), 1 / 60);
   expect(player.flying).toBe(false);
-  expect(scene.getObjectByName('paper-plane-vehicles')).toBeUndefined();
+  expect(scene.getObjectByName('ink-feather-wings')).toBeUndefined();
   expect(h.ctx.renderer.camera.position.z - player.eye.z).toBeCloseTo(0);
   player.dispose();
   expect(scene.getObjectByName('paper-plane-pilot')).toBeUndefined();
+});
+
+it('lifts from a standstill, banks through a turn and folds on a controlled landing', () => {
+  const h = headless();
+  h.physics.ground = () => 12;
+  Object.assign(h.ctx, {
+    renderer: { camera: new THREE.PerspectiveCamera() },
+    wilderness: { heightAt: () => 12, entrancesNear: () => [] },
+  });
+  Object.assign(h.ctx.input, { takeLook: () => ({ yaw: 0, pitch: 0 }) });
+  const player = new PlayerSystem(h.ctx);
+  Object.assign(h.ctx, { player });
+  player.teleport(new THREE.Vector3(0, 12, 0), 0, true);
+  player.flying = true;
+  h.run(1, (dt) => player.update(dt), 1 / 60);
+  expect(player.position.y).toBeCloseTo(13.35, 1);
+  h.held.add('forward');
+  player.update(1 / 60);
+  h.held.delete('forward');
+  h.held.add('right');
+  player.update(1 / 60);
+  expect(player.body.vel.x).toBeGreaterThan(0);
+  expect(player.body.vel.z).toBeLessThan(0);
+  h.held.clear();
+  h.held.add('crouch');
+  h.run(1, (dt) => player.update(dt), 1 / 60);
+  expect(player.flying).toBe(false);
+  expect(player.grounded).toBe(true);
+  expect(player.position.y).toBeCloseTo(12);
+  expect(h.count('player:hurt')).toBe(0);
+  player.dispose();
 });

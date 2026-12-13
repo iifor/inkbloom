@@ -46,20 +46,22 @@ it('includes both complete modular packs and the original KayKit choices', () =>
     'women-worker',
     'worker',
   ]);
-  expect(CHARACTERS).toHaveLength(133);
+  expect(CHARACTERS).toHaveLength(136);
   for (const key of ['mason', 'apprentice', 'ranger', 'boatman', 'gardener'] as const)
     expect(characterModelPath(key)).toMatch(/^models\/kaykit\/player-/);
-  for (const c of CHARACTERS) expect(validLook(defaultLook(c.key))).toEqual(defaultLook(c.key));
+  for (const c of CHARACTERS) expect(validLook(defaultLook(c.key))).toEqual({
+    ...defaultLook(c.key), character: c.key === 'zhutang' ? 'zhutang' : 'yanzhou',
+  });
 });
 
-it('saves every pack identity independently, including both wizards', () => {
+it('migrates legacy pack identities without losing dyes or nicknames', () => {
   const kv = new MemoryKeyValue();
   expect(new Set(PACK_CHARACTERS.map((c) => c.key)).size).toBe(58);
   expect(SPACE_CHARACTERS).toHaveLength(4);
   for (const { key } of [...PACK_CHARACTERS, ...SPACE_CHARACTERS, ...CREW_CHARACTERS]) {
     const profile = { name: '画师', look: { ...defaultLook(key), accent: color('purple') } };
     saveProfile(kv, profile);
-    expect(loadProfile(kv)).toEqual(profile);
+    expect(loadProfile(kv)).toEqual({ ...profile, look: { ...profile.look, character: 'yanzhou' }, inkModel: 'yongchao' });
   }
 });
 

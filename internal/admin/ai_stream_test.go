@@ -21,6 +21,20 @@ func sendDelta(w http.ResponseWriter, part string) {
 	w.(http.Flusher).Flush()
 }
 
+func TestSkillTargetValidation(t *testing.T) {
+	for _, name := range []string{"follow", "approach", "talkTo", "interactWith", "explore", "inspect", "retreat", "waitFor"} {
+		cmd := aiCommand{Action: name}
+		target := name == "approach" || name == "follow" || name == "interactWith" || name == "talkTo"
+		if (cmd.validate(nil, false) == "") == target {
+			t.Fatal(name)
+		}
+		cmd.TargetID = 1
+		if (cmd.validate(nil, false) == "") != target || cmd.validate(map[string]string{"wait": ""}, false) == "" {
+			t.Fatal(name)
+		}
+	}
+}
+
 func TestFirstControl(t *testing.T) {
 	for _, bad := range []string{`{"control":{"action":"forward","ms":1`, `{"action":"forward","ms":10}`, `{"intent":"control","control":{"action":"wait"}}`, `{"control":null}`, `{"control":{"action":"wait","bad":1}}`} {
 		if _, ok := firstControl(bad); ok {

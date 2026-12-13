@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { AnimationMixer, Box3, MeshBasicMaterial, Object3D, Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { attackClipPhase } from '@/content/attack-motion';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { defaultLook } from '@/content/characters';
+import { NPC_MODEL_ROSTER, PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
 import { ROLE_ATTACKS, type ModelKey } from '@/content/role-combat';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { AttackFootwork, combatStepSpeed, GroundSteps } from '@/systems/figures/attack-footwork';
@@ -27,7 +28,7 @@ it('advances steps by displacement, reverses for backpedalling and ignores telep
   }
 });
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$name takes grounded walk and run steps at its own attack pace',
   ({ key }) => {
     for (const running of [false, true]) {
@@ -36,6 +37,64 @@ it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
       for (let frame = 0; frame < 30; frame++) steps.advance(0, -speed / 60, 1 / 60, 0, key);
       expect(steps.running).toBe(running);
       expect(steps.phase).toBeCloseTo(running ? 0.45 : 0.975);
+    }
+  },
+);
+
+it.each(PLAYER_MODEL_ROSTER.human)(
+  '$name keeps each planted boot still during moving attacks',
+  async (hero) => {
+    const bytes = readFileSync(new URL(`../public/models/${hero.key}.glb`, import.meta.url));
+    const source = await sharedGltfLoader.parseAsync(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      '',
+    );
+    const actor = new ResidentFigure(source, 0, residentMotions(hero.key));
+    actor.applyPlayerLook(defaultLook(hero.look));
+    actor.root.rotation.y = Math.PI;
+    const feet = ['Foot_L', 'Foot_R'].map((name) => actor.model.getObjectByName(name)!);
+    const attack = ROLE_ATTACKS[hero.key];
+    const dt = 1 / 60;
+    try {
+      for (const sprint of [false, true]) {
+        const speed = combatStepSpeed(hero.key, sprint);
+        for (const heading of [0, Math.PI, Math.PI / 2, -Math.PI / 4]) {
+          const steps = new GroundSteps();
+          const dx = -Math.sin(heading) * speed * dt;
+          const dz = -Math.cos(heading) * speed * dt;
+          actor.root.position.setScalar(0);
+          const anchor = new Vector3();
+          const ankle = new Vector3();
+          let planted: Object3D | undefined;
+          let samples = 0;
+          let slip = 0;
+          for (let frame = 1; frame * dt < attack.interval * 2; frame++) {
+            actor.root.position.x += dx;
+            actor.root.position.z += dz;
+            steps.advance(dx, dz, dt, 0, hero.key);
+            const phase = ((frame * dt) / attack.interval) % 1;
+            actor.poseAttack(attack.clip, attackClipPhase(hero.key, phase), steps, frame * dt);
+            // Exclude heel strike and toe-off, when the ankle rotates around the sole.
+            const contact = steps.phase % 0.5;
+            if (contact < 0.1 || contact > 0.43) {
+              planted = undefined;
+              continue;
+            }
+            const foot = feet[steps.phase < 0.5 ? 0 : 1]!;
+            foot.getWorldPosition(ankle);
+            if (foot !== planted) anchor.copy(ankle);
+            else {
+              slip = Math.max(slip, ankle.distanceTo(anchor));
+              samples++;
+            }
+            planted = foot;
+          }
+          expect(samples).toBeGreaterThan(40);
+          expect(slip, `sprint=${sprint} heading=${heading}`).toBeLessThan(0.003);
+        }
+      }
+    } finally {
+      actor.dispose();
     }
   },
 );
@@ -52,7 +111,7 @@ function difference(a: number[], b: number[]) {
   return Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
 }
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$name keeps its supporting ankle planted while advancing through repeated attacks',
   async ({ key }) => {
     const path = (key.includes('/') ? 'quaternius/' : 'kaykit/') + key;
@@ -95,7 +154,7 @@ it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
   },
 );
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$name keeps stepping through a strike and returns to the planted attack',
   async (model) => {
     const key: ModelKey = model.key;

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { backpedaling } from '@/systems/figures/walk-heading';
+import { PoseFrames } from './pose-frames';
+import { PlayerResponse } from './player-response';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
@@ -24,8 +27,19 @@ export class PlayerFollowView implements System {
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly figures = new PlayerFigures(this.root, this.material);
   private readonly flight = new FlightMotion();
+  private previousSpread = 0;
+  private readonly flightEye = new THREE.Vector3();
+  private readonly flightOffset = new THREE.Vector3();
+  private readonly focus = new THREE.Vector3();
+  private readonly renderedFeet = new THREE.Vector3();
+  private followFlight = false;
   private readonly release: (() => void)[];
   private distance = 4;
+  private insideBody = false;
+  private readonly frames = new PoseFrames();
+  private readonly response: PlayerResponse;
+  private alpha = 1;
+  private tracking = 0;
   private swimCamera = 0;
   private lastFrame = 0;
   private walk = 0;
@@ -47,6 +61,7 @@ export class PlayerFollowView implements System {
     this.root.visible = false;
     ctx.renderer.scene.add(this.root);
     this.onStroke = strokeEmitter(ctx);
+    this.response = new PlayerResponse(ctx);
     this.release = [
       ctx.events.on('player:attack', ({role, seconds, variant}) => {
         if (role) this.gesture = { kind: 'attack', variant, item: null, elapsed: 0, duration: seconds };
@@ -70,7 +85,12 @@ export class PlayerFollowView implements System {
     this.swimCamera = THREE.MathUtils.damp(this.swimCamera, player.waterMode === 'swimming' ? 1 : 0, 10, dt);
     const transition = localInk.get(ctx);
     const yaw = rest?.yaw ?? player.yaw;
+    let pace = 0;
+    let busy = false;
+    const swim = player.waterMode === 'swimming';
+    if (swim || combat.infected || (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration)) this.gesture = null;
     // The existing local bodies handle infection, standing aside and getting in and out of a rest pose.
+    this.previousSpread = this.flight.blend;
     this.figures.begin();
     if (
       !state.observing &&
@@ -84,21 +104,28 @@ export class PlayerFollowView implements System {
       const dx = this.lastFeet ? player.position.x - this.lastFeet.x : 0;
       const dz = this.lastFeet ? player.position.z - this.lastFeet.z : 0;
       const distanceWalked = Math.hypot(dx, dz);
-      const speed = dt > 0 && distanceWalked < 2 ? distanceWalked / dt : 0;
+      const speed = dt > 0 && distanceWalked < (player.flying ? 20 : 2) ? distanceWalked / dt : 0;
       this.lastFeet ??= new THREE.Vector3();
       this.lastFeet.copy(player.position);
       const stride = Math.min(1.7, speed / TUNING.player.walkSpeed);
-      const swim = player.waterMode === 'swimming';
+      busy = hands.aiming || hands.painting;
       this.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
       this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
-      if (swim || (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration)) this.gesture = null;
       const action = this.gesture;
-      const role = (action || hands.aiming) && humanPlayerModel(player.currentLook.character);
+      if (!swim && !player.flying && !player.gliding && !hands.aiming && !hands.painting && !action && combat.alive)
+        pace = THREE.MathUtils.smoothstep(speed, 0.6, TUNING.player.walkSpeed * 1.6);
       const prep = windups.get(ctx);
+      const hero = humanPlayerModel(player.currentLook.character);
+      const role = (action || hands.aiming || prep) && hero;
+      const backpedal = !!hero && !swim && !player.flying && !player.gliding &&
+        dt > 0 && distanceWalked < 2 && backpedaling(yaw, dx / dt, dz / dt);
+      // Per-axis acceleration briefly skews actual velocity on oblique camera headings.
+      const straight = hero && (ctx.input.held('forward') || ctx.input.held('back')) &&
+        !ctx.input.held('left') && !ctx.input.held('right');
       const move = role && !hands.item ? roleMove(role.key, prep?.variant ?? action?.variant) : undefined;
       if (swim) this.gaitYaw = player.walkYaw;
-      else if (player.flying || player.gliding || hands.aiming || hands.painting || action)
+      else if (player.flying || player.gliding || hands.aiming || hands.painting || action || prep || backpedal || straight)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
         this.gaitYaw = Math.atan2(-dx, -dz);
@@ -109,12 +136,14 @@ export class PlayerFollowView implements System {
         ground: physics.ground ?? undefined,
         yaw: this.gaitYaw,
         pitch: player.pitch,
-        aimTarget: action || hands.aiming ? playerAimPoint(ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,
+        aimTarget: action || hands.aiming || prep ? playerAimPoint(ctx, move?.kind === 'ranged' ? move.range : 45) : undefined,
         releaseSocket: role ? (node, drawHand) => recordReleaseSocket(ctx, role.key, node, drawHand) : undefined,
         walk: this.walk,
         groundSteps: player.groundSteps,
-        stride,
+        stride, backpedal,
+        groundSpeed: speed,
         air: !player.grounded && !swim,
+        verticalSpeed: player.body.vel.y,
         glide: player.gliding,
         flight: this.flight,
         swim,
@@ -129,6 +158,8 @@ export class PlayerFollowView implements System {
       }, this.head);
       this.head.y += 0.4;
     } else {
+      if (state.observing) this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
+      else this.flight.reset();
       this.lastFeet = undefined;
       if (!combat.infected && (rest || player.pilotBoat) && player.restHead) {
         this.head.copy(player.restHead);
@@ -139,7 +170,23 @@ export class PlayerFollowView implements System {
           ? ENEMIES[enemyIndex(transition.model)]!.height : TUNING.player.height) + 0.35;
       }
     }
+    // Dolly out on acceleration and settle on stopping without changing FOV or input rotation.
+    this.tracking = THREE.MathUtils.damp(this.tracking, pace, pace > this.tracking ? 4 : 6, dt);
+
     this.figures.end();
+    const gesture = this.gesture;
+    const motion = (combat.infected && transition?.localAction) ||
+      (gesture ? gesture.variant ?? gesture.kind : windups.has(ctx) ? 'windup' : '');
+    const action = motion && player.groundSteps?.moving ? motion + '-moving' : motion;
+    this.response.update(dt, busy || !!motion || !!transition?.changing, this.lastFeet ? this.gaitYaw : undefined);
+    this.followFlight = player.flying && !busy && !motion;
+    if (player.flying) this.flightEye.copy(ctx.renderer.camera.position);
+    const flightSpeed = player.flying ? Math.hypot(player.speed, player.body.vel.y) : 0;
+    this.frames.capture(this.root, transition?.localBody, player.position, action, dt, this.response, flightSpeed);
+  }
+
+  interpolate(alpha: number): void {
+    this.alpha = alpha;
   }
 
   render(): void {
@@ -161,8 +208,16 @@ export class PlayerFollowView implements System {
     // The over-shoulder offset makes a straight crawl look diagonal. Ease the
     // view onto the swimmer's centre line, leaving some room for the wake.
     followOffset(this.direction, model);
+    this.direction.z += 0.52 * this.tracking;
+    this.direction.y += 0.13 * this.tracking;
+    this.direction.x *= 1.0 - 0.24 * this.tracking;
     this.direction.x *= 1 - this.swimCamera;
     this.direction.z += 0.45 * this.swimCamera;
+    const flight = THREE.MathUtils.lerp(this.previousSpread, this.flight.blend, this.alpha);
+    const spread = THREE.MathUtils.smoothstep(flight, 0, 1);
+    this.direction.x *= 1 - spread;
+    this.direction.z = THREE.MathUtils.lerp(this.direction.z, Math.max(5.1, 3.7 / camera.aspect), spread);
+    this.direction.y = THREE.MathUtils.lerp(this.direction.y, -0.12, spread);
     this.direction.applyQuaternion(eye.quaternion);
     const reach = this.direction.length();
     this.direction.divideScalar(reach);
@@ -171,17 +226,38 @@ export class PlayerFollowView implements System {
     const travel = physics.cameraTravel(eye.position, this.direction, reach, clearance);
     this.distance = Math.min(travel, THREE.MathUtils.damp(this.distance, travel, 9, dt));
     camera.position.copy(eye.position).addScaledVector(this.direction, this.distance);
-    camera.lookAt(playerAimPoint(this.ctx));
-    this.root.visible = true;
+    // During fast lateral flight the eye can be several metres behind the
+    // next simulation sample. Translate the free-look target by the same
+    // amount, leaving the shared interaction target untouched.
+    const offset = this.flightOffset.setScalar(0);
+    if (this.player.flying && this.alpha < 1) offset.subVectors(eye.position, this.flightEye);
+    this.focus.copy(playerAimPoint(this.ctx));
+    if (this.followFlight) this.focus.add(offset);
+    camera.lookAt(this.focus);
+    // Wall collision can push the lens down into the torso when looking up.
+    // Measure to the whole body axis, with hysteresis as the camera pulls out.
+    const feet = this.renderedFeet.copy(this.player.position).add(offset);
+    const at = camera.position;
+    const gap = Math.hypot(at.x - feet.x, at.z - feet.z,
+      at.y - THREE.MathUtils.clamp(at.y, feet.y, feet.y + TUNING.player.height));
+    this.insideBody = Math.min(this.distance, gap) < clearance + (this.insideBody ? 1.02 : 0.8);
+    const alternate = localInk.get(this.ctx)?.localBody;
+    const hideAlternate = this.insideBody && alternate?.visible;
+    if (hideAlternate) alternate.visible = false;
+    this.root.visible = !this.insideBody;
     try {
+      if (!this.insideBody) this.frames.apply(this.alpha);
       this.ctx.renderer.renderFrame(this.player.position, this.camera);
     } finally {
+      if (!this.insideBody) this.frames.restore();
+      if (hideAlternate) alternate.visible = true;
       this.root.visible = false;
     }
   }
 
   dispose(): void {
     for (const release of this.release) release();
+    this.response.dispose();
     this.root.removeFromParent();
     this.figures.dispose();
     this.material.dispose();

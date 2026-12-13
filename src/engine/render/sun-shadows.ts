@@ -3,6 +3,8 @@
 // lets the sun through the gaps between its leaf clusters, so its shade is dappled.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
+import { crownWindGLSL } from './crown-wind';
+import { TREE_FOLIAGE } from './geometry-builder';
 import { shared, SHADOW_ONLY_LAYER } from './ink-material';
 
 /** Everything as the sun sees it: depth only. Posed like the ink material's meshes (instanced,
@@ -11,9 +13,16 @@ const shadowVert = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
 uniform mat4 uShadowInvViewLocal;
+uniform vec3 uSunDir;
 attribute float aColor;
+attribute float aSurface;
+attribute vec2 aPane;
+uniform vec2 uWind;
+uniform float uTime;
+${crownWindGLSL}
+varying vec2 vSpray;
 varying float vPigment;
-varying vec3 vLocal;
+varying vec2 vSunFoot;
 void main() {
   #include <skinbase_vertex>
   #include <begin_vertex>
@@ -21,29 +30,41 @@ void main() {
   vec4 world = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     world = instanceMatrix * world;
+    world.xz += crownOffset(uWind, uTime);
   #endif
   vec4 mv = modelViewMatrix * world;
-  vLocal = (uShadowInvViewLocal * mv).xyz;
-  vPigment = aColor;
+  // This projection is affine. Compute it once per vertex so leaves at
+  // different heights on the same light ray share exactly the same pattern.
+  vec3 local = (uShadowInvViewLocal * mv).xyz;
+  vSunFoot = local.xz - uSunDir.xz * (local.y / max(uSunDir.y, 0.04));
+  vSpray = aSurface == ${TREE_FOLIAGE}.0 ? aPane : vec2(0.0);
+  // Legacy groves use leaf pigments. Tagged wilderness crowns can also
+  // use the red, gold and pink pigments of solid roofs and walls.
+  vPigment = aSurface == ${TREE_FOLIAGE}.0 && aColor != ${color('cedar')}.0 ? ${color('leaf')}.0 : aColor;
   gl_Position = projectionMatrix * mv;
 }`;
 const shadowFrag = /* glsl */ `
 precision highp float;
 uniform sampler2D uCanopyBrush;
-uniform vec3 uSunDir;
+uniform sampler2D uCrownSprays;
+varying vec2 vSpray;
+uniform vec2 uBoughSway;
 varying float vPigment;
-varying vec3 vLocal;
+varying vec2 vSunFoot;
 void main() {
   float pigment = floor(vPigment + 0.5);
   bool cedar = pigment == ${color('cedar')}.0;
-  if (cedar || pigment == ${color('leaf')}.0 || pigment == ${color('canopy')}.0) {
-    // The gaps between the leaf clusters (the dark of the brush sheet: the gaps and the
-    // clusters' shaded undersides), laid out on the
-    // ground along the sun's rays: every leaf on one ray agrees whether it is a gap, so the
-    // light comes all the way down through the crown and lies in spots under the tree.
-    vec2 ground = vLocal.xz - uSunDir.xz * (vLocal.y / max(uSunDir.y, 0.2));
-    vec2 sheet = texture2D(uCanopyBrush, ground * 0.29).rg;
-    if ((cedar ? sheet.g : sheet.r) < 0.38) discard;
+  if (vSpray.x < -1.2 && vSpray.x > -2.3) {
+    if (texture2D(uCrownSprays, vec2(vSpray.x + 2.25, vSpray.y)).r < 0.44) discard;
+  } else if (cedar || pigment == ${color('leaf')}.0 || pigment == ${color('canopy')}.0) {
+    // Both scales tile exactly when the render origin shifts by 512 m.
+    // A broad opening breaks up the smaller leaf marks. Vary their motion
+    // across the crown, while keeping the outer shadow fixed to its tree.
+    vec2 bough = texture2D(uCanopyBrush, vSunFoot * (39.0 / 512.0)).rb;
+    vec2 moving = vSunFoot - uBoughSway * (0.28 + 1.4 * bough.y);
+    vec2 sheet = texture2D(uCanopyBrush, moving * (139.0 / 512.0)).rg;
+    float density = (cedar ? sheet.g : sheet.r) + (bough.x - 0.5) * 0.54;
+    if (density < (cedar ? 0.34 : 0.43)) discard;
   }
   gl_FragColor = vec4(1.0);
 }`;
@@ -60,6 +81,7 @@ const _rel = new THREE.Vector3();
 export class SunShadows {
   private readonly rt: THREE.WebGLRenderTarget;
   private readonly at = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private reusableUntil = -Infinity;
   /** Local anchor (multiples of 64 m) so texel snapping does not amplify tiny sun rotations at 1e6 m. */
   private readonly snapOrigin = new THREE.Vector2(0, 0);
   private readonly invViewLocal = new THREE.Matrix4();
@@ -74,6 +96,10 @@ export class SunShadows {
   private readonly material = new THREE.ShaderMaterial({
     uniforms: {
       uCanopyBrush: shared.uCanopyBrush,
+      uCrownSprays: shared.uCrownSprays,
+      uWind: shared.uWind,
+      uTime: shared.uTime,
+      uBoughSway: { value: new THREE.Vector2() },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uShadowInvViewLocal: { value: new THREE.Matrix4() },
     },
@@ -83,11 +109,15 @@ export class SunShadows {
     side: THREE.DoubleSide,
   });
 
-  constructor() {
+  constructor(reversed = false) {
     this.cam.layers.enable(SHADOW_ONLY_LAYER);
     const depth = new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE);
     depth.format = THREE.DepthFormat;
     depth.type = THREE.FloatType;
+    // Compare before filtering. WebGL2 shadow samplers provide the same 2x2
+    // PCF footprint in a single texture lookup for each shadow tap.
+    depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+    depth.minFilter = depth.magFilter = THREE.LinearFilter;
     this.rt = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
       type: THREE.UnsignedByteType,
       minFilter: THREE.NearestFilter,
@@ -102,12 +132,10 @@ export class SunShadows {
   }
 
   /**
-   * Draw the scene's depth as the sun (from `dir`) sees it, over a square centred a little
-   * ahead of the camera. The square moves in whole texels so shadow edges do not crawl as the
-   * player walks. Every other frame is enough: in this pass nothing sways, only monsters move,
-   * and a frame old is unseen. The map and its matrix always change together, so a skipped
-   * frame reads the last map exactly where it was drawn; a jump (a teleport, a fast turn)
-   * redraws at once.
+   * Draw the scene's depth as the sun (from `dir`) sees it, centred on the camera.
+   * Move in whole texels so edges do not crawl as the player walks. A jump, change
+   * of light or long frame forces a fresh map even if the last one was reusable.
+   * Returns true only when this draw also updated the scene's world matrices.
    */
   update(
     gl: THREE.WebGLRenderer,
@@ -115,10 +143,29 @@ export class SunShadows {
     cam: THREE.Camera,
     dir: THREE.Vector3,
     renderOrigin?: THREE.Vector2,
-  ): void {
+    now = performance.now(),
+    flightAltitude = 0,
+  ): boolean {
     // Centre the shadow frustum on the camera itself (not swung ahead along camera forward)
     // so turning the camera left/right never slides or shifts the shadow map.
     _centre.setFromMatrixPosition(cam.matrixWorld);
+    // Retain the matching world-to-shadow matrix for at most one short frame.
+    // The renderer still composes it with the current view on every draw.
+    const sun = this.material.uniforms.uSunDir!.value as THREE.Vector3;
+    // At cruising speed the camera travels over a metre per frame. The map
+    // stays in world space and has an 8.96 m feather. Above nearby actors
+    // allow a single frame of travel well inside that margin.
+    const reuseRadius = flightAltitude >= 16 ? 2.4 : 0.35;
+    if (
+      now < this.reusableUntil &&
+      shared.uShadowOn.value > 0 &&
+      shared.uShadowMap.value === this.rt.depthTexture &&
+      _centre.distanceToSquared(this.at) < reuseRadius * reuseRadius &&
+      sun.distanceToSquared(dir) < 0.001 ** 2
+    ) {
+      this.reusableUntil = -Infinity;
+      return false;
+    }
     // Keep the texel-snap reference within 64 m of the camera so tiny per-frame sun rotations
     // cannot multiply by 1e6 m world coordinates and slide the shadow texel grid sideways.
     if (
@@ -149,8 +196,17 @@ export class SunShadows {
     (this.material.uniforms.uShadowInvViewLocal!.value as THREE.Matrix4).copy(this.invViewLocal);
     shared.uShadowMatrix.value.multiplyMatrices(BIAS, sc.projectionMatrix).multiply(sc.matrixWorldInverse);
     shared.uShadowOn.value = 1;
-    this.material.uniforms.uSunDir!.value.copy(dir);
+    sun.copy(dir);
+    const wind = shared.uWind.value;
+    const sway = this.material.uniforms.uBoughSway!.value as THREE.Vector2;
+    const time = shared.uTime.value;
+    const amplitude = 0.17 / (3 + wind.length());
+    const along = Math.sin(time * 1.73) + 0.32 * Math.sin(time * 3.67);
+    const side = 0.48 * Math.cos(time * 2.21);
+    sway.set(wind.x * along - wind.y * side, wind.y * along + wind.x * side).multiplyScalar(amplitude);
     this.draw(gl, scene, cam);
+    this.reusableUntil = now + 22;
+    return scene.matrixWorldAutoUpdate;
   }
 
   /** compileAsync does not use scene.overrideMaterial, so substitute it only during preparation. */
@@ -176,15 +232,19 @@ export class SunShadows {
   draw(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera): void {
     // the held tool hangs off the camera; it should not throw a shadow
     const camVisible = cam.visible;
+    const previous = scene.overrideMaterial;
     cam.visible = false;
     scene.overrideMaterial = this.material;
-    gl.setRenderTarget(this.rt);
-    // A preceding post-process can leave depth writes disabled, including for clears.
-    gl.state.buffers.depth.setMask(true);
-    gl.clear(false, true, false);
-    gl.render(scene, this.cam);
-    scene.overrideMaterial = null;
-    cam.visible = camVisible;
+    try {
+      gl.setRenderTarget(this.rt);
+      // A preceding post-process can leave depth writes disabled, including for clears.
+      gl.state.buffers.depth.setMask(true);
+      gl.clear(false, true, false);
+      gl.render(scene, this.cam);
+    } finally {
+      scene.overrideMaterial = previous;
+      cam.visible = camVisible;
+    }
   }
 
   dispose(): void {

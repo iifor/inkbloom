@@ -16,6 +16,7 @@ import { riverbedMeadow, type Wilderness } from '@/world/wilderness/generator';
 import { appendSpawnCircle } from './build-spawn-circle';
 import { buildFarmstead } from './build-farmstead';
 import { addPropCollider, appendGroundProp } from './build-ground-props';
+import { appendBankRelief } from './bank-relief';
 
 /** Metres between terrain mesh vertices: the height function's own cell. Finer would only add
  * triangles lying flat on the same planes. */
@@ -98,20 +99,7 @@ export function* buildTerrainSteps(
     z: z0 + k * MESH_STEP,
   });
   yield;
-  for (let k = 0; k < steps; k++) {
-    if (k % ROWS_PER_STEP === ROWS_PER_STEP - 1) yield;
-    for (let i = 0; i < steps; i++) {
-      // counter-clockwise seen from above
-      g.quadSmooth(
-        P(i, k + 1),
-        P(i + 1, k + 1),
-        P(i + 1, k),
-        P(i, k),
-        [N(i, k + 1), N(i + 1, k + 1), N(i + 1, k), N(i, k)],
-        [soilAt(i, k + 1), soilAt(i + 1, k + 1), soilAt(i + 1, k), soilAt(i, k)],
-      );
-    }
-  }
+  g.heightField(steps, P, N, soilAt);
   yield;
   // A distant tile omits road earthworks. Close the seam when a raised roadbed
   // meets it; loaded neighbours share the same height and conceal these skirts.
@@ -136,6 +124,7 @@ export function* buildTerrainSteps(
     skirt(k, steps, 1, 0);
     if (k % 8 === 7) yield;
   }
+  yield* appendBankRelief(g, w, x0, z0, steps, MESH_STEP, H);
   // footpaths over the ground, and their bridges
   yield* appendPathsSteps(chunk, w, g);
   if (chunk.cx === 0 && chunk.cz === 0) appendSpawnCircle(w, g);

@@ -1,16 +1,45 @@
 import * as THREE from 'three';
+import { portraitScale } from './duo-portrait';
 import { color, PALETTE } from '@/content/palette';
 
+// A shared texture can be worn by a dry and a swimming character in the same draw pass.
+export const characterWetness = new WeakMap<THREE.Object3D, number>();
 const albedoMaterials = new WeakMap<THREE.ShaderMaterial, Map<THREE.Texture, THREE.ShaderMaterial>>();
+// Clothing uses a small fixed palette. The same few swatch pairs recur at
+// thousands of vertices on every rig, so divide once per pair.
+const tintRatios = PALETTE.map(({ rgb: from }) =>
+  PALETTE.map(({ rgb: to }) => to.map((value, channel) => value / Math.max(0.05, from[channel]!))),
+);
 
 // The palette export splits vertices at face-colour boundaries. Rejoin the
 // dye at matching atlas corners so a continuous garment has a continuous wash.
 // Separate UV islands, meshes and rigid accessories keep their own colours.
-const dyeSeams = new WeakMap<THREE.BufferGeometry, number[][]>();
+// Clones keep the vertex order and atlas layout, but each wearer owns its dyes.
+// Build the corner groups lazily, including when the first wearer has no dye.
+interface DyeLayout {
+  seams?: number[][];
+}
+const dyeLayouts = new WeakMap<THREE.BufferGeometry, DyeLayout>();
+function dyeLayout(geometry: THREE.BufferGeometry): DyeLayout {
+  let layout = dyeLayouts.get(geometry);
+  if (!layout) {
+    layout = {};
+    dyeLayouts.set(geometry, layout);
+  }
+  return layout;
+}
+
+export function cloneCharacterGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const copy = source.clone();
+  dyeLayouts.set(copy, dyeLayout(source));
+  return copy;
+}
+
 function softenDyeSeams(geometry: THREE.BufferGeometry, tint: THREE.BufferAttribute): void {
   const uv = geometry.getAttribute('uv');
   if (!uv) return;
-  let seams = dyeSeams.get(geometry);
+  const layout = dyeLayout(geometry);
+  let seams = layout.seams;
   if (!seams) {
     const position = geometry.getAttribute('position');
     const corners = new Map<string, number | number[]>();
@@ -25,7 +54,7 @@ function softenDyeSeams(geometry: THREE.BufferGeometry, tint: THREE.BufferAttrib
         seams.push(group);
       } else prev.push(i);
     }
-    dyeSeams.set(geometry, seams);
+    layout.seams = seams;
   }
   for (const group of seams) {
     let r = 0, g = 0, b = 0;
@@ -34,7 +63,10 @@ function softenDyeSeams(geometry: THREE.BufferGeometry, tint: THREE.BufferAttrib
       g += tint.getY(i);
       b += tint.getZ(i);
     }
-    for (const i of group) tint.setXYZ(i, r / group.length, g / group.length, b / group.length);
+    r /= group.length;
+    g /= group.length;
+    b /= group.length;
+    for (const i of group) tint.setXYZ(i, r, g, b);
   }
 }
 
@@ -47,14 +79,14 @@ export function updateCharacterTint(geometry: THREE.BufferGeometry): void {
   if (tint) tint.array.fill(1);
   for (let i = 0; i < dyed.count; i++) {
     const from = original.getX(i), to = dyed.getX(i);
-    if (from === to || !PALETTE[from] || !PALETTE[to]) continue;
+    if (from === to) continue;
+    const ratio = tintRatios[from]?.[to];
+    if (!ratio) continue;
     if (!tint) {
       tint = new THREE.BufferAttribute(new Float32Array(3 * dyed.count).fill(1), 3);
       geometry.setAttribute('aCharacterTint', tint);
     }
-    for (let c = 0; c < 3; c++) {
-      tint.array[3 * i + c] = PALETTE[to]!.rgb[c]! / Math.max(0.05, PALETTE[from]!.rgb[c]!);
-    }
+    tint.setXYZ(i, ratio[0]!, ratio[1]!, ratio[2]!);
   }
   if (tint) {
     softenDyeSeams(geometry, tint);
@@ -92,6 +124,27 @@ export function characterAlbedoMaterial(mesh: THREE.Mesh, base: THREE.Material):
     });
     Object.assign(material.defaultAttributeValues, base.defaultAttributeValues, { aCharacterTint: [1, 1, 1] });
     material.onBeforeRender = base.onBeforeRender;
+    if (mesh.geometry.hasAttribute('_inkweather') && mesh.geometry.hasAttribute('color')) {
+      material.defines.DUO_FINISH = '';
+      const scale = portraitScale(mesh);
+      if (scale && source instanceof THREE.MeshStandardMaterial && source.roughnessMap && source.emissiveMap) {
+        material.defines.DUO_PORTRAIT = '';
+        material.side = source.side;
+        material.uniforms.uIrisScale = { value: scale };
+        material.uniforms.uPortraitFinish = { value: source.roughnessMap };
+        material.uniforms.uPortraitGlow = { value: source.emissiveMap };
+      }
+      material.vertexColors = true;
+      const wet = material.uniforms.uDuoWet = { value: 0 };
+      material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+        base.onBeforeRender(renderer, scene, camera, geometry, object, group);
+        const amount = characterWetness.get(object) ?? 0;
+        if (wet.value !== amount) {
+          wet.value = amount;
+          this.uniformsNeedUpdate = true;
+        }
+      };
+    }
     variants.set(source.map, material);
   }
   return material;

@@ -180,6 +180,11 @@ export class Input {
     this.queued.add(a);
   }
 
+  /** Withdraw an automated press that has not reached a simulation frame yet. */
+  cancelTap(a: Action): void {
+    this.queued.delete(a);
+  }
+
   setHeld(a: Action, on: boolean): void {
     if (on) this.down.add(a);
     else this.down.delete(a);

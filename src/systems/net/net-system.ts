@@ -2,7 +2,7 @@ import { windups } from '@/systems/tools/role-trigger';
 import { TUNING } from '@/content/tuning';
 import { roleMove, type MoveVariant } from '@/content/role-combat';
 import { roleStroke } from '@/systems/effects/role-stroke';
-import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
+import { humanPlayerModel, inkCombatModel } from '@/content/player-model-roster';
 import { localInk } from '@/systems/figures/ink-transition';
 // A client's part of a server world, once a frame: apply what the server sent (others' motion
 // and patches, the clock, corrections), and send this player's motion 20 times a second. This
@@ -81,7 +81,7 @@ export class NetSystem implements System, NetApi {
   touchInkPeer(cure: boolean, range: number, variant?: MoveVariant): boolean {
     if (cure) return false;
     if (this.down || this.ctx.arena?.inside) return false;
-    const role = inkPlayerModel(localInk.get(this.ctx)?.model);
+    const role = inkCombatModel(localInk.get(this.ctx)?.model);
     const ranged = role && roleMove(role.key, variant)?.kind === 'ranged';
     const target = this.remote.inkTarget(cure, range, ranged, role?.key, variant);
     if (target === null) return false;
@@ -447,7 +447,7 @@ export class NetSystem implements System, NetApi {
           break;
         }
         // the tide and erosion are the game's doing, not the player's: no message for those
-        if (m.kind !== 'drain' && m.kind !== 'tideHeld')
+          if (m.kind !== 'drain' && m.kind !== 'tideHeld' && m.kind !== 'startCounterattack' && m.kind !== 'finishCounterattack')
           this.ctx.events.emit('toast', {
             text: `服务器没有接受：${String(m.reason).slice(0, 60)}`,
             seconds: 3,

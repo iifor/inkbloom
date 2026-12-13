@@ -29,7 +29,7 @@ import type { GameContext, System } from '@/game/types';
 import { NameTags } from '@/shell/name-tags';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { FlightMotion } from '@/systems/figures/flight-motion';
-import { walkHeading } from '@/systems/figures/walk-heading';
+import { backpedaling, walkHeading } from '@/systems/figures/walk-heading';
 import { GroundSteps } from '@/systems/figures/attack-footwork';
 import type { Visitor } from '@/world/npc-attention';
 import type { FactionPeer } from '@/world/faction-hint';
@@ -426,7 +426,7 @@ export class RemotePlayers implements System {
       }
       const speed = Math.hypot(m.v[0], m.v[2]);
       r.flight.update(dt, (m.f & FLYING) !== 0 && r.dying < 0, m.yaw, speed, m.v[1]);
-      const stride = Math.min(1.7, speed / TUNING.player.walkSpeed);
+      const stride = Math.min(1.7, speed / (m.f & INFECTED ? TUNING.player.inkWalkSpeed : TUNING.player.walkSpeed));
       const swim = (m.f & SWIMMING) !== 0;
       r.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       const look: Look = r.accent === null ? r.info.look : { ...r.info.look, accent: r.accent };
@@ -465,7 +465,9 @@ export class RemotePlayers implements System {
         }
       }
       const sighted = (m.f & AIMING) !== 0 || this.t - r.fired < AIM_HOLD;
-      const walking = (m.f & GROUNDED) !== 0 && !(m.f & (SWIMMING | FLYING | GLIDING | PAINTING | DOWNED)) &&
+      const backpedal = !!stepModel && !(m.f & (INFECTED | OBSERVING | SWIMMING | FLYING | GLIDING)) &&
+        backpedaling(m.yaw, m.v[0], m.v[2]);
+      const walking = !backpedal && (m.f & GROUNDED) !== 0 && !(m.f & (SWIMMING | FLYING | GLIDING | PAINTING | DOWNED)) &&
         !rest && !action && !m.prep && !sighted;
       if (swim) {
         // Interpolated velocity already follows the turn. Keep the last stroke's
@@ -520,6 +522,9 @@ export class RemotePlayers implements System {
           walk: r.walk,
           groundSteps: r.groundSteps,
           stride: resting > 0.0001 ? 0 : stride,
+          groundSpeed: speed,
+          backpedal,
+          verticalSpeed: m.v[1],
           air: !swim && resting <= 0.0001 && (m.f & GROUNDED) === 0,
           glide: (m.f & GLIDING) !== 0,
           swim,

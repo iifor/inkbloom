@@ -43,7 +43,34 @@ func (a API) prepareConversation(ctx context.Context, db *sql.DB, in aiDecisionI
 	return view, tx.Commit()
 }
 
-func (a API) commitConversation(ctx context.Context, db *sql.DB, in aiDecisionInput, revision int64, state *playeragent.State, view conversation.View, speech *conversation.Speech, decision string) ([]conversation.Notice, bool, error) {
+func (a API) recordConversationFailure(ctx context.Context, db *sql.DB, in aiDecisionInput, view conversation.View) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	actors := a.socialActors(in)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	s, err := conversation.Load(ctx, tx, in.worldID)
+	if err != nil {
+		return err
+	}
+	if err = conversation.Epochs(ctx, tx, actors); err != nil {
+		return err
+	}
+	now := time.Now()
+	s.Sync(now, actors)
+	if !s.InferenceFailed(now, view) {
+		return nil
+	}
+	if err = conversation.Save(ctx, tx, in.worldID, s); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a API) commitConversation(ctx context.Context, db *sql.DB, in aiDecisionInput, revision int64, state *playeragent.State, view conversation.View, speech *conversation.Speech, decision string, reported *playeragent.Goal) ([]conversation.Notice, bool, error) {
 	actors := a.socialActors(in)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -73,7 +100,9 @@ func (a API) commitConversation(ctx context.Context, db *sql.DB, in aiDecisionIn
 			state.LastSpeech = "本次发言未送达：" + reason
 		}
 	}
-	if state.Goal != nil {
+	if reported != nil {
+		social.GoalResult(in.profileID, reported.Objective, reported.Status)
+	} else if state.Goal != nil {
 		social.GoalResult(in.profileID, state.Goal.Objective, state.Goal.Status)
 	}
 	if _, err = (playeragent.Store{DB: db}).SaveTx(ctx, tx, in.profileID, in.worldID, in.memoryEpoch, revision, *state); err != nil {

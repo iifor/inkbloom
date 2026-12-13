@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { attackClipPhase, CONTACT_PHASE, strokeMotion } from '@/content/attack-motion';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { NPC_MODEL_ROSTER } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { InkAnimal } from '@/systems/combat/ink-animal';
@@ -19,7 +19,7 @@ function bone(root: Object3D, name: RegExp) {
 }
 const position = (node: Object3D) => node.getWorldPosition(new Vector3());
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$name aims all available attacks while its planted and moving feet follow the native clip',
   async model => {
     const { key } = model;

@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { afterEach, expect, it, vi } from 'vitest';
 import { defaultLook } from '@/content/characters';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { NPC_MODEL_ROSTER } from '@/content/player-model-roster';
 import { TUNING } from '@/content/tuning';
 import { InfectionSystem } from '@/systems/combat/infection';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
@@ -100,7 +100,7 @@ it('keeps the approach direction when dropping into water with the camera lookin
   } finally { player.dispose(); }
 });
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$key faces its stroke and keeps that heading when the camera turns at rest', model => {
     const { player, ctx, held, run } = pool();
     const human = vi.spyOn(PlayerFigures.prototype, 'draw').mockReturnValue(undefined);

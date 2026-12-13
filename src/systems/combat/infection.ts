@@ -4,13 +4,14 @@ import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion'
 import { extraHits, roleArea } from '@/content/role-area';
 import { roleStroke } from '@/systems/effects/role-stroke';
 import { ROLE_ATTACKS, attackBinding, canFollow, isHeavy, meleeAngle, roleMove, type MoveVariant } from '@/content/role-combat';
-import { inkPlayerModel } from '@/content/player-model-roster';
+import { inkCombatModel } from '@/content/player-model-roster';
 import { RecoveredTravellers } from './recovered-travellers';
 import { InkPoolsView } from './ink-pools';
 import clips from '@/content/ink-clips';
 
 import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { pathsOf } from '@/world/wilderness/paths';
+import { FlightMotion } from '@/systems/figures/flight-motion';
 import { PlayerFigures } from '@/systems/figures/player-figure';
 import { strokeEmitter, swimPoseY } from '@/systems/figures/player-swim';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
@@ -79,11 +80,13 @@ export class InfectionSystem implements System {
   private readonly release: () => void;
 
   private human?: PlayerFigures;
+  private readonly flight = new FlightMotion();
+  private previousFlightY?: number;
   private humanMaterial?: THREE.ShaderMaterial;
   private readonly transition: InkTransition;
   constructor(
     private readonly ctx: GameContext,
-    private readonly getLook: () => Look = () => defaultLook('boatman'),
+    private readonly getLook: () => Look = () => defaultLook('yanzhou'),
     private readonly spectated = false,
     private readonly getInkModel: () => WildModelKey | undefined = () => undefined,
   ) {
@@ -97,6 +100,7 @@ export class InfectionSystem implements System {
     });
     for (const [id, site] of ctx.state.inkAreas)
       this.areaColours.set(id, { site, from: 1, target: 1, since: 0 });
+    if (this.spectated) this.transition.localBody = this.avatarRoot;
     localInk.set(ctx, this.transition);
     this.release = ctx.events.on('patch:applied', ({ patch, remote }) => {
       if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') && !this.spawned.has(patch.person)) {
@@ -273,7 +277,7 @@ export class InfectionSystem implements System {
     if (!player.grounded || player.flying || player.gliding) return;
     const battles = npcBattles(this.ctx);
     this.attackEvent('swing', form);
-    const role = inkPlayerModel(this.avatarKey);
+    const role = inkCombatModel(this.avatarKey);
     const move = role && roleMove(role.key, this.variant);
     const ranged = move?.kind === 'ranged';
     const area = role && roleArea(role.key, this.variant);
@@ -388,7 +392,8 @@ export class InfectionSystem implements System {
     const customKey = this.getInkModel() ?? STARTING_INK_MODEL;
     const visualForm = ENEMIES[enemyIndex(customKey)]!;
     morph.model = customKey;
-    const role = inkPlayerModel(customKey);
+    morph.localAction = '';
+    const role = inkCombatModel(customKey);
     const attack = role && ROLE_ATTACKS[role.key];
     const nativeAttack = attack?.interval ?? clips[customKey].Attack;
     if (customKey !== this.avatarKey) {
@@ -403,14 +408,20 @@ export class InfectionSystem implements System {
     if (showHuman && !this.human) {
       this.humanMaterial = makeInkMaterial({ cloth: true });
       this.humanMaterial.defines.LOCAL_TRANSFORM_BODY = '';
-      this.human = new PlayerFigures(this.root, this.humanMaterial);
+      this.human = new PlayerFigures(this.avatarRoot, this.humanMaterial);
     }
+    const flying = showHuman && state.observing && player.flying;
+    const climb = dt > 0 && this.previousFlightY !== undefined ? (player.position.y - this.previousFlightY) / dt : 0;
+    this.previousFlightY = showHuman && state.observing ? player.position.y : undefined;
+    this.flight.update(dt, flying, player.yaw, player.speed, climb);
     this.human?.begin();
     if (showHuman && this.human) {
       const rig = this.human.draw(this.getLook(), { x: player.position.x, y: swimPoseY(player.position.y, swim), z: player.position.z,
+        flight: state.observing ? this.flight : undefined,
+        verticalSpeed: climb,
         yaw: player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim,
         onStroke: state.observing ? this.onStroke : undefined,
-        stride: state.observing ? Math.min(1, player.speed / 3) : 0, glide: player.gliding, air: !player.grounded && !swim,
+        stride: state.observing ? Math.min(1.7, player.speed / TUNING.player.walkSpeed) : 0, glide: player.gliding, air: !player.grounded && !swim,
         hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
       if (rig && state.observing && swim) {
         for (const [side, palm] of [rig.palmL, rig.palmR].entries()) {
@@ -526,6 +537,10 @@ export class InfectionSystem implements System {
       const height = visualForm.height;
       const aiming = !localEyes && (windup || this.attackAge >= 0);
       const move = aiming && role ? roleMove(role.key, windup?.variant ?? this.variant) : undefined;
+      if (!swim && combat.alive) {
+        if (this.hurt > 0) morph.localAction = 'hurt';
+        else if (this.attackAge >= 0) morph.localAction = this.variant ?? 'attack';
+      }
       const animal = this.avatar.draw(visualForm, {
         nativeOnly: true,
         flying: player.flying || player.gliding,

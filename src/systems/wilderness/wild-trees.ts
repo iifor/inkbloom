@@ -18,95 +18,117 @@ const LOOK_SPAN = 1000;
 
 class TreeBatch {
   /** Near (leaf sprays), far, and remote (a few dozen triangles). */
-  private readonly meshes: readonly [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
-  /** Each tree's tier: 0 near, 1 far, 2 remote. */
+  private readonly meshes: (THREE.InstancedMesh | undefined)[] = [];
   private readonly tier: Uint8Array;
+  private readonly slots: Uint32Array;
+  private readonly owners: number[][] = [[], [], []];
   private readonly bounds = new THREE.Box2();
-
-  private readonly localTransforms: THREE.Matrix4[];
 
   constructor(
     private readonly transforms: THREE.Matrix4[],
-    templates: readonly THREE.BufferGeometry[],
-    material: THREE.Material,
-    root: THREE.Group,
+    private readonly template: (tier: number) => THREE.BufferGeometry,
+    private readonly material: THREE.Material,
+    private readonly root: THREE.Group,
     player: THREE.Vector3,
-    originX: number,
-    originZ: number,
+    private readonly originX: number,
+    private readonly originZ: number,
   ) {
-    // Store instance matrices relative to the chunk origin (Float64 subtraction) so the
-    // Float32Array instanceMatrix never loses precision at 1e6 m world coordinates.
-    this.localTransforms = transforms.map((m) => {
-      const local = m.clone();
-      local.elements[12] -= originX;
-      local.elements[14] -= originZ;
-      return local;
-    });
-    const mesh = (k: number, name: string): THREE.InstancedMesh => {
-      const m = new THREE.InstancedMesh(templates[k]!, material, transforms.length);
-      m.name = name;
-      m.position.set(originX, 0, originZ);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      // empty until the first update sorts the trees into tiers
-      m.count = 0;
-      m.visible = false;
-      root.add(m);
-      return m;
-    };
-    this.meshes = [mesh(0, 'tree-sprays'), mesh(1, 'distant-trees'), mesh(2, 'remote-trees')];
-    // Remote trees stand 120 m+ away (outside the sun shadow square): skip them in the shadow pass.
-    this.meshes[2].layers.set(NO_SHADOW_LAYER);
+    // These matrices are private to the batch. Localize once in Float64,
+    // so the instance buffers and distance checks share one set of positions.
+    const point = new THREE.Vector2();
+    for (const m of transforms) {
+      m.elements[12] -= originX;
+      m.elements[14] -= originZ;
+      this.bounds.expandByPoint(point.set(m.elements[12], m.elements[14]));
+    }
+    this.slots = new Uint32Array(transforms.length);
     this.tier = new Uint8Array(transforms.length).fill(255);
-    for (const m of transforms) this.bounds.expandByPoint(new THREE.Vector2(m.elements[12], m.elements[14]));
     this.update(player);
   }
 
+  /** Most chunks never approach the player. Allocate a tier on first use. */
+  private create(tier: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.template(tier), this.material, this.transforms.length);
+    mesh.name = ['tree-sprays', 'distant-trees', 'remote-trees'][tier]!;
+    mesh.position.set(this.originX, 0, this.originZ);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    if (tier === 2) mesh.layers.set(NO_SHADOW_LAYER);
+    this.root.add(mesh);
+    return mesh;
+  }
+
+  // Compact the active prefix by moving only the last resident. Keep
+  // pending GPU writes across updates while a batch is off camera.
+  private write(mesh: THREE.InstancedMesh, slot: number, id: number): void {
+    this.slots[id] = slot;
+    mesh.setMatrixAt(slot, this.transforms[id]!);
+    const buffer = mesh.instanceMatrix;
+    const range = buffer.updateRanges[0];
+    const offset = slot * 16;
+    if (!range) buffer.addUpdateRange(offset, 16);
+    else {
+      const end = Math.max(range.start + range.count, offset + 16);
+      range.start = Math.min(range.start, offset);
+      range.count = end - range.start;
+    }
+  }
+
   update(p: THREE.Vector3): void {
-    // the whole batch well inside one tier and already in it: nothing to do
-    const b = this.bounds;
-    const nearest = Math.hypot(
-      Math.max(b.min.x - p.x, p.x - b.max.x, 0),
-      Math.max(b.min.y - p.z, p.z - b.max.y, 0),
-    );
-    const farthest = Math.hypot(
-      Math.max(Math.abs(p.x - b.min.x), Math.abs(p.x - b.max.x)),
-      Math.max(Math.abs(p.z - b.min.y), Math.abs(p.z - b.max.y)),
-    );
+    const b = this.bounds,
+      x = p.x - this.originX,
+      z = p.z - this.originZ;
+    const nearest = Math.max(b.min.x - x, x - b.max.x, 0) ** 2 + Math.max(b.min.y - z, z - b.max.y, 0) ** 2;
     const all = this.transforms.length;
-    if (nearest > REMOTE + MARGIN && this.meshes[2].count === all) return;
-    if (nearest > LEAVE && farthest < REMOTE - MARGIN && this.meshes[1].count === all) return;
-    let changed = false;
-    for (let i = 0; i < this.transforms.length; i++) {
+    if (this.meshes[2]?.count === all && nearest >= (REMOTE - MARGIN) ** 2) return;
+    const farthest =
+      Math.max(Math.abs(x - b.min.x), Math.abs(x - b.max.x)) ** 2 +
+      Math.max(Math.abs(z - b.min.y), Math.abs(z - b.max.y)) ** 2;
+    if (this.meshes[1]?.count === all && nearest > ENTER ** 2 && farthest < (REMOTE + MARGIN) ** 2) return;
+    if (this.meshes[0]?.count === all && farthest <= LEAVE ** 2) return;
+
+    let dirty = 0;
+    for (let i = 0; i < all; i++) {
       const m = this.transforms[i]!.elements;
-      const d = Math.hypot(p.x - m[12], p.z - m[14]);
+      const d2 = (x - m[12]) ** 2 + (z - m[14]) ** 2;
       const was = this.tier[i]!;
-      // a margin either side of each boundary, so a tree does not flicker between two
-      const near = was === 0 ? d <= LEAVE : d <= ENTER;
-      const remote = was === 2 ? d >= REMOTE - MARGIN : d >= REMOTE + MARGIN;
+      const near = d2 <= (was === 0 ? LEAVE : ENTER) ** 2;
+      const remote = d2 >= (was === 2 ? REMOTE - MARGIN : REMOTE + MARGIN) ** 2;
       const tier = near ? 0 : remote ? 2 : 1;
       if (tier !== was) {
+        if (was !== 255) {
+          const old = this.meshes[was]!;
+          const residents = this.owners[was]!;
+          const slot = this.slots[i]!;
+          const last = residents.pop()!;
+          if (slot < --old.count) {
+            residents[slot] = last;
+            this.write(old, slot, last);
+          }
+        }
+        const next = (this.meshes[tier] ??= this.create(tier));
+        this.owners[tier]!.push(i);
+        this.write(next, next.count++, i);
         this.tier[i] = tier;
-        changed = true;
+        dirty |= 1 << tier;
+        if (was !== 255) dirty |= 1 << was;
       }
     }
-    if (!changed) return;
-    for (const mesh of this.meshes) mesh.count = 0;
-    for (let i = 0; i < this.transforms.length; i++) {
-      const mesh = this.meshes[this.tier[i]!]!;
-      mesh.setMatrixAt(mesh.count++, this.localTransforms[i]!);
-    }
-    for (const mesh of this.meshes) {
+    if (!dirty) return;
+    // A change from near to far never touches the remote buffer.
+    for (let k = 0; k < 3; k++) {
+      if (!(dirty & (1 << k))) continue;
+      const mesh = this.meshes[k]!;
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
-      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceMatrix.updateRanges.length) mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
   }
 
   dispose(): void {
     for (const mesh of this.meshes) {
+      if (!mesh) continue;
       mesh.removeFromParent();
       mesh.dispose();
     }
@@ -116,20 +138,22 @@ class TreeBatch {
 export class WildTrees {
   private readonly material = makeInkMaterial({ tree: true });
   private readonly batches = new Set<TreeBatch>();
-  private readonly templates = new Map<number, THREE.BufferGeometry[]>();
+  private readonly templates = new Map<number, (tier: number) => THREE.BufferGeometry>();
+  private readonly geometries = new Set<THREE.BufferGeometry>();
   private lastX = Infinity;
   private lastZ = Infinity;
 
   constructor(private readonly root: THREE.Group) {}
 
-  add(chunk: WildChunk, player: THREE.Vector3): () => void {
+  add(chunk: Pick<WildChunk, 'trees' | 'x0' | 'z0'>, player: THREE.Vector3): () => void {
     // batched by look: a palette, and whether a great tree
     const byLook = new Map<number, THREE.Matrix4[]>();
     for (const tree of chunk.trees) {
-      const look = treePalette(tree) + (tree.kind ? KIND_LOOK[tree.kind] : 0);
+      const palette = treePalette(tree);
+      const look = palette + (tree.kind ? KIND_LOOK[tree.kind] : 0);
       let group = byLook.get(look);
       if (!group) byLook.set(look, (group = []));
-      group.push(treeMatrix(tree));
+      group.push(treeMatrix(tree, palette));
     }
     const batches: TreeBatch[] = [];
     for (const [look, transforms] of byLook) {
@@ -138,12 +162,20 @@ export class WildTrees {
         const kind = (['great', 'bamboo', 'palm', 'willow', 'blossom'] as const).find(
           (k) => KIND_LOOK[k] === look - (look % LOOK_SPAN),
         );
-        templates = (['near', 'far', 'remote'] as const).map((detail) => {
+        // A palette first seen across the valley needs only its silhouette.
+        // Share one lazy template factory across chunks and detail changes.
+        const cache: THREE.BufferGeometry[] = [];
+        templates = (tier) => {
+          const cached = cache[tier];
+          if (cached) return cached;
           const g = new GeometryBuilder();
-          if (detail === 'remote') appendRemoteTree(g, look % LOOK_SPAN, new THREE.Matrix4(), kind);
-          else appendTree(g, look % LOOK_SPAN, new THREE.Matrix4(), detail === 'far', kind);
-          return g.build();
-        });
+          if (tier === 2) appendRemoteTree(g, look % LOOK_SPAN, new THREE.Matrix4(), kind);
+          else appendTree(g, look % LOOK_SPAN, new THREE.Matrix4(), tier === 1, kind);
+          const geometry = g.build();
+          this.geometries.add(geometry);
+          cache[tier] = geometry;
+          return geometry;
+        };
         this.templates.set(look, templates);
       }
       const batch = new TreeBatch(
@@ -176,7 +208,8 @@ export class WildTrees {
   dispose(): void {
     for (const batch of this.batches) batch.dispose();
     this.batches.clear();
-    for (const templates of this.templates.values()) for (const g of templates) g.dispose();
+    for (const g of this.geometries) g.dispose();
+    this.geometries.clear();
     this.templates.clear();
     this.material.dispose();
   }

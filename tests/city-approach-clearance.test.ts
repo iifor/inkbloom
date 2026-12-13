@@ -87,7 +87,8 @@ function fixture() {
   };
   const layout = { id: entrance.cityId, name: 'Cold town' };
   const worker = { pending: true, early: false };
-  const heightAt = vi.fn((x: number) => (x >= 60 ? 60 : 0));
+  // 85 m AGL at the start, below the 90 m cutoff that skips town streaming entirely.
+  const heightAt = vi.fn((x: number) => (x >= 60 ? 60 : 15));
   const cities = {
     prefetch: vi.fn(),
     ready: () => false,
@@ -128,7 +129,7 @@ function fixture() {
   };
   Object.assign(h.ctx, {
     cities,
-    wilderness: { heightAt, entrancesNear: () => [entrance], townAt: () => entrance },
+    wilderness: { ...createWilderness(7), heightAt, entrancesNear: () => [entrance], townAt: () => entrance },
     renderer: { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
   });
   const makeCity = vi.fn(() => town as unknown as CityScene);
@@ -141,11 +142,13 @@ it('waits at safe altitude, reuses the survey within a cell, then uses the early
   for (let i = 0; i < 5; i++) scenes.update(1 / 60);
   expect(makeCity).not.toHaveBeenCalled();
   expect(cities.layout).not.toHaveBeenCalled();
-  expect(heightAt).toHaveBeenCalledTimes(324);
+  // Count grid samples separately from the player's off-grid height checks.
+  const surveySamples = () => heightAt.mock.calls.filter(([x]) => x % 4 === 0).length;
+  expect(surveySamples()).toBe(324);
   expect(scenes.active).toBe(wild);
   h.place(55, 100, 50);
   scenes.update(1 / 60);
-  expect(heightAt).toHaveBeenCalledTimes(648);
+  expect(surveySamples()).toBe(648);
   worker.early = true;
   scenes.update(1 / 60);
   expect(makeCity).toHaveBeenCalledOnce();

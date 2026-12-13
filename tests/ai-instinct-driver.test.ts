@@ -24,7 +24,7 @@ function setup(ink = false) {
   const h = headless();
   h.physics.ground = () => 0;
   if (ink) h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills: 0 };
-  Object.assign(h.ctx.player, { currentLook: { character: 'knight' } });
+  Object.assign(h.ctx.player, { currentLook: { character: 'yanzhou' } });
   Object.assign(h.ctx, {
     renderer: { camera: new PerspectiveCamera(70, 1, 0.1, 100) },
     interactions: { registered: [], focused: null },
@@ -43,7 +43,7 @@ function setup(ink = false) {
       );
     },
   });
-  const tool = new RoleAttackTool(h.ctx, () => 'knight');
+  const tool = new RoleAttackTool(h.ctx, () => 'yanzhou');
   const belt = new ToolBelt(h.ctx, [
     tool,
     { id: 'marker', name: 'mark', update() {}, hud: () => ({ lines: [], progress: null, swatch: null }) },
@@ -109,7 +109,7 @@ it('interrupts on real player damage and produces an actual ordinary attack with
 it('ink retaliation uses the existing NPC damage path and flying ends all defensive input', async () => {
   const { h, driver, tick } = setup(true);
   const npc = inkFighter(h.ctx, h.physics, new Vector3(0, 0, -1.5), 'resident:instinct', 'villager');
-  const infection = new InfectionSystem(h.ctx, undefined, true, () => 'rpg/Warrior');
+  const infection = new InfectionSystem(h.ctx, undefined, true, () => 'yongchao');
   cleanup.push(() => {
     infection.dispose();
     npc.dispose();
@@ -129,7 +129,7 @@ it('ink retaliation uses the existing NPC damage path and flying ends all defens
 
 it('escapes at low health, refuses a cliff or wall, and stops and cleans up on death', async () => {
   const { h, game, driver, tick, label } = setup();
-  h.combat.damagePlayer(100, new Vector3(0, 0, -1.5), { inkMonster: true });
+  h.combat.damagePlayer(h.combat.maxHp - 10, new Vector3(0, 0, -1.5), { inkMonster: true });
   await tick(1500);
   expect(label.mock.calls.some(([s]) => s.includes('脱离危险'))).toBe(true);
   expect(h.held.has('use')).toBe(false);
@@ -155,7 +155,7 @@ it('checks both collision obstacles and the landing surface', () => {
 
 it('cancels a reaction even when the replacement scene has the same display name', async () => {
   const { h, driver, tick } = setup();
-  h.combat.damagePlayer(100, new Vector3(0, 0, -1.5));
+  h.combat.damagePlayer(h.combat.maxHp - 10, new Vector3(0, 0, -1.5));
   await tick(300);
   expect(driver.active).toBe(true);
   Object.assign(h.ctx.scenes, { active: { ...h.ctx.scenes.active } });

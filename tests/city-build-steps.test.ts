@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
+import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { buildCity, buildCitySteps, type ColliderSink, type CityTile } from '@/systems/city/build-city';
 import { generateCity, townLayout } from '@/world/city/layout';
 import { createWilderness } from '@/world/wilderness/generator';
 import { CityScene } from '@/systems/city/city-scene';
+import { CityDistrict, updateDistricts } from '@/systems/city/city-district';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { Homecomings } from '@/world/city/homecoming';
 import { headless } from './support/headless';
+import { Lamps } from '@/engine/render/lamps';
 
 function fingerprint(tiles: CityTile[], boxes: unknown[]): string {
   const hash = createHash('sha256');
@@ -38,7 +41,7 @@ const fixtures = [
   [
     'seeded',
     () => generateCity('incremental-city', 42, 1),
-    '8444043e2de48d52d5c0d0ed53956290543ce57e7c4f691fa56e5ca31470b66c',
+    'cc0342dcad107896f5b3d705d2f2c7187f866f99f8ad7eefdb5713c0eb26781e',
   ],
   [
     'liuchuan',
@@ -47,11 +50,11 @@ const fixtures = [
       const town = land.entrancesNear(388, 188, 0).find((e) => e.cityId === 'c2_1')!;
       return townLayout(town, land);
     },
-    '96d9250e7fc457c3eb63b953758dac1c387a5fe67fbdab4a790b1fd81cd5b6d0',
+    '0c9c52b1dd1ba7bbdee7d89778805143584e0e584054e4aeb128628fac1416b4',
   ],
 ] as const;
 
-// Golden fingerprints captured from the original synchronous builder before splitting it.
+// Captured with the original synchronous builder and the current tree templates.
 it.each(fixtures)(
   'preserves all geometry attributes, paving and colliders for %s',
   (_name, layout, expected) => {
@@ -59,6 +62,73 @@ it.each(fixtures)(
     expect(fingerprint(buildCity(layout(), physics), boxes)).toBe(expected);
   },
 );
+
+it.each(fixtures)('streams %s with identical collision, decals and paving', (_name, layout) => {
+  const city = layout();
+  const original = recorder();
+  const streamed = recorder();
+  const all = buildCity(city, original.physics);
+  const bases = buildCity(city, streamed.physics, true);
+  expect(streamed.boxes).toEqual(original.boxes);
+  expect(bases.map((b) => b.paving)).toEqual(all.map((b) => b.paving));
+  expect(bases[0]!.full.build().getAttribute('position').count)
+    .toBeLessThan(all[0]!.full.build().getAttribute('position').count);
+});
+
+it('keeps Liuchuan chimneys at the same height when approaching houses', () => {
+  const city = fixtures[1][1]();
+  const house = city.buildings[0]!;
+  // A raised district center must not sink the detailed meshes below their colliders.
+  const center = new THREE.Vector3(house.x, 8, house.z);
+  const origin = { x: center.x, z: center.z };
+  const lamps = new Lamps();
+  const material = new THREE.MeshBasicMaterial();
+  const district = new CityDistrict(city, city.buildings, center, material, new THREE.BufferGeometry(),
+    new THREE.BufferGeometry(), (g) => lamps.add(g, undefined, origin));
+  district.build(Infinity);
+  const nearby = lamps.chimneysNear(center, 10, 12);
+  expect(nearby.length).toBeGreaterThan(0);
+  district.dispose();
+  for (const tile of buildCity(city, recorder().physics, true)) {
+    const geometry = tile.far.build(origin);
+    lamps.add(geometry, undefined, origin);
+    geometry.dispose();
+  }
+  expect(nearby).toEqual(lamps.chimneysNear(center, 10, 12));
+  material.dispose();
+});
+
+it('keeps a shell while building, retains nearby detail and releases distant houses and lamp registrations', () => {
+  const city = fixtures[0][1]();
+  const center = new THREE.Vector3();
+  const shell = new THREE.BufferGeometry();
+  const material = new THREE.MeshBasicMaterial();
+  const lit = new Set<THREE.BufferGeometry>();
+  const district = new CityDistrict(city, city.buildings, center, material, new THREE.BufferGeometry(), shell, (g) => {
+    lit.add(g);
+    return () => lit.delete(g);
+  });
+  const select = (x: number) => updateDistricts([district], new THREE.Vector3(x, 0, 0), 1);
+  const [near, far] = district.root.children;
+  expect(select(250)).toBe(true);
+  expect(select(0)).toBe(false);
+  expect(far!.visible).toBe(true);
+  for (let i = 0; i < 200 && !select(0); i++) { /* finish in slices */ }
+  expect(near!.visible).toBe(true);
+  expect(far!.visible).toBe(false);
+  const house = near!.children[1] as THREE.Mesh;
+  const disposed = vi.spyOn(house.geometry, 'dispose');
+  expect([...lit]).toEqual(near!.children.slice(1).map((mesh) => (mesh as THREE.Mesh).geometry));
+  select(145);
+  expect(far!.visible).toBe(true);
+  expect(disposed).not.toHaveBeenCalled();
+  select(180);
+  expect(disposed).toHaveBeenCalledOnce();
+  expect(near!.children).toHaveLength(1);
+  expect([...lit]).toEqual([shell]);
+  district.dispose();
+  expect(lit.size).toBe(0);
+});
 
 it('interleaves independent builds without changing either result', () => {
   const jobs = fixtures.map(([, layout, expected]) => {

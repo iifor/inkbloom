@@ -1,6 +1,7 @@
-import { humanPlayerModel, PLAYER_MODEL_ROSTER } from './player-model-roster';
+import { humanPlayerModel, PLAYER_MODEL_ROSTER, NPC_MODEL_ROSTER } from './player-model-roster';
 
-export type ModelKey = (typeof PLAYER_MODEL_ROSTER)[keyof typeof PLAYER_MODEL_ROSTER][number]['key'];
+type RosterKey<T> = T extends readonly { key: infer K }[] ? K : never;
+export type ModelKey = RosterKey<(typeof NPC_MODEL_ROSTER)[keyof typeof NPC_MODEL_ROSTER]> | (typeof PLAYER_MODEL_ROSTER)[keyof typeof PLAYER_MODEL_ROSTER][number]['key'];
 
 interface RoleAttack {
   name: string;
@@ -14,6 +15,10 @@ interface RoleAttack {
 }
 
 export const ROLE_ATTACKS = {
+  'inkbloom/Yanzhou': { name: '挥毫', clip: 'Sword_Slash', kind: 'melee', hp: 100, damage: 25, range: 2.3, interval: 1.07 },
+  'inkbloom/Zhutang': { name: '点彩', clip: 'Shoot_1_Hand', kind: 'ranged', hp: 90, damage: 20, range: 24, interval: 1.1 },
+  yongchao: { name: '踏浪', clip: 'Attack', kind: 'melee', hp: 105, damage: 27, range: 2.1, interval: 0.94 },
+  feiling: { name: '绯焰', clip: 'Attack', kind: 'ranged', hp: 90, damage: 17, range: 16, interval: 0.94 },
   rogue: { name: '流风横斩', clip: '1H_Melee_Attack_Chop', kind: 'melee', hp: 100, damage: 25, range: 2.3, interval: 1.07 },
   barbarian: { name: '撼地重劈', clip: '1H_Melee_Attack_Chop', kind: 'melee', hp: 115, damage: 34, range: 2.4, interval: 1.45 },
   knight: { name: '盾卫斩', clip: '1H_Melee_Attack_Chop', kind: 'melee', hp: 130, damage: 24, range: 2.5, interval: 1.20 },
@@ -80,6 +85,10 @@ export function meleeAngle(model: ModelKey, variant?: MoveVariant) {
 }
 
 export const ROLE_TRAITS = {
+  'inkbloom/Yanzhou': '近身横扫',
+  'inkbloom/Zhutang': '远程点射',
+  yongchao: '近身扑击',
+  feiling: '墨焰在相邻目标间传递，最多命中 3 人，蓄力 5 人',
   rogue: '大范围横斩，蓄力扩大扇面',
   barbarian: '集中重劈，蓄力大幅击退怪物',
   knight: '蓄力获得 18 点护盾，抵挡怪物伤害 2 秒',

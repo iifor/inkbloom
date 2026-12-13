@@ -3,6 +3,7 @@ import { MAX_AI_PARTY, selectAiParty } from './ai-party';
 import { mountAiViewport, type AiViewMode } from './ai-viewport';
 import './ai-lobby.css';
 import { mountAiJoining } from './ai-joining';
+import { aiPartyStatus, type AiClientPhase } from './ai-view-selection';
 import { publishAiConversation } from './ai-conversation';
 
 type AiLobbyOptions = { notify: (text: string) => void; onMode: (mode: AiViewMode) => void } & (
@@ -30,7 +31,7 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
   const stopAll = root.querySelector<HTMLButtonElement>('[data-stop-all]')!;
   const members = root.querySelector<HTMLElement>('.ai-party-members')!;
   const viewport = mountAiViewport(invitation.onMode, show, watching ? { exit: invitation.exit } : undefined);
-  type Run = { profile: AiRun; frame: HTMLIFrameElement; label: HTMLElement; controls: HTMLElement };
+  type Run = { profile: AiRun; frame: HTMLIFrameElement; label: HTMLElement; controls: HTMLElement; phase: AiClientPhase };
   const running = new Map<string, Run>();
   let profiles: AiRun[] = [];
   let inviting = false;
@@ -38,14 +39,18 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
   function updateViews() {
     world.disabled = room !== undefined || running.size > 0 || inviting;
     stopAll.hidden = running.size === 0;
+    const phases = [...running.values()].map(run => run.phase);
+    const summary = aiPartyStatus(phases);
     if (watching) {
-      root.querySelector('[data-return]')!.textContent = running.size ? '继续观战' : '返回游戏';
+      const resume = root.querySelector<HTMLButtonElement>('[data-return]')!;
+      resume.textContent = running.size ? '继续观战' : '返回游戏';
+      resume.disabled = running.size > 0 && phases.every(phase => phase === 'error');
       root.querySelector<HTMLButtonElement>('[data-exit]')!.hidden = !running.size;
-      status.textContent = running.size ? `${running.size} 位 AI 正在游玩 · 切换视角不会中断其他 AI` : '选择要观看的 AI，开始后自动进入全屏游戏画面。';
+      status.textContent = running.size ? summary + (resume.disabled ? ' · 移出后可重新选择' : '') : '选择要观看的 AI，开始后自动进入全屏游戏画面。';
       return;
     }
     status.textContent = running.size
-      ? `${running.size} 位 AI 已受邀 · 回到游戏后可切换视角`
+      ? summary
       : '选择伙伴加入当前世界。邀请后继续游玩，在游戏内切换视角。';
   }
   function drawRoster() {
@@ -61,7 +66,9 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
       const avatar = document.createElement('span'); avatar.className = 'ai-party-avatar'; avatar.textContent = profile.nickname.slice(0, 1);
       const info = document.createElement('span');
       const name = document.createElement('strong'); name.textContent = profile.nickname;
-      const detail = document.createElement('small'); detail.textContent = input.disabled ? '已加入世界' : '准备好出发';
+      const detail = document.createElement('small');
+      detail.dataset.profile = profile.id;
+      detail.textContent = running.get(profile.id)?.label.textContent ?? '准备好出发';
       info.append(name, detail); label.append(input, avatar, info);
       roster.append(label);
     }
@@ -115,6 +122,7 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
     void load();
   }
   function hide() {
+    if (watching && ![...running.values()].some(run => run.phase !== 'error')) return;
     root.classList.add('is-collapsed'); root.inert = true;
     root.setAttribute('aria-hidden', 'true');
     viewport.picker(false);
@@ -152,7 +160,7 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
         remove.setAttribute('aria-label', `移出 ${profile.nickname}`); remove.onclick = () => stop(profile.id);
         controls.append(name, label, remove); members.append(controls);
         const frame = viewport.add(profile, leader);
-        running.set(profile.id, { profile, frame, label, controls });
+        running.set(profile.id, { profile, frame, label, controls, phase: 'joining' });
         joining.start(profile.id, profile.nickname);
       }
       picker.open = false; updateViews(); drawRoster();
@@ -160,22 +168,43 @@ export function mountAiLobby(root: HTMLElement, room: string | undefined, invita
     } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
     finally { inviting = false; world.disabled = room !== undefined || running.size > 0; reload.disabled = false; updateSelection(); }
   };
+  const notified = new Set<string>();
   window.addEventListener('message', event => {
     if (event.origin !== location.origin) return;
     const run = [...running.values()].find(run => run.frame.contentWindow === event.source);
     if (!run) return;
-    if (event.data?.type === 'miralan:ai-conversation') { publishAiConversation(event.data.social); return; }
+    if (event.data?.type === 'miralan:ai-conversation') {
+      publishAiConversation(event.data.social);
+      if (!Array.isArray(event.data.social)) return;
+      for (const thread of event.data.social) {
+        const last = Array.isArray(thread?.messages) && thread.messages.at(-1);
+        if (!last || thread.closed || last.sender !== run.profile.id || typeof last.id !== 'string' || notified.has(last.id)) continue;
+        notified.add(last.id);
+        if (notified.size > 96) notified.delete(notified.values().next().value!);
+        // The message itself stays on the authenticated decision channel.
+        running.get(last.recipient)?.frame.contentWindow?.postMessage({type:'miralan:ai-inbox'},location.origin);
+      }
+      return;
+    }
     if (event.data?.type !== 'miralan:ai-status') return;
     if (event.data.status === 'stopped') stop(run.profile.id);
     else if (typeof event.data.status === 'string') {
       const text = event.data.status.slice(0, 120);
-      viewport.status(run.profile.id, text.startsWith('正在游玩') ? 'ready' : event.data.phase === 'error' || text.startsWith('已停止') ? 'error' : 'joining');
+      run.phase = event.data.phase === 'waiting' ? 'waiting'
+        : event.data.phase === 'error' || text.startsWith('已停止') ? 'error'
+        : event.data.phase === 'ready' || text.startsWith('正在游玩') ? 'ready' : 'joining';
+      viewport.status(run.profile.id, run.phase);
       if (text.startsWith('正在游玩'))
         joining.update(run.profile.id, watching ? '已进入世界，正在自主探索' : text.includes('暂未能') ? '已加入世界 · 暂未能与你集合' : '已加入世界，与你一起探索', 'ready');
-      else if (event.data.phase === 'error') joining.update(run.profile.id, `加入失败：${text}`, 'error');
+      else if (run.phase === 'error') joining.update(run.profile.id, text, 'error');
+      else if (run.phase === 'waiting') joining.remove(run.profile.id);
       else joining.update(run.profile.id, text);
       if (run.label.textContent !== text) invitation.notify(`${run.profile.nickname}：${text}`);
-      run.label.textContent = text; updateViews();
+      run.label.textContent = text;
+      for (const detail of roster.querySelectorAll<HTMLElement>('small[data-profile]')) {
+        if (detail.dataset.profile === run.profile.id) detail.textContent = text;
+      }
+      updateViews();
     }
   }, { signal: lifetime.signal });
   root.addEventListener('keydown', event => {

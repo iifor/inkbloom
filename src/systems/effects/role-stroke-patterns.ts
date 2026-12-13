@@ -15,6 +15,8 @@ interface Blade {
 // Cubic paths in the attacker's right/up/forward frame. The end of each stroke follows
 // the model's weapon through contact while the hilt side trails the cutting edge.
 const blades = {
+  'inkbloom/Yanzhou': { path: [[0.78,0.21,0.89],[0.57,0.44,1.36],[-0.34,-0.32,1.58],[-0.76,-0.32,0.97]], life: 0.24, heel: 0.053 },
+  yongchao: { path: [[-0.85,-0.56,0.8],[-0.47,-0.43,1.45],[0.38,0.1,1.56],[0.76,0.12,0.93]], life: 0.28, heel: 0.086 },
   rogue: { path: [[0.76,0.08,0.85],[0.50,0.19,1.30],[-0.28,-0.18,1.60],[-0.68,-0.41,1.04]], life: 0.19, heel: 0.036 },
   barbarian: { path: [[0.44,0.60,1.04],[0.64,0.18,1.48],[-0.12,-0.65,1.67],[-0.34,-0.54,0.81]], life: 0.32, heel: 0.125 },
   knight: { path: [[0.94,-0.28,0.85],[0.57,0.29,1.47],[-0.56,0.29,1.55],[-0.94,-0.18,0.93]], life: 0.25, heel: 0.066 },
@@ -91,6 +93,7 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
     add(t => from(size*dx*t, size*(dy*t-fall*t*t), size*dz*t), delay ? cream : tint,
       heavy ? 0.045 : 0.031, 0.19 + delay, delay);
   switch (model) {
+    case 'inkbloom/Yanzhou':
     case 'rogue':
       chip(-0.92,-0.41,-0.15); chip(0.55,0.27,-0.25,0,0.015); chip(-0.45,-0.39,-0.18,0,0.032); break;
     case 'barbarian':
@@ -103,12 +106,17 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
     case 'rpg/Ranger':
       for (const side of [-1,1]) { chip(side*0.32,0.22,-1); chip(side*0.19,-0.12,-0.65,0.12,0.03); }
       break;
+    case 'inkbloom/Zhutang':
+      for (let i=0; i<5; i++) arc(i*1.257, 0.79, 0.86, 0.98, i*0.009);
+      break;
+    case 'feiling':
     case 'mage':
       for (let i=0; i<3; i++) {
         const a=i*Math.PI*2/3;
         add(t => {const kink=0.22*Math.sin(t*2*Math.PI); return from(size*(Math.cos(a)*t-Math.sin(a)*kink),
           size*(Math.sin(a)*t+Math.cos(a)*kink),-0.2*t);}, i ? tint : cream, 0.039, 0.20);
       } break;
+    case 'yongchao':
     case 'rogue-hooded':
       arc(3.55,1.48,1.1,0.73); chip(0.66,0.76,-0.2); chip(0.21,0.48,-0.4,0,0.027); break;
     case 'rpg/Rogue': {

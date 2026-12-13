@@ -32,7 +32,7 @@ it.each([
   p.teleport(new THREE.Vector3(-16, heightAt(-16), 0), yaw);
   const transitions: string[] = [];
   let checkedDeep = false;
-  for (let i = 0; i < 1000 && p.position.x < 16; i++) {
+  for (let i = 0; i < 60 * 40 / TUNING.player.walkSpeed && p.position.x < 16; i++) {
     p.update(1 / 60);
     if (thirdPerson && p.waterMode === 'swimming') {
       expect(-Math.sin(p.walkYaw)).toBeCloseTo(1);

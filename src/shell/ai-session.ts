@@ -11,9 +11,21 @@ export class AiRequestError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly retryAfterMs = 0,
+    public readonly limit: 'provider' | 'local' | 'quota' | null = null,
   ) {
     super(message);
   }
+}
+
+/** Keep simultaneous AI clients from retrying a busy provider in lockstep. */
+export function rateLimitDelay(error: unknown, attempt: number): number | undefined {
+  if (!(error instanceof AiRequestError) || error.limit === 'quota') return;
+  // An older game server wrapped an upstream 429 as a 502.
+  if (error.status !== 429 && !(error.status === 502 && /^模型返回 429\b/.test(error.message))) return;
+  const base = error.limit === 'local' ? 1000 : 5000;
+  const backoff = Math.min(120_000, base * 2 ** Math.min(7, attempt));
+  return Math.max(backoff, error.retryAfterMs) + Math.floor(Math.random() * Math.min(5000, backoff * 0.3));
 }
 
 export async function aiRequest<T>(
@@ -37,7 +49,15 @@ export async function aiRequest<T>(
   if (!response.ok) {
     const message = (await response.text()).trim() || `AI 玩家服务请求失败（${response.status}）`;
     const trace = response.headers.get('X-Trace-ID');
-    throw new AiRequestError(response.status, trace ? message + ' · 调用 ' + trace : message);
+    const kind = response.headers.get('X-AI-Limit');
+    const retry = response.headers.get('Retry-After')?.trim() ?? '';
+    const ms = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    throw new AiRequestError(
+      response.status,
+      trace ? message + ' · 调用 ' + trace : message,
+      Number.isSafeInteger(ms) && ms > 0 ? ms : 0,
+      kind === 'local' || kind === 'quota' || kind === 'provider' ? kind : null,
+    );
   }
   if (onAction && response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
     return readDecision(response, signal, onAction);

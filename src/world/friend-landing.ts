@@ -3,25 +3,34 @@ import { TUNING } from '@/content/tuning';
 import { makeBody, type PhysicsWorld, type Vec3Like } from '@/engine/physics/world';
 import { WATER_LEVEL } from './wilderness/water-level';
 
-/** Find dry, supported ground near a friend; never use their airborne height as a spawn. */
+/** Find dry, supported ground near a friend. Undefined means a candidate is still
+ * loading, null means every candidate was unsafe or the target was invalid. */
 export function friendLanding(
   target: Vec3Like,
   physics: PhysicsWorld,
   heightAt: (x: number, z: number) => number,
-  prepare: (x: number, z: number) => void = () => {},
-): THREE.Vector3 | null {
+  prepare: (x: number, z: number) => void | boolean = () => {},
+  includeTarget = false,
+): THREE.Vector3 | null | undefined {
   if (![target.x, target.y, target.z].every(Number.isFinite)) return null;
   const p = TUNING.player;
   const body = makeBody(new THREE.Vector3(), p.halfWidth, p.height);
-  for (const radius of [2.4, 4, 7, 11, 18, 28, 40]) {
-    for (let i = 0; i < 16; i++) {
+  const radii = [2.4, 4, 7, 11, 18, 28, 40];
+  if (includeTarget) radii.unshift(0);
+  for (const radius of radii) {
+    for (let i = 0; i < (radius === 0 ? 1 : 16); i++) {
       const angle = (i * Math.PI) / 8;
       const x = target.x + Math.cos(angle) * radius;
       const z = target.z + Math.sin(angle) * radius;
+      if (includeTarget && heightAt(x, z) < WATER_LEVEL) continue;
+      // Include neighbouring chunk colliders across the player's footprint, not just its centre.
+      let ready = true;
+      for (const dx of [-0.6, 0.6]) for (const dz of [-0.6, 0.6])
+        if (prepare(x + dx, z + dz) === false) ready = false;
+      if (!ready) return undefined;
+      // The worker also supplies the routes used by heightAt's road earthwork.
       const ground = heightAt(x, z);
       if (!Number.isFinite(ground)) continue;
-      // Include neighbouring chunk colliders across the player's footprint, not just its centre.
-      for (const dx of [-0.6, 0.6]) for (const dz of [-0.6, 0.6]) prepare(x + dx, z + dz);
       const top = Math.max(ground + 2, WATER_LEVEL + 3);
       const heights: number[] = [];
       for (const [dx, dz] of [

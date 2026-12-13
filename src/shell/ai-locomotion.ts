@@ -30,10 +30,12 @@ export function localStride(
   ctx: GameContext,
   targetId: number | undefined,
   sense: () => readonly VisibleWaypoint[],
+  stopAt = 2.1,
+  clock = () => performance.now(),
 ) {
   const { player, scenes, input } = ctx;
   const origin = player.position.clone();
-  let checked = performance.now();
+  let checked = clock();
   let nextSense = 0;
   const ray = new Vector3();
   const waist = new Vector3();
@@ -51,7 +53,7 @@ export function localStride(
     return !!floor && floor.normal.y >= 0.6 && floor.point.y <= player.position.y + 0.55;
   }
   return (): string | undefined => {
-    const now = performance.now();
+    const now = clock();
     if (now - checked >= 850) {
       if (origin.distanceTo(player.position) < 0.25) return '移动受阻，重新观察';
       checked = now;
@@ -79,7 +81,7 @@ export function localStride(
       nextSense = now + 160;
       const target = sense().find((item) => item.id === targetId);
       if (!target) return '目标离开视野，重新观察';
-      if (target.meters <= 2.1) return '已靠近目标，重新观察';
+      if (target.meters <= stopAt) return '已靠近目标，重新观察';
       if (now >= bypassUntil) {
         const turn = Math.max(-16, Math.min(16, target.rightDeg));
         if (Math.abs(turn) > 1 && clear(player.yaw - (turn * Math.PI) / 180, reach))

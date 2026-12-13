@@ -203,8 +203,21 @@ func (s *State) triggers(me, other Actor) []Candidate {
 	return out
 }
 
-// Prepare runs in the existing decision request. It consumes at most one inbox
-// attempt; nothing here schedules another inference.
+// Count only a failed inference for the same still-pending message. Reading the
+// inbox, cancellations and rate limits must leave the reply opportunity intact.
+func (s *State) InferenceFailed(now time.Time, view View) bool {
+	t := s.active(view.Self)
+	if !view.CanReply || t == nil || t.ID != view.Conversation || t.Pending != view.Self || len(t.Messages) == 0 || t.Messages[len(t.Messages)-1].ID != view.ReplyTo {
+		return false
+	}
+	t.Attempts++
+	if t.Attempts >= 2 {
+		s.close(t, stamp(now), "model_failure")
+	}
+	return true
+}
+
+// Prepare runs in the existing decision request without starting another inference.
 func (s *State) Prepare(now time.Time, actors map[string]Actor, id string) View {
 	s.Sync(now, actors)
 	n := stamp(now)
@@ -219,11 +232,6 @@ func (s *State) Prepare(now time.Time, actors map[string]Actor, id string) View 
 		v.Remaining = MaxMessages - len(t.Messages)
 		v.Messages = append([]Message{}, t.Messages...)
 		if t.Pending == id {
-			if t.Attempts >= 2 {
-				s.close(t, n, "no_reply")
-				return View{Self: id, Candidates: []Candidate{}}
-			}
-			t.Attempts++
 			v.ReplyTo = t.Messages[len(t.Messages)-1].ID
 			v.CanReply = true
 		}

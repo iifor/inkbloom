@@ -20,7 +20,7 @@ const defeat = { kind: 'defeatInfected', person: 'resident:7' } as const;
 it('credits lethal blows without converting victims and rejects brush faction changes', () => {
   const host = new WorldHost(createWorldState('ink-evolution', 7));
   const join = (key: string) => {
-    const result = host.join(key, key, defaultLook('courier'));
+    const result = host.join(key, key, defaultLook('zhutang'));
     if (!result.ok) throw new Error(result.reason);
     return result.id;
   };
@@ -43,8 +43,7 @@ it('credits lethal blows without converting victims and rejects brush faction ch
   expect(host.patch(monster, conversion).ok).toBe(false);
   const melee = { ...conversion, thrown: undefined, site: { ...site, z: -1 } };
   host.move(monster, { ...motion(0), inkModel: 'outbreak/Zombie_Ribcage' }, wild, null);
-  expect(host.inkTouch(monster, friend, false)).toEqual([]);
-  expect(host.patch(monster, melee).ok).toBe(false);
+  expect(host.nearby(friend).find(p => p.id === monster)?.inkModel).toBe('feiling');
   move(monster, 0, 0);
   expect(host.patch(monster, melee).ok).toBe(true);
   expect(host.patch(monster, melee).ok).toBe(true);

@@ -201,6 +201,7 @@ export class VillageAlarms {
       if (previous && now - previous.time < TUNING.villageAlarm.cooldownSeconds &&
           previous.at.distanceToSquared(person.position) <= radiusSq) return true;
       const heard = [...this.battles.people].filter(p => p !== person && p.alive && p.physics === person.physics &&
+        (!person.expedition || p.expedition?.village === person.expedition.village) &&
         p.position.distanceToSquared(person.position) <= radiusSq);
       if (!heard.length && !playerHears) return person.seekShelter();
       this.fieldCalls.set(enemy, { time: now, at: person.position.clone() });

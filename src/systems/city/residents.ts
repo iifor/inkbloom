@@ -38,11 +38,13 @@ import {
 
 import {
   MAX_ROAM,
+  residentReach,
   residentSchedule,
   planOutingSteps,
   residentPose,
   type Neighbourhood,
   type Outing,
+  type OutingRequest,
 } from '@/world/city/resident-routine';
 
 interface ResidentSpot {
@@ -244,9 +246,20 @@ export class Residents {
   private failed = new Set<ResidentSpot>();
   private routes = new WeakMap<ResidentSpot, { shift: number; outing: Outing }>();
   private toPlan: ResidentSpot[] = [];
+  private inFlight?: Set<ResidentSpot>;
+  private localOnly = false;
   private readonly urgentPlans = new Set<ResidentSpot>();
   private planning?: { spot: ResidentSpot; shift: number; urgent: boolean; steps: Generator<void, Outing> };
+  private readonly planner = {
+    urgent: false,
+    advance: (until: number) => {
+      this.planPending(until);
+      this.planner.urgent = this.urgentPlans.size > 0 || !!this.planning?.urgent;
+      return this.hasPlanningWork();
+    },
+  };
   private area?: Neighbourhood;
+  private buildingArea?: Generator<void, Neighbourhood>;
   private refreshIn = 0;
   private calendar = calendarAt(0);
   private daylight = dayHours(this.calendar.declination);
@@ -261,7 +274,7 @@ export class Residents {
     private readonly ctx: GameContext,
     private readonly population: () => ResidentSpot[],
     private readonly root: THREE.Object3D,
-    private readonly neighbourhood: () => Neighbourhood,
+    private readonly neighbourhood: () => Neighbourhood | Generator<void, Neighbourhood>,
     private readonly physics: PhysicsWorld,
     village?: Pick<AlarmVillage, 'id' | 'altar' | 'contains' | 'outsideDistance'>,
     private readonly visibleGround?: (x: number, z: number) => number,
@@ -270,13 +283,13 @@ export class Residents {
     if (village) this.alarmVillage = {
       ...village, physics,
       wakeDelay: person => this.sleepingSeeds.has(person.voiceSeed) ? 4 + person.voiceSeed % 7 : 0,
-      area: () => (this.area ??= this.neighbourhood()),
+      area: () => this.requireArea(),
       gatherPending: () => this.urgentPlans.size > 0 || !!this.planning?.urgent,
       gather: (at, radius, limit) => {
         const ready: { spot: ResidentSpot; fighter?: NpcFighter; d: number }[] = [];
         const missing: { spot: ResidentSpot; d: number }[] = [];
         const rSq = radius * radius;
-        const maxSq = (radius + MAX_ROAM) ** 2;
+        const maxSq = (radius + MAX_ROAM + 5) ** 2;
         for (const spot of this.population()) {
           if (npcInfected(ctx.state.infectedPeople, residentId(spot))) continue;
           const fighter = this.fighters.get(spot);
@@ -289,7 +302,9 @@ export class Residents {
           if (!fighter && time.activity !== 'sleep' && this.routes.get(spot)?.shift !== time.shift) {
             const dx = spot.x - at.x,
               dz = spot.z - at.z;
-            missing.push({ spot, d: dx * dx + dz * dz });
+            const d = dx * dx + dz * dz;
+            const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
+            if (d <= (radius + residentReach(spot.seed, job, time)) ** 2) missing.push({ spot, d });
             continue;
           }
           const pos = fighter?.position ?? this.poseFor(spot, time);
@@ -310,6 +325,8 @@ export class Residents {
             if (this.planning?.spot === spot) this.planning.urgent = true;
             else this.urgentPlans.add(spot);
           }
+          this.planner.urgent = true;
+          npcBattles(ctx).paths.requestOutings(this.planner);
         }
         if (limit !== undefined && ready.length > limit) {
           ready.sort((a, b) => a.d - b.d);
@@ -338,25 +355,98 @@ export class Residents {
     );
   }
 
+  private prepareArea(): Neighbourhood | undefined {
+    if (this.area) return this.area;
+    const source = this.buildingArea ?? this.neighbourhood();
+    if (!('next' in source)) return this.area = source;
+    const result = source.next();
+    this.buildingArea = result.done ? undefined : source;
+    if (result.done) this.area = result.value;
+    return this.area;
+  }
+
+  /** A live responder may need ground or roads before the first routine outing. */
+  private requireArea(): Neighbourhood {
+    while (!this.area) this.prepareArea();
+    return this.area;
+  }
+
+  private hasPlanningWork(): boolean {
+    return !!this.planning || this.urgentPlans.size > 0 || (!this.inFlight && this.toPlan.length > 0);
+  }
+
+  /** Send at most one small batch at a time. Urgent listeners can still be
+   * planned locally while the worker is busy, even if they are in the batch. */
+  private sendOutings(): boolean {
+    const city = this.alarmVillage?.id;
+    const cities = this.ctx.cities;
+    if (!city || this.localOnly || !cities?.planOutings) return false;
+    const spots = this.toPlan.slice(0, 8);
+    const requests = spots.map((spot): OutingRequest => {
+      const { x, z, seed, angle } = spot;
+      const { shift, duration, activity } = this.schedule(spot);
+      return { home: { x, z, seed, angle }, job: activity === 'patrol' ? 'guard' : occupation(spot),
+        shift, duration, activity };
+    });
+    const reply = cities.planOutings(city, requests);
+    if (!reply) return false;
+    const pending = new Set(spots);
+    this.inFlight = pending;
+    this.toPlan.splice(0, spots.length);
+    const finish = (outings: Outing[]) => {
+      if (this.inFlight !== pending) return;
+      this.inFlight = undefined;
+      if (outings.length !== spots.length) {
+        this.localOnly = true;
+        this.toPlan.unshift(...spots);
+        return;
+      }
+      for (const [i, spot] of spots.entries()) {
+        const { shift } = requests[i]!;
+        if (!this.spots.includes(spot) || this.schedule(spot).shift !== shift ||
+            this.routes.get(spot)?.shift === shift || npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+        this.routes.set(spot, { shift, outing: outings[i]! });
+      }
+    };
+    reply.then(finish, () => finish([]));
+    return true;
+  }
+
   /** Long or unreachable trips must not hold a whole frame at the change of a shift. */
-  private planPending(): void {
+  private planPending(until = performance.now() + 1.5): void {
+    if (!this.spots.length) {
+      this.planning = undefined;
+      this.urgentPlans.clear();
+      this.toPlan.length = 0;
+      return;
+    }
     if (this.planning && (!this.spots.includes(this.planning.spot) ||
         npcInfected(this.ctx.state.infectedPeople, residentId(this.planning.spot)) ||
         this.schedule(this.planning.spot).shift !== this.planning.shift ||
         this.routes.get(this.planning.spot)?.shift === this.planning.shift)) this.planning = undefined;
-    const until = performance.now() + 1.5;
+    if (this.planning && !this.planning.urgent && this.urgentPlans.size) {
+      // An alarm should not wait behind a long, unrelated outing.
+      this.toPlan.unshift(this.planning.spot);
+      this.planning = undefined;
+    }
+    let triedWorker = false;
     do {
-      while (!this.planning && (this.urgentPlans.size || this.toPlan.length)) {
+      if (!this.planning && (this.urgentPlans.size || this.toPlan.length)) {
+        const area = this.prepareArea();
+        if (!area) continue;
         const urgent = this.urgentPlans.size > 0;
+        if (!urgent) {
+          if (this.inFlight || (!triedWorker && this.sendOutings())) return;
+          triedWorker = true;
+        }
         const spot = urgent ? this.urgentPlans.values().next().value! : this.toPlan.shift()!;
         this.urgentPlans.delete(spot);
         if (!this.spots.includes(spot) || npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
         const time = this.schedule(spot);
         if (this.routes.get(spot)?.shift === time.shift) continue;
-        this.area ??= this.neighbourhood();
         const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
         this.planning = { spot, shift: time.shift, urgent,
-          steps: planOutingSteps(this.area, spot, job, time.shift, time.duration, time.activity) };
+          steps: planOutingSteps(area, spot, job, time.shift, time.duration, time.activity) };
       }
       const pending = this.planning;
       if (!pending) return;
@@ -384,7 +474,7 @@ export class Residents {
     const records = this.ctx.state.infectedPeople;
     const id = residentId(spot);
     const record = records.get(id)!;
-    const ground = this.visibleGround ?? (this.area ??= this.neighbourhood()).ground;
+    const ground = this.visibleGround ?? this.requireArea().ground;
     const heading = fighter.battles.alarms.resumeRoutine(fighter, spot, dt, ground, this.visitors.people);
     const { x, y, z } = fighter.position;
     const origin = record.returnFrom!;
@@ -404,7 +494,7 @@ export class Residents {
     let fighter = this.fighters.get(spot);
     if (fighter) return fighter;
     const pose = this.poseFor(spot);
-    const ground = (this.area ??= this.neighbourhood()).ground;
+    const ground = this.requireArea().ground;
     const position = npcSpawnPosition(this.physics, this.recovery(spot) ?? pose, ground);
     fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), undefined, this.modelFor(spot));
     fighter.voiceSeed = spot.seed;
@@ -415,7 +505,7 @@ export class Residents {
   }
 
   get startupReady(): boolean {
-    return !this.planning && !this.toPlan.length && !this.loading.size &&
+    return !this.inFlight && !this.planning && !this.toPlan.length && !this.loading.size &&
       [...this.wanted].every(spot => this.actors.has(spot));
   }
 
@@ -474,7 +564,8 @@ export class Residents {
             const pos = this.fighters.get(spot)?.position ?? this.poseFor(spot);
             return { spot, pos, distance: Math.hypot(pos.x - at.x, pos.z - at.z) };
           }).sort((a, b) => a.distance - b.distance);
-          if (eligible.length < 5) return;
+          // Keep at least two available villagers at home; never create replacements for the party.
+          if (eligible.length < count + 2) return;
           const leader = eligible[0]!;
           const neighbours = eligible.slice(1).sort((a, b) =>
             Math.hypot(a.pos.x - leader.pos.x, a.pos.z - leader.pos.z) -
@@ -497,7 +588,7 @@ export class Residents {
           }
         }
       }
-      const maxCandidateSq = (MAX_ROAM + 100) ** 2;
+      const maxCandidateSq = (MAX_ROAM + 105) ** 2;
       const candidates: { spot: ResidentSpot; d: number }[] = [];
       for (const spot of spots) {
         const p = this.fighters.get(spot)?.position ?? this.recovery(spot) ?? spot;
@@ -507,7 +598,7 @@ export class Residents {
       candidates.sort((a, b) => a.d - b.d);
       this.toPlan = [];
       const near: { spot: ResidentSpot; d: number }[] = [];
-      for (const { spot } of candidates) {
+      for (const { spot, d: homeDistanceSq } of candidates) {
         if (this.recovery(spot)) {
           const at = this.fighterFor(spot).position;
           const d = (at.x - player.x) ** 2 + (at.z - player.z) ** 2;
@@ -526,7 +617,13 @@ export class Residents {
         }
         const route = this.routes.get(spot);
         if (!route || route.shift !== time.shift) {
-          this.toPlan.push(spot);
+          // Look ahead of the 75 m model radius. Never defer a live actor,
+          // a responder or someone who may already be walking back home.
+          if (!this.actors.has(spot) && !this.fighters.has(spot)) {
+            const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
+            if (homeDistanceSq > (100 + residentReach(spot.seed, job, time, 12)) ** 2) continue;
+          }
+          if (this.planning?.spot !== spot && !this.inFlight?.has(spot)) this.toPlan.push(spot);
           if (!this.actors.has(spot)) continue;
         }
         const pose = this.poseFor(spot, time);
@@ -558,8 +655,10 @@ export class Residents {
         }
       }
     }
-    // Budget path searches separately from model loads in large towns.
-    this.planPending();
+    if (this.hasPlanningWork()) {
+      this.planner.urgent = this.urgentPlans.size > 0 || !!this.planning?.urgent;
+      npcBattles(this.ctx).paths.requestOutings(this.planner);
+    }
     // Spread skeleton creation across frames when entering a dense settlement.
     for (const spot of this.wanted) {
       if (this.loading.size) break;
@@ -608,7 +707,7 @@ export class Residents {
       let attention = this.attention.get(spot);
       if (!attention) this.attention.set(spot, (attention = new NpcAttention()));
       attention.hold(clock);
-      fighter.update(dt, (this.area ??= this.neighbourhood()).ground, this.visitors.people);
+      fighter.update(dt, this.requireArea().ground, this.visitors.people);
     }
     const camera = this.ctx.renderer?.camera;
     if (camera) _viewFrustum.setFromProjectionMatrix(_viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -625,7 +724,7 @@ export class Residents {
       if (!attention) this.attention.set(spot, (attention = new NpcAttention()));
       const time = this.schedule(spot);
       const pose = this.poseFor(spot, time);
-      const ground = (this.area ??= this.neighbourhood()).ground;
+      const ground = this.requireArea().ground;
       const fighter = this.fighterFor(spot);
       fighter.update(dt, this.visibleGround ?? ground, this.visitors.people);
       actor.root.position.copy(fighter.position);
@@ -694,6 +793,9 @@ export class Residents {
   }
 
   dispose(): void {
+    npcBattles(this.ctx).paths.removeOutings(this.planner);
+    this.inFlight = undefined;
+    this.buildingArea = undefined;
     this.planning = undefined;
     this.toPlan.length = 0;
     this.urgentPlans.clear();

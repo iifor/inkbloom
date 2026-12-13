@@ -6,11 +6,10 @@
 // step played when the recording is missing. Both are pure, so they can be tested.
 import { BIOMES } from '@/content/biomes';
 import type { SoundKey } from '@/content/sounds';
-import { TUNING } from '@/content/tuning';
+import { snowAtFeet } from '@/systems/player/footfall';
 import type { NoiseOptions } from '@/engine/audio/synth';
 import type { GameContext } from '@/game/types';
 import { seasonBlend } from '@/world/climate/calendar';
-import { snowCover } from '@/world/climate/temperature';
 import { springsNear } from '@/world/wilderness/landmarks';
 import { pathsOf } from '@/world/wilderness/paths';
 import { spawnStoneDistance } from '@/world/wilderness/spawn-circle';
@@ -37,7 +36,7 @@ export function groundUnder(ctx: GameContext): Ground {
   const { x, y, z } = player.position;
   const wild = scenes.active.ref.kind === 'wild';
   // the same snow line the renderer paints: colder higher up, plus any fresh fall
-  const snow = Math.max(snowCover(a.seaTemp - TUNING.season.lapse * y, wilderness.planet?.dryClimate(x, z)), w.freshSnow);
+  const snow = snowAtFeet(ctx);
   if (player.waterMode === 'wading') return { footing: 'shallows', snow: 0, wet: 0, leaves: 0 };
   // in a hot spring's pool
   if (wild && springsNear(wilderness, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) < s.r))

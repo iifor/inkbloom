@@ -56,7 +56,8 @@ function marksOf(
     const n = geometry.getAttribute('normal');
     for (let i = 0; i + 3 < pane.count; i++) {
       const mark = pane.getX(i);
-      if (mark > -0.5 && mark < 0.5) continue;
+      // GeometryBuilder also packs leaf UVs and paths here. Only -1 marks a chimney.
+      if (mark !== -1 && mark < 1) continue;
       // a pane or a chimney mark is one quad: four vertices in a row
       let x = ox,
         y = oy,
@@ -66,9 +67,7 @@ function marksOf(
         y += p.getY(i + k) / 4;
         z += p.getZ(i + k) / 4;
       }
-      // (a path's edge is marked too, further below zero: neither window nor chimney)
-      if (mark < -1.5) continue;
-      if (mark < 0) {
+      if (mark === -1) {
         chimneys.push(x, y, z);
         const id = hashAt(0, 'chimney-hours', Math.round(x * 4), Math.round(y * 4), Math.round(z * 4));
         allDay.push(unit(id) < ALL_DAY_CHIMNEY_SHARE);

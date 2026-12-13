@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { AnimationMixer, Box3, Group, Mesh, Object3D, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { NPC_MODEL_ROSTER } from '@/content/player-model-roster';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { previewStage } from '@/systems/figures/preview-stage';
 import { isKayKit } from '@/systems/figures/resident-models';
@@ -15,7 +15,7 @@ const equipment: Record<string, string[]> = {
   'rpg/Warrior': ['Warrior_Sword'], 'rpg/Wizard': ['Wizard_Staff'],
 };
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])(
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
   '$key swims straight, treads upright and restores equipment on leaving water', async ({ key }) => {
     const folder = isKayKit(key) ? 'kaykit' : 'quaternius';
     const bytes = readFileSync(new URL(`../public/models/${folder}/${key}.glb`, import.meta.url));
@@ -101,4 +101,31 @@ it('gives swim and flight clips clearance in every preview entry', () => {
   for (const action of ['swim', 'rmot:swim', 'hclip:Swim', 'clip:TreadWater', 'hover', 'fly', 'clip:Flying'])
     expect(previewStage(action).lift).toBeGreaterThan(0);
   expect(previewStage('walk').lift).toBe(0);
+});
+
+it('keeps both of Zhutang’s braids streaming aft through the recovering arm stroke', async () => {
+  const bytes = readFileSync(new URL('../public/models/inkbloom/Zhutang.glb', import.meta.url));
+  const { scene, animations } = await sharedGltfLoader.parseAsync(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '',
+  );
+  const mixer = new AnimationMixer(scene);
+  const clip = animations.find(c => c.name === 'Swim')!;
+  mixer.clipAction(clip).play();
+  const pos = (name: string) => scene.getObjectByName(name)!.getWorldPosition(new Vector3());
+  for (const side of ['L', 'R']) {
+    const heights: number[] = [];
+    const wrists: number[] = [];
+    for (let frame = 0; frame < 75; frame++) {
+      mixer.setTime(clip.duration * frame / 75);
+      const root = pos('Comb_' + side);
+      const strand = pos('Wind_Lock_' + side + '2').sub(root).normalize();
+      expect(strand.z).toBeLessThan(-0.9);
+      heights.push(strand.y);
+      wrists.push(pos('Fist_' + side).sub(root).y);
+    }
+    const range = (values: number[]) => Math.max(...values) - Math.min(...values);
+    expect(range(wrists)).toBeGreaterThan(0.8);
+    expect(range(heights)).toBeLessThan(0.2);
+    expect(range(heights)).toBeGreaterThan(0.01);
+  }
 });

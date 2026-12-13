@@ -4,6 +4,7 @@
 import type { GeometryData } from '@/engine/render/geometry-builder';
 import { chunkKey } from '@/world/wilderness/chunk';
 import type { Wilderness } from '@/world/wilderness/generator';
+import { pathsOf } from '@/world/wilderness/paths';
 import type { LandscapeTile } from '@/world/wilderness/landscape';
 import type { PrebuiltChunk, WildernessJob, WildernessResult, WildernessWorldConfig } from './wilderness-worker';
 
@@ -30,7 +31,7 @@ export class WildernessWorkerClient {
   private readonly config: WildernessWorldConfig;
 
   constructor(
-    w: Wilderness,
+    private readonly w: Wilderness,
     private readonly createWorker?: () => WorkerLike,
   ) {
     this.config = {
@@ -148,6 +149,9 @@ export class WildernessWorkerClient {
       if (this.disposed) return;
       const msg = event.data;
       if (msg.kind === 'chunk') {
+        // Import immediately, even if a turn or a teleport discards the chunk.
+        // The worker sends each route only on its first completed calculation.
+        pathsOf(this.w).supplyTrails(msg.routes);
         this.chunkPending.delete(msg.key);
         this.chunkReady.set(msg.key, msg);
         while (this.chunkReady.size > MAX_READY_CHUNKS)

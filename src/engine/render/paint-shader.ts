@@ -18,16 +18,21 @@ import {
   wakeGLSL,
   waterGLSL,
 } from './water-paint';
+import { snowPaintGLSL } from './snow-paint';
+import { sandPaintGLSL } from './sand-paint';
+import { windFrontGLSL } from './wind-front';
 
 /** Flower seas the paint pass washes in at once (the nearest). */
 export const SEA_SLOTS = 6;
 /** Azimuth samples of the real shoreline around a coastal observer. */
-export const SEA_DIRECTIONS = 16;
+export const SEA_DIRECTIONS = 32;
 export const COAST_SAMPLES = 9;
 export const COAST_STEP = 512;
 
 /** Cells on a side of the value-noise lattice (see makeNoise); the pattern repeats this often. */
 export const NOISE_SIZE = 256;
+/** Brush cells across the other channel of the noise texture. */
+export const DAB_COUNT = 32;
 /** The brush's colours come first in the palette; walls and doors are painted in them. */
 const PAINTABLE_COUNT = PALETTE.findIndex((c) => !c.paintable);
 
@@ -45,6 +50,9 @@ uniform vec2 uRes;
 uniform float uNear;
 uniform float uFar;
 uniform float uReversedDepth;
+uniform highp sampler2DShadow uShaftMap;
+uniform mat4 uViewShadowMatrix;
+uniform float uShadowOn;
 uniform sampler2D uNoise;
 uniform sampler2D uRivers;
 uniform vec4 uRiverGrid;
@@ -55,6 +63,7 @@ uniform float uTexture[${MAX_COLORS}];
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
 uniform mat4 uInvViewLocal;
+uniform vec3 uFeetLocal;
 uniform vec2 uOrigin;
 uniform float uPlanetBend;
 uniform float uOpenSea;
@@ -71,12 +80,14 @@ uniform vec3 uShade;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform float uNight;
+uniform bool uCheapPaint;
 uniform int uGlass;
 uniform int uWater;
 uniform bool uWildWater;
 uniform sampler2D uWakeField;
 uniform vec3 uWakeBounds;
 uniform bool uHasWakes;
+uniform vec4 uTread;
 uniform int uGrass;
 uniform int uSand;
 uniform int uRock;
@@ -107,6 +118,12 @@ uniform float uWet;
 uniform float uFreshSnow;
 uniform float uDryClimate;
 uniform vec2 uDrift;
+uniform vec2 uWind;
+uniform vec2 uWindAtOrigin;
+${windFrontGLSL}
+vec2 windAtLocal(vec2 p) {
+  return p + uWindAtOrigin;
+}
 uniform float uCloudShade;
 /** How bright a rainbow is (0 none), and how much hoar frost lies on the ground. */
 uniform float uRainbow;
@@ -139,12 +156,9 @@ float vnoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return texture2D(uNoise, (i + f + 0.5) / ${NOISE_SIZE}.0).r;
 }
+${sandPaintGLSL}
+${snowPaintGLSL}
 ${riverGLSL}
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.48; }
-  return v;
-}
 float fbm3(vec2 p) {
   return 0.5 * vnoise(p)
        + 0.24 * vnoise(p * 2.03 + 17.1)
@@ -194,25 +208,9 @@ vec3 seasonal(vec3 c, float kind, vec2 xz) {
   }
   return mix(ca, cb, t);
 }
-/**
- * Brush dabs: a cellular pattern where each cell is one stroke of paint with its own random
- * value (-0.5..0.5). Neighbouring strokes blend softly where they meet, like wet paint.
- */
+/** A single bilinear read of the seamless, precomputed wet brush marks. */
 float dabs(vec2 p) {
-  vec2 ci = floor(p);
-  vec2 cf = fract(p);
-  float best = 9.0, second = 9.0, id = 0.0, id2 = 0.0;
-  for (int j = -1; j <= 1; j++)
-    for (int i = -1; i <= 1; i++) {
-      vec2 o = vec2(float(i), float(j));
-      vec2 r = o + hash22(ci + o) * 0.85 - cf;
-      float dd = dot(r, r);
-      float v = hash21(ci + o + 3.7);
-      if (dd < best) { second = best; id2 = id; best = dd; id = v; }
-      else if (dd < second) { second = dd; id2 = v; }
-    }
-  float blend = 0.5 * (1.0 - smoothstep(0.0, 0.3, sqrt(second) - sqrt(best)));
-  return mix(id, id2, blend) - 0.5;
+  return texture2D(uNoise, p / ${DAB_COUNT}.0).g - 0.5;
 }
 float satOf(float code) { return clamp(fract(code + 0.0005) / 0.9, 0.0, 1.0); }
 vec3 greyOf(vec3 c) { return vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.97, 0.98, 1.0); }
@@ -294,6 +292,25 @@ vec3 deepSeaBase(vec3 rd, float altitude) {
 
 ${oceanGLSL}
 
+// Integrate only the first few metres of dusty air between the eye and
+// opaque surfaces. The orthographic light projection is affine, including
+// camera-relative translation. One comparison per slice, no extra target.
+float shaftLight(vec3 viewPosition, float reach, float jitter) {
+  vec3 start = uViewShadowMatrix[3].xyz;
+  // The map is centred within 2.4 m of the camera and has 56 m
+  // half-extent. All five samples lie well inside its unfeathered area.
+  vec3 stepRay = mat3(uViewShadowMatrix) * viewPosition * (reach / 5.0);
+  vec3 at = start + stepRay * (0.35 + 0.30 * jitter);
+  float light = 0.0;
+  for (int i = 0; i < 5; i++) {
+    float z = at.z - 0.00035;
+    float sun = texture(uShaftMap, vec3(at.xy, uReversedDepth > 0.5 ? 1.0 - z : z));
+    light += sun;
+    at += stepRay;
+  }
+  return light / 5.0;
+}
+
 void main() {
   vec2 px = 1.0 / uRes;
   vec4 s = texture2D(tScene, vUv);
@@ -304,7 +321,7 @@ void main() {
   }
   float raw = texture2D(tDepth, vUv).x;
   // (what the G-buffer held, before it is read apart below: the pen's outlines compare it)
-  vec4 held = unpackSurface(s);
+  vec4 original = s;
   float d = linDepth(raw);
   bool sky = uReversedDepth > 0.5 ? raw <= 0.0 : raw >= 1.0;
   vec2 pp = gl_FragCoord.xy;
@@ -314,7 +331,7 @@ void main() {
   vec4 cn = uInvProj * vec4(vUv * 2.0 - 1.0, -1.0, 1.0);
   vec3 ray = cn.xyz / cn.w;
   vec3 vpos = sky ? ray : ray * (d / -ray.z);
-  vec3 rd = normalize(mat3(uInvView) * normalize(vpos));
+  vec3 rd = normalize(mat3(uInvView) * vpos);
   float skySat = uSkySat * (1.0 - uGloom);
   float altitude = uInvView[3].y - (${WATER_LEVEL});
   float cruise = uPlanetBend > 0.0 ? smoothstep(550.0, 1800.0, altitude) : 0.0;
@@ -340,7 +357,7 @@ void main() {
     vec2 survey = texture2D(uCruiseCoast, uv).rg;
     float shore = survey.r;
     distantShore = mix(distantShore, (shore - 0.5) * 16384.0, cruise);
-    vec3 sea = mix(vec3(0.17,0.39,0.51), vec3(0.38,0.57,0.60), shore);
+    vec3 sea = mix(vec3(0.13,0.34,0.49), vec3(0.31,0.55,0.60), shore);
     vec3 land = mix(vec3(0.27,0.46,0.21), vec3(0.60,0.57,0.38), smoothstep(0.25,0.76,survey.g));
     land = mix(land, mix(vec3(0.70,0.52,0.32), vec3(0.48,0.33,0.23), smoothstep(0.30,0.85,survey.g)), uDryClimate);
     land = mix(land, vec3(0.83,0.86,0.81), uFreshSnow);
@@ -348,21 +365,30 @@ void main() {
     vec3 surface = mix(sea, land, dry) * mix(uShade,uSunColor,0.65);
     float reach = 1.0 - smoothstep(14000.0, 42000.0, length(offset));
     // In high flight, keep distant continents as a soft misty silhouette instead of muddy blocks.
-    aerial = mix(aerial, surface, reach * mix(0.45, 0.28, uFlightMist) * (1.0 - 0.7 * uFog));
+    aerial = mix(aerial, surface, reach * mix(0.68, 0.36, uFlightMist) * (1.0 - 0.7 * uFog));
   }
   vec3 col;
   float paintAlpha = 1.0;
+  // Planet terrain already supplies its own ridges. The painted backdrop is
+  // for flat legacy worlds whose terrain has no planetary horizon.
+  float outer = smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, length(vpos));
+  vec4 ranges = vec4(0.0);
+  if (uPlanetBend <= 0.0 && (sky || outer > 0.0)) {
+    ranges = farRanges(rd);
+    ranges.w *= (1.0 - uNight * 0.5) * (1.0 - seaward);
+  }
   if (sky) {
     // The sky is already soft gradients and painted clouds: skip the heavy Kuwahara filter in brush-pass.
     paintAlpha = 0.90;
     // the page here (see drainedOf): the sky is hatched only lightly, by where one looks
-    vec2 skyAt = rd.xz / (abs(rd.y) + 0.4) * 1.3;
-    pageHatch = tileOf(${surfaceLayer('hatching')}, skyAt) + 0.5;
-    pageGrain = tileOf(${surfaceLayer('paper')}, skyAt * 1.7);
-    pageWeight = 0.8;
-    vec3 painted = skyPaint(rd);
-    vec4 ranges = farRanges(rd);
-    painted = mix(painted, ranges.rgb, ranges.w * (1.0 - uNight * 0.5) * (1.0 - seaward));
+    if (skySat < 1.0) {
+      vec2 skyAt = rd.xz / (abs(rd.y) + 0.4) * 1.3;
+      pageHatch = tileOf(${surfaceLayer('hatching')}, skyAt) + 0.5;
+      pageGrain = tileOf(${surfaceLayer('paper')}, skyAt * 1.7);
+      pageWeight = 0.8;
+    }
+    vec3 painted = ranges.w >= 1.0 ? ranges.rgb : skyPaint(rd);
+    painted = mix(painted, ranges.rgb, ranges.w);
     if (seaward > 0.0) {
       float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
       float horizon = -sqrt(4.0 * altitude * uPlanetBend);
@@ -372,7 +398,7 @@ void main() {
     if (rd.y < 0.0) painted = mix(painted, aerial, cruise * smoothstep(0.0,0.12,-rd.y));
     if (uRainbow > 0.0) painted = withRainbow(painted, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow));
     // drained: an overcast grey version of the same sky
-    col = mix(drainedAt(painted), painted, skySat);
+    col = skySat < 1.0 ? mix(drainedAt(painted), painted, skySat) : painted;
     seaVisibility = max(seaward, cruise);
   } else {
     vec3 lpos = (uInvViewLocal * vec4(vpos, 1.0)).xyz;
@@ -395,6 +421,25 @@ void main() {
       albedo = authoredAlbedo(s);
       s = unpackSurface(s);
     }
+    // Fixed-colour ginkgo, maples and blossom trees use the same pigments as
+    // painted walls. The foliage marker preserves their leaf brush and lighting.
+    // Remap both leaf extremes to the ordinary spray band before
+    // decoding the view normal. Never interpret an actor as foliage.
+    bool backLeaf = abs(s.b) <= 1.0 && s.a < -26.0;
+    if (backLeaf) s.a += 24.0;
+    float leafExposure = 0.0;
+    if (abs(s.b) <= 1.0 && s.a < -14.0) {
+      leafExposure = s.a < -18.0 ? 1.0 : -1.0;
+      s.a += leafExposure > 0.0 ? 12.0 : 8.0;
+    }
+    bool liveBark = abs(s.b) <= 1.0 && s.a < -10.0;
+    if (liveBark) s.a += 12.0;
+    bool foliage = abs(s.b) <= 1.0 && s.a < -2.5;
+    bool paintedSpray = foliage && s.a < -6.0;
+    if (foliage) s.a += paintedSpray ? 8.0 : 4.0;
+    // Preserve the mip-filtered veins and transparent gaps through BrushPass.
+    if (liveBark) paintAlpha = 0.90;
+    if (paintedSpray) paintAlpha = 0.78;
     bool tilled = abs(s.b) <= 1.0 && s.a > 2.5;
     if (tilled) s.a -= 4.0;
     bool pane = s.b > 7.0;
@@ -421,6 +466,7 @@ void main() {
       paintAlpha = 0.90;
     }
     vec3 nView = vec3(s.ba, sqrt(max(0.0, 1.0 - dot(s.ba, s.ba))));
+    if (backLeaf) nView.z = -nView.z;
     bool grassBlade = s.b > 1.5;
     vec3 wn = (grassBlade || fish) ? vec3(0.0, 1.0, 0.0) : normalize(mat3(uInvView) * nView);
     if (grassBlade) paintAlpha = 0.75 * s.a;
@@ -457,7 +503,9 @@ void main() {
     // world's cel-shadow threshold otherwise turns small joints into purple blocks.
     bool nearSkin = figure && d < 0.85 && (pigment == ${color('skinLight')} || pigment == ${color('skinWarm')} || pigment == ${color('skinDeep')});
     bool cedar = pigment == uCedar;
-    bool crown = cedar || seasonKind > 1.5;
+    bool crown = foliage || cedar || seasonKind > 1.5;
+    if (foliage) tex = max(tex, 0.72);
+    if (petal) paintAlpha = 0.90;
 
     // brush texture, anchored to the world (held tools ride with the camera: keep them clean)
     vec3 an = abs(wn);
@@ -467,13 +515,16 @@ void main() {
     if (boat) bp = boatAt;
     float near = (ground || grassBlade || crown) ? 1.0 : smoothstep(1.5, 3.0, d);
     float big = fbm2(bp * 0.18);
-    float leaf = fbm3(bp * 1.3 + 7.0);
+    // Blend out the subpixel noise octave in the distant forest.
+    vec2 grainAt = bp * 1.3 + 7.0;
+    float leaf = fbm2(grainAt);
+    if (d < 34.0) leaf += 0.1152 * (vnoise(grainAt * 4.1209 + 51.813) - 0.5) * (1.0 - smoothstep(18.0, 34.0, d));
     float stroke = vnoise(vec2(bp.x * 2.5, bp.y * 0.6));
     // The painted tiles. Every surface takes the dry brush; built things also wear the tile of
     // what they are made of, laid along the surface: roofs in rows up the slope, walls and
     // doors upright, paving and decks flat. Both are read here, once for every pixel and
     // outside any branch, so the GPU can tell how far apart its samples lie.
-    bool built = !figure && !petal && !ground && !grassBlade && !fish;
+    bool built = !figure && !petal && !ground && !grassBlade && !fish && !crown;
     float across = an.x > an.z ? lpos.z : lpos.x;
     bool roof = built && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
     bool wall = built && (pigment < ${PAINTABLE_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
@@ -500,12 +551,13 @@ void main() {
     float laid = tileOf(tile, tileAt) * tileOn;
     if (tilled) base *= 1.0 + laid * 1.6;
     float brush = fish ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 2.7);
-    // the page here (see drainedOf): hatching and paper lie on the surfaces, like the brush
-    pageHatch = tileOf(${surfaceLayer('hatching')}, bp / 2.4) + 0.5;
-    pageGrain = tileOf(${surfaceLayer('paper')}, bp / 1.9);
-    // far off the drawing thins to bare paper, as the far side of a sketch is left unfinished
-    // (its tones alone, without their hatching, turn to mud in the haze)
-    pageWeight = mix(1.0, 0.45, smoothstep(35.0, 150.0, d));
+    // Full colour hides the paper. Keep it on water and within wave reach:
+    // a coloured river can still reflect a drained bank.
+    if (skySat < 1.0 || sat < 1.0 || pigment == uWater || (uWildWater && wpos.y < ${WATER_LEVEL} + 0.58)) {
+      pageHatch = tileOf(${surfaceLayer('hatching')}, bp / 2.4) + 0.5;
+      pageGrain = tileOf(${surfaceLayer('paper')}, bp / 1.9);
+      pageWeight = mix(1.0, 0.45, smoothstep(35.0, 150.0, d));
+    }
 
     // Overlapping rows of hand-laid tiles, each its own tone, dark where one laps the next.
     // Far off the rows settle into a single wash, with no shimmer.
@@ -542,9 +594,25 @@ void main() {
     }
     // Bark in long broken strokes up the trunk, cooler and a little mossy in the furrows
     if (!boat && !figure && pigment == ${color('bark')} && an.y < 0.7) {
-      float furrow = vnoise(vec2(across * 9.0, wpos.y * 0.9)) * 0.65 + vnoise(vec2(across * 23.0, wpos.y * 2.1)) * 0.35;
-      base *= 1.0 + (furrow - 0.5) * 0.4 * near;
-      base = mix(base, base * vec3(0.82, 0.98, 0.86), smoothstep(0.55, 0.3, furrow) * 0.6 * near);
+      // Bend the inner line around the broad stroke. Let it merge back into
+      // the wash before the fine ridges become subpixel.
+      float ridge = vnoise(vec2(across * 8.0, lpos.y * 1.08));
+      float grain = 1.0 - smoothstep(6.0, 24.0, d);
+      float split = ridge;
+      if (grain > 0.0 && !uCheapPaint)
+        split = vnoise(vec2(across * 26.0 + ridge * 1.9, lpos.y * 2.4));
+      float furrow = mix(ridge, split, 0.42 * grain);
+      float crack = 1.0 - smoothstep(0.22, 0.39, furrow);
+      float lip = smoothstep(0.56, 0.76, furrow);
+      if (liveBark) {
+        // Retain some grain in the diffuse colour under deep canopy shade.
+        float fissure = 1.0 - smoothstep(0.19, 0.37, split);
+        float rim = smoothstep(0.58, 0.84, split);
+        base *= 1.0 + grain * (0.095 + 0.19 * rim - 0.22 * fissure + 0.18 * (s.r - 0.5));
+      }
+      base *= 1.0 + ((ridge - 0.5) * 0.34 * near + grain * (lip * 0.21 - crack * 0.32)) * (liveBark ? 0.61 : 1.0);
+      float lichen = smoothstep(0.56, 0.74, big + 0.32 * (split - ridge));
+      base = mix(base, base * vec3(0.72, 1.13, 0.84), lichen * grain * (0.74 - 0.38 * lip));
     }
     // Paved streets and squares: hand-laid stones in staggered rows, each its own tone, worn
     // smoother in places.
@@ -587,7 +655,13 @@ void main() {
     if (boulder) {
       base *= 1.0 + laid * 0.6 * near;
       float lichen = smoothstep(0.66, 0.74, vnoise(bp * 2.6 + 4.0) + 0.25 * wn.y + (leaf - 0.5) * 0.3);
-      base = mix(base, mix(base, vec3(0.86, 0.87, 0.78), 0.45), lichen * 0.4 * near);
+      vec3 moss = mix(vec3(0.36, 0.45, 0.29), vec3(0.72, 0.76, 0.46), leaf);
+      base = mix(base, moss * (1.0 + laid * 0.36), lichen * 0.58 * near * (1.0 - uDryClimate));
+      if (uWildWater) {
+        float height = wpos.y - (${WATER_LEVEL});
+        float damp = 1.0 - smoothstep(0.035, 0.29, height + 0.13 * (leaf - 0.5));
+        base *= mix(vec3(1.0), vec3(0.53, 0.65, 0.76), damp);
+      }
       // fine cracks, broken into short runs rather than one line wandering over the stone
       float crack = 1.0 - smoothstep(0.0, 0.018, abs(vnoise(bp * 3.4 + 11.0) - 0.5));
       crack *= smoothstep(0.55, 0.7, vnoise(bp * 1.3 + 2.0));
@@ -597,20 +671,44 @@ void main() {
     if (grassBlade) {
       // Keep the base of a leaf in the shade and let its lit edge separate from the soil
       // even at noon, when both are otherwise on the sunlit end of the lighting ramp.
-      base *= mix(0.69, 0.94, smoothstep(0.25, 0.95, s.r));
+      base *= mix(0.79, 1.06, smoothstep(0.24, 0.84, s.r));
       tex *= 0.48;
-    } else if (indexOf(s.g) == uGrass) {
-      float steep = 1.0 - smoothstep(0.62, 0.74, wn.y + (big - 0.5) * 0.18 + (leaf - 0.5) * 0.08);
-      base = mix(base, paletteColor(float(uRock)), steep);
+    } else if (!crown && indexOf(s.g) == uGrass) {
+      float steep = 1.0 - smoothstep(0.65, 0.86, wn.y + (big - 0.5) * 0.18 + (leaf - 0.5) * 0.08);
+      vec3 bedrock = paletteColor(float(uRock));
+      if (steep > 0.0 && ground) {
+        // Strata follow the hillside. The lower edges carry a blue-grey wash,
+        // softened to broad planes where separate ledges become sub-pixel.
+        float strata = fract(lpos.y * 0.56 + dot(lpos.xz, vec2(0.047, -0.034)) + big * 0.53 + leaf * 0.13);
+        float shelf = smoothstep(0.0, 0.25, strata) * (1.0 - smoothstep(0.87, 1.0, strata));
+        float worn = mix(0.58, shelf, 1.0 - smoothstep(25.0, 130.0, d));
+        bedrock *= mix(vec3(0.54, 0.64, 0.74), vec3(1.01, 1.0, 0.94), worn);
+      }
+      base = mix(base, bedrock, steep);
       tex = mix(tex, 0.7, steep);
       // the meadow floor is mostly seen between the grass, down in its shade
       base *= mix(0.78, 1.0, steep);
       if (ground) {
         // Anchor the transition to the actual shore. Painted variation breaks up the
         // tideline without shifting either the water surface or the player's footing.
-        float bank = wpos.y - (${WATER_LEVEL}) + (big - 0.5) * 0.38 + (leaf - 0.5) * 0.13;
-        meadow *= smoothstep(0.0, ${BANK_HEIGHT}, bank);
-        vec3 sand = paletteColor(float(uSand)) * mix(0.78, 1.0, smoothstep(-0.15, 0.45, bank));
+        float height = wpos.y - (${WATER_LEVEL});
+        float bank = height + (big - 0.5) * 0.76 + (leaf - 0.5) * 0.22;
+        meadow *= smoothstep(-0.045, ${BANK_HEIGHT} * 0.69, bank) * smoothstep(-0.09, 0.12, height);
+        float wet = 1.0 - smoothstep(-0.04, 0.32, height + (leaf - 0.5) * 0.16);
+        vec3 sand = paletteColor(float(uSand)) * mix(vec3(1.0), vec3(0.58, 0.69, 0.76), wet);
+        if (abs(height) < 1.0 && d < 28.0 && !uCheapPaint) {
+          // Small pockets of shingle, visible through the shallows between
+          // the actual stones. Fade before the gravel can shimmer.
+          vec2 q = lpos.xz * vec2(5.8, 7.3) + big * 2.0;
+          vec2 seed = hash22(floor(q));
+          vec2 off = fract(q) - 0.5 + (seed - 0.5) * 0.23;
+          off.x += off.y * (seed.y - 0.5);
+          float stone = 1.0 - smoothstep(0.03, 0.112, dot(off, off) / (0.46 + seed.x * 0.54));
+          float bed = smoothstep(0.43, 0.7, leaf * 0.51 + big * 0.49 + seed.x * 0.17);
+          bed *= (1.0 - smoothstep(9.0, 28.0, d)) * (1.0 - smoothstep(0.52, 1.0, abs(height)));
+          vec3 pebble = bedrock * mix(0.47, 1.08, seed.y) * (0.94 + off.y * 0.9);
+          sand = mix(sand * (1.0 - bed * 0.12), pebble, bed * stone * 0.72);
+        }
         float drySoil = uDryClimate * smoothstep(0.25, 2.0, bank);
         sand *= mix(vec3(1.0), dryEarth, drySoil);
         sand = mix(sand, paletteColor(float(uRock)) * vec3(1.05,0.88,0.74), steep * drySoil);
@@ -641,18 +739,27 @@ void main() {
         base = mix(base, paletteColor(hue) * mix(0.85, 1.08, leaf), bloom * blot * far * meadowShare(cover) * (ground ? meadow : 0.7));
       }
     }
+    // World-space deposits would repaint hair, sleeves and faces at every step.
+    // Characters get wet on their own material, independent of ground climate.
+    bool exposedSurface = !figure && !fish && pigment != uWater && pigment != uGlass;
     // snow lies on what faces up wherever the day's mean temperature is below freezing (colder
     // higher up), in patches at first, then over everything
-    if (!fish && cover > 0.0 && indexOf(s.g) != uWater && indexOf(s.g) != uGlass) {
+    float snowLayer = 0.0;
+    if (exposedSurface && cover > 0.0) {
       float lie = 0.55 * wn.y + 0.45 * big + (leaf - 0.5) * 0.1;
       float th = mix(1.15, 0.3, cover);
       float snow = smoothstep(th, th + 0.06, lie) * near;
+      // A continuous mantle on terrain. Rocks retain a dark lower lip.
+      if (ground) snow = max(snow, smoothstep(0.36, 0.92, cover));
+      if (boulder) snow = max(snow, smoothstep(-0.07, 0.42, wn.y + 0.19 * (leaf - 0.5))
+                                  * smoothstep(0.36, 0.92, cover));
+      if (ground || boulder || (built && pigment == uSand)) snowLayer = snow;
       base = mix(base, paletteColor(float(uSnow)), snow);
       tex = mix(tex, 0.3, snow);
     }
     // hoar frost: a pale rime on what faces up, in a fine broken film; it lasts in the shade
     // after the sunlit ground has thawed
-    if (uFrost > 0.0 && !fish && indexOf(s.g) != uWater && indexOf(s.g) != uGlass) {
+    if (exposedSurface && uFrost > 0.0) {
       float sunny = smoothstep(-0.1, 0.4, s.r * 2.0 - 1.0);
       float rime = uFrost * mix(1.0, 0.3, sunny) * (1.0 - cover) * smoothstep(0.25, 0.7, wn.y);
       rime *= smoothstep(0.25, 0.6, leaf + (big - 0.5) * 0.6) * (crown ? 0.55 : 1.0);
@@ -662,13 +769,19 @@ void main() {
     // rain darkens what faces the sky; on paving and bare earth it pools in puddles that
     // mirror the sky (drawn in once the light is worked out)
     float puddle = 0.0;
-    if (!fish && uWet > 0.0 && indexOf(s.g) != uWater && indexOf(s.g) != uGlass) {
+    if (exposedSurface && uWet > 0.0) {
       float soaked = uWet * smoothstep(0.3, 0.8, wn.y) * (1.0 - cover);
       base *= 1.0 - 0.24 * soaked;
       float bare = ground ? 1.0 - meadow : (seasonKindOf(s.g) < 0.5 ? 1.0 : 0.0);
-      if (!petal) puddle = bare * soaked * smoothstep(0.96, 0.99, wn.y) * smoothstep(0.55, 0.65, big + (leaf - 0.5) * 0.15) * near;
+      if (ground || paving || deck) puddle = bare * soaked * smoothstep(0.96, 0.99, wn.y) * smoothstep(0.53, 0.7, big + (leaf - 0.5) * 0.18) * near;
     }
     float grazing = smoothstep(0.08, 0.36, abs(dot(wn, rd)));
+    float dune = 0.0;
+    if (ground && uWildWater && uDryClimate > 0.0) {
+      dune = (1.0 - smoothstep(0.08, 0.44, meadow)) * smoothstep(0.73, 0.95, wn.y)
+           * smoothstep(1.3, 3.2, wpos.y - (${WATER_LEVEL})) * uDryClimate
+           * (1.0 - smoothstep(0.01, 0.25, max(uWet, cover)));
+    }
     float mott = ((big - 0.5) * 0.26 + (leaf - 0.5) * (ground ? 0.22 * grazing : 0.35)) * tex + (stroke - 0.5) * 0.05;
     // and the dry brush over everything: strongest in leaves and grass, faint on cloth
     mott += brush * (figure ? 0.04 : ground ? mix(0.16, 0.34, tex) * mix(0.45, 1.0, grazing) : mix(0.22, 0.5, tex));
@@ -678,7 +791,7 @@ void main() {
     float broadBrush = fish || figure ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 9.5 + 0.31);
     float open = (ground || grassBlade || pigment == ${color('sand')}) ? 1.0 : 0.35 * tex;
     mott += broadBrush * (ground ? 0.55 : 1.0) * open;
-    if (ground) mott = clamp(mott, -0.26, 0.20);
+    if (ground) mott = clamp(mott, -0.26, 0.20) * (1.0 - 0.62 * dune);
     base = mix(base, base * (broadBrush > 0.0 ? vec3(1.06, 1.03, 0.88) : vec3(0.92, 0.98, 1.05)), min(abs(broadBrush) * 4.0, 1.0) * (ground ? 0.32 : 0.45) * open * near);
     base *= 1.0 + mott * near;
     // leaves and grass are painted in dabs: each clump its own stroke, blending into the next;
@@ -694,19 +807,30 @@ void main() {
         // The leaf clusters, laid on from three sides and blended by which way the bough
         // faces: a single projection drags the leaves into streaks where it lies along the
         // surface (over the top of the crown, and round one flank).
-        vec3 brush = texture2D(uCanopyBrush, bp * 0.41 + big * 0.12).rgb;
-        vec3 sideBrush = texture2D(uCanopyBrush, vec2(lpos.z - 0.45 * lpos.x, lpos.y + 0.65 * lpos.x) * 0.41).rgb;
-        vec3 topBrush = texture2D(uCanopyBrush, vec2(lpos.x + 0.3 * lpos.y, lpos.z + 0.2 * lpos.y) * 0.41).rgb;
-        vec3 facing = abs(vec3(dot(wn, vec3(-0.39, 0.48, 0.78)), dot(wn, vec3(0.78, -0.51, 0.35)), dot(wn, vec3(-0.28, 0.94, -0.19))));
-        facing = pow(facing, vec3(6.0));
-        brush = (brush * facing.x + sideBrush * facing.y + topBrush * facing.z) / (facing.x + facing.y + facing.z + 1e-4);
+        // Use the same scale on all three planes. A broad wash should
+        // not drag the smaller leaf outlines into streaks across a fork.
+        vec3 brush = texture2D(uCanopyBrush, bp * 0.41).rgb;
+        if (!uCheapPaint && (!paintedSpray || d < 20.0)) {
+          vec3 sideBrush = texture2D(uCanopyBrush, vec2(lpos.z - 0.45 * lpos.x, lpos.y + 0.65 * lpos.x) * 0.41).rgb;
+          vec3 topBrush = texture2D(uCanopyBrush, vec2(lpos.x + 0.3 * lpos.y, lpos.z + 0.2 * lpos.y) * 0.41).rgb;
+          vec3 facing = abs(vec3(dot(wn, vec3(-0.39, 0.49, 0.78)), dot(wn, vec3(0.78, -0.51, 0.35)), dot(wn, vec3(-0.28, 0.94, -0.19))));
+          facing *= facing;
+          facing = facing * facing * facing;
+          brush = (brush * facing.x + sideBrush * facing.y + topBrush * facing.z) / (facing.x + facing.y + facing.z + 1e-4);
+        }
         dab = (cedar ? brush.g : brush.r) - 0.45;
-        canopyWash = (brush.b - 0.46) * dabFade;
+        if (paintedSpray) dab *= 0.32;
+        canopyWash = (brush.b - 0.46) * dabFade * (paintedSpray ? 0.53 : 1.0);
+        // Two pigments on one brush: blue-green pooled at the heel,
+        // pale yellow on the dry tip. Both follow the painted alpha marks.
+        float pressure = dab + 0.36 * canopyWash;
+        float dryTip = smoothstep(0.12, 0.34, pressure);
+        float pool = 1.0 - smoothstep(-0.29, -0.06, pressure);
+        base *= 1.0 + (dryTip * vec3(0.22, 0.105, -0.055)
+                       + pool * vec3(-0.19, -0.085, 0.095)) * dabFade * (1.0 - cover);
       }
-      #ifndef CHEAP
-      // (the low quality setting leaves the ground's dabs out: a cell search per pixel)
-      else dab = dabs(bp * 1.7);
-      #endif
+      // The low quality setting keeps the larger marks only.
+      else if (!uCheapPaint) dab = dabs(bp * 1.7);
     }
     base *= 1.0 + dab * 0.16 * dabFade;
     // big fields of colour across meadows and hills: warm yellow-green here, cool blue-green there
@@ -717,6 +841,19 @@ void main() {
     // (on smooth things too, a little: no surface in a painting is one flat colour)
     float fieldAmt = figure ? tex : max(tex, 0.4);
     base = mix(base, mix(cool, warm, smoothstep(0.32, 0.68, field)), fieldAmt * near);
+    // Share a broad underpainting between stems and soil. Accents follow the
+    // same marks on the ground, so turning the camera never recolours a patch.
+    float grassWash = grassBlade ? 1.0 : (ground ? meadow * smoothstep(0.64, 0.8, wn.y) : 0.0);
+    grassWash *= (1.0 - cover) * smoothstep(0.0, 0.15, base.g - base.r);
+    if (grassWash > 0.0) {
+      float bankLight = smoothstep(0.24, 0.68, 0.68 * big + 0.32 * field + broadBrush * 0.42);
+      vec3 reeds = mix(vec3(0.21, 0.58, 0.42), vec3(0.90, 0.91, 0.43), bankLight);
+      base = mix(base, reeds * (0.75 + 0.44 * base.g), grassWash * 0.56);
+      if (grassBlade && s.b >= 2.79) {
+        vec3 oat = mix(vec3(0.60, 0.68, 0.32), vec3(0.96, 0.89, 0.58), smoothstep(2.80, 2.98, s.b));
+        base = mix(base, oat, grassWash * 0.86);
+      }
+    }
     // sunlit dapples in foliage turn yellow-green (gentler on open ground to avoid blown-out hotspots)
     base = mix(base, base * vec3(1.14, 1.11, 0.82), tex * smoothstep(0.58, 0.78, leaf) * (ground ? 0.28 : 0.55) * near);
 
@@ -738,6 +875,16 @@ void main() {
       microRelief = clamp((hHere - hSun) * 2.0, -0.3, 0.3) * medFade;
     }
 
+    if (dune > 0.001 && d < 51.0) {
+      float distanceToEye = length(vpos);
+      float detail = (1.0 - smoothstep(5.0, 23.0, distanceToEye)) * grazing;
+      if (detail > 0.0) base = mix(base, sandBed(base, lpos.xz, detail), dune);
+      if (uSandLift > 0.001 && distanceToEye < 51.0) {
+        float loose = dune * (1.0 - smoothstep(32.0, 51.0, distanceToEye));
+        base = mix(base, windblownSand(base, lpos.xz, detail), loose);
+      }
+    }
+
     // Light, in the steps of a painted cel: shade, the thing's own colour in the light, and
     // full sun on what faces it squarely. The edge between shade and light is firm, and broken
     // by the brush, as a painter leaves it.
@@ -749,10 +896,17 @@ void main() {
     // (meadows keep a soft turn: a blade from its shaded foot to its lit tip, and the ground
     // under it over the roll of a hill, so the two stay in step when the sun is low)
     float lit = ground ? smoothstep(-0.18, 0.45, turned) : (grassBlade ? smoothstep(-0.12, 0.38, turned) : smoothstep(0.0, 0.15, turned));
+    if (foliage || liveBark) lit = smoothstep(-0.38, 0.51, turned);
+    if (paintedSpray) lit = mix(0.045, 0.96, smoothstep(-0.51, 0.66, turned));
     // (a person's shade keeps a slightly softer edge: the shadow of an arm across a chest is
     // only a few of the shadow map's steps wide, and a hard edge would show them)
     if (figure || boat) lit = smoothstep(-0.12, 0.36, turned);
-    if (authored) lit = mix(0.22, 0.98, smoothstep(-0.72, 0.78, turned));
+    if (authored) {
+      // Wide, quiet middle tones on a face, a more decisive light break on cloth.
+      float key = smoothstep(-0.42, 0.62, turned);
+      float plane = smoothstep(-0.04, 0.18, turned);
+      lit = mix(0.22, 0.99, mix(key, plane, skinPigment ? 0.16 : 0.41));
+    }
     if (!authored && figure && skinPigment) lit = smoothstep(-0.3, 0.5, turned);
     if (nearSkin) {
       // Broad fill preserves the palm and knuckle volume when the world shadow
@@ -781,41 +935,74 @@ void main() {
     if (nearSkin) light *= 0.82;
     else if (figure && skinPigment) light *= 0.88;
     // on a broken-cloud day the clouds' shadows sail across the land with the wind
-    if (uCloudShade > 0.0) {
+    float directSun = 1.0;
+    if (uCloudShade > 0.0 && (lit > 0.0 || paintedSpray)) {
       float cs = fbm2((lpos.xz - uDrift) * 0.006 + 11.0);
       float cthr = mix(0.6, 0.36, uCloud);
-      light = mix(light, shadowTint, smoothstep(cthr, cthr + 0.06, cs) * uCloudShade * 0.7);
+      directSun -= smoothstep(cthr - 0.03, cthr + 0.08, cs) * uCloudShade * 0.72;
+      light = mix(shadowTint, light, directSun);
     }
 
     // soft contact shadow where surfaces meet (a few depth taps around the pixel)
     float ao = 1.0;
-    if (d < 75.0) {
+    if (d < 75.0 && !(uWildWater && ground && wpos.y < (${WATER_LEVEL}) - 0.78)) {
       float rpx = clamp(18.0 / max(d, 0.5), 1.5, 32.0) * uRes.y / 900.0;
       float occ = 0.0;
-      // (the low quality setting, CHEAP, takes fewer taps: one ring of four, half-way out)
-      #ifdef CHEAP
-      const int AO_TAPS = 4;
-      #else
-      const int AO_TAPS = 6;
-      #endif
+      // Rotate a single sample vector around the pixel. Keep the existing
+      // square/hexagon patterns without evaluating sine and cosine per tap.
+      // At distance the two radii occupy nearly the same depth texels.
+      // Keep adjacent stems and soil on the same code path.
+      bool compactAO = uCheapPaint || d > 9.0;
+      int taps = compactAO ? 4 : 6;
       float spin = fract(52.9829189 * fract(dot(pp, vec2(0.06711056, 0.00583715)))) * 1.0472;
-      for (int k = 0; k < AO_TAPS; k++) {
-        #ifdef CHEAP
-        float a = float(k) * 1.571 + spin * 1.5;
-        vec2 o = vec2(cos(a), sin(a)) * rpx * 0.75;
-        #else
-        float a = float(k) * 1.0472 + spin;
-        vec2 o = vec2(cos(a), sin(a)) * rpx * (0.52 + 0.48 * float(k / 3));
-        #endif
+      if (compactAO) spin *= 1.5;
+      vec2 axis = vec2(cos(spin), sin(spin));
+      mat2 turn = compactAO ? mat2(0.0, 1.0, -1.0, 0.0) : mat2(0.5, 0.8660254, -0.8660254, 0.5);
+      for (int k = 0; k < taps; k++) {
+        vec2 o = axis * rpx * (compactAO ? 0.75 : 0.52 + 0.48 * float(k / 3));
+        axis = turn * axis;
         float dk = linDepth(texture2D(tDepth, vUv + o * px).x);
         float diff = d - dk;
         occ += smoothstep(0.025, 0.38, diff) * (1.0 - smoothstep(0.85, 2.6, diff));
       }
-      ao = 1.0 - (occ / float(AO_TAPS)) * 0.52 * (1.0 - smoothstep(55.0, 75.0, d));
+      ao = 1.0 - (occ / float(taps)) * 0.52 * (1.0 - smoothstep(55.0, 75.0, d));
     }
 
     vec3 aoTint = mix(vec3(0.88, 0.91, 1.0), vec3(1.0), ao);
     vec3 painted = base * light * ao * aoTint;
+    // Coloured skylight lifts shadow detail without bleaching the dark linework.
+    float daylight = (1.0 - uNight) * (1.0 - uOvercast * 0.78);
+    float skyFillWeight = (1.0 - lit) * ao * (0.48 + 0.52 * max(wn.y, 0.0));
+    vec3 skylight = mix(vec3(0.078, 0.112, 0.164), vec3(0.05, 0.072, 0.14), uNight);
+    painted += skylight * skyFillWeight * (0.42 + 0.58 * tex);
+    if (grassBlade || crown || ground) {
+      float sunlit = lit * daylight * ao * directSun * (1.0 - cover);
+      // Grass stores the light caught by the moving tip in the unused fraction
+      // of its marker [2,3). Continue the same fronts between blades and on
+      // distant slopes without adding geometry or a second wind texture.
+      if (grassWash > 0.0 && sunlit > 0.0) {
+        float crest = grassBlade ? (s.b >= 2.79 ? 0.28 : (s.b - 2.0) / 0.75) :
+          windFront(windAtLocal(lpos.xz), uWind) * smoothstep(0.0, 5.0, length(uWind)) * 0.36;
+        painted += vec3(0.39, 0.32, 0.14) * crest * sunlit * grassWash;
+      }
+      // Broad, sun-warmed banks of grass. The cooler reflected sky stays
+      // in the troughs and under the trees even when the wind dies away.
+      float lime = smoothstep(0.26, 0.76, 0.60 * big + 0.4 * field + broadBrush * 0.36);
+      float tipLight = grassBlade ? smoothstep(0.43, 0.86, s.r) : 0.32;
+      painted += grassWash * mix(vec3(0.09, 0.14, 0.055), vec3(0.28, 0.20, 0.054), lime)
+               * sunlit * (0.22 + tipLight);
+      painted += grassWash * vec3(0.012, 0.058, 0.062) * daylight * (1.0 - sunlit) * ao;
+    }
+    if (figure && !nearSkin) {
+      // A broad, warm bounce from below and a narrow sunward rim round hair and cloth.
+      float rimLight = smoothstep(0.28, 0.92, 1.0 - abs(dot(wn, rd)));
+      float facingSun = smoothstep(-0.1, 0.65, dot(wn, uSun));
+      painted += base * (1.0 - lit) * vec3(0.16, 0.105, 0.085) * ao;
+      float skyEdge = smoothstep(-0.28, 0.58, wn.y);
+      painted += uSunColor * rimLight * facingSun * daylight * 0.37;
+      painted += (uZenith * 0.14 + vec3(0.022, 0.012, 0.014)) * rimLight * skyEdge * daylight;
+      if (skinPigment) painted += base * vec3(0.12, 0.055, 0.036) * ao * daylight;
+    }
     // at night the lit windows shine on the walls and the street round them: warm lamplight,
     // falling off within a few strides, and only where the street has its colour back
     if (uNight > 0.01 && sat > 0.01) {
@@ -829,7 +1016,7 @@ void main() {
         // (wrapped: a wall beside the window warms though it faces along the light)
         lampLight += lampAt.w * fall * fall * max(0.0, dot(wn, to * inversesqrt(dd + 0.01)) * 0.6 + 0.4);
       }
-      painted += base * vec3(1.0, 0.6, 0.28) * min(lampLight, 1.6) * 0.85 * uNight * sat * ao;
+      painted += base * vec3(1.0, 0.62, 0.27) * min(lampLight, 1.6) * (1.04 + 0.7 * puddle) * uNight * sat * ao;
     }
     // weathering: dirt and moss gather where surfaces meet (the contact shadow finds them):
     // at the foot of a wall, under the eaves, in corners and joints
@@ -847,35 +1034,108 @@ void main() {
       pigment = mix(pigment, vec3(1.0, 0.88, 0.77), 0.37 * smoothstep(0.47, 0.93, wash));
       vec3 paperLight = mix(shadowTint, uSunColor, smoothstep(-0.68, 0.88, ndl));
       painted = pigment * mix(light, paperLight, 0.74) * mix(ao, 1.0, 0.28);
+      // Translucent tips catch the sun. Keep the throat warm and stay
+      // within the petal mask, leaving stalks and pollen untouched.
+      float closePetal = (1.0 - smoothstep(5.0, 15.0, d)) * daylight;
+      float lip = smoothstep(0.42, 0.92, wash);
+      painted *= mix(vec3(1.0), vec3(1.12, 0.93, 0.73), closePetal * (1.0 - lip));
+      painted += closePetal * lip * vec3(0.23, 0.18, 0.11) * (0.42 + 0.58 * directSun);
     }
     if (crown) {
       float fleck = smoothstep(0.01, 0.26, dab) * dabFade;
-      painted *= mix(vec3(0.84, 0.95, 1.14), vec3(1.07, 1.02, 0.91), lit);
-      painted *= 1.0 + dab * 0.85 * dabFade + canopyWash * 0.6;
-      painted += vec3(0.18, 0.19, 0.11) * fleck * light * ao;
+      painted *= mix(vec3(0.79, 0.94, 1.12), vec3(1.03, 1.01, 0.91), lit);
+      // Small strokes sit within larger cool shadow masses. A few leaf tips
+      // go warm even on the shaded side of the canopy.
+      float recess = smoothstep(0.12, 0.51, -dab - 0.45 * canopyWash - 0.18 * wn.y);
+      painted *= 1.0 + dab * 0.53 * dabFade + canopyWash * 0.38;
+      painted *= 1.0 - vec3(0.24, 0.16, 0.045) * recess * dabFade * (1.0 - cover);
+      float sunBreak = smoothstep(0.53, 0.78, big + 0.19 * dab + wn.y * 0.12);
+      painted += vec3(0.19, 0.19, 0.048) * sunBreak * fleck * ao * daylight;
+      painted += vec3(0.25, 0.21, 0.09) * fleck * light * ao;
+      float edgeLeaf = smoothstep(0.5, 0.97, 1.0 - abs(dot(wn, rd))) * smoothstep(-0.2, 0.65, turned);
+      if (paintedSpray) edgeLeaf *= 0.40;
+      painted += vec3(0.33, 0.29, 0.085) * edgeLeaf * daylight * (0.45 + 0.55 * fleck) * ao;
+      // Cool the green canopy interior without staining blossom, autumn
+      // pigment or snow. Keep sun-facing tips a pale yellow-green.
+      if (foliage && (pigment == ${color('leaf')} || pigment == ${color('canopy')})) {
+        float greenLeaf = smoothstep(0.0, 0.14, base.g - base.r) * (1.0 - cover);
+        vec3 tone = mix(vec3(0.68, 0.86, 0.96), vec3(1.04, 1.04, 0.96), lit);
+        float skyLeaf = smoothstep(-0.08, 0.75, wn.y + 0.32 * dab);
+        painted += vec3(0.18, 0.14, 0.037) * greenLeaf * skyLeaf * lit * ao * directSun * daylight;
+        painted = mix(painted, painted * tone + vec3(0.025, 0.03, 0.047) * daylight, greenLeaf);
+      }
+      if (foliage && pigment == uGrass) {
+        // Willow leaves carry a meadow palette but never turn into rock
+        // where the hanging sprays stand almost vertical.
+        vec3 willow = mix(vec3(0.14, 0.35, 0.29), vec3(0.53, 0.74, 0.34), lit);
+        float upperLeaf = smoothstep(-0.19, 0.92, wn.y + 0.57 * dab) * directSun;
+        willow *= mix(vec3(0.75, 0.91, 1.02), vec3(1.15, 1.11, 0.97), upperLeaf);
+        painted = mix(painted, willow * light * (0.98 + 0.39 * dab), 0.61 * (1.0 - cover) * daylight);
+      }
+      float backlit = smoothstep(0.24, 0.86, dot(rd, uSun)) * (1.0 - abs(dot(wn, rd)));
+      if (paintedSpray) {
+        // Broad forward scattering through thin leaves. Thick inner banks
+        // stay cool even when the camera looks straight into the sun.
+        float thin = 0.54 + 0.39 * leafExposure;
+        float softShade = (1.0 - lit) * daylight * (1.0 - cover);
+        painted += base * vec3(0.18, 0.15, 0.12) * softShade;
+        float through = smoothstep(0.22, 0.94, dot(rd, uSun));
+        float scatter = through * (0.42 + 0.58 * backlit) * thin * ao
+                      * daylight * directSun * (1.0 - cover);
+        vec3 transmitted = mix(base, vec3(1.0, 0.85, 0.26), 0.54);
+        painted *= 1.0 + min(leafExposure, 0.0) * vec3(0.22, 0.14, 0.045) * (1.0 - cover);
+        painted += transmitted * uSunColor * (0.54 + 0.24 * fleck) * scatter;
+      } else {
+        painted += daylight * (0.4 + 0.6 * fleck) * backlit * vec3(0.29, 0.23, 0.07);
+      }
     }
     // sunlit leaves catch bright yellow-green highlights
     painted += tex * lit * smoothstep(0.52, 0.75, leaf) * vec3(0.1, 0.11, 0.01) * near;
     // looking towards the sun, light shines through leaves, brightest at a crown's edges
     float edgeOn = 1.0 - abs(dot(wn, -rd));
-    painted += tex * pow(max(0.0, dot(rd, uSun)), 3.0) * (0.4 + 0.6 * edgeOn) * vec3(0.2, 0.24, 0.05) * (1.0 - uNight) * near;
-    col = mix(drainedAt(painted), painted, sat);
-    if (puddle > 0.0) col = mix(col, skyPaint(reflect(rd, vec3(0.0, 1.0, 0.0))) * 0.85, puddle * 0.6);
+    if (!paintedSpray) painted += tex * pow(max(0.0, dot(rd, uSun)), 3.0) * (0.4 + 0.6 * edgeOn) * vec3(0.2, 0.24, 0.05) * (1.0 - uNight) * near;
+    // Compress by the brightest channel, preserving the hue of yellow leaves.
+    if (crown) {
+      float peak = max(painted.r, max(painted.g, painted.b));
+      float excess = max(0.0, peak - 0.72);
+      painted *= (0.72 + excess / (1.0 + 3.8 * excess)) / max(0.72, peak);
+    }
+    if (snowLayer > 0.0) {
+      vec3 snowColour = snowSurface(lpos, wn, d, lit * directSun, ao, leaf, broadBrush);
+      if (ground || (built && pigment == uSand && wn.y > 0.65)) {
+        snowColour = snowPrints(snowColour, lpos.xz, d);
+      }
+      painted = mix(painted, snowColour, snowLayer);
+    }
+    // A short contact wash under the visible player, including when clouds
+    // hide the sun. It fades away with the actual clearance above the ground.
+    if (ground || grassBlade || paving || deck) {
+      vec3 delta = lpos - uFeetLocal;
+      float contact = 1.0 - smoothstep(0.01, 0.54, dot(delta.xz, delta.xz) + 1.6 * delta.y * delta.y);
+      painted *= 1.0 - contact * vec3(0.41, 0.36, 0.25);
+    }
+    col = sat < 1.0 ? mix(drainedAt(painted), painted, sat) : painted;
+    if (puddle > 0.0) {
+      vec3 reflectedSky = skyPaint(reflect(rd, vec3(0.0, 1.0, 0.0)));
+      col = mix(col, reflectedSky * vec3(0.73, 0.86, 0.98), puddle * (0.18 + 0.46 * edgeOn) * sat);
+    }
     // Rich sculptural wet ink: soft half-Lambert + cool indigo sky fill so 3D forms
     // stay readable even in shade or at night, framed by a crisp cool-violet rim light.
     float solid = figure ? 0.0 : solidOf(s.g) * sat;
-    float halfNdl = ndl * 0.5 + 0.5;
-    float skyFill = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 inkBase = paletteColor(s.g) + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
-    vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55);
-    float rim = pow(1.0 - abs(dot(wn, -rd)), 2.2);
-    wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit);
-    col = mix(col, wet, solid * 0.96);
+    if (solid > 0.0) {
+      float halfNdl = ndl * 0.5 + 0.5;
+      float skyFill = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 inkBase = paletteColor(s.g) + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
+      vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55);
+      float rim = pow(max(0.0, 1.0 - abs(dot(wn, -rd))), 2.2);
+      wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit);
+      col = mix(col, wet, solid * 0.96);
+    }
     // A person's outline: a thin warm-brown line round the figure and wherever one part of it
     // stands in front of another or turns sharply away, as an animator inks a cel. It is drawn
     // on the figure's own edge pixels, so the silhouette keeps its size, and thins out with
     // distance until only the shape is left.
-    if (figure) {
+    if (figure && d < 45.0) {
       float wide = max(1.0, uRes.y / 900.0) * 1.3 * (1.0 - smoothstep(22.0, 45.0, d));
       if (nearSkin) wide *= 0.6;
       float line = 0.0;
@@ -905,8 +1165,9 @@ void main() {
     // Where a place is drained it is a pen drawing: an outline wherever one thing ends against
     // another (a step in depth, a turn of the surface, a change of what it is made of). The
     // lines fade as the colour comes back and thin away with distance.
-    if (sat < 0.98 && !grassBlade && !fish && !petal) {
+    if (sat < 0.98 && d < 130.0 && !grassBlade && !fish && !petal) {
       float wide = max(1.0, uRes.y / 900.0) * 1.1;
+      vec4 held = unpackSurface(original);
       float mine = held.g < 0.0 ? -1.0 : floor(held.g + 0.04);
       bool plain = held.b < 1.5 && held.b > -1.5;
       float line = 0.0;
@@ -949,18 +1210,51 @@ ${waterGLSL}
       col=mix(col,greyOf(col)*vec3(0.58,0.56,0.70),ink*0.93);
     }
     // aerial perspective: far things melt into blue-white haze
-    vec3 haze = horizonOf(rd);
+    vec3 haze = mix(horizonOf(rd), ranges.rgb, ranges.w * outer);
     haze = mix(haze, aerial, cruise);
     if (submerged && ground && uOpenSea > 0.0) {
       float marine = uOpenSea * smoothstep(0.6, 5.0, waterDepth) * (1.0 - uFog * 0.8);
       haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
     }
-    haze = mix(drainedAt(haze), haze, skySat);
+    if (skySat < 1.0) haze = mix(drainedAt(haze), haze, skySat);
     // mist and rain thicken it and pull it close; high flight adds a soft drifting cloud veil
     // that keeps broad terrain shapes readable while gently hiding distant chunk edges
     float airDistance = mix(length(vpos), length(radial) + 0.045 * length(vpos), cruise);
     float flightFog = uFlightMist * 0.0022;
-    float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00065 + uFog * 0.012 + flightFog));
+    float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00078 + uFog * 0.012 + flightFog));
+    // Cooler foothills, then the horizon wash. Keep the existing flight veil
+    // and the warm paper of an unpainted region visible through the mist.
+    float foothills = (1.0 - cruise) * smoothstep(6.0, 75.0, airDistance);
+    vec3 valley = mix(uZenith, uHorizon, 0.46) * vec3(0.84, 0.94, 1.05);
+    col = mix(col, valley, foothills * (0.14 + 0.14 * uRainfall) * skySat * sat);
+    // Retain dark foreground trunks. Separate receding stands with a cool
+    // low mist that thins toward the sunlit tops of the crowns.
+    if (crown || timber) {
+      float woods = smoothstep(12.0, 49.0, airDistance) * (1.0 - smoothstep(90.0, 230.0, airDistance));
+      float low = 1.0 - smoothstep(-2.0, 7.5, wpos.y - uInvView[3].y + 3.0 * (field - 0.5));
+      // Do not lift the trunks all the way to the colour of the horizon.
+      // Keep a cool shaded base below the warmer, open canopy.
+      float veil = liveBark ? 0.035 + 0.072 * low : 0.09 + 0.21 * low;
+      col = mix(col, valley, woods * veil * daylight * skySat * sat * (1.0 - cruise));
+    }
+    // Lift a cool wash behind the foreground trees. At long distances the
+    // horizon can be nearly white; retain the facing of individual ridges
+    // until the last band of terrain dissolves into the sky.
+    if (ground && airDistance > 125.0 && wpos.y > 2.0 && cruise < 1.0) {
+      float ridge = smoothstep(125.0, 460.0, airDistance) * smoothstep(2.0, 25.0, wpos.y);
+      ridge *= (1.0 - cruise) * (1.0 - uFog) * (1.0 - uOpenSea) * skySat * sat;
+      // Broken descending folds change direction with the slope. Use the
+      // existing broad pigment field for both erosion and bands of mist.
+      vec2 creaseAt = lpos.xz * 0.032 + vec2(0.009, -0.014) * wpos.y + 0.67 * field;
+      float fold = vnoise(creaseAt) - 0.5;
+      float facet = dot(wn, uSun) + (field - 0.5) * 0.54 + fold * 0.27;
+      vec3 blueSlope = mix(uShade, valley, 0.46) * vec3(0.68, 0.84, 1.02);
+      vec3 sunSlope = mix(valley, uSunColor, 0.34 * daylight) * vec3(0.94, 0.96, 1.0);
+      vec3 slope = mix(blueSlope, sunSlope, smoothstep(0.15, 0.88, facet));
+      float mist = 1.0 - smoothstep(4.0, 62.0, wpos.y + 18.0 * (field - 0.5));
+      slope = mix(slope, haze, mist * 0.36 + cover * 0.23);
+      haze = mix(haze, slope, ridge * (1.0 - smoothstep(1500.0, 2900.0, airDistance)) * 0.85);
+    }
     if (uFlightMist > 0.01) {
       float veilNoise = fbm2(lpos.xz * 0.0024 - uDrift * 0.0018 + 5.3);
       float veilBand = smoothstep(110.0, 520.0, length(radial)) * smoothstep(0.28, 0.78, veilNoise);
@@ -971,14 +1265,31 @@ ${waterGLSL}
     // Beyond the landscape's readable layers, blend its outer edge into the sky.
     air = max(air, smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, airDistance));
     col = mix(col, haze, clamp(air, 0.0, 1.0));
+    if (uShadowOn > 0.5 && !uCheapPaint && !submerged && airDistance > 2.0 && uSun.y > 0.06) {
+      float facing = smoothstep(-0.16, 0.95, dot(rd, uSun));
+      float strength = (1.0 - cruise) * daylight * (1.0 - uOvercast) * smoothstep(0.06, 0.24, uSun.y)
+                     * (1.0 - smoothstep(0.56, 0.92, uSun.y)) * skySat * sat;
+      if (strength * facing > 0.01) {
+        float reach = min(24.0, airDistance - 1.0);
+        float lightPath = shaftLight(vpos / max(airDistance, 0.001), reach, fract(dot(pp, vec2(0.75488, 0.56984))));
+        // Light shafts read most clearly against shaded bark, not a white sky.
+        float contrast = (1.0 - 0.72 * lit) * (1.0 - air);
+        float glow = lightPath * strength * facing * contrast * smoothstep(1.0, 19.0, reach);
+        col += vec3(1.0, 0.83, 0.50) * glow * (0.205 + 0.11 * uFog);
+      }
+    }
     if (submerged && ground && !fish && !figure) {
-      seaVisibility = smoothstep(0.0, 0.48, waterDepth);
+      // Thin tidal shelves still catch a breaking wave. Keep the separate
+      // depth fade for the deep-sea base below.
+      seaVisibility = smoothstep(0.0, 0.024, waterDepth);
+      if (openBed) paintAlpha = 0.90;
       // Seamlessly merge streamed seabed water into the analytic open-sea base color well
       // before the loaded chunk boundary so no rectangular edge ever appears on the ocean.
       if (uOpenSea > 0.0) {
         float deepBlend = max(smoothstep(3.0, 26.0, waterDepth), smoothstep(70.0, 240.0, d))
                         * smoothstep(0.3, 2.5, waterDepth) * uOpenSea;
-        vec3 openBase = mix(drainedAt(deepSeaBase(rd, altitude)), deepSeaBase(rd, altitude), skySat);
+        vec3 openBase = deepSeaBase(rd, altitude);
+        if (skySat < 1.0) openBase = mix(drainedAt(openBase), openBase, skySat);
         col = mix(col, openBase, deepBlend);
       }
     }
@@ -989,10 +1300,12 @@ ${waterGLSL}
     vec2 at = uInvView[3].xz + rd.xz * seaDistance;
     vec2 lat = uInvViewLocal[3].xz + rd.xz * seaDistance;
     float shore = localShore(at, distantShore);
-    float exposure = (1.0 - smoothstep(-18.0, 1.0, shore)) * seaVisibility;
+    float exposure = (1.0 - smoothstep(-5.0, 0.0, shore)) * seaVisibility;
     if (exposure > 0.0) {
       float footprint = seaDistance / (uRes.y * max(0.04, -rd.y));
-      col = mix(col, oceanPaint(col, lat, rd, footprint, shore),
+      vec3 paintedSea = oceanPaint(col, lat, rd, footprint, shore);
+      if (skySat < 1.0) paintedSea = mix(drainedAt(paintedSea), paintedSea, skySat);
+      col = mix(col, paintedSea,
                 exposure * (1.0 - 0.85 * uFog) * (1.0 - smoothstep(14000.0, 30000.0, seaDistance)));
     }
   }

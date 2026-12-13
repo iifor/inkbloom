@@ -151,6 +151,8 @@ export function mountPlanetMap(
   position: SurfacePoint | null,
   visited: ReadonlySet<number>,
   elevation: (x: number, z: number) => number,
+  debugTravel?: (point: SurfacePoint) => boolean,
+  waypoints: readonly { x: number; z: number; name: string; unlocked: boolean }[] = [],
 ): () => void {
   const canvas = root.querySelector('canvas')!;
   const globeName = canvas.getAttribute('aria-label')!;
@@ -180,7 +182,18 @@ export function mountPlanetMap(
     labels.append(el);
     return el;
   };
-  const marks = planetLabels(planet).map(({ direction, kind, name }) => ({
+  const hint = debugTravel ? document.createElement('p') : undefined;
+  if (hint) {
+    hint.className = 'planet-test-hint';
+    hint.setAttribute('role', 'status');
+    hint.textContent = '开发测试 · Shift + 点击传送';
+    root.append(hint);
+  }
+  const marks = [...planetLabels(planet), ...waypoints.map(point => ({
+    direction: planet.direction(point.x, point.z),
+    kind: point.unlocked ? 'waypoint' : 'waypoint locked',
+    name: point.name,
+  }))].map(({ direction, kind, name }) => ({
     n: direction,
     el: makeMark(kind, name),
     halfWidth: 0,
@@ -358,8 +371,26 @@ export function mountPlanetMap(
   canvas.addEventListener(
     'pointerup',
     (e) => {
-      if (!trails || nearby || drag?.id !== e.pointerId || drag.moved) return;
+      if (drag?.id !== e.pointerId || drag.moved) return;
       const rect = canvas.getBoundingClientRect();
+      if (e.shiftKey && debugTravel) {
+        const scale = nearby ? NEARBY_RADIUS / planet.radius : 1;
+        const u = 2 * (e.clientX - rect.left) / rect.width - 1;
+        const v = 1 - 2 * (e.clientY - rect.top) / rect.height;
+        if (u * u + v * v > 1) return;
+        const east = u * scale;
+        const north = v * scale;
+        const front = Math.sqrt(Math.max(0, 1 - east * east - north * north));
+        const meridian = Math.cos(lat) * front - Math.sin(lat) * north;
+        const point = planet.project({
+          x: Math.sin(lon) * meridian + Math.cos(lon) * east,
+          y: Math.sin(lat) * front + Math.cos(lat) * north,
+          z: Math.cos(lon) * meridian - Math.sin(lon) * east,
+        });
+        if (!debugTravel(point) && hint) hint.textContent = '当前无法传送，请稍后重试';
+        return;
+      }
+      if (!trails || nearby) return;
       const point = trails.at(
         (100 * (e.clientX - rect.left)) / rect.width,
         (100 * (e.clientY - rect.top)) / rect.height,

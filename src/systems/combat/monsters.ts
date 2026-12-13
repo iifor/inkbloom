@@ -17,7 +17,7 @@ import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
 import { localDetourSteps } from '@/world/nav/local-detour';
 import { ENEMIES, type EnemyDef } from '@/content/enemies';
-import { inkPlayerModel } from '@/content/player-model-roster';
+import { inkCombatModel } from '@/content/player-model-roster';
 import { CONTACT_PHASE } from '@/content/attack-motion';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
@@ -1110,7 +1110,7 @@ export class MonsterGroup implements TargetSource {
       const site = emergence < 1 && m.key ? this.ctx.state.infectedPeople.get(m.key) : undefined;
       let attack = m.act ? Math.min(1, m.act.t) : -1;
       let aimTarget: THREE.Vector3 | undefined;
-      if (m.act && inkPlayerModel(m.def.key)) {
+      if (m.act && inkCombatModel(m.def.key)) {
         const beat = m.act.kind === 'spit' ? SPIT_LEAVES : m.act.kind === 'lunge' ? LUNGE_GOES : MELEE_LANDS;
         attack = attack <= beat ? CONTACT_PHASE * attack / beat
           : CONTACT_PHASE + (1 - CONTACT_PHASE) * (attack - beat) / (1 - beat);
@@ -1141,7 +1141,7 @@ export class MonsterGroup implements TargetSource {
         flash, emergence,
       };
       const skin = this.figures.draw(m.def, m.pose, distSq);
-      if (skin && distSq < 24*24 && m.act && m.act.kind !== 'spit' && !inkPlayerModel(m.def.key) &&
+      if (skin && distSq < 24*24 && m.act && m.act.kind !== 'spit' && !inkCombatModel(m.def.key) &&
           m.act.t >= 0.18 && m.act.t <= 0.84 && !m.dead && !m.pose.hurt) {
         skin.attackTrail.sample(m.id, m.act.t, t, m.def.height, (from, to) =>
           this.ctx.events.emit('monster:trail', { from, to, width: 0.026 + m.def.halfWidth*0.025, tint: m.def.eyes }));

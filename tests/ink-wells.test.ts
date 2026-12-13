@@ -83,7 +83,10 @@ describe('ink spring occupation', () => {
       try {
         root.children[0]!.position.x += 1.4;
         tick(1);
-        expect(gait).toHaveBeenCalledWith(0.05, false, 'walk');
+        expect(gait).toHaveBeenCalledWith(0.05, false, 'walk', undefined,
+          root.children[0]!.position.distanceToSquared(h.ctx.player.position));
+        expect(gait).toHaveBeenCalledWith(0.05, false, 'idle', undefined,
+          root.children[1]!.position.distanceToSquared(h.ctx.player.position));
         tick(20);
         expect(root.children[0]!.position.distanceTo(posts[0]!)).toBeLessThan(0.15);
       } finally {

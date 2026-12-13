@@ -6,6 +6,7 @@ import { DOWNED, GROUNDED, parseClientMessage, type ServerMessage, type Motion }
 import { createWorldState } from '@/world/state';
 import { PhysicsWorld } from '@/engine/physics/world';
 import { friendLanding } from '@/world/friend-landing';
+import { createWilderness } from '@/world/wilderness/generator';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import type { WildScene } from '@/systems/wilderness/wild-scene';
 import { NetSystem } from '@/systems/net/net-system';
@@ -109,9 +110,13 @@ it('uses the fade, cancels a vanished target and stops flying only after finding
   h.physics.ground = () => 2;
   Object.assign(h.ctx, {
     renderer: { scene: new THREE.Scene() },
-    wilderness: { entrancesNear: () => [], townAt: () => null, heightAt: () => 2 },
+    wilderness: { ...createWilderness(7), entrancesNear: () => [], townAt: () => null, heightAt: () => 2, terrainHeightAt: () => 2 },
   });
-  const scene = { ...h.ctx.scenes.active, ensureAt: vi.fn(), activate: () => {} } as unknown as WildScene;
+  let terrainReady = false;
+  const scene = {
+    ...h.ctx.scenes.active, ensureAt: vi.fn(), prepareArrival: () => terrainReady,
+    clearArrival: vi.fn(), activate: () => {},
+  } as unknown as WildScene;
   const manager = new SceneManager(h.ctx, scene, () => {
     throw new Error('unexpected city');
   });
@@ -127,11 +132,26 @@ it('uses the fade, cancels a vanished target and stops flying only after finding
   expect(h.ctx.player.position.x).toBe(0);
   expect(h.ctx.player.flying).toBe(true);
   online = true;
-  manager.travelNear(target);
+  expect(manager.travelNear(target)).toBe(true);
+  h.run(0.7, (dt) => manager.update(dt));
+  h.ctx.events.emit('player:hurt', { amount: 1, absorbed: 0, from: null, melee: false });
+  terrainReady = true;
+  h.run(0.8, (dt) => manager.update(dt));
+  expect(h.ctx.player.position.x).toBe(0);
+  expect(h.ctx.player.flying).toBe(true);
+  terrainReady = false;
+  expect(manager.travelNear(target)).toBe(true);
+  h.run(0.9, (dt) => manager.update(dt));
+  expect(h.ctx.player.position.x).toBe(0);
+  expect(scene.ensureAt).not.toHaveBeenCalled();
+  terrainReady = true;
   h.run(1.3, (dt) => manager.update(dt));
   expect(h.ctx.player.position.x).toBeGreaterThan(48);
   expect(h.ctx.player.position.y).toBeCloseTo(2.06);
   expect(h.ctx.player.flying).toBe(false);
+  expect(manager.travelToPoint({ x: 80, z: 35 }, '测试标记')).toBe(true);
+  h.run(1.3, (dt) => manager.update(dt));
+  expect(h.ctx.player.position.toArray()).toEqual([80, 2.06, 35]);
   manager.dispose();
 });
 

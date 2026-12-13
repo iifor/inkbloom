@@ -16,10 +16,29 @@ type Pending struct {
 }
 
 type State struct {
-	Goal       *Goal      `json:"goal,omitempty"`
-	History    []Feedback `json:"recentActions"`
-	Pending    *Pending   `json:"pendingAction,omitempty"`
-	LastSpeech string     `json:"lastSpeech,omitempty"`
+	GoalNotice string      `json:"goalNotice,omitempty"`
+	Events     []WorldFact `json:"worldEvents,omitempty"`
+	Trail      []Place     `json:"trail,omitempty"`
+	Contacts   []Contact   `json:"contacts,omitempty"`
+	Suspended  []Goal      `json:"suspended,omitempty"`
+	Goal       *Goal       `json:"goal,omitempty"`
+	History    []Feedback  `json:"recentActions"`
+	Pending    *Pending    `json:"pendingAction,omitempty"`
+	LastSpeech string      `json:"lastSpeech,omitempty"`
+}
+
+// Keep the full receipt history for retries/audit. Never send the same facts twice.
+func (s State) PromptView() (State, string) {
+	cut := max(0, len(s.History)-4)
+	older := s.History[:cut]
+	s.History = s.History[cut:]
+	s.Trail = s.Trail[max(0, len(s.Trail)-6):]
+	s.Events = s.Events[max(0, len(s.Events)-6):]
+	s.Contacts = s.Contacts[max(0, len(s.Contacts)-4):]
+	if len(older) == 0 {
+		return s, ""
+	}
+	return s, FeedbackSummary(older)
 }
 
 func (s *State) Observe(receipts []Feedback) error {

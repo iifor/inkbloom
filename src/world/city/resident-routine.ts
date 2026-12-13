@@ -35,6 +35,31 @@ export const MAX_ROAM = Math.ceil(1.6 * Math.max(...Object.values(jobs).map((j) 
 const SHIFT = 360;
 type Activity = 'day' | 'meal' | 'sleep' | 'patrol';
 
+/** The worker already has the town layout. Send only the inputs to a single outing. */
+export interface OutingRequest {
+  home: ResidentHome;
+  job: Occupation;
+  shift: number;
+  duration: number;
+  activity: Activity;
+}
+
+function outingRange(seed: number, job: Occupation, duration: number, activity: Activity): number {
+  const spec = jobs[job];
+  const reach = activity === 'day' ? spec.range * (seed % 5 === 0 ? 1.6 : 1.15) : spec.range;
+  return Math.min(activity === 'meal' ? 16 : reach, (duration - spec.work - 8) * spec.speed / 2);
+}
+
+/** Upper bound on displacement this shift, even for a trip repeated several
+ * times. Allow for moving the doorstep one cell diagonally on a 2 m town grid. */
+export function residentReach(
+  seed: number, job: Occupation, time: ReturnType<typeof residentSchedule>, ahead = 0,
+): number {
+  if (time.activity === 'sleep') return 5;
+  const range = outingRange(seed, job, time.duration, time.activity);
+  return 5 + Math.max(0, Math.min(range, (time.phase + ahead) * jobs[job].speed));
+}
+
 export function residentSchedule(
   seed: number,
   day: number,
@@ -116,7 +141,6 @@ export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupat
 }
 
 export function* planOutingSteps(area: Neighbourhood, home: ResidentHome, job: Occupation, shift: number, duration = SHIFT, activity: Activity = 'day'): Generator<void, Outing> {
-  const spec = jobs[job];
   const { grid } = area;
   const startPoint = doorstep(grid, home);
   const resting = {
@@ -127,8 +151,7 @@ export function* planOutingSteps(area: Neighbourhood, home: ResidentHome, job: O
     working: false,
   };
   if (!startPoint || activity === 'sleep') return resting;
-  const reach = activity === 'day' ? spec.range * (home.seed % 5 === 0 ? 1.6 : 1.15) : spec.range;
-  const range = Math.min(activity === 'meal' ? 16 : reach, (duration - spec.work - 8) * spec.speed / 2);
+  const range = outingRange(home.seed, job, duration, activity);
   // Rotate through nearby destinations; a resident without a reachable workplace takes a street walk.
   const fields = activity === 'day' && (home.seed % 5 !== 0 || job === 'woodcutter') ? area.fieldwork ?? [] : [];
   const preferred = job === 'woodcutter' ? 'chop' : (['farm', 'chop', 'fish'] as const)[home.seed % 3];

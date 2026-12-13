@@ -1,6 +1,20 @@
 import { expect, it } from 'vitest';
 import { findPath, findPathSteps } from '@/world/nav/path';
 
+it('visits each reachable static cell only once even when a cheaper heap entry arrives late', () => {
+  const grid = {
+    cell: 1,
+    staticSide: 64,
+    walkable: (x: number, z: number) => x >= 0 && z >= 0 && x < 64 && z < 64 && x !== 60,
+  };
+  for (const z of [3, 41]) {
+    const search = findPathSteps(grid, { x: 1.5, z: 15.5 }, { x: 63.5, z }, 4500, 1);
+    let steps = 0;
+    while (!search.next().done) steps++;
+    expect(steps).toBe(60 * 64);
+  }
+});
+
 it('does not expand settled cells again when stale heap entries remain', () => {
   const edges = new Map<string, number>();
   const result = findPath(

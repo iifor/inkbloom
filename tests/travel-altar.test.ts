@@ -183,13 +183,13 @@ it('shows faction-specific defence, attack and baptism prompts', () => {
   const primary = add.mock.calls[1]![0];
   expect(primary.label()).toContain('清剿');
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
-  expect(primary.label()).toBe('守护墨池，防止人类入侵');
+  expect(primary.label()).toContain('墨池暂时安全');
   expect(primary.alt!.label()).toBeNull();
   expect(primary.canHold!()).toBe(false);
   village.completed = true;
   expect(baptism.label()).toContain('人类祭坛');
   h.ctx.state.infectedAt = null;
-  expect(primary.label()).toContain('守护祭坛，防止墨怪入侵');
+  expect(primary.label()).toContain('祭坛暂时安全');
   expect(primary.alt!.label()).toBeNull();
   altar.dispose();
   interactions.dispose();
@@ -238,12 +238,16 @@ it('filters villages without altars and arrives on the altar after the dissolve'
       entranceOf: (id: string) => ({ cityId: id }),
       byId: (id: string) => cached.get(id),
       prefetch,
+      isPending: (id: string) => !cached.has(id),
       layout: loadLayout,
     },
   });
-  Object.assign(h.ctx, { wilderness: { entrancesNear: () => [], townAt: () => null } });
+  Object.assign(h.ctx, { wilderness: { ...createWilderness(7), entrancesNear: () => [], townAt: () => null } });
   Object.assign(h.ctx, { renderer: { scene: new THREE.Scene() } });
-  const wild = { ...h.ctx.scenes.active, ensureAt: vi.fn(), activate: () => {} } as unknown as WildScene;
+  const wild = {
+    ...h.ctx.scenes.active, ensureAt: vi.fn(), prepareArrival: () => true,
+    clearArrival: vi.fn(), activate: () => {},
+  } as unknown as WildScene;
   const manager = new SceneManager(h.ctx, wild, () => {
     throw new Error('unexpected city');
   });
@@ -260,13 +264,23 @@ it('filters villages without altars and arrives on the altar after the dissolve'
   manager.travelTo(noAltar.id);
   h.run(2, (dt) => manager.update(dt));
   expect(h.ctx.player.position.x).toBe(0);
+  cached.delete(city.id);
+  loadLayout.mockClear();
   manager.travelTo(city.id);
-  h.run(0.3, (dt) => manager.update(dt));
+  h.run(0.8, (dt) => manager.update(dt));
+  expect(loadLayout).not.toHaveBeenCalled();
   expect(h.ctx.player.position.x).toBe(0);
+  cached.set(city.id, city);
   h.run(1.2, (dt) => manager.update(dt));
   const a = travelAltar(city)!;
   expect(h.ctx.player.position.x).toBeCloseTo(a.x);
   expect(h.ctx.player.position.y).toBeCloseTo(a.y + 0.26);
   expect(h.ctx.player.position.z).toBeCloseTo(a.z);
+  manager.travelTo('m1');
+  h.run(0.3, (dt) => manager.update(dt));
+  expect(h.ctx.player.position.x).toBeCloseTo(a.x);
+  h.run(1.2, (dt) => manager.update(dt));
+  expect(h.ctx.player.position.x).toBe(20);
+  expect(h.ctx.player.position.y).toBeCloseTo(3.05);
   manager.dispose();
 });

@@ -228,6 +228,8 @@ export class Critters {
     const flies = visibleCount(levels.fireflies, FIREFLIES);
     const butterflies = visibleCount(levels.butterflies, BUTTERFLIES);
     const ceiling = levels.warmCeiling ?? Infinity;
+    // Keep homes in world space, but round only the small offsets to Float32.
+    this.scene.position.set(x, 0, z);
     this.flyPoints.visible = flies > 0;
     this.bflyPoints.visible = butterflies > 0;
     this.flyGeom.setDrawRange(0, flies);
@@ -243,9 +245,9 @@ export class Critters {
       }
       const p = h.seed * 97;
       // a slow loop round its home, hovering knee to head high
-      this.flyPos[i * 3] = h.x + Math.sin(t * 0.37 + p) * 1.6 + Math.sin(t * 0.9 + p * 2.1) * 0.4;
+      this.flyPos[i * 3] = h.x - x + Math.sin(t * 0.37 + p) * 1.6 + Math.sin(t * 0.9 + p * 2.1) * 0.4;
       this.flyPos[i * 3 + 1] = h.y + 0.5 + 1.4 * ((p * 0.37) % 1) + Math.sin(t * 0.6 + p) * 0.35;
-      this.flyPos[i * 3 + 2] = h.z + Math.cos(t * 0.29 + p * 1.3) * 1.6;
+      this.flyPos[i * 3 + 2] = h.z - z + Math.cos(t * 0.29 + p * 1.3) * 1.6;
       // each blinks on its own slow beat: a soft rise, a glow, a fade, then dark a while
       const beat = (t / (2.2 + 1.8 * ((p * 0.71) % 1)) + p) % 1;
       const blink = beat < 0.5 ? Math.sin((beat / 0.5) * Math.PI) : 0;
@@ -262,9 +264,9 @@ export class Critters {
       }
       const p = h.seed * 61;
       const sway = Math.sin(t * 0.3 + p) * 0.05;
-      this.bflyPos[i * 3] = h.x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5 + levels.windX * sway;
+      this.bflyPos[i * 3] = h.x - x + Math.sin(t * 0.5 + p) * 3 + Math.sin(t * 1.7 + p) * 0.5 + levels.windX * sway;
       this.bflyPos[i * 3 + 1] = h.y + 0.8 + Math.abs(Math.sin(t * 1.1 + p)) * 0.9;
-      this.bflyPos[i * 3 + 2] = h.z + Math.cos(t * 0.43 + p * 1.7) * 3 + levels.windZ * sway;
+      this.bflyPos[i * 3 + 2] = h.z - z + Math.cos(t * 0.43 + p * 1.7) * 3 + levels.windZ * sway;
       this.bflyFlap[i] = 0.2 + 0.8 * Math.abs(Math.sin(t * 13 + p));
     }
     upload(this.flyGeom, flies, 'aGlow');

@@ -23,6 +23,31 @@ function headless() {
 }
 
 describe('wilderness life', () => {
+  it('skips terrain and town lookups for sites outside the active radius', () => {
+    const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const entrancesNear = vi.fn(() => []);
+    const heightAt = vi.fn(() => 1);
+    Object.assign(h.ctx, {
+      wilderness: { ...createWilderness(42), entrancesNear, heightAt },
+      renderer: { atmosphere: { weather: { freshSnow: 1 } } },
+    });
+    h.place(0, 1, 0);
+    const life = new WildAmbientLife(h.ctx, root, material, h.physics);
+    const bee = { kind: 'bee', id: 'far-bee', count: 1, seed: 17, x: 170, z: 0, person: false } as const;
+    try {
+      life.update(0, new Map([['1,0', { fauna: [bee], outings: [] }]]));
+      expect(entrancesNear).not.toHaveBeenCalled();
+      expect(heightAt).not.toHaveBeenCalled();
+      h.place(10, 1, 0);
+      life.update(0, new Map([['1,0', { fauna: [bee], outings: [] }]]));
+      expect(entrancesNear).toHaveBeenCalledTimes(1);
+      expect(heightAt).toHaveBeenCalledWith(170, 0);
+    } finally {
+      life.dispose();
+      material.dispose();
+    }
+  });
+
   it('flaps both wings and clears the rising slope for a full ridge patrol', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/flying/Dragon.glb'));
     const dragon = await sharedGltfLoader.parseAsync(bytes.buffer, '');

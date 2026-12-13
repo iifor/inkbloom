@@ -1,6 +1,6 @@
 import type { AiRun } from './ai-session';
 import { aiPartyUrl } from './ai-party';
-import { nextAiView, resolveAiView, type AiClientPhase } from './ai-view-selection';
+import { canViewAi, nextAiView, resolveAiView, type AiClientPhase } from './ai-view-selection';
 
 export type AiViewMode = 'player' | 'ai' | 'invite';
 
@@ -86,12 +86,13 @@ export function mountAiViewport(onMode: (mode: AiViewMode) => void, invite: () =
       render();
       return frame;
     },
-    status(id: string, phase: 'joining' | 'ready' | 'error') {
+    status(id: string, phase: AiClientPhase) {
       const client = clients.get(id);
       if (!client) return;
       client.phase = phase;
-      client.option.disabled = phase !== 'ready' && !(watch && phase === 'joining');
-      client.option.textContent = client.profile.nickname + (phase === 'ready' ? '' : phase === 'error' ? ' · 已停止' : ' · 加入中');
+      client.option.disabled = !canViewAi(phase, !!watch);
+      const suffix = { ready: '', error: ' · 已停止', waiting: ' · 等待重试', joining: ' · 加入中' };
+      client.option.textContent = client.profile.nickname + suffix[phase];
       if (resolveAiView(active, choices(), !!watch) !== active) choose(active);
       else render();
       if (watch && !active && !picker) invite();
@@ -108,7 +109,7 @@ export function mountAiViewport(onMode: (mode: AiViewMode) => void, invite: () =
       choose(active);
     },
     watch() {
-      const id = choices().find(client => client.phase === 'ready')?.id;
+      const id = choices().find(client => client.phase === 'ready')?.id ?? choices().find(client => client.phase === 'waiting')?.id;
       if (!id) return false;
       picker = false;
       choose(id);

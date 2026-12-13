@@ -25,6 +25,7 @@ export function mountAiConversation(game?: OpenWorld, canvas?: HTMLCanvasElement
     resolved: '已结束',
     declined: '已结束',
     no_reply: '继续各自行动',
+    model_failure: '暂时无法回复',
     turn_limit: '交流告一段落',
     expired: '交流告一段落',
     unavailable: '伙伴已离开',

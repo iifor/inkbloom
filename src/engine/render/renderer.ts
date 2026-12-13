@@ -17,6 +17,11 @@ import type { WorkProgress } from '@/game/loading';
 import type { PlanetGeography } from '@/world/planet/geography';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { waitForGpuFrame } from './frame-ready';
+import { SnowTrail } from './snow-trail';
+import { BlowingSand } from './blowing-sand';
+import { sandLift, type SandTerrain } from './sand-field';
+import { snowCover } from '@/world/climate/temperature';
+import { windOrigin } from './wind-front';
 import { GpuFrameQueue } from './frame-queue';
 import { CRUISE_SAMPLES, CRUISE_SPAN, CruiseCoastSurvey } from './cruise-coast';
 import { TUNING } from '@/content/tuning';
@@ -29,6 +34,7 @@ import { SMOKE_CHIMNEYS, Steam } from './steam';
 import { Birds } from './birds';
 import { Precipitation } from './precipitation';
 import { makeCanopyBrush } from './canopy-brush';
+import { makeCrownSprays } from './crown-sprays';
 import { disposeTree } from '../resources';
 import { NO_SHADOW_LAYER, shared } from './ink-material';
 import { makeBrushMaterial } from './brush-pass';
@@ -59,6 +65,9 @@ const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 
 export class InkRenderer {
   planet?: PlanetGeography;
+  sandTerrain?: SandTerrain;
+  readonly snowTrail = new SnowTrail();
+  private readonly sand: BlowingSand;
   private readonly lastSeaView = new THREE.Vector3(Infinity, Infinity, Infinity);
   private localCoastPlanet?: PlanetGeography;
   cruiseHeightAt?: (x: number, z: number) => number;
@@ -103,8 +112,9 @@ export class InkRenderer {
   private quality: 'high' | 'low' = 'high';
   private qualityDpr = 0;
   /** Sun shadows: a depth map from the sun's side, covering a square around the camera. */
-  private readonly shadows = new SunShadows();
+  private readonly shadows: SunShadows;
   private readonly canopyBrush = makeCanopyBrush();
+  private readonly crownSprays = makeCrownSprays();
   private readonly noise = makeNoise();
   /** Hand-painted surface tiles and clouds for the paint pass. */
   private readonly painted: PaintedTextures;
@@ -135,6 +145,7 @@ export class InkRenderer {
       cloud: 0,
       rain: 0,
       snowfall: 0,
+      flurry: 0,
       fog: 0,
       wet: 0,
       freshSnow: 0,
@@ -198,6 +209,7 @@ export class InkRenderer {
     });
     this.frameQueue = new GpuFrameQueue(this.renderer.getContext() as WebGL2RenderingContext);
     shared.uReversedDepth.value = this.renderer.capabilities.reverseDepthBuffer ? 1 : 0;
+    this.shadows = new SunShadows(this.renderer.capabilities.reverseDepthBuffer);
     if (shared.uReversedDepth.value) {
       // three (r170) turns depth round with the clip range and the clear value still set for
       // the usual way: depth would land in 0.5..1 (no precision gained) and clear to the near
@@ -241,6 +253,7 @@ export class InkRenderer {
       generateMipmaps: false,
     });
     shared.uCanopyBrush.value = this.canopyBrush;
+    shared.uCrownSprays.value = this.crownSprays;
     this.painted = new PaintedTextures(
       Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
       this.canopyBrush,
@@ -279,6 +292,10 @@ export class InkRenderer {
     this.critters = new Critters(depthTexture);
     this.steam = new Steam(depthTexture);
     this.spray = new WaterSpray(depthTexture);
+    this.sand = new BlowingSand(depthTexture, this.noise);
+    this.post.uniforms.uSandField!.value = this.sand.field.texture;
+    this.post.uniforms.uSoles!.value = this.snowTrail.soles;
+    this.post.uniforms.uSoleBounds!.value = this.snowTrail.bounds;
     this.brushSpray = new BrushSpray(depthTexture);
     this.smoke = new Steam(depthTexture, true);
     this.birds = new Birds(depthTexture);
@@ -335,11 +352,7 @@ export class InkRenderer {
     this.brushSpread = quality === 'high' ? 2.1 : 1.6;
     // and a lighter paint & brush pass: half the contact shadow's taps, no dabs on the ground, 4 Kuwahara wedges
     const cheap = quality === 'low';
-    if ('CHEAP' in this.post.defines !== cheap) {
-      if (cheap) this.post.defines.CHEAP = '';
-      else delete this.post.defines.CHEAP;
-      this.post.needsUpdate = true;
-    }
+    this.post.uniforms.uCheapPaint!.value = cheap;
     if ('CHEAP' in this.brush.defines !== cheap) {
       if (cheap) this.brush.defines.CHEAP = '';
       else delete this.brush.defines.CHEAP;
@@ -406,6 +419,7 @@ export class InkRenderer {
     this.critters.setSize(rw, rh);
     this.steam.setSize(rw, rh);
     this.spray.setSize(rw, rh);
+    this.sand.res.set(rw, rh);
     this.smoke.setSize(rw, rh);
     this.birds.setSize(rw, rh);
   }
@@ -504,6 +518,15 @@ export class InkRenderer {
   get passTimes(): Map<string, number> | null {
     return this.timer.times;
   }
+  get submissionTimes(): ReadonlyMap<string, number> {
+    return this.timer.submissionTimes;
+  }
+  get pendingGpuFrames(): number {
+    return this.frameQueue.depth;
+  }
+  get deferredGpuFrames(): number {
+    return this.frameQueue.deferred;
+  }
   set passTimes(times: Map<string, number> | null) {
     this.timer.times = times;
   }
@@ -577,33 +600,23 @@ export class InkRenderer {
     this.critters.warmUp(this.renderer, this.camera);
     this.birds.warmUp(this.renderer, this.camera);
     this.spray.warmUp(this.renderer, this.camera);
+    this.sand.warmUp(this.renderer, this.camera);
     this.brushSpray.warmUp(this.renderer, this.camera);
     this.steam.warmUp(this.renderer, this.camera);
     this.smoke.warmUp(this.renderer, this.camera);
     this.wakes.warmUp(this.renderer);
   }
 
-  /** Keep both paint programs ready: changing quality must not compile in a gameplay frame. */
+  /** Both paint qualities share one program, including the first real draw. */
   private async preparePaint(yieldFrame: () => Promise<void>): Promise<void> {
     const r = this.renderer;
     const target = r.getRenderTarget();
-    const cheap = 'CHEAP' in this.post.defines;
-    const select = (value: boolean): void => {
-      if (value) this.post.defines.CHEAP = '';
-      else delete this.post.defines.CHEAP;
-      this.post.needsUpdate = true;
-    };
     try {
-      for (const value of [!cheap, cheap]) {
-        select(value);
-        r.setRenderTarget(this.paintRt);
-        await r.compileAsync(this.postScene, this.postCam);
-        // First use also creates driver-side bindings; finish it while loading is still shown.
-        r.render(this.postScene, this.postCam);
-        await this.waitForFrame(yieldFrame);
-      }
+      r.setRenderTarget(this.paintRt);
+      await r.compileAsync(this.postScene, this.postCam);
+      r.render(this.postScene, this.postCam);
+      await this.waitForFrame(yieldFrame);
     } finally {
-      select(cheap);
       r.setRenderTarget(target);
     }
   }
@@ -653,6 +666,7 @@ export class InkRenderer {
         await this.critters.prepare(r, this.camera);
         await this.birds.prepare(r, this.camera);
         await this.spray.prepare(r, this.camera);
+        await this.sand.prepare(r, this.camera);
         await this.brushSpray.prepare(r, this.camera);
         await this.steam.prepare(r, this.camera);
         await this.smoke.prepare(r, this.camera);
@@ -678,12 +692,20 @@ export class InkRenderer {
 
   /** Gameplay output: keep input/world updates running when the GPU queue is full. */
   renderFrame(playerPosition?: THREE.Vector3Like, camera = this.camera): boolean {
-    if (!this.frameQueue.ready()) return false;
+    const times = this.timer.times && this.timer.submissionTimes;
+    const pollStart = times ? performance.now() : 0;
+    const ready = this.frameQueue.ready();
+    if (times) times.set('(queue poll)', (times.get('(queue poll)') ?? 0) + performance.now() - pollStart);
+    if (!ready) return false;
     try {
       this.render(playerPosition, camera);
     } finally {
       // Include any partial submission if drawing throws; the loop reports the error.
+      const submitStart = times ? performance.now() : 0;
       this.frameQueue.submitted();
+      const end = performance.now();
+      this.resumeResolution.submitted(end);
+      if (times) times.set('(queue submit)', (times.get('(queue submit)') ?? 0) + end - submitStart);
     }
     return true;
   }
@@ -751,6 +773,7 @@ export class InkRenderer {
         for (let x = 0; x < COAST_SAMPLES; x++)
           samples[z * COAST_SAMPLES + x] = planet.shore(cx + (x-half) * COAST_STEP, cz + (z-half) * COAST_STEP);
       centre.set(cx, cz);
+      if (this.localCoastPlanet !== planet) this.lastSeaView.set(Infinity, Infinity, Infinity);
       this.localCoastPlanet = planet;
     }
     u.uOpenSea!.value = 1 - THREE.MathUtils.smoothstep(shore, 0, 5000);
@@ -763,8 +786,28 @@ export class InkRenderer {
     const samples = u.uSeaHorizon!.value as Float32Array;
     for (let i = 0; i < SEA_DIRECTIONS; i++) {
       const angle = i * 2 * Math.PI / SEA_DIRECTIONS;
-      const farShore = planet.shore(eye.x + range * Math.cos(angle), eye.z + range * Math.sin(angle));
-      samples[i] = 1 - THREE.MathUtils.smoothstep(farShore, -200, 100);
+      const dx = range * Math.cos(angle), dz = range * Math.sin(angle);
+      // A single offshore point can sit behind a peninsula. Require open
+      // water along the far half of the view before painting a sea horizon.
+      const shore = Math.max(
+        planet.shore(eye.x + 0.58 * dx, eye.z + 0.58 * dz),
+        planet.shore(eye.x + 0.8 * dx, eye.z + 0.8 * dz),
+        planet.shore(eye.x + dx, eye.z + dz),
+      );
+      samples[i] = 1 - THREE.MathUtils.smoothstep(shore, -180, 35);
+    }
+  }
+
+  /** The sun and colour passes see the same interpolated pose. A cached or skipped
+   * shadow map has not traversed this frame's scene, so keep normal updates then. */
+  private drawScene(camera: THREE.PerspectiveCamera, matricesReady: boolean): void {
+    const { scene, renderer } = this;
+    const auto = scene.matrixWorldAutoUpdate;
+    if (matricesReady) scene.matrixWorldAutoUpdate = false;
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      scene.matrixWorldAutoUpdate = auto;
     }
   }
 
@@ -775,6 +818,7 @@ export class InkRenderer {
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const w = this.atmosphere.weather;
+    shared.uCharacterRain.value = w.rain;
     shared.uWind.value.set(w.windX, w.windZ);
     this.drift.addScaledVector(shared.uWind.value, dt);
     shared.uWindDrift.value.copy(this.drift);
@@ -793,6 +837,7 @@ export class InkRenderer {
       this.renderOrigin.set(Math.round(eye.x / 512) * 512, Math.round(eye.z / 512) * 512);
     }
     shared.uOrigin.value.copy(this.renderOrigin);
+    windOrigin(shared.uWindAtOrigin.value, this.renderOrigin, this.drift);
     shared.uInvViewLocal.value.copy(camera.matrixWorld);
     shared.uInvViewLocal.value.elements[12] = eye.x - this.renderOrigin.x;
     shared.uInvViewLocal.value.elements[14] = eye.z - this.renderOrigin.y;
@@ -804,22 +849,38 @@ export class InkRenderer {
       camera.updateProjectionMatrix();
     }
     this.updatePlanetView(eye);
+    this.snowTrail.update(eye, this.renderOrigin, now / 1000);
+    this.post.uniforms.uSoleCount!.value = this.snowTrail.count;
+    let lift = 0;
+    const dry = shared.uDryClimate.value;
+    if (dry > 0 && this.sandTerrain && this.post.uniforms.uWildWater!.value && this.flightAltitude < 75) {
+      const snow = snowCover(this.atmosphere.seaTemp - TUNING.season.lapse * eye.y, dry);
+      lift = dry * sandLift(shared.uWind.value.length(), w.wet, w.rain + w.snowfall, Math.max(snow, w.freshSnow))
+        * (1 - THREE.MathUtils.smoothstep(this.flightAltitude, 36, 75));
+      if (lift > 0.001) this.sand.field.update(this.sandTerrain, eye.x, eye.z);
+    }
+    this.post.uniforms.uSandLift!.value = lift;
     daylightAt(this.atmosphere.hour, this.atmosphere.declination, this.day);
     this.applyWeather();
     shared.uLightDir.value.copy(this.day.dir).transformDirection(camera.matrixWorldInverse);
     const r = this.renderer;
     r.info.reset();
     this.pass('wake');
+    const tread = this.wakes.tread;
+    this.post.uniforms.uTread!.value.set(
+      tread.x - this.renderOrigin.x, tread.y - this.renderOrigin.y, tread.z, tread.w,
+    );
     this.post.uniforms.uHasWakes!.value =
       this.post.uniforms.uWildWater!.value && this.wakes.render(r, camera.getWorldPosition(_eye), now / 1000);
     shared.uSeaTemp.value = this.atmosphere.seaTemp;
     shared.uFreshSnow.value = w.freshSnow;
     shared.uWarm.value.copy(this.warmSpot);
     this.pass('shadows');
+    let matricesReady = false;
     // At night, under an unbroken overcast deck, or high in flight (above the 56 m shadow reach),
     // skip the shadow map draw and its PCF reads in the G-buffer shader.
     if (this.flightAltitude < 85 && this.day.night < 0.98 && this.day.dir.y > 0.02 && w.cloud < 0.98) {
-      this.shadows.update(r, this.scene, camera, this.day.dir, this.renderOrigin);
+      matricesReady = this.shadows.update(r, this.scene, camera, this.day.dir, this.renderOrigin, now, this.flightAltitude);
       shared.uViewShadowMatrix.value.multiplyMatrices(shared.uShadowMatrix.value, camera.matrixWorld);
     } else {
       shared.uShadowOn.value = 0;
@@ -828,13 +889,17 @@ export class InkRenderer {
     r.setRenderTarget(this.rt);
     r.setClearColor(this.clearColor, 0);
     r.clear(true, true, false);
-    r.render(this.scene, camera);
+    this.drawScene(camera, matricesReady);
     this.pass('paint');
     const u = this.post.uniforms;
     u.uNear!.value = camera.near;
     u.uFar!.value = camera.far;
     u.uInvProj!.value.copy(camera.projectionMatrixInverse);
     u.uInvView!.value.copy(camera.matrixWorld);
+    const feet = u.uFeetLocal!.value as THREE.Vector3;
+    if (playerPosition && camera !== this.camera && !this.previewOccluders)
+      feet.set(playerPosition.x - this.renderOrigin.x, playerPosition.y, playerPosition.z - this.renderOrigin.y);
+    else feet.set(0, -1e6, 0);
     u.uViewProj!.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uSkySat!.value = this.atmosphere.colour;
     u.uGloom!.value = this.atmosphere.gloom;
@@ -873,8 +938,15 @@ export class InkRenderer {
     r.render(this.brushScene, this.postCam);
     this.pass('weather');
     // after the brush pass, which would smear one-pixel streaks away
-    this.precipitation.render(r, camera, { ...w, night: this.day.night }, u.uTime!.value);
+    // Fair-weather spindrift follows the ground. It should not darken
+    // the sky, change the forecast or follow the player up into high flight.
+    const flurry = w.flurry * (1 - THREE.MathUtils.smoothstep(this.flightAltitude, 10, 42));
+    this.precipitation.render(r, camera, {
+      ...w, snowfall: Math.max(w.snowfall, flurry), night: this.day.night,
+    }, u.uTime!.value);
     if (this.flightAltitude < 90) {
+      if (lift > 0.001) this.sand.render(r, camera, lift, this.day.sun,
+        this.atmosphere.colour * (1 - this.atmosphere.gloom), this.quality === 'low');
       this.critters.render(r, camera, this.day.night);
       this.steam.render(r, camera, u.uTime!.value, this.day.night);
       if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
@@ -901,6 +973,8 @@ export class InkRenderer {
     this.frameQueue.dispose();
     this.timer.dispose();
     this.canopyBrush.dispose();
+    this.crownSprays.dispose();
+    if (shared.uCrownSprays.value === this.crownSprays) shared.uCrownSprays.value = null;
     this.noise.dispose();
     this.painted.dispose();
     this.rivers.dispose();
@@ -911,6 +985,7 @@ export class InkRenderer {
     this.critters.dispose();
     this.steam.dispose();
     this.spray.dispose();
+    this.sand.dispose();
     this.brushSpray.dispose();
     this.smoke.dispose();
     this.birds.dispose();

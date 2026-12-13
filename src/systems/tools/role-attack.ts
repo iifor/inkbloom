@@ -1,6 +1,6 @@
 import { RoleTrigger, windupHint, windups } from './role-trigger';
 import { roleStroke } from '@/systems/effects/role-stroke';
-import { humanPlayerModel } from '@/content/player-model-roster';
+import { humanCombatModel } from '@/content/player-model-roster';
 import { contactPhase } from '@/content/attack-motion';
 import { ROLE_ATTACKS, isHeavy, meleeAngle, wardFor, attackBinding, roleMove, type ModelKey, type MoveVariant } from '@/content/role-combat';
 import type { GameContext } from '@/game/types';
@@ -15,7 +15,7 @@ export class RoleAttackTool implements Tool {
   private startedAs?: ModelKey;
   private variant?: MoveVariant;
   constructor(private readonly ctx: GameContext, private readonly character: () => string) {}
-  private get model() { return humanPlayerModel(this.character())?.key; }
+  private get model() { return humanCombatModel(this.character())?.key; }
   get name() { return this.model ? ROLE_ATTACKS[this.model].name : '角色攻击'; }
   get shortcut() { return this.model && attackBinding(ROLE_ATTACKS[this.model]).action; }
   get secondShortcut() {

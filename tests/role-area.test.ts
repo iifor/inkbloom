@@ -19,7 +19,7 @@ it('skips occluded and duplicate targets, respects the jump radius and extends a
 });
 
 function party(model: 'mage' | 'rpg/Wizard' | 'rpg/Warrior') {
-  const look = defaultLook('knight');
+  const look = defaultLook('zhutang');
   const wild = { kind: 'wild' } as const;
   const positions = [[0,0], [0,-2], [2,-2], [5,-2], [14,-2], [1,-2], [0,1]] as const;
   const players = positions.map((_,i) => {
@@ -41,14 +41,14 @@ function party(model: 'mage' | 'rpg/Wizard' | 'rpg/Warrior') {
     .map(out => out.m.t === 'inkBlow' ? out.m.damage : NaN);
 }
 
-it('checks chain order, radii, faction, uniqueness and cooldown on the host', () => {
+it('checks chain order, radii, faction, uniqueness, cooldown and ignores forged NPC models on the host', () => {
   const cast = party('mage');
   expect(cast([2,3,4])).toEqual([17,17*0.55,17*0.35]);
   expect(cast([2])).toEqual([]);
   for (const invalid of [0,1,3,4,5]) expect(party('mage')([invalid])).toEqual([17]);
   expect(party('mage')([2,2])).toEqual([17,17*0.55]);
-  expect(party('rpg/Wizard')([2,3])).toEqual([24,24*0.7]);
-  expect(party('rpg/Warrior')([6])).toEqual([27]);
+  expect(party('rpg/Wizard')([2,3])).toEqual([17,17*0.55,17*0.35]);
+  expect(party('rpg/Warrior')([6])).toEqual([17,17*0.55]);
 });
 
 it('bounds optional target lists at the protocol boundary', () => {

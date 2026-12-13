@@ -15,6 +15,12 @@ export class StepCache<K, T> {
     return this.values.get(key);
   }
 
+  /** A worker completed the same deterministic job. Existing readers will see
+   * the result on their next step and close their suspended generator. */
+  supply(key: K, value: T): void {
+    if (!this.values.has(key)) this.values.set(key, value);
+  }
+
   *prepare(key: K, make: () => Generator<void, T>): Generator<void, T> {
     if (this.values.has(key)) return this.values.get(key)!;
     let work = this.pending.get(key);

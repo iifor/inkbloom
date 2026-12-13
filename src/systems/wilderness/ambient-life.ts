@@ -194,7 +194,10 @@ export class WildAmbientLife {
     });
   }
 
-  update(dt: number, loaded: ReadonlyMap<string, { fauna: readonly LifeSite[] }>): void {
+  update(dt: number, loaded: ReadonlyMap<string, {
+    fauna: readonly LifeSite[];
+    outings?: readonly LifeSite[];
+  }>): void {
     this.startupChunks = loaded.size;
     if (dt === 0 && this.startupRevision !== modelLoading.revision) {
       this.startupScanned = 0;
@@ -203,12 +206,12 @@ export class WildAmbientLife {
     const { wilderness: w, player } = this.ctx;
     const clock = this.ctx.state.clock;
     this.visitors.update();
-    // Amortize habitat queries as terrain streams in instead of doing a whole ring at once.
-    for (const key of loaded.keys()) {
+    // Only the local fallback needs a habitat query on this thread.
+    for (const [key, chunk] of loaded) {
       if (this.sites.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
       if (Number.isFinite(cx) && Number.isFinite(cz))
-        this.sites.set(key, [...lifeInChunk(w, cx!, cz!), ...loaded.get(key)!.fauna]);
+        this.sites.set(key, [...(chunk.outings ?? lifeInChunk(w, cx!, cz!)), ...chunk.fauna]);
       break;
     }
     this.check = dt === 0 ? 0 : this.check - dt;
@@ -238,12 +241,21 @@ export class WildAmbientLife {
       for (const key of this.sites.keys()) if (!loaded.has(key)) this.sites.delete(key);
       const nearby: LifeSite[] = [];
       for (const key of loaded.keys()) {
-        const [cx, cz] = key.split(',').map(Number);
-        if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
-        if (!this.sites.has(key)) continue;
-        if (chunkSaturation(w, cx!, cz!, (id) => this.ctx.cities.progress(id)) < TUNING.combat.wild.greyBelow)
-          continue;
-        for (const site of this.sites.get(key)!) {
+        const sites = this.sites.get(key);
+        if (!sites?.length) continue;
+        // Check the site itself first. A fast traveller can have many loaded
+        // chunks outside the habitat radius, especially just after a turn.
+        let checked = false;
+        for (const site of sites) {
+          const dx = site.x - player.position.x, dz = site.z - player.position.z;
+          if (dx * dx + dz * dz >= 170 * 170) continue;
+          if (!checked) {
+            const [cx, cz] = key.split(',').map(Number);
+            if (!Number.isFinite(cx) || !Number.isFinite(cz)) break;
+            if (chunkSaturation(w, cx!, cz!, (id) => this.ctx.cities.progress(id)) < TUNING.combat.wild.greyBelow)
+              break;
+            checked = true;
+          }
           if (
             site.kind === 'ruinGhost' &&
             (!afterSunset || !this.ctx.state.discovered.includes(site.landmarkId!))
@@ -262,7 +274,7 @@ export class WildAmbientLife {
                 this.ctx.renderer.atmosphere.weather.freshSnow >= 0.2) continue;
             if (site.kind === 'bee' && afterSunset) continue;
           }
-          if (Math.hypot(site.x - player.position.x, site.z - player.position.z) < 170) nearby.push(site);
+          nearby.push(site);
         }
       }
       nearby.sort(
@@ -331,7 +343,7 @@ export class WildAmbientLife {
             );
           a.person.root.position.copy(a.at);
           a.person.root.rotation.y = a.yaw;
-          a.person.combatPose(step, a.fighter);
+          a.person.combatPose(step, a.fighter, a.at.distanceToSquared(player.position));
           continue;
         }
       }
@@ -446,6 +458,7 @@ export class WildAmbientLife {
           !!visitor,
           speed ? 'walk' : a.site.kind === 'gatherer' ? 'interact' : 'idle',
           visitor && { x: visitor.x, y: visitor.eyeY, z: visitor.z },
+          a.at.distanceToSquared(player.position),
         );
       } else {
         a.animal!.pose(

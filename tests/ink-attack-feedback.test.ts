@@ -17,7 +17,7 @@ import { headless } from './support/headless';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { cleanup.splice(0).forEach((f) => f()); vi.restoreAllMocks(); });
-function setup(job: NpcJobKey = 'villager', kills = 0, model?: WildModelKey) {
+function setup(job: NpcJobKey = 'villager', kills = 0, model: WildModelKey = 'feiling') {
   const h = headless();
   h.place(0, 0, 0);
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills };

@@ -6,7 +6,7 @@ const movement: ControlEntry[] = [
   ['WASD', '移动'],
   ['Shift', '冲刺', '在深水中加快划水'],
   ['空格', '跳跃 / 二段跳', '获得纸飞机后，在空中按住可滑翔'],
-  ['F2', '切换飞行', 'WASD 移动，空格上升，Ctrl 下降，Shift 加速'],
+  ['F2', '展开 / 收起羽翼', 'WASD 移动，空格上升，按住 Ctrl 下降至陆地自动收翼，Shift 加速'],
   ['X / Z', '坐下 / 躺下', '在平坦草地上使用，按移动键起身'],
 ];
 const equipment: ControlEntry[] = [
@@ -24,7 +24,6 @@ const interaction: ControlEntry[] = [
   ['E + 右键', '自由点染', '在可涂表面按住两键，用 Q、R 或滚轮换色'],
 ];
 const system: ControlEntry[] = [
-  ['J', '查看当前目标'],
   ['U', '释放鼠标', '点击画面恢复操作'],
   ['Esc / P', '暂停与设置'],
   ['F3', '切换帧率显示', '依次显示帧率、详细信息，再关闭'],
@@ -47,17 +46,20 @@ function group(title: string, entries: ControlEntry[]): string {
       <dd aria-label="${keys}">${keycaps(keys)}</dd></div>`).join('')}</dl></section>`;
 }
 
-export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | undefined, online: boolean): string {
+export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | undefined, online: boolean, observing = false): string {
   const ink = inkModel !== null ? inkControlGroups(inkModel) : null;
   const combat = ink ? ink.combat : [...(role ? roleControlEntries(role) : []), ...equipment];
   const world: ControlEntry[] = ink ? [altar] : interaction;
   if (ink && !online) world.push(['按住 E', '洗礼', '在已恢复的祭坛上使用']);
-  const stats: ControlEntry = ['Tab', ink ? '查看玄墨属性和技能' : '分配角色属性点'];
+  const stats: ControlEntry = ['Tab', observing ? '查看弥澜行记' : ink ? '查看玄墨属性和技能' : '分配角色属性点'];
+  const goal: ControlEntry = observing
+    ? ['J', '选择身份', '旅人可自由探索，也可以在村庄祭坛或野外墨泉接受洗礼']
+    : ['J', '查看当前目标'];
   return `<div class="controls-guide${ink ? ' controls-ink' : ''}" role="region" aria-labelledby="control-title">
     <header class="controls-header"><h2 id="control-title">${ink ? '玄墨操作' : '操作说明'}</h2>
       <button type="button" data-a="back"><span aria-hidden="true">←</span> 返回</button></header>
     <div class="controls-sections" tabindex="0" role="region" aria-label="操作列表">
       ${group('移动', ink ? ink.movement : movement)}${group('战斗', combat)}
-      ${group('交互', world)}${group('角色与界面', [stats, ...system])}
+      ${group('交互', world)}${group('角色与界面', [goal, stats, ...system])}
     </div></div>`;
 }

@@ -1,8 +1,10 @@
+import { MotionBlend } from '@/systems/figures/motion-blend';
+import { duoFace } from '@/systems/figures/duo-face';
 import { modelLoading } from '@/engine/render/model-loading';
 import { attackClipPhase, strokeMotion } from '@/content/attack-motion';
 import { AttackAim } from '@/systems/figures/attack-aim';
 import { ROLE_ATTACKS, roleMove } from '@/content/role-combat';
-import { inkPlayerModel } from '@/content/player-model-roster';
+import { inkCombatModel } from '@/content/player-model-roster';
 import * as THREE from 'three';
 import { NativeAttackTrail } from '@/systems/figures/native-attack-trail';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
@@ -39,7 +41,7 @@ const countryKeys = new Set<string>(countryAnimals);
 export type InkAnimalKey = (typeof animalKeys)[number] | WildModelKey | CountryAnimal;
 const imported = new Set<string>(WILD_MODELS.map((m) => m.key));
 export function isInkAnimal(key: string): key is InkAnimalKey {
-  return !!inkPlayerModel(key) || imported.has(key) || animalKeys.some((k) => k === key);
+  return !!inkCombatModel(key) || imported.has(key) || animalKeys.some((k) => k === key);
 }
 const templates = new Map<InkAnimalKey, GLTF>();
 const pending = new Map<InkAnimalKey, Promise<GLTF | undefined>>();
@@ -49,7 +51,10 @@ const retryAt = new Map<InkAnimalKey, number>();
 let nextAnimalSeed = 1;
 
 export function animalModelUrl(key: InkAnimalKey): string {
-  const file = inkPlayerModel(key) ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`) : countryKeys.has(key)
+  const avatar = inkCombatModel(key);
+  const file = avatar && 'file' in avatar ? `inkbloom/${avatar.file}.glb`
+    : avatar ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`)
+    : countryKeys.has(key)
     ? `countryside/${key}.glb`
     : imported.has(key) ? `wild/${key}.glb` : `quaternius/ink-${key}.glb`;
   return `${import.meta.env.BASE_URL}models/${file}`;
@@ -124,7 +129,7 @@ export class InkAnimal {
       // identified forelimbs and held equipment in the owner's camera.
       const isForelimb = (node: THREE.Object3D | null): boolean => {
         for (; node && node !== model; node = node.parent)
-          if (/^arm[._ -]?[lr]$|upper.?arm|lower.?arm|forearm|hand|wrist|front(?:up|low)?leg|frontfoot|weapon|gun|staff|sword|club/i.test(node.name)) return true;
+          if (/^arm[._ -]?[lr]$|upper.?arm|lower.?arm|forearm|hand|wrist|^fore[lr]|front(?:up|low)?leg|frontfoot|weapon|gun|staff|sword|club/i.test(node.name)) return true;
         return false;
       };
       const limbBones = bones.map(isForelimb);
@@ -208,12 +213,14 @@ export class InkAnimal {
   readonly root = new THREE.Group();
   private readonly cadence = new AnimationCadence(nextAnimalSeed++);
   private readonly mixer: THREE.AnimationMixer;
+  private readonly face: ReturnType<typeof duoFace>;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private readonly actionsByRaw = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
   private trail?: NativeAttackTrail;
   get attackTrail(): NativeAttackTrail { return this.trail ??= new NativeAttackTrail(this.root); }
   private fadingFrom?: THREE.AnimationAction;
+  private playerBlend?: MotionBlend;
   private transitionAt = 0;
   private worldActor?: number;
   private footwork?: AttackFootwork;
@@ -248,6 +255,7 @@ export class InkAnimal {
     this.root.userData.characterFigure = true;
     useLocalSkinning(model, this.root);
     this.mixer = new THREE.AnimationMixer(model);
+    this.face = duoFace(model);
     for (const clip of gltf.animations) {
       const divider = countryKeys.has(key) ? '|' : '_';
       const action = this.mixer.clipAction(clip);
@@ -255,7 +263,7 @@ export class InkAnimal {
       this.actions.set(clip.name.slice(clip.name.lastIndexOf(divider) + 1), action);
     }
     const rawNames = gltf.animations.map((c) => c.name);
-    this.airborne = !inkPlayerModel(key) && rawNames.some((n) => /fly|hover|float/i.test(n));
+    this.airborne = !inkCombatModel(key) && rawNames.some((n) => /fly|hover|float/i.test(n));
     this.idle =
       matchClip(rawNames, [/^idle$/i, /^idle/i, /^fly/i, /^hover/i]) ?? rawNames[0] ?? 'Idle';
     this.walkClip =
@@ -263,7 +271,7 @@ export class InkAnimal {
     this.runClip =
       matchClip(rawNames, [/^run|sprint|gallop|fast|charge/i, /^fly.*fast/i, /^fly/i, /^walk/i, /^jump/i]) ??
       this.walkClip;
-    const role = inkPlayerModel(key);
+    const role = inkCombatModel(key);
     this.meleeClip = role ? ROLE_ATTACKS[role.key].clip : matchClip(rawNames, [
       /melee_attack|dagger_attack|sword_attack|staff_attack/i, /^bite|punch|slash|claw|headbutt|sword/i,
       /^attack$/i,
@@ -399,7 +407,7 @@ export class InkAnimal {
       phase = 1 - Math.min(1, p.hurt);
       oneShot = true;
     } else if (p.attack >= 0) {
-      const role = inkPlayerModel(this.key);
+      const role = inkCombatModel(this.key);
       const chosen = role && (p.nativeOnly || p.variant) ? roleMove(role.key, p.variant)?.clip : p.rangedAttack ? this.rangedClip : this.meleeClip;
       clip = chosen ?? this.idle;
       phase = role ? attackClipPhase(role.key, p.attack, p.variant) : p.attack;
@@ -440,9 +448,11 @@ export class InkAnimal {
       const action = this.actionsByRaw.get(clip) ?? this.actions.get(clip);
       const steps = p.groundSteps;
       const gait = steps?.moving && p.attack >= 0 && oneShot && p.hurt <= 0 && p.dying < 0 &&
-        !p.air && !p.swimming && !p.flying && !p.rest && !p.clipName && !p.localEyes && inkPlayerModel(this.key)
+        !p.air && !p.swimming && !p.flying && !p.rest && !p.clipName && !p.localEyes && inkCombatModel(this.key)
         ? this.actionsByRaw.get(this.walkClip) : undefined;
       if (action && gait && steps) {
+        this.playerBlend?.clear();
+        this.fadingFrom = undefined;
         this.footwork ??= new AttackFootwork(this.mixer);
         this.footwork.sample(action.getClip(), phase, gait.getClip(), steps);
         this.current = undefined;
@@ -450,7 +460,24 @@ export class InkAnimal {
         this.footwork?.stop();
         const changed = action !== this.current;
         const reassigned = this.worldActor !== p.worldActor;
-        if (changed || reassigned) {
+        const playerMotion = p.nativeOnly && p.worldActor === undefined && !p.clipName &&
+          p.dying < 0 && p.hurt <= 0 && p.attack < 0 && inkCombatModel(this.key);
+        if (playerMotion && !reassigned && !firstFrame) {
+          this.playerBlend ??= new MotionBlend();
+          if (changed) {
+            this.fadingFrom?.stop();
+            this.fadingFrom = undefined;
+            this.playerBlend.start(this.current, action, p.swimming ? 0.22 : 0.14);
+            this.current = action;
+          }
+          this.playerBlend.advance(rawDt, p.t);
+        } else if (changed || reassigned) {
+          if (this.playerBlend) {
+            this.playerBlend.clear();
+            this.mixer.stopAllAction();
+            this.current = undefined;
+            this.playerBlend = undefined;
+          }
           this.fadingFrom?.stop();
           this.fadingFrom = undefined;
           const waterTransition = p.swimming || this.current?.getClip().name === 'Swim' ||
@@ -485,6 +512,7 @@ export class InkAnimal {
       const frame = this.viewAnchor.frame;
       frame.set(this.limbAnchorNow.x, this.limbAnchorNow.y, this.limbAnchorNow.z, frame.w);
     }
+    this.face?.(rawDt, clip);
     const hover = this.airborne ? height * 0.27 : 0;
     const fit = (height - hover) / this.restHeight;
     const squash = p.nativeOnly ? 1 : 1 - 0.94 * Math.max(0, p.dying);
@@ -512,7 +540,7 @@ export class InkAnimal {
     }
     if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes && !p.swimming &&
         p.attack >= 0 && p.hurt <= 0 && p.dying < 0 && !p.clipName) {
-      const role = inkPlayerModel(this.key);
+      const role = inkCombatModel(this.key);
       const move = role && roleMove(role.key, p.variant);
       if (role && move) {
         const aim = this.attackAim ??= new AttackAim(this.mixer.getRoot() as THREE.Object3D);
@@ -524,7 +552,7 @@ export class InkAnimal {
       }
     }
     const swimming = !!p.swimming || clip === 'Swim' || clip === 'TreadWater';
-    if (swimming && !this.swimRig && inkPlayerModel(this.key))
+    if (swimming && !this.swimRig && inkCombatModel(this.key))
       this.swimRig = new SwimRig(this.mixer.getRoot() as THREE.Object3D);
     this.swimRig?.stow(swimming);
     if (p.swimming && p.dying < 0)

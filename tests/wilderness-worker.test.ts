@@ -10,11 +10,13 @@ import {
   type WildernessResult,
 } from '@/systems/wilderness/wilderness-worker';
 import { WildernessWorkerClient, type WorkerLike } from '@/systems/wilderness/wilderness-worker-client';
-import { habitatAnimals } from '@/world/wilderness/ambient-life';
+import { habitatAnimals, lifeInChunk } from '@/world/wilderness/ambient-life';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { createWilderness } from '@/world/wilderness/generator';
 import { landscapeTiles } from '@/world/wilderness/landscape';
+import { pathsOf, type TrailResult } from '@/world/wilderness/paths';
+import { StepCache } from '@/world/math/steps';
 
 function makeMockWorker(w: ReturnType<typeof createWilderness>) {
   let onMessage: ((event: MessageEvent<WildernessResult>) => void) | null = null;
@@ -72,6 +74,17 @@ describe('wilderness-worker', () => {
 
     expect(result.chunk).toEqual(chunkMain);
     expect(result.fauna).toEqual(faunaMain);
+    expect(result.outings).toEqual(lifeInChunk(wMain, 1, 0));
+    expect(result.routes.length).toBeGreaterThan(0);
+    const network = pathsOf(createWilderness(4242));
+    network.supplyTrails(structuredClone(result.routes));
+    const repeated: TrailResult[] = [];
+    const span = chunkMain.n * chunkMain.cell;
+    const roads = network.recordTrails(repeated, () =>
+      network.trailsNear(chunkMain.x0, chunkMain.z0, chunkMain.x0 + span, chunkMain.z0 + span),
+    );
+    expect(roads).toEqual(chunkMain.trails);
+    expect(repeated).toEqual([]);
     expect(result.sites).toEqual(sitesMain);
     expect(transfer).toContain(result.chunk.heights.buffer);
     expect(transfer).toContain(result.chunk.biomes.buffer);
@@ -81,6 +94,23 @@ describe('wilderness-worker', () => {
     expect(geoWorker.index?.array).toEqual(geoMain.index?.array);
     geoMain.dispose();
     geoWorker.dispose();
+  });
+
+  it('accepts a completed worker result without resuming an unfinished local route', () => {
+    const cache = new StepCache<string, number | null>();
+    let closed = false;
+    const reader = cache.prepare('road', function* () {
+      try {
+        yield;
+        throw Error('local route should not continue');
+      } finally {
+        closed = true;
+      }
+    });
+    expect(reader.next().done).toBe(false);
+    cache.supply('road', null);
+    expect(reader.next()).toEqual({ done: true, value: null });
+    expect(closed).toBe(true);
   });
 
   it('produces bit-identical distant landscape tiles to main thread', () => {

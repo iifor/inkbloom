@@ -15,12 +15,25 @@ export class InteractionSystem implements System, InteractionApi {
   private readonly items = new Set<Interactable>();
   get registered(): Iterable<Interactable> { return this.items; }
   focused: Interactable | null = null;
+  private expected?: Interactable;
+
+  guardNext(target: Interactable) {
+    this.expected = target;
+    return () => {
+      if (this.expected === target) this.expected = undefined;
+    };
+  }
   private charging: {
     item: Interactable;
     action: InteractionAction;
     key: 'interact' | 'secondary' | 'talk';
     time: number;
   } | null = null;
+  get holdKey() { return this.charging?.key; }
+  get holdProgress(): number {
+    const c = this.charging;
+    return c?.action.holdSeconds ? Math.min(1, c.time / c.action.holdSeconds) : 0;
+  }
   private readonly release: () => void;
 
   constructor(private readonly ctx: GameContext) {
@@ -72,6 +85,7 @@ export class InteractionSystem implements System, InteractionApi {
       if (c.time >= c.action.holdSeconds!) {
         this.charging = null;
         c.action.activate();
+        this.ctx.events.emit('interaction:activated', { key: c.key });
         c.action.onHold?.(0);
       }
       return;
@@ -85,8 +99,11 @@ export class InteractionSystem implements System, InteractionApi {
           : null;
     const action = key === 'interact' ? best : key === 'secondary' ? best?.alt : best?.talk;
     if (!best || !key || !action || action.label() === null || !this.ctx.combat.alive) return;
-    if (!action.holdSeconds) action.activate();
-    else if (action.canHold?.() !== false) this.charging = { item: best, action, key, time: 0 };
+    if (this.expected && best !== this.expected) return;
+    if (!action.holdSeconds) {
+      action.activate();
+      this.ctx.events.emit('interaction:activated', { key });
+    } else if (action.canHold?.() !== false) this.charging = { item: best, action, key, time: 0 };
   }
 
   dispose(): void {

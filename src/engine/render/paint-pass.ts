@@ -9,22 +9,57 @@ import { CURRENT_STEP } from '@/world/wilderness/water-current';
 import type { Daylight } from './daylight';
 import { shared } from './ink-material';
 import { LAMP_COUNT } from './lamps';
-import { COAST_SAMPLES, NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
+import { COAST_SAMPLES, DAB_COUNT, NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
 import { RIVER_SAMPLES } from './water-paint';
 
-/** The value-noise lattice: a random value per cell, read with bilinear filtering and wrapped,
- * so one texture read is one octave of smooth noise. Seeded, so every run paints alike. */
+/** G holds a tile of irregular brush marks. The closest two cell centres blend
+ * at a soft edge. Wrap their identities, keeping distances in the local cell. */
+function bakeDabs(data: Uint8Array): void {
+  const scale = DAB_COUNT / NOISE_SIZE;
+  for (let y = 0; y < NOISE_SIZE; y++) {
+    const v = (y + 0.5) * scale;
+    for (let x = 0; x < NOISE_SIZE; x++) {
+      const u = (x + 0.5) * scale;
+      let best = Infinity, second = Infinity, tone = 0, nextTone = 0;
+      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
+        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+          // Three independent bytes from the already seeded red channel.
+          const row = (j + DAB_COUNT) % DAB_COUNT;
+          const cell = 6 * (row * DAB_COUNT + (i + DAB_COUNT) % DAB_COUNT);
+          const dx = i + 0.85 * data[cell]! / 255 - u;
+          const dy = j + 0.85 * data[cell + 2]! / 255 - v;
+          const dd = dx * dx + dy * dy;
+          if (dd < best) {
+            second = best;
+            nextTone = tone;
+            best = dd;
+            tone = data[cell + 4]!;
+          } else if (dd < second) {
+            second = dd;
+            nextTone = data[cell + 4]!;
+          }
+        }
+      }
+      const t = Math.min(1, (Math.sqrt(second) - Math.sqrt(best)) / 0.3);
+      const blend = 0.5 * (1 - t * t * (3 - 2 * t));
+      data[2 * (y * NOISE_SIZE + x) + 1] = Math.round(tone + (nextTone - tone) * blend);
+    }
+  }
+}
+
+/** Keep the original noise sequence in R. Both channels share bilinear filtering and wrapping. */
 export function makeNoise(): THREE.DataTexture {
-  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE);
+  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE * 2);
   let h = 0x9e3779b9;
-  for (let i = 0; i < data.length; i++) {
+  for (let i = 0; i < data.length; i += 2) {
     // xorshift32
     h ^= h << 13;
     h ^= h >>> 17;
     h ^= h << 5;
     data[i] = (h >>> 0) & 0xff;
   }
-  const t = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
+  bakeDabs(data);
+  const t = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGFormat, THREE.UnsignedByteType);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
@@ -77,6 +112,9 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uNear: { value: o.camera.near },
       uFar: { value: o.camera.far },
       uReversedDepth: shared.uReversedDepth,
+      uShaftMap: shared.uShadowMap,
+      uViewShadowMatrix: shared.uViewShadowMatrix,
+      uShadowOn: shared.uShadowOn,
       uPlanetBend: shared.uPlanetBend,
       uOpenSea: { value: 0 },
       uCoastCentre: { value: new THREE.Vector2() },
@@ -93,6 +131,7 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uInvProj: { value: new THREE.Matrix4() },
       uInvView: { value: new THREE.Matrix4() },
       uInvViewLocal: shared.uInvViewLocal,
+      uFeetLocal: { value: new THREE.Vector3(0, -1e6, 0) },
       uOrigin: shared.uOrigin,
       uViewProj: { value: new THREE.Matrix4() },
       uSun: { value: o.day.dir },
@@ -101,12 +140,14 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uZenith: { value: o.day.zenith },
       uHorizon: { value: o.day.horizon },
       uNight: { value: 0 },
+      uCheapPaint: { value: false },
       uGlass: { value: color('glass') },
       uWater: { value: color('water') },
       uWildWater: { value: false },
       uWakeField: { value: o.wakes },
       uWakeBounds: { value: o.wakeBounds },
       uHasWakes: { value: false },
+      uTread: { value: new THREE.Vector4(0, 0, -10, -10) },
       uGrass: { value: color('grass') },
       uSand: { value: color('sand') },
       uCities: shared.uCities,
@@ -147,7 +188,14 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uWet: { value: 0 },
       uFreshSnow: shared.uFreshSnow,
       uDryClimate: shared.uDryClimate,
+      uSoles: { value: null },
+      uSoleCount: { value: 0 },
+      uSoleBounds: { value: null },
+      uSandField: { value: null },
+      uSandLift: { value: 0 },
       uDrift: { value: o.drift },
+      uWind: shared.uWind,
+      uWindAtOrigin: shared.uWindAtOrigin,
       uCloudShade: { value: 0 },
       uRainbow: { value: 0 },
       uFrost: { value: 0 },

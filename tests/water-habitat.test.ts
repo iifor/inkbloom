@@ -71,7 +71,8 @@ it('scatters fish in water on approach, leaves wakes, and regroups after the pla
     Array.from({ length: 4 }, (_, i) => {
       mesh.getMatrixAt(i, matrix);
       expect(mesh.boundingBox!.containsBox(strokeBounds.clone().applyMatrix4(matrix))).toBe(true);
-      return new THREE.Vector3().setFromMatrixPosition(matrix);
+      // Instance bounds are chunk-local, but the riverbed and shoal centre use world coordinates.
+      return mesh.localToWorld(new THREE.Vector3().setFromMatrixPosition(matrix));
     });
   const spread = (p: THREE.Vector3[]) =>
     p[0]!.distanceTo(p[1]!) + p[0]!.distanceTo(p[2]!) + p[0]!.distanceTo(p[3]!);

@@ -118,7 +118,7 @@ function plants(g: GeometryBuilder, surface: number) {
 }
 
 export function appendWindowBox(
-  g: GeometryBuilder,
+  g: GeometryBuilder | null,
   p: WallPoint,
   u: number,
   half: number,
@@ -138,6 +138,12 @@ export function appendWindowBox(
     ] as const;
   };
   const surfaceFaces = { px: surface, nx: surface, py: surface, ny: surface, pz: surface, nz: surface };
+  // One solid envelope for the trough; the stems and leaves stay out of the way.
+  collide(...bounds(-half, half, bottomY, rimY, 0, frontDepth), {
+    noAutoStep: true,
+    faces: surface >= 0 ? surfaceFaces : undefined,
+  });
+  if (!g) return;
   const plank = (
     left: number,
     right: number,
@@ -156,12 +162,6 @@ export function appendWindowBox(
   plank(-half, half, 1.02, rimY, 0.38, frontDepth, wood);
   plank(-half, -half + 0.05, 1.02, rimY, 0.14, 0.38, wood);
   plank(half - 0.05, half, 1.02, rimY, 0.14, 0.38, wood);
-  // One solid envelope for the trough; the stems and leaves stay out of the way.
-  collide(...bounds(-half, half, bottomY, rimY, 0, frontDepth), {
-    noAutoStep: true,
-    faces: surface >= 0 ? surfaceFaces : undefined,
-  });
-
   const plant = plants(g, surface);
   const outward = vec(p(u, 0, 1))
     .sub(vec(p(u, 0, 0)))

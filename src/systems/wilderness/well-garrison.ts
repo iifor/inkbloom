@@ -80,11 +80,13 @@ export class WellGarrison {
         const foe = fighter.target?.position;
         actor.root.rotation.y = fighter.facing = fighter.approachHeading ?? (foe ?
           Math.atan2(foe.x - fighter.position.x, foe.z - fighter.position.z) : fighter.facing);
-        actor.combatPose(dt, fighter);
+        actor.combatPose(dt, fighter, fighter.position.distanceToSquared(player.position));
       } else {
         const yaw = walkNpc(fighter, post, ground, visitors, dt);
         actor.root.rotation.y = fighter.facing = yaw ?? heading;
-        actor.update(dt, yaw === undefined, yaw === undefined ? 'idle' : 'walk');
+        // Standing at a post isn't a close conversation. Keep distance cadence while idle too.
+        actor.update(dt, false, yaw === undefined ? 'idle' : 'walk', undefined,
+          fighter.position.distanceToSquared(player.position));
       }
     }
   }

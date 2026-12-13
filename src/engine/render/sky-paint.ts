@@ -3,7 +3,7 @@
 // standing round the horizon (painted clouds from an atlas, see painted-textures.ts) that sail
 // with the wind, a grey deck that closes over them in bad weather, stars at night, and far
 // mountain ranges along the horizon. A GLSL chunk: it reads the paint pass's sun and sky
-// uniforms, its cloud atlas (uClouds) and its noise (hash21, hash22, fbm, fbm2).
+// uniforms, its cloud atlas (uClouds) and the shared noise lattice.
 
 export const skyGLSL = /* glsl */ `
 /** Sky colour near the horizon, which is also the colour of distant haze. */
@@ -49,37 +49,53 @@ vec2 cumulusRing(float turn, float el, float count, float base, float seed, floa
  * with big cumulus clouds, white on the sunny side and blue-violet underneath. */
 vec3 skyPaint(vec3 rd) {
   float e = rd.y;
-  // a flatter projection than a true cloud deck, so clouds near the horizon heap up instead of
-  // stretching into streaks
-  // clouds sail downwind (uDrift: how far the wind has carried the air, metres)
-  vec2 cuv = rd.xz / (max(e, 0.0) + 0.3) * 1.0 - uDrift * 0.0015;
-  // warp the noise into rounded heaps rather than streaks
-  cuv += (vec2(fbm2(cuv * 0.6), fbm2(cuv * 0.6 + 3.1)) - 0.5) * 1.3;
-  float n = fbm(cuv);
+  // High cirrus is a broken, wind-swept wash behind the painted cumulus.
+  // Only build an opaque low ceiling in unsettled weather. The same ray is
+  // used for the sky and its reflection, including the changing cloud edges.
+  vec3 haze = horizonOf(rd);
+  if (e <= -0.01) return haze;
   float above = smoothstep(-0.01, 0.1, e);
-  // the weather's cloud cover fills the gaps until the sky is one grey deck
-  // (in fair weather only a few high wisps: the cumulus below are the day's clouds)
-  float thr = mix(0.6, 0.52, smoothstep(0.05, 0.55, e)) - uCloud * 0.34 + 0.2 * (1.0 - smoothstep(0.2, 0.6, uCloud));
-  // soft edges, like a cloud painted wet into wet
-  float body = smoothstep(thr - 0.01, thr + 0.06 + uCloud * 0.06, n) * above;
-  // lit where the cloud thins towards the sun, shadowed underneath
-  float n2 = fbm(cuv + uSun.xz * 0.09);
-  float lit = smoothstep(0.0, 1.0, clamp((n - n2) * 5.0 + 0.55, 0.0, 1.0));
-  lit = mix(lit, 1.0, (1.0 - smoothstep(0.0, 0.05, n - thr)) * 0.5);
+  float storm = smoothstep(0.36, 0.85, uCloud);
+  float openSky = (1.0 - uNight) * (1.0 - uOvercast);
+  float towardSun = max(0.0, dot(rd, uSun));
+  float halo = pow(towardSun, 8.0);
+  vec2 cuv = rd.xz / (e + 0.32) - uDrift * 0.0015;
+  float broad = vnoise(cuv * 2.3);
+  float body = 0.0;
+  float lit = 0.0;
+  if (storm > 0.0) {
+    vec2 billow = cuv * 2.0 + vec2(broad, vnoise(cuv * 2.3 + 3.1)) * 0.72;
+    float n = fbm3(billow);
+    float thr = mix(0.61, 0.17, storm);
+    body = smoothstep(thr - 0.05, thr + 0.11, n) * above * storm;
+    lit = smoothstep(0.0, 1.0, (n - fbm2(billow + uSun.xz * 0.12)) * 4.0 + 0.49);
+  }
   // moonlit clouds are a cool blue-grey, not a dimmed white
-  vec3 cloudLit = mix(mix(vec3(1.0, 0.99, 0.96), clamp(uSunColor, 0.0, 1.0), 0.35), vec3(0.2, 0.24, 0.36), uNight);
-  vec3 cloudShade = mix(uShade, uZenith, 0.3) * vec3(1.2, 1.1, 1.16);
+  vec3 cloudLit = mix(mix(vec3(0.97, 0.96, 0.93), clamp(uSunColor, 0.0, 1.0), 0.44), vec3(0.2, 0.24, 0.36), uNight);
+  vec3 cloudShade = mix(uShade, uZenith, 0.25) * vec3(1.22, 1.15, 1.06);
   // rain clouds are heavy and grey, darker underneath
-  vec3 rainGrey = vec3(0.6, 0.62, 0.67) * mix(1.0, 0.3, uNight);
+  vec3 rainGrey = vec3(0.54, 0.63, 0.73) * mix(1.0, 0.3, uNight);
   cloudLit = mix(cloudLit, rainGrey, uOvercast * 0.75 + uCloud * 0.15);
   cloudShade = mix(cloudShade, rainGrey * 0.72, uOvercast * 0.8);
+  float amber = openSky * (1.0 - smoothstep(0.05, 0.54, uSun.y));
+  cloudShade = mix(cloudShade, vec3(0.58, 0.69, 0.84), 0.47 * openSky);
+  cloudShade += vec3(0.075, -0.065, -0.025) * amber;
+  cloudLit += vec3(0.018, 0.009, 0.003) * openSky;
   vec3 cloud = mix(cloudShade, cloudLit, lit);
   // An opaque rain-cloud deck completely covers the stars and painted cloud rings below.
   // Their contribution to the final mix is exactly zero, including in water reflections.
   if (body >= 1.0) return cloud;
-  vec3 c = mix(horizonOf(rd), mix(uHorizon, uZenith, 0.55), smoothstep(-0.02, 0.2, e));
+  vec3 c = mix(haze, mix(uHorizon, uZenith, 0.49), smoothstep(-0.02, 0.2, e));
   c = mix(c, uZenith, smoothstep(0.2, 0.85, e));
-  c += uSunColor * 0.11 * pow(max(0.0, dot(rd, uSun)), 8.0) * (1.0 - uNight);
+  c *= mix(vec3(1.0), vec3(0.78, 0.95, 1.04), openSky * smoothstep(0.04, 0.42, e));
+  c += openSky * (1.0 - smoothstep(0.0, 0.18, e)) * vec3(0.064, 0.025, 0.0);
+  c += uSunColor * (0.11 * halo + 0.19 * pow(towardSun, 55.0)) * openSky;
+  if (openSky > 0.0 && storm < 1.0 && e > 0.08) {
+    vec2 strands = vec2(2.6 * cuv.x + 1.9 * cuv.y, 24.0 * e + 2.6 * cuv.y + broad * 1.32);
+    float fibre = fbm2(strands + 4.7);
+    float veil = smoothstep(0.48, 0.85, fibre * 0.64 + broad * 0.36);
+    c = mix(c, cloudLit, veil * openSky * (1.0 - storm) * smoothstep(0.08, 0.36, e) * 0.42);
+  }
   // stars, only on clear nights (hidden by thick cloud cover, rain and thunderstorms)
   float starClear = (1.0 - smoothstep(0.28, 0.62, uCloud)) * (1.0 - smoothstep(0.05, 0.30, uOvercast));
   vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
@@ -88,21 +104,27 @@ vec3 skyPaint(vec3 rd) {
   // The painted cumulus: three rings round the horizon, the far ones small, low and pale with
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck
   // covers them. They sail round with the wind, the near ones fastest.
+  if (e >= 0.92) return mix(c, cloud, body);
   float turn = atan(rd.z, rd.x) / 6.2832;
   float sunTurn = atan(uSun.z, uSun.x) / 6.2832;
   float el = asin(clamp(e, -1.0, 1.0));
   // Normalise the wind projection to turns. The painted rings sit closer than the
   // high cloud layer, so a few seconds of wind should visibly carry their silhouettes.
   float sail = dot(uDrift, vec2(0.35, 0.94)) * 0.00016;
-  vec3 haze = horizonOf(rd);
   for (int ring = 0; ring < 3; ring++) {
     float far = 1.0 - float(ring) * 0.5;
     float count = ring == 0 ? 19.0 : ring == 1 ? 11.0 : 6.0;
     float base = ring == 0 ? 0.035 : ring == 1 ? 0.085 : 0.17;
-    float amount = (ring == 0 ? 0.62 : ring == 1 ? 0.46 : 0.3) + uCloud * 0.9;
+    if (el > base * 1.25 + 4.192 / count) continue;
+    float amount = (ring == 0 ? 0.65 : ring == 1 ? 0.49 : 0.34) + uCloud * 0.79;
     float moved = fract(sail * (1.0 + float(ring)));
     vec2 k = cumulusRing(turn + moved, el, count, base, 17.0 + 9.0 * float(ring), amount, sunTurn + moved);
-    vec3 heap = mix(cloudShade, cloudLit, smoothstep(0.56, 0.9, k.x));
+    // A pearl midtone separates the cool foot from the sunny cap. Backlit
+    // edges catch warm light just inside the atlas silhouette.
+    float cap = 0.70 * smoothstep(0.47, 0.99, k.x) + 0.30 * smoothstep(0.77, 0.90, k.x);
+    vec3 heap = mix(cloudShade, cloudLit, cap);
+    heap += (1.0 - k.y) * (0.05 + 0.38 * halo) * openSky * uSunColor;
+    heap += vec3(0.052, 0.024, -0.012) * amber * cap;
     heap = mix(heap, haze, 0.5 * far);
     c = mix(c, heap, k.y * above);
   }
@@ -147,15 +169,18 @@ vec3 withRainbow(vec3 c, vec4 bow) {
  * seam. Returns the colour and, in w, how much of it covers the sky here.
  */
 vec4 farRanges(vec3 rd) {
+  if (rd.y > 0.16) return vec4(0.0);
   vec2 dir = normalize(rd.xz + 1e-5);
   float e = rd.y;
   vec3 haze = horizonOf(rd);
-  vec3 far = mix(haze, mix(uZenith, uShade, 0.4), 0.32);
-  vec3 near = mix(haze, mix(uShade * vec3(0.8, 0.95, 0.9), uZenith, 0.35), 0.55);
-  float h1 = 0.035 + 0.075 * fbm2(dir * 3.0 + 11.0);
-  float h2 = 0.012 + 0.05 * fbm2(dir * 5.5 + 29.0);
-  float m1 = smoothstep(h1 + 0.002, h1 - 0.002, e);
-  float m2 = smoothstep(h2 + 0.002, h2 - 0.002, e);
+  vec3 far = mix(haze, mix(uZenith, uShade, 0.4), 0.48);
+  vec3 near = mix(haze, mix(uShade * vec3(0.7, 0.92, 0.91), uZenith, 0.35), 0.68);
+  float fold = vnoise(dir * 38.0 + 4.2);
+  float h1 = 0.036 + 0.112 * fbm2(dir * 3.0 + 11.0) + (fold - 0.5) * 0.018;
+  float h2 = 0.016 + 0.084 * fbm2(dir * 5.5 + 29.0) + (vnoise(dir * 63.0) - 0.5) * 0.009;
+  float m1 = 1.0 - smoothstep(h1 - 0.002, h1 + 0.002, e);
+  float m2 = 1.0 - smoothstep(h2 - 0.002, h2 + 0.002, e);
+  far = mix(far, uSunColor, smoothstep(0.65, 0.86, fold) * 0.18 * (1.0 - uNight));
   // lighter towards their feet, where the haze is thickest
   far = mix(haze, far, smoothstep(-0.02, h1, e) * 0.85 + 0.15);
   near = mix(haze, near, smoothstep(-0.02, h2, e) * 0.8 + 0.2);

@@ -72,7 +72,7 @@ function fixture(y = 60, flying = true) {
     activate: vi.fn(),
   };
   Object.assign(h.ctx, {
-    wilderness: { entrancesNear: () => [] },
+    wilderness: { ...createWilderness(7), heightAt: () => 2, entrancesNear: () => [] },
     renderer: { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
   });
   const scenes = new SceneManager(h.ctx, wild as unknown as WildScene, () => {

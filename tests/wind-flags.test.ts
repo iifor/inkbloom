@@ -31,6 +31,27 @@ it('reduces distant cloth uploads and resumes full motion when approached', () =
   expect(position.version - distant).toBe(2);
   flags.dispose();
 });
+it('animates the silhouette of a large studio flag every frame at street and zoomed distances', () => {
+  shared.uWind.value.set(6, 0);
+  const root = new THREE.Group();
+  const flags = new WindFlags(root, 123);
+  flags.add({ ...spec, width: 3.4, height: 2.2 });
+  const position = (root.children[0] as THREE.Mesh).geometry.getAttribute('position') as THREE.BufferAttribute;
+  for (const zoom of [1, 3]) {
+    const viewer = new THREE.Vector3(70 * zoom, 0, 0);
+    const heights = [];
+    for (let frame = 0; frame < 120; frame++) {
+      shared.uTime.value += 1 / 60;
+      const before = position.version;
+      flags.update(1 / 60, viewer, zoom);
+      expect(position.version).toBe(before + 1);
+      heights.push(position.getY(16));
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.25);
+  }
+  flags.dispose();
+});
+
 afterEach(() => {
   shared.uWind.value.copy(oldWind);
   shared.uWindDrift.value.copy(oldDrift);

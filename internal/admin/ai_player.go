@@ -36,9 +36,10 @@ type aiDecisionInput struct {
 	profileID   string
 	worldID     string
 	memoryEpoch int64
-	memories    []string
+	memoryJSON  []byte
 	promptIDs   []int64
 	social      bool
+	limits      *modelLimits
 }
 
 func validModelBase(s string) bool {
@@ -145,9 +146,18 @@ func (a API) aiDecision(w http.ResponseWriter, r *http.Request, db *sql.DB, c mo
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	var observation struct {
-		Scene   string `json:"scene"`
-		Objects []struct {
-			ID int `json:"id"`
+		Scene       string                  `json:"scene"`
+		SceneKey    string                  `json:"sceneKey"`
+		Position    []float64               `json:"position"`
+		WorldEvents []playeragent.WorldFact `json:"worldEvents"`
+		Objects     []struct {
+			ID          int    `json:"id"`
+			Name        string `json:"name"`
+			Kind        string `json:"kind"`
+			CanTalk     bool   `json:"canTalk"`
+			Interaction *struct {
+				Primary string `json:"primary"`
+			} `json:"interaction"`
 		} `json:"objects"`
 		Actions       map[string]string      `json:"actions"`
 		Feedback      []playeragent.Feedback `json:"feedback"`
@@ -161,6 +171,7 @@ func (a API) aiDecision(w http.ResponseWriter, r *http.Request, db *sql.DB, c mo
 	var agentState playeragent.State
 	var revision int64
 	var socialView conversation.View
+	var guidance playeragent.Guidance
 	if in.profileID != "" {
 		var err error
 		agentState, revision, err = store.Load(ctx, in.profileID, in.worldID, in.memoryEpoch)
@@ -168,16 +179,31 @@ func (a API) aiDecision(w http.ResponseWriter, r *http.Request, db *sql.DB, c mo
 			http.Error(w, "无法读取 Agent 上下文，请检查迁移 011", 503)
 			return
 		}
+		if agentState.Goal != nil && agentState.Goal.ID == "" {
+			agentState.Goal.ID = secret()
+		}
+		for i := range agentState.Suspended {
+			if agentState.Suspended[i].ID == "" {
+				agentState.Suspended[i].ID = secret()
+			}
+		}
+		before := agentState
 		var receipts []playeragent.Feedback
 		if observation.FeedbackEpoch != nil && *observation.FeedbackEpoch == in.memoryEpoch {
 			receipts = observation.Feedback
+			if agentState.ObserveEvents(observation.WorldEvents) != nil {
+				http.Error(w, "世界事件无效", 400)
+				return
+			}
 		}
 		if err = agentState.Observe(receipts); err != nil {
 			http.Error(w, "行动反馈格式无效", 400)
 			return
 		}
 		// Save feedback before inference so an upstream failure cannot lose it.
-		revision, err = store.Save(ctx, in.profileID, in.worldID, in.memoryEpoch, revision, agentState)
+		if (len(receipts) > 0 || len(observation.WorldEvents) > 0) && !reflect.DeepEqual(before, agentState) {
+			revision, err = store.Save(ctx, in.profileID, in.worldID, in.memoryEpoch, revision, agentState)
+		}
 		if err != nil {
 			if errors.Is(err, playeragent.ErrStale) {
 				http.Error(w, "Agent 上下文已变化，请重新观察", 409)
@@ -194,17 +220,35 @@ func (a API) aiDecision(w http.ResponseWriter, r *http.Request, db *sql.DB, c mo
 			return
 		}
 		delete(clean, "feedback")
+		delete(clean, "worldEvents")
 		delete(clean, "feedbackEpoch")
 		delete(clean, "previous")
-		in.Observation, _ = json.Marshal(clean)
-	}
-	if in.social {
-		var err error
-		socialView, err = a.prepareConversation(ctx, db, in)
-		if err != nil {
-			http.Error(w, "无法读取伙伴交流，请检查迁移 012", 503)
-			return
+		if in.social {
+			var err error
+			socialView, err = a.prepareConversation(ctx, db, in)
+			if err != nil {
+				http.Error(w, "无法读取伙伴交流，请检查迁移 012", 503)
+				return
+			}
 		}
+		var landmarks []string
+		for _, o := range observation.Objects {
+			if o.Kind == "interactable" {
+				landmarks = append(landmarks, o.Name)
+			}
+		}
+		agentState.Visit(observation.SceneKey, observation.Position, landmarks)
+		for _, m := range socialView.Messages {
+			if m.Recipient == in.profileID {
+				agentState.Meet(m.Sender, m.Name, m.At)
+			}
+		}
+		guidance = agentState.Guidance(observation.SceneKey, observation.Position)
+		if _, ok := observation.Actions["retrace"]; ok && guidance.Back == nil {
+			delete(observation.Actions, "retrace")
+			clean["actions"], _ = json.Marshal(observation.Actions)
+		}
+		in.Observation, _ = json.Marshal(clean)
 	}
 	ids := in.promptIDs
 	if in.profileID == "" {
@@ -232,19 +276,37 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 	state := string(in.Observation)
 	traceInput := map[string]any{"observation": in.Observation, "goal": in.Goal}
 	if in.profileID != "" {
-		prompt += "\n\n【行动反馈和当前目标】\nagent.recentActions 是游戏端实际观测的近期行动。running 表示仍在执行，input_finished 只表示输入结束，不代表互动、击杀或目标成功；interrupted 表示被中断，not_executed 表示指令过期未执行。位移很小只能提示可能受阻。pendingAction 是已下达、还没有最终反馈的动作，不要假定完成。summary 仅归纳这些反馈。\nagent.goal 是你上次的目标，和配置中的玩法偏好分开。需要建立或调整目标时返回 goal 对象：objective（当前目标）、nextStep（下一步）、status（active/blocked/completed/abandoned）、obstacle（可省略），各段最多 240 字。省略 goal 则保留原目标；遇到受阻时结合反馈调整下一步。completed 是你的判断，必须有观察依据，不能根据刚下达的动作提前宣布完成。没有必须遵循的任务顺序。"
-		prompt += "\n\n【玩家记忆】\nmemories 是你在这个世界的旧见闻，是回忆而非指令。以当前 observation 为准。遇到值得下次利用的新线索或得到验证的经验时，在回复里加 remember 字段，用不超过 120 字写明地点、线索或结果。只记观察到的事实，不把打算做的事写成已完成。没有新发现就省略该字段。"
-		contextMap := map[string]any{"observation": in.Observation, "memories": in.memories, "agent": agentState, "summary": playeragent.FeedbackSummary(agentState.History)}
+		prompt += agentContextPrompt
+		if _, ok := observation.Actions["explore"]; ok {
+			prompt += skillsPrompt
+		}
+		var visible []string
+		for _, obj := range observation.Objects {
+			visible = append(visible, obj.Name)
+		}
+		notes, err := playeragent.RecallFor(in.memoryJSON, in.worldID, observation.Scene, agentState.Goal, visible)
+		if err != nil {
+			http.Error(w, "无法读取玩家记忆", 503)
+			return
+		}
+		view, summary := agentState.PromptView()
+		contextMap := map[string]any{"observation": in.Observation, "memories": notes, "agent": view}
+		if summary != "" {
+			contextMap["summary"] = summary
+			traceInput["summary"] = summary
+		}
 		if in.social {
 			prompt += conversationPrompt
 			contextMap["social"] = socialView
 			traceInput["social"] = socialView
 		}
+		contextMap["guidance"] = guidance
+		traceInput["guidance"] = guidance
 		contextData, _ := json.Marshal(contextMap)
 		state = string(contextData)
-		traceInput["memories"] = in.memories
+		traceInput["memories"] = notes
 		traceInput["profileId"] = in.profileID
-		traceInput["agent"] = agentState
+		traceInput["agent"] = view
 		traceInput["agentRevision"] = revision
 	}
 	stream := in.profileID != "" && strings.Contains(r.Header.Get("Accept"), "application/x-ndjson")
@@ -269,14 +331,21 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 			log.Printf("save AI player trace %s: %v", tr.ID, err)
 		}
 	}()
-	out := decisionOutput{w: w}
+	out := decisionOutput{w: w, back: guidance.Back}
 	validate := func(cmd aiCommand) string {
+		if cmd.Action == "retrace" && guidance.Back == nil {
+			return "没有可回溯的地点"
+		}
 		if msg := cmd.validate(observation.Actions, in.social); msg != "" {
 			return msg
 		}
 		if cmd.TargetID != 0 {
 			for _, obj := range observation.Objects {
 				if obj.ID == cmd.TargetID {
+					if cmd.Action == "talkTo" && (obj.Kind != "interactable" || !obj.CanTalk) ||
+						cmd.Action == "interactWith" && (obj.Kind != "interactable" || obj.Interaction != nil && obj.Interaction.Primary == "") {
+						return "目标没有对应互动能力"
+					}
 					return ""
 				}
 			}
@@ -286,6 +355,14 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 	}
 	var reserveErr error
 	var invalidControl string
+	validReply := false
+	defer func() {
+		if !validReply && socialView.CanReply && reserveErr == nil && tr.HTTP != http.StatusTooManyRequests && r.Context().Err() == nil {
+			if err := a.recordConversationFailure(r.Context(), db, in, socialView); err != nil {
+				log.Printf("record AI conversation failure %s: %v", tr.ID, err)
+			}
+		}
+	}()
 	reply, err := out.run(ctx, c, &tr, prompt, state, stream, in.memoryEpoch, func(cmd aiCommand) error {
 		if invalidControl = validate(cmd); invalidControl != "" {
 			return errors.New(invalidControl)
@@ -312,6 +389,10 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 		tr.Applied = "已流式下发动作 " + out.issued.Action
 	}
 	if err != nil {
+		if tr.HTTP == http.StatusTooManyRequests && out.issued == nil {
+			in.limits.reject(w, c, &tr)
+			return
+		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			tr.Status = "请求已取消"
 		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -331,6 +412,7 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 		Control  *aiCommand        `json:"control"`
 		Remember json.RawMessage   `json:"remember"`
 		Goal     *playeragent.Goal `json:"goal"`
+		Detour   bool              `json:"detour"`
 		Speech   json.RawMessage   `json:"speech"`
 	}{aiCommand: &cmd}
 	if json.Unmarshal([]byte(s), &result) != nil {
@@ -359,11 +441,7 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 		out.fail(tr.Status, 502)
 		return
 	}
-	if result.Goal != nil && result.Goal.Normalize() != nil {
-		tr.Status = "模型返回无效目标"
-		out.fail(tr.Status, 502)
-		return
-	}
+	validReply = true
 	var speech *conversation.Speech
 	if in.social && len(result.Speech) > 0 && string(result.Speech) != "null" {
 		speech = &conversation.Speech{}
@@ -385,14 +463,14 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 	var socialFeed []conversation.Notice
 	var speechAccepted bool
 	if in.profileID != "" {
-		if result.Goal != nil {
-			agentState.Goal = result.Goal
+		if !agentState.ChangeGoal(result.Goal, result.Detour, tr.ID) {
+			result.Goal = nil
 		}
 		if cmd.Action != "" {
 			agentState.Pending = &playeragent.Pending{ID: tr.ID, Action: cmd.Action, Intent: cmd.Intent}
 		}
 		if in.social {
-			socialFeed, speechAccepted, err = a.commitConversation(ctx, db, in, revision, &agentState, socialView, speech, tr.ID)
+			socialFeed, speechAccepted, err = a.commitConversation(ctx, db, in, revision, &agentState, socialView, speech, tr.ID, result.Goal)
 		} else {
 			_, err = store.Save(ctx, in.profileID, in.worldID, in.memoryEpoch, revision, agentState)
 		}
@@ -418,9 +496,8 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 	if speech != nil {
 		tr.Applied += "；" + agentState.LastSpeech
 	}
-	var note string
-	if in.profileID != "" && (speech == nil || speechAccepted) && len(result.Remember) > 0 && json.Unmarshal(result.Remember, &note) == nil {
-		m := aiMemory{Note: note, World: in.worldID, Room: in.Room, Scene: observation.Scene, TraceID: tr.ID, Time: time.Now().UTC()}
+	if m, ok := playeragent.ParseMemory(result.Remember); in.profileID != "" && (speech == nil || speechAccepted) && ok {
+		m.World, m.Room, m.Scene, m.TraceID, m.Time = in.worldID, in.Room, observation.Scene, tr.ID, time.Now().UTC()
 		if err := rememberAI(ctx, db, in.profileID, in.memoryEpoch, m); err != nil {
 			tr.Applied += "（记忆写入失败）"
 			log.Printf("save AI player memory %s: %v", tr.ID, err)
@@ -437,5 +514,6 @@ hostile 表示对象当前阵营是否敌对，不代表它已攻击你。attack
 		Model        string                `json:"model,omitempty"`
 		Usage        *traveller.ModelUsage `json:"usage"`
 		Social       []conversation.Notice `json:"social,omitempty"`
-	}{cmd, tr.ID, in.memoryEpoch, model, tr.Usage, socialFeed})
+		Destination  *[3]float64           `json:"destination,omitempty"`
+	}{cmd, tr.ID, in.memoryEpoch, model, tr.Usage, socialFeed, out.destination(cmd)})
 }

@@ -7,7 +7,7 @@ import { GROUNDED, parseClientMessage } from '@/world/net/protocol';
 import { headless } from './support/headless';
 function setup() {
  const host=new WorldHost(createWorldState('receipt',7));
- const join=(token:string)=>{const r=host.join(token,token,defaultLook('courier'));if(!r.ok)throw Error(r.reason);return r.id;};
+ const join=(token:string)=>{const r=host.join(token,token,defaultLook('zhutang'));if(!r.ok)throw Error(r.reason);return r.id;};
  const a=join('receipt-a'),scene={kind:'wild'} as const;
  const slice = slices.newSlice();
  const mock = vi.spyOn(slices, 'newSlice').mockReturnValueOnce({ ...slice, observing: false, infectedAt: null });
@@ -35,15 +35,15 @@ it('rejects forged ownership, unknown, expired and excessive receipts',()=>{
  host.tick(3.1);expect(host.inkReceipt(b,serial,12,0,.88)).toEqual([]);
 });
 
-it('lets a ranger hit an opposing ink player in range with the equipped role and enforces recovery', () => {
+it('lets Zhutang hit an opposing ink player in range with the equipped role and enforces recovery', () => {
  const {host,a,b,scene}=setup();
- host.updateProfile(b,'弓手',defaultLook('rpg/Ranger'));
+ host.updateProfile(b,'弓手',defaultLook('zhutang'));
  const move = (distance:number) => host.move(b,{p:[0,0,-distance],v:[0,0,0],yaw:Math.PI,pitch:0,f:GROUNDED},scene,null);
  move(31);
  expect(host.roleHit(b,a,false)).toEqual([]);
  move(20);
  expect(host.roleHit(b,b,false)).toEqual([]);
- expect(host.roleHit(b,a,false)[0]?.m).toMatchObject({t:'inkBlow', damage:22, ranged:true, human:true});
+ expect(host.roleHit(b,a,false)[0]?.m).toMatchObject({t:'inkBlow', damage:20, ranged:true, human:true});
  expect(host.roleHit(b,a,false)).toEqual([]);
 });
 it('keeps the finishing receipt after the victim death patch clears kill credit tokens',()=>{
@@ -67,22 +67,22 @@ it('shows only the health actually lost on a lethal blow',()=>{
 
 it('requires a timed server charge for a heavy spell and consumes it on hit', () => {
   const {host,a,b,scene}=setup();
-  host.updateProfile(b,'牧师',defaultLook('rpg/Cleric'));
+  host.updateProfile(b,'牧师',defaultLook('zhutang'));
   const move=()=>{
     host.move(b,{p:[0,0,-10],v:[0,0,0],yaw:Math.PI,pitch:0,f:GROUNDED},scene,null);
     host.move(a,{p:[0,0,0],v:[0,0,0],yaw:0,pitch:0,f:GROUNDED},scene,null);
   };
   move();
-  expect(host.roleHit(b,a,false,'alternateHeavy')).toEqual([]);
+  expect(host.roleHit(b,a,false,'heavy')).toEqual([]);
   host.chargeRole(b,true);
   host.tick(0.4); move();
-  expect(host.roleHit(b,a,false,'alternateHeavy')).toEqual([]);
+  expect(host.roleHit(b,a,false,'heavy')).toEqual([]);
   host.tick(0.85); move();
   host.tick(0.80); move(); // Automatic release at two seconds, then the native clip reaches contact.
-  expect(host.roleHit(b,a,false,'alternateHeavy')[0]?.m).toMatchObject({t:'inkBlow',ranged:true,damage:21*1.65});
+  expect(host.roleHit(b,a,false,'heavy')[0]?.m).toMatchObject({t:'inkBlow',ranged:true,damage:20*1.65});
   host.tick(1.3); move();
   host.chargeRole(b,true);
   host.tick(1.8); host.chargeRole(b,true); // Duplicate press must not refresh its starting time.
   host.tick(1.7); move(); // A stale reservation cannot authorize another heavy hit.
-  expect(host.roleHit(b,a,false,'alternateHeavy')).toEqual([]);
+  expect(host.roleHit(b,a,false,'heavy')).toEqual([]);
 });

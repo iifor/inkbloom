@@ -39,6 +39,18 @@ describe('swimmer displacement', () => {
     expect(renderer.swimmerWake).not.toHaveBeenCalled();
   });
 
+  it('keeps a continuous treading phase even in a current, then stops refreshing it when moving', () => {
+    const field = new WakeField();
+    field.swimmer(500001, -450000, 5, 0, 0, 0, 0);
+    field.swimmer(500001, -450000, 5.2, 0, 0, 1.6, 0);
+    expect(field.tread.toArray()).toEqual([500001, -450000, 5.2, 5]);
+    field.swimmer(500001, -450000, 5.4, 0, 3, 0, 0);
+    expect(field.tread.z).toBe(5.2);
+    field.swimmer(500002, -450000, 6, 0, 0, 0, 0);
+    expect(field.tread.w).toBe(6);
+    field.dispose();
+  });
+
   it('keeps the previous trail on turns, strengthens the upstream bow and expires after stopping', () => {
     const field = new WakeField();
     let uniforms: ShaderMaterial['uniforms'];

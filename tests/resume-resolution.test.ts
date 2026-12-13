@@ -6,6 +6,18 @@ import { InkRenderer } from '@/engine/render/renderer';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('excludes time inside a slow frame but still limits the first frame after a real idle gap', () => {
+  const resume = new ResumeResolution();
+  resume.submitted(100);
+  expect(resume.update(239, 139)).toBe(false);
+  resume.submitted(917);
+  expect(resume.update(926, 687)).toBe(false);
+  expect(resume.pixelBudget).toBe(Infinity);
+  resume.submitted(935);
+  expect(resume.update(1500, 574)).toBe(true);
+  expect(resume.pixelBudget).toBe(960 * 540);
+});
+
 it('limits only the first 320 ms after a long interruption', () => {
   const resume = new ResumeResolution();
   expect(resume.update(100, 16)).toBe(false);
@@ -47,7 +59,7 @@ function fixture(w = 3840, h = 2160) {
     }),
   };
   const effects = Object.fromEntries(
-    ['precipitation', 'critters', 'steam', 'spray', 'smoke', 'birds', 'glow'].map((name) => [
+    ['critters', 'steam', 'spray', 'smoke', 'birds', 'glow'].map((name) => [
       name,
       { setSize: vi.fn() },
     ]),
@@ -57,10 +69,13 @@ function fixture(w = 3840, h = 2160) {
   const fields = {
     renderer,
     ...effects,
+    precipitation: { setSize: vi.fn() },
+    sand: { res: new Vector2() },
     governor,
     resumeResolution: resume,
     resumeScale: 1,
-    pixelBudget: 3.2e6,
+    // Isolate resume scaling from the quality cap unless a test selects a preset.
+    pixelBudget: w * h,
     pixelRatio: 1,
     maxPixelRatio: 1,
     startScale: 1,
@@ -70,10 +85,14 @@ function fixture(w = 3840, h = 2160) {
     rt: new WebGLRenderTarget(w, h),
     paintRt: new WebGLRenderTarget(w, h),
     brushRt: new WebGLRenderTarget(w, h),
-    brush: { uniforms: { uTexel: { value: new Vector2() }, uSpread: { value: 0 }, uAspect: { value: 0 } } },
+    brush: {
+      defines: {} as Record<string, string>,
+      uniforms: { uTexel: { value: new Vector2() }, uSpread: { value: 0 }, uAspect: { value: 0 } },
+      needsUpdate: false,
+    },
     post: {
       defines: {} as Record<string, string>,
-      uniforms: { uRes: { value: new Vector2() }, uAspect: { value: 0 } },
+      uniforms: { uRes: { value: new Vector2() }, uAspect: { value: 0 }, uCheapPaint: { value: false } },
       needsUpdate: false,
     },
     fxaa: { uniforms: { resolution: { value: new Vector2() } } },
@@ -104,12 +123,16 @@ it('restores full buffers and accurate size uniforms without changing the qualit
   expect(fields.rt.width).toBe(960);
   expect(fields.rt.height).toBe(540);
   expect(fields.post.uniforms.uRes.value.toArray()).toEqual([960, 540]);
+  expect(fields.sand.res.toArray()).toEqual([960, 540]);
+  expect(fields.precipitation.setSize).toHaveBeenCalledWith(960, 540);
   expect(fields.fxaa.uniforms.resolution.value.toArray()).toEqual([1 / 960, 1 / 540]);
   expect(ink.resolutionScale).toBe(0.25);
   expect(governor.scale).toBe(1);
   resume.update(1160, 160);
   ink.resize();
   expect(fields.paintRt.width).toBe(1920);
+  expect(fields.sand.res.toArray()).toEqual([1920, 1080]);
+  expect(fields.precipitation.setSize).toHaveBeenLastCalledWith(1920, 1080);
   expect(fields.paintRt.height).toBe(1080);
   resume.update(1320, 160);
   ink.resize();
@@ -160,8 +183,10 @@ it('still applies display and quality changes to the presentation buffer on high
   expect(renderer.setDrawingBufferSize).not.toHaveBeenCalled();
   expect(renderer.getPixelRatio()).toBe(outputRatio);
   ink.setQuality('low');
-  expect(renderer.setDrawingBufferSize).toHaveBeenCalledExactlyOnceWith(1920, 1080, 1);
-  expect(fields.rt.width).toBe(1920);
+  const capped = Math.sqrt(1.5e6 / (1920 * 1080));
+  expect(renderer.setDrawingBufferSize).toHaveBeenCalledExactlyOnceWith(1920, 1080, capped);
+  expect(fields.rt.width).toBe(Math.floor(1920 * capped));
+  expect(fields.rt.width * fields.rt.height).toBeLessThanOrEqual(1.5e6);
 });
 
 it('preserves automatic quality when unrelated settings reapply the same quality', () => {
@@ -177,6 +202,8 @@ it('preserves automatic quality when unrelated settings reapply the same quality
   expect(renderer.setDrawingBufferSize).not.toHaveBeenCalled();
   ink.setQuality('low');
   expect(governor.scale).toBe(1);
-  expect(fields.post.defines.CHEAP).toBe('');
-  expect(fields.post.needsUpdate).toBe(true);
+  expect(fields.post.uniforms.uCheapPaint.value).toBe(true);
+  expect(fields.post.needsUpdate).toBe(false);
+  expect(fields.brush.defines.CHEAP).toBe('');
+  expect(fields.brush.needsUpdate).toBe(true);
 });

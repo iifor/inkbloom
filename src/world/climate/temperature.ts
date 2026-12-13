@@ -10,6 +10,19 @@ export function meanTemperature(yearPhase: number, height = 0): number {
   return S.meanTemp + S.tempSwing * Math.sin(2 * Math.PI * (yearPhase - 0.125)) - S.lapse * height;
 }
 
+/** The named snow ranges begin six metres below the tree line. Keep
+ * their permanent pack distinct from seasonal snowfall on the plains. */
+export const ALPINE_LINE = TUNING.season.meanTemp / TUNING.season.lapse;
+export const ALPINE_FADE = 6;
+export function alpinePack(height: number, dry = 0): number {
+  return smoothstep(ALPINE_LINE - ALPINE_FADE, ALPINE_LINE, height) * (1 - dry);
+}
+
+/** Mirror groundSnow in ink-material.ts, before local hot-spring melt. */
+export function surfaceSnow(height: number, seaTemp: number, dry: number, fresh: number): number {
+  return Math.max(alpinePack(height, dry), snowCover(seaTemp - TUNING.season.lapse * height, dry), fresh);
+}
+
 /** Sparse snowfall on the dry plateau raises its persistent snowline, in game metres. */
 export const DRY_SNOWLINE_RISE = 68;
 export const DRY_SNOW_LOSS = 0.60;

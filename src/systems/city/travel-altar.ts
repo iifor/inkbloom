@@ -12,6 +12,8 @@ import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
 import { inkLevel } from '@/world/infection';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
 import { isGrandHubCity } from '@/world/planet/continent-gates';
+import { strongholdThreats } from '@/systems/combat/stronghold-threats';
+import { defenceLabel } from '@/world/stronghold-status';
 
 export function canChangeFactionAtAltar(ctx: GameContext, city: string, altar: AltarSite): boolean {
   const { player, combat, scenes, arena } = ctx;
@@ -237,8 +239,10 @@ export class TravelAltar {
         label: () => {
           if (offersBaptism()) return null;
           if (ctx.state.observing) return recovered() ? '村庄祭坛' : '村庄墨池';
-          if (recovered()) return `守护祭坛，防止玄墨入侵${action.label() ? ` · ${action.label()}` : ''}`;
-          if (ctx.state.infectedAt) return `守护墨池，防止明澜入侵${action.label() ? ` · ${action.label()}` : ''}`;
+          if (recovered() || ctx.state.infectedAt) {
+            const label = defenceLabel(recovered() ? '祭坛' : '墨池', strongholdThreats(ctx, physics, at, !!ctx.state.infectedAt));
+            return `${label}${action.label() ? ` · ${action.label()}` : ''}`;
+          }
           const p = progress();
           if (!p?.unlocked)
             return `玄墨大本营 · 先清剿全村 50% 墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
@@ -247,7 +251,7 @@ export class TravelAltar {
         },
         canHold: () =>
           !ctx.state.observing && (recovered() || !!ctx.state.infectedAt
-            ? (action.canHold?.() ?? true)
+            ? !!action.label() && (action.canHold?.() ?? true)
             : !!(
                 progress()?.captured &&
                 progress()?.unlocked &&

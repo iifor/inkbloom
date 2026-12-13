@@ -1,3 +1,4 @@
+import { snowAtFeet } from '@/systems/player/footfall';
 import { windups } from '@/systems/tools/role-trigger';
 import { rolePoseSocket, roleReleasePoint } from '@/systems/player/aim-point';
 import { roleMove } from '@/content/role-combat';
@@ -122,7 +123,7 @@ export class EffectsSystem implements System {
         const direction = new THREE.Vector3().subVectors(target, origin).normalize();
         this.strokes.add({ model: model ?? npcStrokeModel[job], stage, at, end: target, direction }, 0.82, true);
       }),
-      on('scene:entered', () => { this.pendingRelease = undefined; this.strokes.clear(); }),
+      on('scene:entered', () => { this.pendingRelease = undefined; this.strokes.clear(); ctx.renderer.snowTrail.clear(); }),
       on('ink:attack', ({ at, yaw, color: tint, size, stage, modelAttack }) => {
         if (stage !== 'swing' || modelAttack) return;
         // A short crescent of wet ink follows the hands across the front of the body.
@@ -229,8 +230,26 @@ export class EffectsSystem implements System {
         // a blow up close tips the view up for a moment
         if (melee) ctx.player.punch(TUNING.combat.feel.aimPunch);
       }),
-      on('player:land', ({ impact }) => {
+      on('player:jump', ({ air }) => {
+        if (!air) return;
+        this.burst(ctx.player.position, {
+          color: color('cream'), count: 7, speed: 1.25, up: -0.3, lift: -4, size: 0.038, life: 0.27,
+        });
+      }),
+      on('player:step', ({ side }) => { this.pressSnow(side, 0); }),
+      on('player:land', ({ impact, water }) => {
         if (impact > 0.5) ctx.player.shake(impact * 0.5);
+        // Water contacts already have their own spray and wave emitters.
+        if (water || impact < 0.22) return;
+        if (this.pressSnow(0, impact)) {
+          this.pressSnow(1, impact);
+          return;
+        }
+        const { x, y, z } = ctx.player.position;
+        this.burst({ x, y: y + 0.04, z }, {
+          color: ctx.combat.infected ? blot : color('sand'), count: Math.ceil(impact * 12),
+          speed: 0.7 + impact, up: 0.64, size: 0.025 + 0.035 * impact, life: 0.28, lift: -6,
+        });
       }),
       on('patch:applied', ({ patch, remote }) => {
         if (patch.kind === 'collect' && !remote) {
@@ -265,6 +284,31 @@ export class EffectsSystem implements System {
         { count: 1, color: c, speed: speed * 0.6, up: speed * 1.5, size: 0.1, lift: 1.5, life: 1.6 },
       );
     }
+  }
+
+  private pressSnow(side: number, impact: number): boolean {
+    const { player, scenes, renderer, wilderness } = this.ctx;
+    if (scenes.active.ref.kind !== 'wild' || player.waterMode !== 'dry' || player.flying || player.pilotBoat) return false;
+    const snow = snowAtFeet(this.ctx);
+    if (snow < 0.48) return false;
+    const p = player.position;
+    const yaw = player.walkYaw, sign = side ? 1 : -1;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const reach = impact ? 0.015 : 0.11;
+    const x = p.x + sign * 0.099 * cos - sin * reach;
+    const z = p.z - sign * 0.099 * sin - cos * reach;
+    const y = wilderness.heightAt(x, z);
+    // No ghost trail on terrain underneath a bridge, boat or high ledge.
+    if (Math.abs(p.y - y) > 0.28) return false;
+    const force = Math.min(1, impact * 1.8 + player.speed * 0.07);
+    renderer.snowTrail.press(x, y, z, yaw - sign * 0.10, snow * (0.85 + 0.15 * force), performance.now() / 1000);
+    this.burst({ x, y: y + 0.05, z }, {
+      color: color('snow'), count: 6 + Math.round(8 * force),
+      size: 0.027 + 0.018 * force, up: 0.84 + 0.58 * force,
+      speed: 0.63 + 0.48 * force, lift: -7.5, life: 0.34 + 0.14 * force,
+      drift: { x: sin * 0.4 + sign * cos * 0.2, y: 0, z: cos * 0.4 - sign * sin * 0.2 },
+    });
+    return true;
   }
 
   burst(at: Point3, b: Burst): void {
@@ -334,6 +378,9 @@ export class EffectsSystem implements System {
       r.mesh.scale.set(s, yFade, s);
     }
     if (!this.dirty) return;
+    // Keep centimetre-sized flecks distinct even a million metres from spawn.
+    const player = this.ctx.player.position;
+    this.mesh.position.set(Math.round(player.x / 512) * 512, 0, Math.round(player.z / 512) * 512);
     let alive = false;
     // draw only up to the last fleck in flight, not all MAX slots every frame
     let top = 0;
@@ -356,7 +403,7 @@ export class EffectsSystem implements System {
       f.y += f.vy * dt;
       f.z += f.vz * dt;
       const k = f.size * Math.min(1, (f.life / f.maxLife) * 2);
-      this.mesh.setMatrixAt(i, this.m.compose(this.v.set(f.x, f.y, f.z), this.q, this.s.set(k, k, k)));
+      this.mesh.setMatrixAt(i, this.m.compose(this.v.set(f.x - this.mesh.position.x, f.y, f.z - this.mesh.position.z), this.q, this.s.set(k, k, k)));
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.count = top;

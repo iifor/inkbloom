@@ -13,6 +13,9 @@ function ease(value: number): number {
 export class InkTransition {
   alternate = false;
   model: WildModelKey = STARTING_INK_MODEL;
+  /** Exact local animation state including hit stop. Used only for render interpolation. */
+  localAction = '';
+  localBody?: import('three').Object3D;
   view?: { height: number; forward: number };
   amount: number;
   kills = 0;

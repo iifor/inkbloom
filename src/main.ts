@@ -24,6 +24,8 @@ import {
 } from './systems/net/connection';
 import { ROOM_CODE, type RoomRequest } from './world/net/protocol';
 import { PlanetGeography } from './world/planet/geography';
+import { planetWaypoints, waypointVisited } from './world/planet/waypoints';
+import type { SurfacePoint } from './world/planet/surface';
 import { hashAt, hashString } from './world/math/hash';
 import { deserializeSlice, putSlice } from './world/net/slices';
 import { cleanName, DEFAULT_NAME, loadProfile, saveProfile } from './world/profile';
@@ -56,7 +58,7 @@ function showFatal(e: unknown): void {
   errorText.textContent = e instanceof Error ? e.message : String(e);
 }
 
-function reportAiStatus(status: string, phase?: 'error'): void {
+function reportAiStatus(status: string, phase?: 'error' | 'waiting' | 'ready'): void {
   if (window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1')
     window.parent.postMessage({ type: 'miralan:ai-status', status, phase }, location.origin);
 }
@@ -205,7 +207,7 @@ async function boot(): Promise<void> {
     document.documentElement.classList.add('ai-embedded');
     await import('./shell/ai-lobby.css');
   }
-  if (aiName) profile = { name: aiName, look: defaultLook('boatman') };
+  if (aiName) profile = { name: aiName, look: defaultLook('yanzhou') };
   startupScreen.startMusic(settings);
   prepareOffline(persistent);
   const local = new LocalWorldStore(kv);
@@ -250,7 +252,7 @@ async function boot(): Promise<void> {
       clean.searchParams.delete('room');
       history.replaceState({ address }, '', clean);
     }
-    const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('boatman') };
+    const p = profile ?? { name: DEFAULT_NAME, look: defaultLook('yanzhou') };
     token = playerToken(kv, aiRun ? `${url}:ai-profile:${aiRun.id}` : aiName ? `${url}:ai:${aiName}` : url);
     if (aiRun) aiToken = token;
     try {
@@ -297,7 +299,7 @@ async function boot(): Promise<void> {
   }
 
   if (net && !profile) {
-    profile = { name: DEFAULT_NAME, look: defaultLook('boatman') };
+    profile = { name: DEFAULT_NAME, look: defaultLook('yanzhou') };
     saveProfile(kv, profile);
   }
   loading.report('world', 1, 2);
@@ -313,7 +315,7 @@ async function boot(): Promise<void> {
     aiPlayer: !!aiName,
     onError: showFatal,
     loading,
-    look: profile?.look ?? defaultLook('boatman'),
+    look: profile?.look ?? defaultLook('yanzhou'),
     quality: settings.quality,
   });
   installDevTools(game);
@@ -371,6 +373,7 @@ async function boot(): Promise<void> {
   let previewPlanet: PlanetGeography | undefined;
   const input = game.ctx.input;
   const openFaction = (altar?: string): void => {
+    if (!net) game.loop.setPaused(true);
     input.suspended = true;
     input.clear();
     input.exitLock();
@@ -451,6 +454,13 @@ async function boot(): Promise<void> {
         planet: planet ?? (previewPlanet ??= new PlanetGeography(world.seed)),
         position: planet ? game.player.position : null,
         elevation: terrainHeightAt,
+        waypoints: planetWaypoints(game.ctx.wilderness).map(point => ({
+          ...point,
+          unlocked: waypointVisited(game.ctx.wilderness, state.explored, point),
+        })),
+        debugTravel: import.meta.env.DEV && !net && planet
+          ? (point: SurfacePoint) => game.scenes.travelToPoint(point, '开发测试传送')
+          : undefined,
       };
     },
     async play() {
@@ -472,6 +482,7 @@ async function boot(): Promise<void> {
           once: 'pointer-lock',
         });
     },
+    openFaction,
     chooseFaction: applyFactionChoice,
     async newWorld(seed) {
       if (net) return;
@@ -603,22 +614,10 @@ async function boot(): Promise<void> {
       menu.openTravel(!!atGate);
     }
   });
-  game.hud.setObserverFaction({
-    active: () => !aiName && !menu.visible,
-    choose: async (faction) => {
-      const result = await applyFactionChoice(faction);
-      if (result.ok) {
-        game.save.beginExploring();
-        game.audio.start();
-        apply(settings);
-        canvas.focus();
-        if (input.pointerLocked || (await input.requestLock())) {
-          canvas.removeEventListener('mousedown', activateOnlineControls, true);
-        }
-      }
-      return result;
-    },
-  });
+  if (!aiName) game.hud.traveller = {
+    active: () => !menu.visible,
+    choose: () => openFaction(),
+  };
   const previewKey = CHARACTER_KEYS.find((key) => key === params.get('preview'));
   if (aiRun) {
     menu.hide();

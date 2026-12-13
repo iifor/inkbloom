@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { climateBiome } from '@/content/biomes';
 import { color, type ColorKey } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import { NO_SHADOW_LAYER, makeInkMaterial } from '@/engine/render/ink-material';
+import { FINE_GRASS_RANGE, NO_SHADOW_LAYER, makeInkMaterial } from '@/engine/render/ink-material';
 import { makeWindMap } from '@/engine/render/wind-map';
 import { hashInts, unit } from '@/world/math/hash';
 import { createNoise2D, smoothstep, type Noise2D } from '@/world/math/noise';
@@ -25,6 +25,7 @@ const RADIUS = 48;
 const ORIGIN_SPAN = 1024;
 const ROCKY = 0.95;
 const FLOWER_LIFT = 0.5;
+const MAX_BOUQUET = 4;
 const DRIFT = 22;
 /** Metres across a clump of thicker, taller grass. */
 const CLUMP = 6;
@@ -70,6 +71,8 @@ class Grid {
 
 export class GrassField {
   private readonly coverRoot = new THREE.Group();
+  private readonly fineGrass = makeBladeClump(true);
+  private readonly eye = new THREE.Vector3();
   private readonly frustum = new THREE.Frustum();
   private readonly viewProjection = new THREE.Matrix4();
   private readonly grassDensity = { value: 1 };
@@ -178,6 +181,7 @@ export class GrassField {
     this.flowerDensity.value = Math.min(flowers, grass);
     this.field.uField.value.copy(at);
     this.camera.updateMatrixWorld();
+    this.eye.setFromMatrixPosition(this.camera.matrixWorld);
     this.frustum.setFromProjectionMatrix(
       this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
     );
@@ -190,6 +194,10 @@ export class GrassField {
         const dz = Math.max(k * width - at.z, at.z - (k + 1) * width, 0);
         mesh.visible =
           mesh.count > 0 && dx * dx + dz * dz < RADIUS * RADIUS && this.frustum.intersectsBox(bounds);
+        // Both meshes use exactly the same matrices, dye, wind and seasonal coverage.
+        // The box includes the outermost roots, even on a slope or during flight.
+        if (mesh.visible && grid.kind === 'grass')
+          mesh.geometry = bounds.distanceToPoint(this.eye) < FINE_GRASS_RANGE ? this.fineGrass : grid.geometry;
       }
     }
   }
@@ -325,7 +333,7 @@ export class GrassField {
   }
 
   private createPatch(grid: Grid): Patch {
-    const count = grid.cells ** 2;
+    const count = grid.cells ** 2 * (grid.kind === 'flower' ? MAX_BOUQUET : 1);
     const mesh = new THREE.InstancedMesh(grid.geometry, grid.material, count);
     mesh.name = { grass: 'grass-tufts', tuft: 'painted-tufts', flower: 'wildflowers', sea: 'flower-sea' }[
       grid.kind
@@ -382,6 +390,15 @@ export class GrassField {
         // tufts stray past their own cell, so the meadow never lines up into planted rows
         const x = (i - 0.25 + unit(hashInts(seed, i, k, 0)) * 1.5) * grid.step,
           z = (k - 0.25 + unit(hashInts(seed, i, k, 1)) * 1.5) * grid.step;
+        // Reject empty flower cells before surveying terrain. The broad patches and
+        // smaller drifts overlap, leaving some stretches completely open.
+        let wildflower = 0;
+        if (grid.kind === 'flower') {
+          const drift = smoothstep(-0.15, 0.62, this.drifts(x / DRIFT, z / DRIFT));
+          const fringe = smoothstep(-0.3, 0.55, this.drifts(x / 4.5 + 21, z / 6 - 8));
+          wildflower = 0.055 + 0.52 * drift + 0.53 * fringe;
+          if (unit(hashInts(seed, i, k, 7)) >= wildflower + 0.42) continue;
+        }
         const y = w.heightAt(x, z);
         if (y <= WATER_LEVEL) continue;
         // towns have paving and bare yards of their own, but their lawns grow grass like any
@@ -416,57 +433,60 @@ export class GrassField {
             ? smoothstep(0.38, 0.55, arid) * (1 - smoothstep(0.76, 0.94, arid)) * (1 - oasisBank) * 0.14
             : 0;
         // grass grows in clumps, thinner between them
-        const clump = THREE.MathUtils.smoothstep(this.drifts(x / CLUMP + 41, z / CLUMP + 17), 0.2, 0.75);
+        const clump = smoothstep(-0.45, 0.64, this.drifts(x / CLUMP + 41, z / CLUMP + 17));
         const share =
           grid.kind === 'grass' ? 0.72 + 0.28 * clump : grid.kind === 'tuft' ? 0.5 + 0.5 * clump : 1;
         const desertScrub = scrubChance > 0 && meadow < 0.12;
         if (unit(hashInts(seed, i, k, 2)) >= (desertScrub ? scrubChance : cover.tuft * meadow * share)) continue;
-        const dx = (w.heightAt(x + 0.4, z) - y) / 0.4,
-          dz = (w.heightAt(x, z + 0.4) - y) / 0.4;
-        if (Math.max(Math.abs(dx), Math.abs(dz)) > ROCKY) continue;
         // Regional micro-habitats: tall golden-green grass seas, dense monochrome flower patches, low alpine tundra.
         const alpine = 1 - smoothstep(0.25, 0.78, treeLine);
         const tallSea =
-          arid < 0.25 && alpine < 0.25
+          grid.kind !== 'flower' && arid < 0.25 && alpine < 0.25
             ? smoothstep(0.54, 0.82, this.drifts(x / 68 + 13, z / 68 - 29))
             : 0;
         const bloomPatch =
-          arid < 0.25 && alpine < 0.4
+          grid.kind === 'flower' && arid < 0.25 && alpine < 0.4
             ? smoothstep(0.58, 0.84, this.drifts(x / 46 - 19, z / 46 + 31))
             : 0;
         const baseSize =
           (0.7 + 0.5 * unit(hashInts(seed, i, k, 3))) *
           (0.45 + 0.55 * Math.max(meadow, desertScrub ? 0.55 : 0)) *
-          (0.85 + 0.25 * clump);
+          (0.72 + 0.57 * clump);
         const size = baseSize * (1 - 0.42 * alpine);
         const angle = unit(hashInts(seed, i, k, 4)) * Math.PI * 2;
         if (grid.kind === 'flower') {
-          const drift = THREE.MathUtils.smoothstep(this.drifts(x / DRIFT, z / DRIFT), 0.25, 0.6);
-          const chance = Math.min(0.96, 4 * cover.flower * (0.25 + 4 * drift) + 0.42 * bloomPatch);
+          const chance = Math.min(0.96, 10 * cover.flower * wildflower + 0.42 * bloomPatch);
           const roll = unit(hashInts(seed, i, k, 7));
           if (roll >= chance) continue;
-          const fs = (0.8 + 0.5 * unit(hashInts(seed, i, k, 8))) * (1 + 0.28 * bloomPatch);
-          // (a painted flower stands taller than its head is wide: the card is its whole height)
-          put(
-            matrices,
-            count,
-            x - originX,
-            y - 0.01,
-            z - originZ,
-            angle,
-            fs,
-            0.52 * (FLOWER_LIFT * size + 0.04) * fs,
-            0,
-            0,
-          );
+        }
+        const dx = (w.heightAt(x + 0.4, z) - y) / 0.4,
+          dz = (w.heightAt(x, z + 0.4) - y) / 0.4;
+        if (Math.max(Math.abs(dx), Math.abs(dz)) > ROCKY) continue;
+        if (grid.kind === 'flower') {
+          const fs = (0.87 + 0.37 * unit(hashInts(seed, i, k, 8))) * (1 + 0.18 * bloomPatch);
           const patchHue = (['yellow', 'sky', 'pink', 'purple', 'orange'] as const)[
             Math.abs(Math.floor(x / 52) * 31 + Math.floor(z / 52) * 17) % 5
           ]!;
-          colors[count * 3] =
+          const pigment =
             bloomPatch > 0.35 && unit(hashInts(seed, i, k, 12)) < 0.78
               ? color(patchHue)
               : color(this.flowerColour(x, z, unit(hashInts(seed, i, k, 9))));
-          colors[count * 3 + 1] = roll / chance;
+          // A handful of related flowers grows on the little tangent plane we
+          // sampled for this root. Keep solitary stems on rocky or narrow margins.
+          const stems = Math.max(Math.abs(dx), Math.abs(dz)) > 0.32 || onPath > -0.7 || y < WATER_LEVEL + 0.3
+            ? 1 : 1 + Math.floor(unit(hashInts(seed, i, k, 13)) * MAX_BOUQUET);
+          for (let j = 0; j < stems; j++) {
+            const a = angle + j * 2.4;
+            const reach = j === 0 ? 0 : 0.09 + j * 0.06;
+            const ox = reach * Math.cos(a), oz = reach * Math.sin(a);
+            const tall = (0.33 * size + 0.12) * fs * (1 - 0.09 * j);
+            put(matrices, count, x - originX + ox, y - 0.02 + ox * dx + oz * dz, z - originZ + oz, a, fs, tall, 0, 0);
+            colors[count * 3] = pigment;
+            colors[count * 3 + 1] = unit(hashInts(seed, i, k, 14 + j));
+            colors[count * 3 + 2] = unit(hashInts(seed, i, k, 18 + j));
+            count++;
+          }
+          continue;
         } else if (grid.kind === 'tuft') {
           // as tall as the tallest blades round it, and its foot sunk a little into them
           const tall = (0.3 + 0.22 * unit(hashInts(seed, i, k, 5))) * size * (desertScrub ? 1.15 : 1 + 0.35 * tallSea);
@@ -491,8 +511,8 @@ export class GrassField {
             y - 0.035 * size,
             z - originZ,
             angle,
-            size * (1 + 0.18 * tallSea),
-            size * (0.65 + 0.7 * tall * tall) * seaBoost,
+            size * (1.16 + 0.14 * tallSea),
+            size * (0.72 + 0.51 * tall * tall) * seaBoost,
             dx,
             dz,
           );
@@ -606,6 +626,7 @@ export class GrassField {
 
   dispose(): void {
     this.cancelPlanting();
+    this.fineGrass.dispose();
     this.windMap.dispose();
     this.coverRoot.removeFromParent();
     for (const grid of this.grids) {

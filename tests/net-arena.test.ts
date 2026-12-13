@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { serve, type Served } from '../server/serve';
 import { ARENA } from '@/content/arena';
+import { WEAPONS } from '@/content/weapons';
 import { defaultLook } from '@/content/characters';
 import { type Vec, sees } from '@/world/arena/hits';
 import type { Outgoing } from '@/world/net/arena-host';
@@ -83,7 +84,8 @@ describe('the arena on the world host', () => {
       at,
     });
     const hit = msgs(shot, 'hit')[0];
-    expect(hit).toMatchObject({ t: 'hit', from: a, to: b, head: true, hp: 100 - Math.round(9 * 1.5) });
+    const { damage, head: multiplier } = WEAPONS.find(w => w.key === 'rifle')!.pvp;
+    expect(hit).toMatchObject({ t: 'hit', from: a, to: b, head: true, hp: 100 - Math.round(damage * multiplier) });
     // others in the arena are told what was fired
     expect(msgs(shot, 'act')).toHaveLength(1);
     // the rifle cannot fire again at once

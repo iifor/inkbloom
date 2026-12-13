@@ -5,6 +5,7 @@ import type { InkRenderer } from '@/engine/render/renderer';
 import type { Input } from '@/engine/input/input';
 import type { Body, ColliderData, PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import type { CityLayout } from '@/world/city/layout';
+import type { Outing, OutingRequest } from '@/world/city/resident-routine';
 import type { WeaponKey } from '@/content/weapons';
 import type { ArenaMode, ArenaState, Team } from '@/world/arena/match';
 import type { ArenaSite } from '@/world/arena/site';
@@ -18,6 +19,8 @@ import type { FactionPeer } from '@/world/faction-hint';
 
 /** A per-frame unit of behaviour. Systems run in the order a mode lists them. */
 export interface System {
+  /** Pure display work that may be skipped while no one watches this client. */
+  readonly presentationOnly?: boolean;
   readonly id: string;
   update?(dt: number): void;
   /** Optional render-time interpolation between the previous and current fixed simulation step (alpha in 0..1). */
@@ -143,7 +146,7 @@ export interface CityCollider {
 
 /** A city's geometry and colliders, built ahead of time (off the main thread). */
 export interface BuiltCity {
-  /** Per district (see buildCity): in full, and with the houses as shells for far off. */
+  /** Near base and far shell. Trees and detailed houses are installed by CityScene. */
   readonly tiles: readonly { readonly full: GeometryData; readonly far: GeometryData; readonly paving: Float32Array }[];
   /** Decoded as the scene's budgeted build consumes them, rather than all at reception. */
   readonly boxes: Iterable<CityCollider>;
@@ -162,6 +165,8 @@ export interface CityApi {
   isPending(id: string): boolean;
   /** The city's prebuilt geometry and colliders, if ready; each is handed out once. */
   takeBuilt(id: string): BuiltCity | undefined;
+  /** Undefined when busy or unsupported. An empty reply means the caller must plan locally. */
+  planOutings?(id: string, requests: OutingRequest[]): Promise<Outing[]> | undefined;
   /** Layout by id, if it has been generated this session. */
   byId(id: string): CityLayout | undefined;
   entranceOf(id: string): Entrance | undefined;
@@ -170,6 +175,11 @@ export interface CityApi {
 }
 
 export interface InteractionApi {
+  /** Progress for presentation only. A cancelled hold returns immediately to zero. */
+  readonly holdProgress?: number;
+  readonly holdKey?: 'interact' | 'secondary' | 'talk';
+  /** A targeted input must still match when the simulation consumes the key. */
+  guardNext?(target: Interactable): () => void;
   readonly registered?: Iterable<Interactable>;
   add(item: Interactable): () => void;
   readonly focused: Interactable | null;

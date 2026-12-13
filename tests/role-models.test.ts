@@ -8,7 +8,7 @@ import { KEYS } from '@/content/bindings';
 import { RoleAttackTool } from '@/systems/tools/role-attack';
 import { headless } from './support/headless';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
-import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { PLAYER_MODEL_ROSTER, NPC_MODEL_ROSTER } from '@/content/player-model-roster';
 import { WILD_MODELS } from '@/content/wild-models';
 import { isPlayableInkModel } from '@/content/continent-unlocks';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
@@ -16,19 +16,19 @@ import { isKayKit, residentMotions, residentModelForCharacter, type ResidentMode
 
 async function read(key: ResidentModel) {
   const folder = isKayKit(key) ? 'kaykit' : 'quaternius';
-  const bytes = readFileSync(new URL(`../public/models/${folder}/${key}.glb`, import.meta.url));
+  const bytes = readFileSync(new URL(`../public/models/${key.startsWith('inkbloom/') ? key : `${folder}/${key}`}.glb`, import.meta.url));
   return sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
 }
 
-it('assigns eleven distinct original assets and excludes every wild model from player selection', () => {
+it('assigns two human and two ink assets and excludes every wild model from player selection', () => {
   const { human, ink } = PLAYER_MODEL_ROSTER;
-  expect(new Set([...human, ...ink].map(m => m.key)).size).toBe(11);
+  expect(new Set([...human, ...ink].map(m => m.key)).size).toBe(4);
   for (const m of human) expect(residentModelForCharacter(m.look)).toBe(m.key);
   for (const m of ink) expect(isPlayableInkModel(m.key)).toBe(true);
   for (const m of WILD_MODELS) expect(isPlayableInkModel(m.key)).toBe(false);
 });
 
-it.each([...PLAYER_MODEL_ROSTER.human, ...PLAYER_MODEL_ROSTER.ink])('$name offers exactly the clips in its original file', async ({ key }) => {
+it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])('$name offers exactly the clips in its original file', async ({ key }) => {
   const source = await read(key);
   const names = source.animations.map(a => a.name);
   for (const variant of [undefined, 'follow', 'alternate', 'heavy', 'alternateHeavy'] as const) {
@@ -121,7 +121,7 @@ it('moves a clipless NPC without changing its authored bone pose', async () => {
   actor.dispose();
 });
 
-it.each(PLAYER_MODEL_ROSTER.human)('$name can draw and attack with its keyboard shortcut', ({ key, look }) => {
+it.each([...PLAYER_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.human])('$name can draw and attack with its keyboard shortcut', ({ key, look }) => {
   const h = headless();
   const tool = new RoleAttackTool(h.ctx, () => look);
   const other = { id: 'brush', name: '笔刷', update: vi.fn(), hud: tool.hud.bind(tool) };

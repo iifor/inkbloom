@@ -25,6 +25,19 @@ export function* landscapeGeometry(
     indices: number[] = [];
   const vertices = new Map<number, number>();
   const normal = new THREE.Vector3();
+  const boundary: boolean[] = [];
+  // Edge vertices also provide the tangential samples for adjacent normals.
+  // Keep this cache local to a single tile and to its one-cell border.
+  const border = new Map<number, number>();
+  const edgeHeight = (px: number, pz: number) => {
+    const key = (px - x) * 65536 + pz - z;
+    let y = border.get(key);
+    if (y === undefined) {
+      y = w.terrainHeightAt(px, pz);
+      border.set(key, y);
+    }
+    return y;
+  };
   let sampled = 0;
   const vertex = (px: number, pz: number): number => {
     const key = (px - x) * 2 * 65536 + (pz - z) * 2;
@@ -33,19 +46,31 @@ export function* landscapeGeometry(
     const i = positions.length / 3;
     // Road benches are a near-ground detail. Surveying remote road networks here
     // would stall streaming; perimeter skirts join this approximation to graded chunks.
-    positions.push(px, w.terrainHeightAt(px, pz), pz);
-    normal
-      .set(
-        w.terrainHeightAt(px - edge, pz) - w.terrainHeightAt(px + edge, pz),
+    const seam = px === x || pz === z || px === x + size || pz === z + size;
+    boundary.push(seam);
+    positions.push(px, seam ? edgeHeight(px, pz) : w.terrainHeightAt(px, pz), pz);
+    if (seam) {
+      normal.set(
+        edgeHeight(px - edge, pz) - edgeHeight(px + edge, pz),
         edge * 2,
-        w.terrainHeightAt(px, pz - edge) - w.terrainHeightAt(px, pz + edge),
-      )
-      .normalize();
-    normals.push(normal.x, normal.y, normal.z);
+        edgeHeight(px, pz - edge) - edgeHeight(px, pz + edge),
+      ).normalize();
+      normals.push(normal.x, normal.y, normal.z);
+    } else normals.push(0, 0, 0);
     colors.push(-1 - riverbedMeadow(w.climate(px, pz)));
     vertices.set(key, i);
     sampled++;
     return i;
+  };
+  // Interior normals follow the actual mountain planes. Face area weights
+  // prevent the many thin triangles at a seam from overpowering the slope.
+  const ab = new THREE.Vector3(), ac = new THREE.Vector3(), origin = new THREE.Vector3();
+  const addNormal = (i: number) => {
+    if (boundary[i]) return;
+    const j = 3 * i;
+    normals[j] = normals[j]! + normal.x;
+    normals[j + 1] = normals[j + 1]! + normal.y;
+    normals[j + 2] = normals[j + 2]! + normal.z;
   };
   for (let iz = 0; iz < n; iz++)
     for (let ix = 0; ix < n; ix++) {
@@ -60,7 +85,14 @@ export function* landscapeGeometry(
         dz: number,
         fine: boolean,
       ): Generator<void> {
-        const count = fine ? step / edge : 1;
+        let count = fine ? step / edge : 1;
+        // Both neighbouring fans decide from the same two corners. Add
+        // samples on ridges and ravines without subdividing flat floodplains.
+        if (!fine && step >= 32) {
+          const a = positions[vertex(sx, sz) * 3 + 1]!;
+          const b = positions[vertex(sx + dx, sz + dz) * 3 + 1]!;
+          if (Math.max(a, b) > 22 || Math.abs(a - b) > step * 0.15) count = 2;
+        }
         for (let k = 0; k < count; k++) {
           ring.push(vertex(sx + (dx * k) / count, sz + (dz * k) / count));
           // A remote tile's fine edge can contain hundreds of height queries. Let
@@ -75,10 +107,23 @@ export function* landscapeGeometry(
       yield* side(ax, az + step, step, 0, iz === n - 1);
       yield* side(ax + step, az + step, 0, -step, ix === n - 1);
       yield* side(ax + step, az, -step, 0, iz === 0);
-      for (let i = 0; i < ring.length; i++) indices.push(center, ring[i]!, ring[(i + 1) % ring.length]!);
+      origin.fromArray(positions, center * 3);
+      for (let i = 0; i < ring.length; i++) {
+        const b = ring[i]!, c = ring[(i + 1) % ring.length]!;
+        indices.push(center, b, c);
+        ab.fromArray(positions, b * 3).sub(origin);
+        ac.fromArray(positions, c * 3).sub(origin);
+        normal.crossVectors(ab, ac);
+        addNormal(center);
+        addNormal(b);
+        addNormal(c);
+      }
       sampled = 0;
       yield;
     }
+  for (let i = 0; i < boundary.length; i++) {
+    if (!boundary[i]) normal.fromArray(normals, 3 * i).normalize().toArray(normals, 3 * i);
+  }
   // Only the smallest tiles meet playable chunks. Hide their bounded cut/fill
   // height difference with buried skirts, in the existing batch/draw call.
   if (size === TUNING.world.chunkSize) {

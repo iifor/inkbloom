@@ -18,14 +18,14 @@ afterEach(() => vi.restoreAllMocks());
 function encounter() {
   const h = headless();
   Object.assign(h.ctx, { renderer: { camera: new THREE.PerspectiveCamera(), baseFov: 65, scene: new THREE.Scene() } });
-  Object.assign(h.ctx.player, { currentLook: defaultLook('rpg/Ranger') });
+  Object.assign(h.ctx.player, { currentLook: defaultLook('zhutang') });
   vi.spyOn(PlayerFigures.prototype, 'draw').mockReturnValue(undefined);
   vi.spyOn(MonsterFigures.prototype, 'draw').mockReturnValue(undefined);
   const remote = new RemotePlayers(h.ctx, {} as HTMLElement);
-  remote.add({ id: 2, name: 'opponent', look: defaultLook('knight') });
+  remote.add({ id: 2, name: 'opponent', look: defaultLook('yanzhou') });
   const move = (distance: number, infected: boolean) => {
     const motion: Motion = { p: [0, 0, -distance], v: [0, 0, 0], yaw: Math.PI, pitch: 0,
-      f: GROUNDED | (infected ? INFECTED : 0), inkModel: 'mage' };
+      f: GROUNDED | (infected ? INFECTED : 0), inkModel: 'yongchao' };
     remote.push(2, motion);
     remote.update(0.11);
   };
@@ -38,7 +38,7 @@ it('checks each native reach against an opponent at 2, 12 and 26 metres, with an
     return [ROLE_ATTACKS[key], roleMove(key, 'alternate')].some(move =>
       move && remote.inkTarget(targetIsInk, move.range, move.kind === 'ranged')?.id === 2);
   }
-  for (const [distance, humans, inks] of [[2,5,4], [12,2,2], [26,1,0]] as const) {
+  for (const [distance, humans, inks] of [[2,2,2], [12,1,1], [26,0,0]] as const) {
     for (const side of ['human', 'ink'] as const) {
       const targetIsInk = side === 'human';
       move(distance, targetIsInk);
@@ -81,7 +81,7 @@ it.each(['rifle', 'katana'] as const)('limits %s mobility before first contact a
   Object.assign(h.ctx.input, { takeWheel: () => 0, pressed: (key: string) => key === 'skill' });
   const slot = new WeaponSlot(h.ctx);
   const dash = vi.spyOn(h.ctx.player, 'dash');
-  move(33, true); // A dash could cross the ranger's 30 m firing boundary.
+  move(27, true); // A dash could cross Zhutang's 24 m firing boundary.
   slot.tick(0);
   slot.update();
   expect(dash).not.toHaveBeenCalled();

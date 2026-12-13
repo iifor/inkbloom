@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><title>重彩 · 砚舟与朱棠</title
+  ><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f1e6;
+      color: #223739;
+      font:
+        14px/1.6 'Microsoft YaHei',
+        sans-serif;
+      display: grid;
+      grid-template-columns: 1fr 332px;
+      height: 100dvh;
+    }
+    main {
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 49% 35%, #fffdf3, #f3eed9 62%, #e4ddc4);
+    }
+    canvas {
+      display: block;
+      outline: none;
+      touch-action: none;
+      position: absolute;
+      inset: 0;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    header {
+      position: absolute;
+      top: 4%;
+      left: 4%;
+      pointer-events: none;
+    }
+    b,
+    h1,
+    h2 {
+      font-family: STKaiti, KaiTi, serif;
+      margin: 0;
+      line-height: 1.28;
+    }
+    h1 {
+      font-size: 31px;
+      letter-spacing: 0.13em;
+    }
+    header em {
+      font: bold 15px/1.1 KaiTi;
+      color: white;
+      display: inline-block;
+      background: #b4412b;
+      padding: 4px;
+      width: 24px;
+      text-align: center;
+      vertical-align: middle;
+      transform: rotate(-5deg);
+      border-radius: 3px;
+    }
+    header small {
+      letter-spacing: 0.22em;
+      margin-left: 2px;
+      font-size: 10px;
+      color: #71624e;
+    }
+    aside {
+      border-left: 1px solid #78674733;
+      padding: 18px 18px 22px;
+      display: flex;
+      flex-flow: column;
+      gap: 10px;
+      overflow: auto;
+      background: #fffdf7d9;
+    }
+    button,
+    select {
+      font: inherit;
+      cursor: pointer;
+      outline-offset: 3px;
+      border: 1px solid #98865d55;
+      border-radius: 6px;
+      color: inherit;
+      background: #fffef9;
+      padding: 8px 12px;
+    }
+    button:hover {
+      background: #f3ebd8;
+    }
+    button.active,
+    button.primary {
+      color: white;
+      background: #184543;
+      border-color: #184543;
+    }
+    .primary {
+      font-weight: 600;
+      letter-spacing: 0.18em;
+    }
+    button.primary:hover {
+      background: #285857;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    nav,
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    nav button,
+    .grow,
+    select {
+      flex: 1;
+    }
+    h2 {
+      font-size: 24px;
+    }
+    aside small,
+    .hint {
+      color: #786a54;
+      font-size: 12px;
+    }
+    hr {
+      height: 1px;
+      border: none;
+      background: #77694136;
+      margin: 2px 0;
+      flex-shrink: 0;
+    }
+    #faces {
+      display: grid;
+      gap: 5px;
+      grid-template-columns: repeat(5, 1fr);
+    }
+    #faces button {
+      padding: 6px 0;
+      font-size: 13px;
+    }
+    #faces button.active {
+      background: #a53f2b;
+      border-color: #a53f2b;
+    }
+    #motion,
+    #speed,
+    #pause,
+    #spin {
+      padding: 6px 7px;
+      min-width: 0;
+      font-size: 13px;
+    }
+    #speed {
+      flex: 0 0 65px;
+    }
+    #opts {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+    }
+    label span {
+      flex: 1;
+    }
+    label button {
+      border-radius: 50%;
+      padding: 0;
+      width: 24px;
+      height: 24px;
+      background: var(--pigment) !important;
+      box-shadow: inset 0 0 0 1px #4124001c;
+      border: none;
+    }
+    label button.active {
+      outline: 1.5px solid #29403c;
+      outline-offset: 2px;
+    }
+    #layers {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    #layers button {
+      padding: 6px;
+      font-size: 13px;
+    }
+    #layers .active {
+      color: #235747;
+      border-color: #598879;
+      background: #e2ede3;
+    }
+    .hint {
+      position: absolute;
+      bottom: 3%;
+      left: 0;
+      right: 0;
+      text-align: center;
+      letter-spacing: 0.1em;
+      pointer-events: none;
+    }
+    #reset {
+      position: absolute;
+      right: 22px;
+      top: 22px;
+      font-size: 12px;
+      background: #fff8;
+      border: 0;
+    }
+    main.evening {
+      background: radial-gradient(ellipse at 48% 36%, #435675, #232740 70%, #161827);
+      color: #fff4db;
+    }
+    .evening small,
+    .evening .hint {
+      color: #ddd9cf;
+    }
+    .evening #reset {
+      background: #1c1e3470;
+    }
+    .zoomed .hint {
+      display: none;
+    }
+    main.rain:not(.evening) {
+      background: radial-gradient(ellipse at 46% 30%, #dce9ed, #a2b9c8 70%, #7891a7);
+    }
+    .rain:not(.evening) small,
+    .rain:not(.evening) .hint {
+      color: #294354;
+    }
+    .weather {
+      display: grid;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #376f6910;
+      border-radius: 8px;
+    }
+    .weather output {
+      min-width: 50px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #32655d;
+    }
+    .weather button {
+      font-size: 13px;
+      padding: 5px 8px;
+      flex: 1;
+    }
+    .weather input {
+      min-width: 0;
+      flex: 1;
+      accent-color: #23665f;
+      cursor: pointer;
+    }
+    .weather .row {
+      font-size: 13px;
+    }
+    #detail button {
+      flex: 1;
+      font-size: 13px;
+      padding: 5px 6px;
+    }
+    footer {
+      margin-top: auto;
+      display: grid;
+      gap: 8px;
+    }
+    #status {
+      position: absolute;
+      top: 50%;
+      text-align: center;
+      width: 100%;
+    }
+    @media (max-width: 790px) {
+      body {
+        grid-template-columns: 1fr;
+        grid-template-rows: 54dvh auto;
+      }
+      aside {
+        padding: 14px 19px;
+        gap: 12px;
+      }
+      h1 {
+        font-size: 19px;
+      }
+      header small {
+        display: none;
+      }
+      header em {
+        font-size: 11px;
+        width: 19px;
+      }
+      .hint {
+        font-size: 10px;
+      }
+      #reset {
+        top: 12px;
+        right: 10px;
+      }
+      #layers {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      #layers button {
+        flex: auto;
+      }
+    }
+  </style>
+  <main>
+    <div id="status">正在装入角色…</div>
+    <header>
+      <h1><em>重彩</em> 双生绘卷</h1>
+      <small>INKBLOOM &nbsp; / &nbsp; CHARACTER STUDY</small>
+    </header>
+    <button id="reset">视角复位</button>
+    <div class="hint">拖动旋转　·　滚轮缩放　·　右键平移</div>
+  </main>
+  <aside>
+    <nav><button>双人</button><button>砚舟</button><button>朱棠</button></nav>
+    <div>
+      <h2 id="title">砚舟与朱棠</h2>
+      <small id="desc">绘图师与采色师</small>
+    </div>
+    <button id="shift" class="primary">化为墨兽</button>
+    <div class="row">
+      <select aria-label="动作" id="motion"></select
+      ><select aria-label="播放速度" id="speed" title="播放速度">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+      </select>
+      <button id="pause">暂停</button><button id="spin">环视</button>
+    </div>
+    <div class="row" id="detail">
+      <button id="closeup" aria-pressed="false">面部特写</button>
+      <button id="evening" aria-pressed="false">暮色光照</button>
+    </div>
+    <div class="row">
+      <b style="font-size: 18px">神态</b><small id="faceStatus" aria-live="polite"></small>
+    </div>
+    <div id="faces" role="group" aria-label="角色神态"></div>
+    <div class="weather">
+      <label for="wind"
+        >风力
+        <input
+          id="wind"
+          type="range"
+          min="-100"
+          max="100"
+          value="30"
+          step="1"
+          title="向左或向右吹，居中为无风"
+        /><output id="force" for="wind">30% →</output></label
+      >
+      <div class="row">
+        <button id="rain" aria-pressed="false">淋雨</button>
+        <button id="dry" title="停雨并立即晾干">吹干</button>
+        <span>湿度</span><output id="wet">0%</output>
+      </div>
+    </div>
+    <hr />
+    <div><b style="font-size: 18px">装束与配色</b>　<small id="scope">双人同时调整</small></div>
+    <div id="opts"></div>
+    <div id="layers"></div>
+    <footer>
+      <button id="restore">还原装束</button><button id="save">导出造型 GLB</button
+      ><small id="help">选择单个角色，可导出含双向变身和全部动作的 GLB。</small>
+    </footer>
+  </aside>
+  <script id="data" type="application/json">
+    ASSET_BYTES
+  </script>
+  <script type="module">
+    BUNDLE_CODE;
+  </script>
+</html>

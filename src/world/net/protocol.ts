@@ -14,7 +14,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 24;
+export const PROTOCOL = 25;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -31,7 +31,7 @@ export const DASHING = 8;
 export const PAINTING = 16;
 /** Sighting down a gun: the sniper's scope, or a skill that steadies the aim. */
 export const AIMING = 32;
-/** Seated paper-plane flight (F2), distinct from jumping and the overhead glider. */
+/** Winged flight (F2), distinct from jumping and the overhead glider. */
 export const FLYING = 64;
 export const DOWNED = 128;
 export const INFECTED = 256;
@@ -274,6 +274,8 @@ export type ServerMessage =
 /** Patches that change the shared world, so other players need them. The rest only touch the
  * sender's own things. */
 export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
+  'startCounterattack',
+  'finishCounterattack',
   'occupyWild',
   'restore',
   'paint',

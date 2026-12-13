@@ -14,6 +14,7 @@ import { type Entrance, createWilderness } from '@/world/wilderness/generator';
 import { type PigmentSource, sourcesInChunk } from '@/world/wilderness/sources';
 import { inkWellsNear, wellGuards } from '@/world/wilderness/ink-wells';
 import { travelAltar } from '@/world/city/travel-altar';
+import { COUNTERATTACK } from '@/world/counterattack';
 
 const SEED = 7;
 const land = createWilderness(SEED);
@@ -23,6 +24,30 @@ const token = (i: number): string => `player-token-${i}`;
 const host = (max = 10): WorldHost => new WorldHost(createWorldState('net', SEED), new Map(), max);
 const at = (x: number, z: number): Motion => ({ p: [x, 0, z], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED });
 const wild = { kind: 'wild' } as const;
+
+it('authorizes only one counterattack and checks every connected player before any raid spawn', () => {
+  const h = host();
+  const entry = land.entrancesNear(0, 0, 1)[0]!;
+  const layout = layoutOf(entry.cityId)!;
+  cityStates(h.state, entry.cityId, layout);
+  h.state.cities.get(entry.cityId)!.peaceful = true;
+  h.state.clock = COUNTERATTACK.warmup;
+  const gate = layout.gates[0]!;
+  const x = layout.ox + (gate.ix + 0.5) * layout.cell, z = layout.oz + (gate.iz + 0.5) * layout.cell;
+  const one = joined(h, 71, x, z - 100);
+  const two = joined(h, 72, x, z - 20);
+  const distant = joined(h, 73, x, z - 6000);
+  h.move(distant, { ...at(x, z - 6000), yaw: Math.PI }, wild, null);
+  const patch = { kind: 'startCounterattack', city: entry.cityId, mode: 'raid', gate: 0 } as const;
+  expect(h.patch(one, patch).ok).toBe(false);
+  expect(h.state.cities.get(entry.cityId)!.counterattack).toBeUndefined();
+  h.move(two, { ...at(x, z - 100), yaw: Math.PI }, wild, null);
+  expect(h.patch(one, patch).ok).toBe(false); // far enough, but watching the gate
+  h.move(two, at(x, z - 100), wild, null);
+  expect(h.patch(one, patch).ok).toBe(true);
+  expect(h.patch(two, patch).ok).toBe(false);
+  expect(WorldHost.load(h.save()).state.cities.get(entry.cityId)!.counterattack).toMatchObject({ mode: 'raid' });
+});
 
 it.each([false, true])('accepts wilderness defeats (NPC: %s) without duplicate rewards', (npc) => {
   const h = host();
@@ -57,6 +82,20 @@ function joined(h: WorldHost, i: number, x = 0, z = 0): number {
   h.move(r.id, at(x, z), wild, null);
   return r.id;
 }
+
+it('invalidates the offline checkpoint on rejoin even if the player leaves before the next save', () => {
+  const h = host();
+  h.leave(joined(h, 1, 12, 5));
+  const first = h.save();
+  expect(h.save()).toBe(first);
+  h.leave(joined(h, 1, 32, 7));
+  const again = WorldHost.load(h.save());
+  const result = again.join(token(1), '玩家1', LOOK);
+  if (!result.ok) throw Error(result.reason);
+  expect(deserializeSlice(again.sliceOf(result.id)!).player).toMatchObject({ x: 32, z: 7 });
+  again.move(result.id, at(40, 8), wild, null);
+  expect(JSON.parse(again.save()).players[token(1)].slice).toBe(again.sliceOf(result.id));
+});
 
 it('keeps infection personal and rejects district colour loss while a nearby peer is healthy', () => {
   const h = host();
@@ -163,7 +202,7 @@ describe('world host: who is in', () => {
     const before = h.nearby(observer);
     const slice = h.sliceOf(id);
     h.save();
-    const look = defaultLook('rpg/Ranger');
+    const look = defaultLook('zhutang');
     expect(h.updateProfile(id, ' 新名字 ', look)).toEqual({ id, name: '新名字', look });
     expect(h.dirty).toBe(true);
     expect(h.nearby(observer)).toEqual(before);
@@ -180,7 +219,7 @@ describe('world host: who is in', () => {
     const h = host();
     const id = joined(h, 1, 12, 24);
     const { name } = h.info(id)!;
-    const look = defaultLook('knight');
+    const look = defaultLook('yanzhou');
     h.updateProfile(id, name, look);
     for (const slot of ['coat', 'pants', 'boots'] as const) {
       const dyed = { ...look, [slot]: 5 };
@@ -192,7 +231,7 @@ describe('world host: who is in', () => {
   });
 
   it('validates profile updates and discards client-supplied player IDs', () => {
-    const look = defaultLook('rpg/Ranger');
+    const look = defaultLook('zhutang');
     expect(parseClientMessage(JSON.stringify({ t: 'profile', id: 99, name: '新名字', look }))).toEqual({
       t: 'profile',
       name: '新名字',

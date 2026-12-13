@@ -4,6 +4,22 @@ import { pathsOf, type Trail } from '@/world/wilderness/paths';
 import { hashString } from '@/world/math/hash';
 import { createWorldState } from '@/world/state';
 import { activeTravelLeg, journeyOn, journeysOn, travellerPose } from '@/world/wilderness/travellers';
+import { loadedJourneys } from '@/systems/wilderness/travellers';
+
+it('keeps only one pair of walkers across independently transferred copies of a road', () => {
+  const trail: Trail = {
+    id: 'town-road', width: 2, pts: [0, 0, 0, 360], bridges: [],
+    minX: 0, maxX: 0, minZ: 0, maxZ: 360,
+  };
+  const chunks = Array.from({ length: 12 }, () => ({ trails: [structuredClone(trail)] }));
+  const first = loadedJourneys(12, chunks, new Map());
+  expect(first.size).toBe(1);
+  const pair = first.get(trail.id)!;
+  expect(pair.map(j => j.trail.id)).toEqual(['town-road', 'town-road:second']);
+  const remaining = loadedJourneys(12, chunks.slice(8), first);
+  expect(remaining.get(trail.id)).toBe(pair);
+  expect(loadedJourneys(12, [], remaining).size).toBe(0);
+});
 
 it('walks the full trail at walking speed, rests, and retraces its bends', () => {
   const trail: Trail = {

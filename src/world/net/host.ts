@@ -3,7 +3,7 @@ import { ROLE_BODY_HEIGHT, bodyRayDistance } from '../role-sight';
 import { roleArea } from '@/content/role-area';
 import { ROLE_ATTACKS, meleeAngle, MAX_CHARGE_SECONDS, chargeSeconds, isHeavy, roleMove, type MoveVariant, type ModelKey } from '@/content/role-combat';
 import { contactPhase } from '@/content/attack-motion';
-import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
+import { humanPlayerModel, inkPlayerModel, pairedInk, inkCombatModel } from '@/content/player-model-roster';
 // The world server's rules, without the sockets: who is in, each player's own things, judging
 // patches against them, the clock, who runs which town's tide, and the save file. Node-safe and
 // tested directly; server/serve.ts wires it to WebSockets.
@@ -18,7 +18,7 @@ import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster'
 import { ALTAR_RADIUS } from '../city/travel-altar';
 import { inWellPool, wellOfGuard } from '../wilderness/ink-wells';
 import clips from '@/content/ink-clips';
-import { STARTING_INK_MODEL } from '@/content/wild-models';
+
 
 import { areaKey, inInfectionArea } from '../infection';
 import { pathsOf } from '../wilderness/paths';
@@ -65,6 +65,8 @@ import { type PlayerSlice, deserializeSlice, newSlice, serializeSlice, withSlice
 import { type Fix, cityFix } from './fix';
 import { placeOf } from './validate';
 import { recordFootprint } from '../planet/footprints';
+import type { CityLayout } from '../city/layout';
+import { COUNTERATTACK } from '../counterattack';
 
 /** A patch must act within this distance of where its sender stands, metres. */
 export const NEAR = 600;
@@ -111,6 +113,8 @@ interface Member {
 }
 
 interface SavedPlayer {
+  /** Only offline slices are immutable. Drop the cached encoding before handing one to a member. */
+  offlineSlice?: string;
   name: string;
   look: Look;
   slice: PlayerSlice;
@@ -254,6 +258,7 @@ export class WorldHost {
       return null;
     member.name = name;
     member.look = look;
+    if (member.motion && (member.slice.infectedAt || member.motion.inkModel)) member.motion = { ...member.motion, inkModel: pairedInk(look.character) };
     const saved = this.players.get(member.token)!;
     saved.name = name;
     saved.look = look;
@@ -267,6 +272,9 @@ export class WorldHost {
    * replaces it.
    */
   join(token: string, name: string, look: Look): JoinResult {
+    const clean = validLook(look);
+    if (!clean) return { ok: false, reason: '角色外观无效' };
+    look = clean;
     const old = [...this.members.values()].find((m) => m.token === token);
     if (old) this.leave(old.id);
     if (this.members.size >= this.max) return { ok: false, reason: `服务器已满（${this.max} 人）` };
@@ -279,6 +287,7 @@ export class WorldHost {
     saved.name = name;
     saved.look = look;
     saved.seen = this.state.clock;
+    delete saved.offlineSlice;
     const id = this.nextId++;
     this.members.set(id, {
       id,
@@ -343,7 +352,7 @@ export class WorldHost {
         return;
     }
     if (motion.h || !(motion.f & GROUNDED) || motion.f & (FLYING | GLIDING | DOWNED | DASHING)) m.roleCharge = undefined;
-    m.motion = { ...motion, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~(INFECTED | OBSERVING)) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
+    m.motion = { ...motion, inkModel: m.slice.infectedAt || motion.inkModel ? pairedInk(m.look.character) : undefined, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~(INFECTED | OBSERVING)) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
     m.motionAt = this.uptime;
     // a town a player claims to be in has to be where they stand (it makes them its keeper)
     const inTown =
@@ -424,7 +433,7 @@ export class WorldHost {
     const m = this.members.get(id);
     if (!m) return;
     if (!active) { m.roleCharge = undefined; return; }
-    const role = m.slice.infectedAt ? inkPlayerModel(m.motion?.inkModel ?? STARTING_INK_MODEL) : humanPlayerModel(m.look.character);
+    const role = m.slice.infectedAt ? inkPlayerModel(pairedInk(m.look.character)) : humanPlayerModel(m.look.character);
     if (role && m.roleCharge?.model !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && (m.motion.f & GROUNDED) && !m.slice.observing && !this.arena.has(id))
       m.roleCharge = { model: role.key, at: this.uptime };
   }
@@ -437,7 +446,7 @@ export class WorldHost {
   roleHit(id: number, target: number, ink: boolean, variant?: MoveVariant, extras?: number[]): Outgoing[] {
     const a = this.members.get(id), b = this.members.get(target);
     if (!a?.motion || a.motion.h || !(a.motion.f & GROUNDED) || (a.motion.f & (FLYING | GLIDING | DASHING))) return [];
-    const model = inkPlayerModel(a.motion.inkModel ?? STARTING_INK_MODEL);
+    const model = inkCombatModel(pairedInk(a.look.character));
     const role = ink ? model : humanPlayerModel(a.look.character);
     const attack = role && roleMove(role.key, variant);
     if (!role || !attack) return [];
@@ -505,7 +514,7 @@ export class WorldHost {
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
     if (ink) b.blows.set(serial, { attacker: id, at: this.uptime });
-    const defender = b.slice.infectedAt ? inkPlayerModel(b.motion.inkModel ?? STARTING_INK_MODEL) : humanPlayerModel(b.look.character);
+    const defender = b.slice.infectedAt ? inkPlayerModel(pairedInk(b.look.character)) : humanPlayerModel(b.look.character);
     const baseHp = defender ? ROLE_ATTACKS[defender.key].hp : TUNING.combat.playerHp;
     const duelMaxHp = baseHp * factionCombatScale(b.slice.growth, b.slice.infectedAt);
     for (const [key, receipt] of b.inkReceipts) if (this.uptime - receipt.at > 3) b.inkReceipts.delete(key);
@@ -552,6 +561,26 @@ export class WorldHost {
     });
     const m = this.members.get(id);
     if (!m) return fail('不在这个世界里');
+    if (patch.kind === 'startCounterattack') {
+      if (this.arena.has(id)) return fail('竞技场内不触发反攻');
+      if (!this.near(m.motion, patch)) return fail('离那里太远了');
+      const layout = this.patchContext.cityOf(patch.city) as CityLayout | null;
+      const gate = layout?.gates?.[patch.gate];
+      if (!layout || !gate) return fail('没有安全的出征入口');
+      if (patch.mode === 'raid') {
+        const x = layout.ox + (gate.ix + 0.5) * layout.cell;
+        const z = layout.oz + (gate.iz + 0.5) * layout.cell;
+        for (const peer of this.members.values()) {
+          if (!peer.motion || this.uptime - peer.motionAt > 5) return fail('等待玩家位置同步');
+          const dx = x - peer.motion.p[0], dz = z - peer.motion.p[2];
+          const distance = Math.hypot(dx, dz);
+          if (distance < COUNTERATTACK.spawnDistance + 3 ||
+            (distance <= TUNING.world.landscape.far &&
+              -dx * Math.sin(peer.motion.yaw) - dz * Math.cos(peer.motion.yaw) >= -0.15 * distance))
+            return fail('玩家附近或视野内不刷新反攻队伍');
+        }
+      }
+    }
     if (patch.kind === 'chooseFaction') {
       if (this.arena.has(id) || !m.motion || (m.motion.f & DOWNED))
         return fail('当前无法选择身份');
@@ -595,9 +624,9 @@ export class WorldHost {
       if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') && patch.byPlayer) {
         if (!(m.motion.f & GROUNDED) || (m.motion.f & (FLYING | GLIDING))) return fail('空中无法攻击');
         const form = m.slice.infectedAt;
-        if (!form || patch.thrown || !clips[m.motion.inkModel ?? STARTING_INK_MODEL]?.Attack)
+        if (!form || patch.thrown || !clips[pairedInk(m.look.character)]?.Attack)
           return fail('无法使用这次感染攻击');
-        const model = inkPlayerModel(m.motion.inkModel ?? STARTING_INK_MODEL);
+        const model = inkPlayerModel(pairedInk(m.look.character));
         if (!model) return fail('未知的玩家形态');
         const range = ROLE_ATTACKS[model.key].range + 0.35;
         if (Math.hypot(m.motion.p[0] - site.x, m.motion.p[1] - site.y, m.motion.p[2] - site.z) > range)
@@ -798,7 +827,8 @@ export class WorldHost {
     return { t: 'visit', request, target: friend, reason: '' };
   }
 
-  nearby(id: number): (Motion & { id: number })[] {
+  /** Snapshot reuse is scoped to one tick. Cross-chart projections are always viewer-specific. */
+  nearby(id: number, sameChart?: Map<number, Motion & { id: number }>): (Motion & { id: number })[] {
     const me = this.members.get(id)?.motion;
     if (!me) return [];
     const out: (Motion & { id: number })[] = [];
@@ -817,7 +847,12 @@ export class WorldHost {
           v:[c*vx+s*vz,vy,c*vz-s*vx],
           ...(motion.rest ? { rest:{ ...motion.rest,yaw:motion.rest.yaw+p.turn } } : {}) });
       } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
-        out.push({ id:m.id,...motion });
+        let sample = sameChart?.get(m.id);
+        if (!sample) {
+          sample = { id: m.id, ...motion };
+          sameChart?.set(m.id, sample);
+        }
+        out.push(sample);
       }
     }
     return out;
@@ -835,8 +870,11 @@ export class WorldHost {
   /** The save file: the shared world and every player remembered. */
   save(): string {
     const players: Record<string, { name: string; look: Look; slice: string; seen: number }> = {};
-    for (const [token, p] of this.players)
-      players[token] = { name: p.name, look: p.look, slice: serializeSlice(p.slice), seen: p.seen };
+    const online = new Set([...this.members.values()].map(m => m.token));
+    for (const [token, p] of this.players) {
+      const slice = online.has(token) ? serializeSlice(p.slice) : (p.offlineSlice ??= serializeSlice(p.slice));
+      players[token] = { name: p.name, look: p.look, slice, seen: p.seen };
+    }
     this.dirty = false;
     return JSON.stringify({ v: 1, world: serializeWorld(this.state), players });
   }

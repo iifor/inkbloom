@@ -147,8 +147,8 @@ export class Studios {
     });
   }
 
-  update(dt: number): void {
-    this.flags.update(dt, this.ctx.player.position);
+  update(dt: number, camera: THREE.PerspectiveCamera): void {
+    this.flags.update(dt, camera.position, camera.zoom);
   }
 
   private label(i: number): string {

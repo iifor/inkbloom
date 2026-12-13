@@ -135,7 +135,7 @@ export class RoleStrokes {
         }
         return;
       }
-      const radius = heavy ? 0.34 : 0.22;
+      const radius = (heavy ? 0.34 : 0.22) * (event.model === 'inkbloom/Zhutang' ? 0.73 : 1);
       for (const sign of [-1, 1]) add(t => atHand(radius * Math.cos(Math.PI*t),
         sign * radius * Math.sin(Math.PI*t), 0.12 + t*0.18), sign === 1 ? tint : cream, 0.034, 0.26);
       if (simulatedProjectile) return;

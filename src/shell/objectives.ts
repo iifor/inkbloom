@@ -13,6 +13,8 @@ import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import { lesson } from './hints';
 import { liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
+import { WildScene } from '@/systems/wilderness/wild-scene';
+import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 
 /** How many times each lesson is added to the objective before the player is trusted with it. */
 const LESSON_TIMES = 2;
@@ -39,7 +41,7 @@ export class ObjectiveSystem implements System {
     if (this.t > 0) return;
     this.t = 0.25;
     const o = this.ctx.state.observing
-      ? { text: '旁观中 · 按 1 成为人类、按 2 成为墨怪，或在祭坛 / 墨泉按 E 洗礼', target: null, teach: undefined }
+      ? { text: '', target: null, teach: undefined }
       : objective(this.situation());
     if (o.text !== this.last) {
       this.last = o.text;
@@ -72,6 +74,7 @@ export class ObjectiveSystem implements System {
         ? { x: state.drop.x, z: state.drop.z, ink: state.drop.ink }
         : null;
     const base = {
+      faction: state.infectedAt ? 'ink' as const : 'villager' as const,
       drop,
       generic: state.inventory.generic,
       ink: state.inventory.ink,
@@ -92,6 +95,8 @@ export class ObjectiveSystem implements System {
         scene: 'city',
         nextCity: null,
         city: {
+          altar,
+          threat: altar ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt) : undefined,
           name: l.name,
           completed: scene.completed,
           peaceful: scene.peaceful,
@@ -111,14 +116,18 @@ export class ObjectiveSystem implements System {
       .entrancesNear(p.x, p.z, 2)
       .filter(
         (e) =>
-          !state.cities.get(e.cityId)?.completed && (!base.visitedCity || !peacefulVillage(state, e.cityId)),
+          state.infectedAt
+            ? !!state.cities.get(e.cityId)?.completed || peacefulVillage(state, e.cityId)
+            : !state.cities.get(e.cityId)?.completed && (!base.visitedCity || !peacefulVillage(state, e.cityId)),
       )
       .sort((a, b) => townDistance(a, p.x, p.z) - townDistance(b, p.x, p.z));
     const e = entrances[0];
     // the name and the gate come with the city's layout, worked out in the background; until
     // then, a generic name and the middle of the wall the main gate is in
     const name = e ? (cities.nameOf(e) ?? '一座城') : '';
-    return { ...base, scene: 'wild', nextCity: e ? { ...this.mainGate(e), name } : null };
+    const well = state.infectedAt && scene instanceof WildScene ? scene.nearbyInkWell() : null;
+    return { ...base, scene: 'wild', nextCity: e ? { ...this.mainGate(e), name } : null,
+      nearbyWell: well ? { ...well, threat: strongholdThreats(this.ctx, scene.physics, well, true) } : undefined };
   }
 
   private mainGate(e: Entrance): { x: number; z: number } {

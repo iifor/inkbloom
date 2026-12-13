@@ -38,7 +38,7 @@ function duel(human: Human, ink: Ink, level: number, stacks: number) {
     ['duel-human', { name: 'human', look, slice: humanSlice, seen: 0 }],
     ['duel-ink', { name: 'ink', look, slice: inkSlice, seen: 0 }],
   ]));
-  const humanPeer = host.join('duel-human', 'human', look), inkPeer = host.join('duel-ink', 'ink', look);
+  const humanPeer = host.join('duel-human', 'human', look), inkPeer = host.join('duel-ink', 'ink', defaultLook(roster.human.find(h => h.ink === ink.key)!.look));
   if (!humanPeer.ok || !inkPeer.ok) throw Error('duel peers could not join');
   const humanId = humanPeer.id, inkId = inkPeer.id;
   const a = headless(), b = headless();
@@ -129,7 +129,7 @@ describe('outdoor faction combat', () => {
     expect(inInkTurf(state, undefined, { kind: 'city', id: 'c1_0' }, { x: 0, z: 0 })).toBe(false);
   });
 
-  it('preserves the outcome of all 30 base matchups at matched tiers and limits a growth lead', () => {
+  it('preserves the outcome of all four base matchups at matched tiers and limits a growth lead', () => {
     const totals: Record<string, number[]> = {};
     let baseline: string[] = [];
     for (const [level, stacks] of [[1, 0], [3, 3], [6, 6], [5, 6], [10, 80]] as const) {
@@ -138,28 +138,28 @@ describe('outdoor faction combat', () => {
       if (level === 1) baseline = outcomes;
       if (level !== 5) expect(outcomes).toEqual(baseline);
     }
-    console.info('30 native matchups [Minglan, Xuanmo, draw]', totals);
+    console.info('four native matchups [Minglan, Xuanmo, draw]', totals);
     expect(totals['5/6']!.slice(0, 2).every(n => n > 0)).toBe(true);
   });
 
   it('keeps prior wounds and bypasses PvE armour and a pre-cast shield only for player hits', () => {
-    const pair = duel(roster.human[2], roster.ink[3], 7, 50);
+    const pair = duel(roster.human[0], roster.ink[0], 7, 50);
     const { humanHp, inkHp } = pair;
     pair.motion(1.5);
     humanHp.hp = humanHp.maxHp * 0.75;
     humanHp.shield(40, 4);
     expect(pair.hit(true)).toBe(true);
-    expect(humanHp.hp / humanHp.maxHp).toBeCloseTo(0.75 - 27 / 130, 8);
+    expect(humanHp.hp / humanHp.maxHp).toBeCloseTo(0.75 - 27 / 100, 8);
     expect(humanHp.shieldLeft).toBe(40);
     expect(humanHp.damagePlayer(10)).toBe(0);
     expect(humanHp.shieldLeft).toBeCloseTo(40 - 10 * 152 / 164);
-    expect(inkHp.maxHp).toBe(625);
+    expect(inkHp.maxHp).toBe(605);
     expect(inkHp.damagePlayer(35)).toBeCloseTo(10);
     expect(pair.hit(false)).toBe(true);
-    expect(inkHp.hp / inkHp.maxHp).toBeCloseTo(615 / 625 - 24 / 125, 8);
+    expect(inkHp.hp / inkHp.maxHp).toBeCloseTo(595 / 605 - 25 / 105, 8);
   });
 
-  it('trades all 30 matchups from near, medium and long starts on open ground', () => {
+  it('trades all four matchups from near, medium and long starts on open ground', () => {
     for (const [level, stacks] of [[1, 0], [3, 3], [6, 6]] as const) {
       for (const gap of [2, 12, 26]) {
         const outcomes = roster.human.flatMap(h => roster.ink.map(i => trade(h, i, level, stacks, gap)));
@@ -172,7 +172,7 @@ describe('outdoor faction combat', () => {
   });
 
   it('accepts only native hits with empty hands outside a weapon dash', () => {
-    const pair = duel(roster.human[5], roster.ink[0], 1, 0);
+    const pair = duel(roster.human[1], roster.ink[0], 1, 0);
     pair.motion(15, { h: 'rifle' });
     expect(pair.hit(false)).toBe(false);
     pair.motion(15, { f: GROUNDED | DASHING });
@@ -209,18 +209,18 @@ describe('outdoor faction combat', () => {
   });
 
   it('restores saved characters and applies the same caps in the rules embedded by Go', () => {
-    const pair = duel(roster.human[5], roster.ink[3], 10, 80);
+    const pair = duel(roster.human[1], roster.ink[0], 10, 80);
     const bundle = readFileSync(new URL('../internal/multiplayer/rules.js', import.meta.url), 'utf8');
     const rules = runInNewContext(bundle + '\nRules') as typeof import('../internal/multiplayer/rules');
     rules.init('duel', 7, 2, pair.host.save());
-    const profile = JSON.stringify({ name: 'duel', look: defaultLook('rpg/Ranger') });
+    const profile = JSON.stringify({ name: 'duel', look: defaultLook('zhutang') });
     const a = JSON.parse(rules.join('duel-human', profile, '')).id;
-    const b = JSON.parse(rules.join('duel-ink', profile, '')).id;
+    const b = JSON.parse(rules.join('duel-ink', JSON.stringify({ name: 'duel', look: defaultLook('yanzhou') }), '')).id;
     const motion = { t: 'move', scene, town: null, v: [0,0,0], pitch: 0, f: GROUNDED };
     rules.command(a, JSON.stringify({ ...motion, p: [0,0,0], yaw: 0 }));
-    rules.command(b, JSON.stringify({ ...motion, p: [0,0,-2], yaw: Math.PI, inkModel: 'rpg/Warrior' }));
+    rules.command(b, JSON.stringify({ ...motion, p: [0,0,-2], yaw: Math.PI, inkModel: 'yongchao' }));
     const attack = (id: number, command: object) => JSON.parse(rules.command(id, JSON.stringify(command)))[0].message;
-    expect(attack(b, { t: 'inkTouch', target: a, cure: false })).toMatchObject({ damage: 27 * 1.1, duelMaxHp: 85 * 1.1 });
-    expect(attack(a, { t: 'roleHit', target: b })).toMatchObject({ damage: 22 * 1.1, duelMaxHp: 125 * 1.1 });
+    expect(attack(b, { t: 'inkTouch', target: a, cure: false })).toMatchObject({ damage: 27 * 1.1, duelMaxHp: 90 * 1.1 });
+    expect(attack(a, { t: 'roleHit', target: b })).toMatchObject({ damage: 20 * 1.1, duelMaxHp: 105 * 1.1 });
   });
 });

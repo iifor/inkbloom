@@ -28,10 +28,14 @@ export interface PlayerPose {
   readonly walk: number;
   /** 0 standing, 1 walking, up to 1.7 sprinting (speed over walking speed). */
   readonly stride: number;
+  /** Metres per second before clamping the visual stride intensity. */
+  readonly groundSpeed?: number;
+  readonly backpedal?: boolean;
   readonly air: boolean;
+  readonly verticalSpeed?: number;
   readonly glide: boolean;
-  /** F2 flight: suspended below a paper glider; pilot and sail bank together. */
-  readonly flight?: { readonly blend: number; readonly bank: number; readonly pitch: number };
+  /** F2 flight: the body and wings bank together. */
+  readonly flight?: { readonly blend: number; readonly drive?: number; readonly bank: number; readonly pitch: number };
   /** Swimming in deep water: lying along the surface, arms stroking, legs kicking. */
   readonly swim?: boolean;
   readonly onStroke?: (x: number, z: number) => void;

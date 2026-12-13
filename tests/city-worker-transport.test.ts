@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { CityJob, CityResult } from '@/systems/city/city-worker';
+import type { CityJob, CityResult, OutingBatch } from '@/systems/city/city-worker';
+import { planOuting } from '@/world/city/resident-routine';
+import { villageActivities } from '@/world/city/resident-sites';
 import { cityColliders } from '@/systems/city/city-colliders';
 
 afterEach(() => vi.unstubAllGlobals());
 
 it('publishes a usable early layout once, then transfers geometry and packed colliders without repeating it', async () => {
-  let receive!: (event: MessageEvent<CityJob>) => void;
+  let receive!: (event: MessageEvent<CityJob | OutingBatch>) => void;
   const messages: CityResult[] = [];
   const transferred: number[] = [];
   vi.stubGlobal('self', {
@@ -53,4 +55,15 @@ it('publishes a usable early layout once, then transfers geometry and packed col
   expect([...cityColliders(done.built!.boxes)].length).toBeGreaterThan(0);
   expect(done.built!.tiles[0]!.full.attributes.position!.array.length).toBeGreaterThan(0);
   expect(transferred[1]).toBeGreaterThan(1);
+
+  const home = { ...early.layout!.spawn, seed: 10, angle: 0 };
+  const requests = [{ home, job: 'guard' as const, shift: 34, duration: 360, activity: 'day' as const }];
+  const batch = { cityId: early.cityId, batch: 1, requests };
+  receive(new MessageEvent('message', { data: batch }));
+  expect(messages[2]).toEqual({
+    cityId: early.cityId, batch: 1,
+    outings: [planOuting(villageActivities(early.layout!), home, 'guard', 34)],
+  });
+  receive(new MessageEvent('message', { data: { ...batch, batch: 2, cityId: 'evicted' } }));
+  expect(messages[3]).toEqual({ cityId: 'evicted', batch: 2, outings: [] });
 });

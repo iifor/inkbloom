@@ -42,11 +42,27 @@ function bedroll(material: THREE.Material) {
   return new THREE.Mesh(g.build(), material);
 }
 
+/** A worker sends a separate copy of a road with each chunk it crosses. Keep
+ * the same pair of walkers until the last chunk with that road goes away. */
+export function loadedJourneys(
+  seed: number,
+  chunks: Iterable<{ trails: readonly Trail[] }>,
+  previous: ReadonlyMap<string, Journey[]>,
+): Map<string, Journey[]> {
+  const next = new Map<string, Journey[]>();
+  for (const chunk of chunks) {
+    for (const trail of chunk.trails) {
+      if (!next.has(trail.id)) next.set(trail.id, previous.get(trail.id) ?? journeysOn(seed, trail));
+    }
+  }
+  return next;
+}
+
 export class WildTravellers {
   private readonly stopSurvey: () => void;
   private nearby: Journey[] = [];
   private readonly fighters = new Map<Journey, NpcFighter>();
-  private readonly journeys = new WeakMap<Trail, Journey[]>();
+  private journeys = new Map<string, Journey[]>();
   private readonly actors = new Map<Journey, KayKitVillager>();
   private visible = new Set<Journey>();
   private readonly removePrompt = new Map<Journey, () => void>();
@@ -94,12 +110,10 @@ export class WildTravellers {
     this.refreshIn = dt === 0 ? 0 : this.refreshIn - dt;
     if (this.refreshIn <= 0) {
       this.refreshIn = 0.4;
-      const trails = new Set<Trail>();
-      for (const chunk of loaded.values()) for (const t of chunk.trails) trails.add(t);
+      this.journeys = loadedJourneys(this.ctx.wilderness.seed, loaded.values(), this.journeys);
       const nearby: { j: Journey; d: number }[] = [];
-      for (const t of trails) {
-        if (!this.journeys.has(t)) this.journeys.set(t, journeysOn(this.ctx.wilderness.seed, t));
-        for (const j of this.journeys.get(t)!) {
+      for (const pair of this.journeys.values()) {
+        for (const j of pair) {
           const p = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
           const d = (p.x - player.x) ** 2 + (p.z - player.z) ** 2;
           const size = TUNING.world.chunkSize;
@@ -144,6 +158,10 @@ export class WildTravellers {
       }
       return;
     }
+    // The visibility survey is nearest-first. Spread distant rig construction
+    // over simulation steps, without delaying local encounters or skipping
+    // updates of already active travellers. A preload (dt = 0) can finish all.
+    let constructed = false;
     for (const j of this.visible) {
       const id = 'traveller:'+hashString(j.trail.id);
       let actor = this.actors.get(j);
@@ -154,6 +172,11 @@ export class WildTravellers {
       }
       if (actor) actor.showInfection(recoveryMelt(this.ctx, id));
       if (!actor) {
+        if (constructed && dt > 0) {
+          const at = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
+          if ((at.x - player.x) ** 2 + (at.z - player.z) ** 2 > 36 ** 2) continue;
+        }
+        constructed = true;
         actor = new KayKitVillager(
           this.source,
           j.offset,
@@ -176,6 +199,7 @@ export class WildTravellers {
             topic,
             this.routine(j).pose(ctx.state.clock, activeTravelLeg(ctx.state, j)),
           );
+          ctx.events.emit('traveller:reply', { words });
           ctx.events.emit('toast', {
             text: '旅行者：「' + words + '」',
             seconds: topic === 'route' ? 7 : 10,
@@ -219,7 +243,7 @@ export class WildTravellers {
             ),
             dt,
           );
-        actor.combatPose(dt, fighter);
+        actor.combatPose(dt, fighter, fighter.position.distanceToSquared(player));
         continue;
       }
       const heading = routine.attention.target
@@ -243,6 +267,7 @@ export class WildTravellers {
         !!target,
         heading !== undefined ? 'walk' : p.motion === 'walk' ? 'idle' : p.motion,
         target ? { x: target.x, y: target.eyeY, z: target.z } : undefined,
+        fighter.position.distanceToSquared(player),
       );
     }
   }
@@ -315,6 +340,7 @@ export class WildTravellers {
     this.removePrompt.clear();
     for (const actor of this.actors.values()) actor.dispose();
     this.actors.clear();
+    this.journeys.clear();
     this.visible.clear();
   }
 }

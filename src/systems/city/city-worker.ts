@@ -9,6 +9,8 @@ import { type Entrance, type Wilderness, createWilderness } from '@/world/wilder
 import { type GeometryBuilder, geometryData } from '@/engine/render/geometry-builder';
 import { buildCity } from './build-city';
 import type { TerrainVersion } from '@/world/wilderness/terrain-version';
+import { villageActivities } from '@/world/city/resident-sites';
+import { planOuting, type Neighbourhood, type Outing, type OutingRequest } from '@/world/city/resident-routine';
 
 export interface CityJob {
   readonly town: Entrance;
@@ -21,8 +23,19 @@ export interface CityJob {
 
 let wilderness: Wilderness | null = null;
 
+export interface OutingBatch {
+  cityId: string;
+  batch: number;
+  requests: OutingRequest[];
+}
+
+// Retain only two recent layouts, never the mesh buffers or an unbounded list
+// of towns. Reuse the walking grid across batches for the same layout.
+const recent = new Map<string, { layout: CityLayout; area?: Neighbourhood }>();
+
 /** Layout is sent once, before geometry, and is not cloned again with the finished city. */
 export type CityResult =
+  | { readonly cityId: string; readonly batch: number; readonly outings: Outing[]; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly layout: CityLayout; readonly built?: never }
   | {
       readonly cityId: string;
@@ -30,17 +43,38 @@ export type CityResult =
       readonly built: { readonly tiles: BuiltCity['tiles']; readonly boxes: PackedCityColliders };
     };
 
-self.addEventListener('message', (event: MessageEvent<CityJob>) => {
+self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) => {
+  if ('batch' in event.data) {
+    const { cityId, batch, requests } = event.data;
+    const town = recent.get(cityId);
+    let outings: Outing[] = [];
+    if (town) {
+      try {
+        const area = town.area ??= villageActivities(town.layout, wilderness ?? undefined);
+        outings = requests.map(({ home, job, shift, duration, activity }) =>
+          planOuting(area, home, job, shift, duration, activity));
+      } catch (error) {
+        console.warn('Resident planning failed, falling back to local routes', error);
+      }
+    }
+    (self as unknown as Worker).postMessage({ cityId, batch, outings } satisfies CityResult);
+    return;
+  }
   const { town, worldSeed, legacyTowns, terrainVersion, circumference } = event.data;
   if (
     wilderness?.seed !== worldSeed ||
     wilderness.terrainVersion !== terrainVersion ||
     wilderness.planet?.circumference !== circumference ||
     JSON.stringify(wilderness.legacyTowns) !== JSON.stringify(legacyTowns)
-  )
+  ) {
+    recent.clear();
     wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion, circumference);
+  }
   const layout = townLayout(town, wilderness);
   const cityId = layout.id;
+  recent.delete(cityId);
+  recent.set(cityId, { layout });
+  if (recent.size > 2) recent.delete(recent.keys().next().value!);
   // Publish the cheap-to-use layout before building all meshes. A player reaching the town
   // meanwhile can start its incremental scene build without regenerating the layout on the UI thread.
   (self as unknown as Worker).postMessage({ cityId, layout } satisfies CityResult);
@@ -55,7 +89,7 @@ self.addEventListener('message', (event: MessageEvent<CityJob>) => {
   const tiles = buildCity(layout, {
     addBox: (group, min, max, data = {}, yaw = 0) =>
       boxes.push({ group, min: { ...min }, max: { ...max }, data, yaw }),
-  }).map((t, i) => {
+  }, true).map((t, i) => {
     const origin = {
       x: layout.ox + ((i % layout.chunks) + 0.5) * per,
       z: layout.oz + (Math.floor(i / layout.chunks) + 0.5) * per,

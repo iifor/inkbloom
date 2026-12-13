@@ -1,17 +1,11 @@
-// Figures built from soft parts on a skeleton: round blobs and tapered limbs hung from joints.
-// Monsters and player characters both use it. Every part of every figure drawn by one
-// FigureRenderer goes into two instanced meshes (blobs and limbs), so a crowd of figures is two
-// draw calls. A rig is posed for one figure at a time and its part matrices copied out.
-//
-// The world is painted without outlines (see engine/render/renderer.ts), so parts are smooth and
-// chunky: forms read by their silhouette and colour blocks. design: docs/game-design.md section 8
-//
+// Figures built from smooth solids hung from joints. Each distinct shape is drawn once for
+// the whole crowd. A rig is posed for one figure at a time and its matrices copied out.
 // Figures stand on y = 0 and face -z, like the rest of the game's models.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 
-export type Shape = 'blob' | 'limb';
+export type Shape = 'blob' | 'limb' | 'stroke';
 
 /** One drawn piece. `paint` is a slot name the figure's owner turns into a palette index. */
 export interface Part {
@@ -49,6 +43,31 @@ export class RigBuilder {
     return n;
   }
 
+  /** Rounded root and a fine tip. The section flattens against the requested plane. */
+  stroke(
+    parent: THREE.Object3D,
+    start: [number, number, number],
+    end: [number, number, number],
+    width: number,
+    depth: number,
+    paint: string,
+    face: 'x' | 'y' | 'z' = 'z',
+  ): THREE.Object3D {
+    const n = this.joint(parent, ...start);
+    const axis = new THREE.Vector3(...end).sub(n.position);
+    const length = axis.length();
+    axis.normalize();
+    const normal = new THREE.Vector3();
+    normal[face] = 1;
+    if (Math.abs(normal.dot(axis)) > 0.999) normal.set(face === 'x' ? 0 : 1, face === 'x' ? 1 : 0, 0);
+    const across = new THREE.Vector3().crossVectors(axis, normal).normalize();
+    normal.crossVectors(across, axis);
+    n.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, axis, normal));
+    n.scale.set(width, length, depth);
+    this.parts.push({ node: n, shape: 'stroke', paint });
+    return n;
+  }
+
   /** A limb hanging down from a new joint; returns the joint and where its far end is. `rz`
    * flattens it front to back (a scarf, a strap). */
   limb(
@@ -70,29 +89,35 @@ export class RigBuilder {
   }
 }
 
-/** Highest point of a rig's blobs in its root's space, posed as it is now. */
+// A single continuous profile from the shoulder of an ink drop to its pointed tip.
+const strokeProfile = [
+  [0, 0], [0.48, 0.038], [0.83, 0.125], [1, 0.26], [0.95, 0.415],
+  [0.73, 0.6], [0.41, 0.765], [0.13, 0.91], [0, 1],
+].map(([r, y]) => new THREE.Vector2(r, y));
+
+/** Highest point in the rig's own space. Include plumes even when they lie obliquely. */
 export function rigTop(root: THREE.Object3D, parts: readonly Part[]): number {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
-  const m = new THREE.Matrix4();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const q = new THREE.Quaternion();
+  const matrix = new THREE.Matrix4();
   let top = 0;
-  for (const part of parts) {
-    if (part.shape !== 'blob') continue;
-    m.multiplyMatrices(inv, part.node.matrixWorld).decompose(p, q, s);
-    // an upright ellipsoid's top; tilted ones are close enough for fitting
-    top = Math.max(top, p.y + s.y);
+  for (const { node, shape } of parts) {
+    if (shape === 'limb') continue;
+    const m = matrix.multiplyMatrices(inv, node.matrixWorld).elements;
+    const radial = Math.hypot(m[1], m[9]);
+    if (shape === 'blob') top = Math.max(top, m[13] + Math.hypot(radial, m[5]));
+    else for (const p of strokeProfile) top = Math.max(top, m[13] + m[5] * p.y + radial * p.x);
   }
   return top;
 }
 
-export function unitGeometry(shape: Shape): THREE.BufferGeometry {
+export function unitGeometry(shape: Shape, instanced = false): THREE.BufferGeometry {
   const g = new GeometryBuilder();
   const ink = color('ink');
   if (shape === 'blob')
-    g.meshSmooth(new THREE.SphereGeometry(1, 16, 12), new THREE.Matrix4(), ink, ALWAYS_COLOR);
+    g.meshSmooth(new THREE.SphereGeometry(1, instanced ? 12 : 16, instanced ? 8 : 12), new THREE.Matrix4(), ink, ALWAYS_COLOR);
+  else if (shape === 'stroke')
+    g.meshSmooth(new THREE.LatheGeometry(strokeProfile, 10), new THREE.Matrix4(), ink, ALWAYS_COLOR);
   else {
     // a soft tapered stroke hanging from its joint (y 0 to -1), rounded at both ends
     const profile = [
@@ -113,78 +138,79 @@ export function unitGeometry(shape: Shape): THREE.BufferGeometry {
 
 const INK = color('ink');
 
-/** Draws any number of posed rigs as two instanced meshes. Call begin, add each figure, end. */
+/** Lazily allocate a batch on first use. The ink creatures share just blobs and strokes. */
 export class FigureRenderer {
-  private readonly meshes: Record<Shape, THREE.InstancedMesh>;
-  private readonly used: Record<Shape, number> = { blob: 0, limb: 0 };
-  private readonly prev: Record<Shape, number> = { blob: 0, limb: 0 };
+  private readonly meshes = new Map<Shape, THREE.InstancedMesh>();
   private readonly c = new THREE.Color();
+  private readonly local = new THREE.Matrix4();
 
   constructor(
     private readonly parent: THREE.Object3D,
     private readonly material: THREE.Material,
-  ) {
-    this.meshes = { blob: this.make('blob', 256), limb: this.make('limb', 256) };
-  }
+  ) {}
 
   private make(shape: Shape, capacity: number): THREE.InstancedMesh {
-    const m = new THREE.InstancedMesh(unitGeometry(shape), this.material, capacity);
+    const m = new THREE.InstancedMesh(unitGeometry(shape, true), this.material, capacity);
     m.frustumCulled = false;
     m.count = 0;
     // instance colours carry the palette index of each part
     m.setColorAt(0, this.c.setRGB(INK, 0, 0));
     this.parent.add(m);
+    this.meshes.set(shape, m);
     return m;
   }
 
   /** Double a mesh's capacity, keeping what has been written this frame. */
-  private grow(shape: Shape): void {
-    const old = this.meshes[shape];
+  private grow(shape: Shape, old: THREE.InstancedMesh): THREE.InstancedMesh {
     const m = this.make(shape, old.instanceMatrix.count * 2);
-    const n = this.used[shape];
+    const n = old.count;
+    m.count = n;
+    m.position.copy(old.position);
     m.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, n * 16));
     m.instanceColor!.array.set(old.instanceColor!.array.subarray(0, n * 3));
     old.geometry.dispose();
     old.removeFromParent();
     old.dispose();
-    this.meshes[shape] = m;
+    return m;
   }
 
   begin(): void {
-    this.used.blob = 0;
-    this.used.limb = 0;
+    for (const m of this.meshes.values()) m.count = 0;
   }
 
   /** Copy out a posed rig. Its matrices must be up to date (updateMatrixWorld). */
-  add(parts: readonly Part[], paint: (part: Part) => number): void {
+  add(parts: readonly Part[], paint: (part: Part) => number, surface?: (part: Part) => number): void {
     for (const part of parts) {
       const shape = part.shape;
-      if (this.used[shape] >= this.meshes[shape].instanceMatrix.count) this.grow(shape);
-      const m = this.meshes[shape];
-      const i = this.used[shape]++;
-      m.setMatrixAt(i, part.node.matrixWorld);
-      m.setColorAt(i, this.c.setRGB(paint(part), 0, 0));
+      let m = this.meshes.get(shape) ?? this.make(shape, 256);
+      if (m.count >= m.instanceMatrix.count) m = this.grow(shape, m);
+      const i = m.count++;
+      // Keep fine details such as pupils aligned even far from the world origin.
+      // Subtract the shared origin before setMatrixAt rounds translations to Float32.
+      const matrix = this.local.copy(part.node.matrixWorld);
+      if (i === 0) m.position.setFromMatrixPosition(matrix).divideScalar(64).round().multiplyScalar(64);
+      matrix.elements[12] -= m.position.x;
+      matrix.elements[13] -= m.position.y;
+      matrix.elements[14] -= m.position.z;
+      m.setMatrixAt(i, matrix);
+      m.setColorAt(i, this.c.setRGB(paint(part), surface?.(part) ?? 0, 0));
     }
   }
 
   end(): void {
-    for (const shape of ['blob', 'limb'] as const) {
-      const m = this.meshes[shape];
-      const count = this.used[shape];
-      m.count = count;
-      if (count > 0 || this.prev[shape] > 0) {
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      }
-      this.prev[shape] = count;
+    for (const m of this.meshes.values()) {
+      if (!m.count) continue;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
 
   dispose(): void {
-    for (const m of Object.values(this.meshes)) {
+    for (const m of this.meshes.values()) {
       m.geometry.dispose();
       m.removeFromParent();
       m.dispose();
     }
+    this.meshes.clear();
   }
 }

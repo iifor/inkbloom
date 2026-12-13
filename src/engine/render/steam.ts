@@ -28,6 +28,7 @@ const steamVertex = (sourceCount: number) => /* glsl */ `
 attribute vec4 aSeed;
 uniform float uTime;
 uniform vec4 uSprings[${sourceCount}];
+uniform float uPhase[${sourceCount}];
 uniform float uOpacity[${sourceCount}];
 uniform vec2 uWind;
 uniform float uScale;
@@ -37,8 +38,7 @@ void main() {
   int k = int(aSeed.w);
   vec4 s = uSprings[k];
   // each puff loops: wells up at a random spot on the water, rises, swells, drifts and fades
-  float offset = fract(dot(s.xz, vec2(0.1031, 0.11369)));
-  float age = fract(uTime / ${LIFE.toFixed(1)} + aSeed.z + offset);
+  float age = fract(uTime / ${LIFE.toFixed(1)} + aSeed.z + uPhase[k]);
   float a = aSeed.x * 6.2832;
   float d = sqrt(aSeed.y) * s.w * 0.8;
   vec3 p = vec3(s.x + cos(a) * d, s.y, s.z + sin(a) * d);
@@ -84,6 +84,7 @@ export class Steam {
       uReversedDepth: shared.uReversedDepth,
       uTime: { value: 0 },
       uSprings: { value: Array.from({ length: sourceCount }, () => new THREE.Vector4()) },
+      uPhase: { value: new Float32Array(sourceCount) },
       uOpacity: { value: new Float32Array(sourceCount) },
       uWind: { value: new THREE.Vector2() },
       uScale: { value: 600 },
@@ -118,11 +119,20 @@ export class Steam {
   set(springs: readonly SteamSource[], strength: number, windX: number, windZ: number): void {
     const slots = this.uniforms.uSprings!.value as THREE.Vector4[];
     const opacity = this.uniforms.uOpacity!.value as Float32Array;
+    const phase = this.uniforms.uPhase!.value as Float32Array;
+    // Compose the large translation with the camera on the CPU. Keep the phase
+    // in world space so changing the nearest source cannot restart a plume.
+    const ox = Math.round((springs[0]?.x ?? 0) / 512) * 512;
+    const oz = Math.round((springs[0]?.z ?? 0) / 512) * 512;
+    this.scene.position.set(ox, 0, oz);
     let activeEnd = 0;
     slots.forEach((v, i) => {
       const s = springs[i];
-      if (s) v.set(s.x, s.y, s.z, s.r);
-      else v.set(0, 0, 0, 0);
+      if (s) {
+        v.set(s.x - ox, s.y, s.z - oz, s.r);
+        const offset = s.x * 0.1031 + s.z * 0.11369;
+        phase[i] = offset - Math.floor(offset);
+      } else v.set(0, 0, 0, 0);
       opacity[i] = s && s.r > 0.01 ? (s.opacity ?? 1) : 0;
       if (opacity[i]! > 0) activeEnd = i + 1;
     });

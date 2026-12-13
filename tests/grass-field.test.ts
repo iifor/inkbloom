@@ -2,8 +2,26 @@ import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { makeWindMap } from '@/engine/render/wind-map';
 import { GrassField } from '@/systems/wilderness/grass';
+import { makeBladeClump } from '@/systems/wilderness/grass-card';
 import { grassCoverAt } from '@/world/climate/calendar';
 import { createWilderness } from '@/world/wilderness/generator';
+
+it('adds only fine offshoots near the eye and keeps all distant blades in place', () => {
+  const near = makeBladeClump(true), far = makeBladeClump();
+  for (const name of ['position', 'normal', 'uv', 'aBladePhase']) {
+    const base = far.getAttribute(name).array;
+    expect(near.getAttribute(name).array.slice(0, base.length)).toEqual(base);
+  }
+  const phases = near.getAttribute('aBladePhase').array;
+  const n = far.getAttribute('position').count;
+  expect(phases.length).toBeGreaterThan(n);
+  expect(phases.slice(0, n).every(p => p < 1)).toBe(true);
+  expect(phases.slice(n).every(p => p >= 1)).toBe(true);
+  expect(near.index!.array.slice(0, far.index!.count)).toEqual(far.index!.array);
+  expect(near.index!.array.every(i => i < phases.length)).toBe(true);
+  near.dispose();
+  far.dispose();
+});
 
 function settle(field: GrassField, player: THREE.Vector3, flowers = 1, grass = 1, phase = 0): void {
   for (let frame = 0; frame < 2000; frame++) {
@@ -50,6 +68,47 @@ it('uses a larger loading budget to finish the same meadow in fewer yields with 
     expect(loading.geometry).toEqual(ordinary.geometry);
   } finally {
     now.mockRestore();
+  }
+});
+
+it('switches to simple grass from above without rebuilding the field or uploading new instances', () => {
+  let samples = 0;
+  const land = {
+    ...createWilderness(42),
+    heightAt: () => { samples++; return 1; },
+    climate: () => ({ relief: 0, moisture: 0, water: 1, wildness: 0 }),
+  };
+  const root = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera(65, 1.5, 0.1, 200);
+  const player = new THREE.Vector3(0, 1, 0);
+  camera.position.set(0, 2, 0);
+  camera.lookAt(0, 1, -5);
+  const field = new GrassField(land, root, camera);
+  try {
+    settle(field, player);
+    const detailed: THREE.InstancedMesh[] = [];
+    root.traverseVisible(obj => {
+      if (!(obj instanceof THREE.InstancedMesh)) return;
+      if (obj.name === 'grass-tufts' && obj.geometry.getAttribute('aBladePhase').array.some((v: number) => v >= 1))
+        detailed.push(obj);
+    });
+    expect(detailed.length).toBeGreaterThan(0);
+    const patch = detailed[0]!;
+    const original = patch.geometry;
+    const version = patch.instanceMatrix.version, before = samples;
+    camera.position.y = 40;
+    camera.lookAt(0, 1, -5);
+    field.update(player);
+    expect(patch.visible).toBe(true);
+    expect(patch.geometry.index!.count).toBeLessThan(original.index!.count);
+    camera.position.y = 2;
+    camera.lookAt(0, 1, -5);
+    field.update(player);
+    expect(patch.geometry).toBe(original);
+    expect(patch.instanceMatrix.version).toBe(version);
+    expect(samples).toBe(before);
+  } finally {
+    field.dispose();
   }
 });
 

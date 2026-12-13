@@ -1,6 +1,6 @@
 import { WorldHost } from '@/world/net/host';
 import { createWorldState } from '@/world/state';
-import { parseClientMessage, PROTOCOL } from '@/world/net/protocol';
+import { type Motion, parseClientMessage, PROTOCOL } from '@/world/net/protocol';
 
 // WorldHost copies acyclic save data before judging a patch. The embedded VM
 // supplies ECMAScript builtins but lacks the browser structuredClone API.
@@ -124,12 +124,18 @@ export function command(id: number, raw: string) {
 }
 export function tick(dt: number, directory: boolean) {
   const events = arena(host.tick(dt));
-  const keepers = [...host.keepers()];
+  const shared = new Map<number, Motion & { id: number }>();
+  const towns = new Map<number, string[]>();
+  for (const [town, keeper] of host.keepers()) {
+    const list = towns.get(keeper);
+    if (list) list.push(town);
+    else towns.set(keeper, [town]);
+  }
   const views = host.everyone().map(({ id }) => ({
     id,
-    players: host.nearby(id),
+    players: host.nearby(id, shared),
     friends: directory ? host.locations(id) : undefined,
-    keeps: keepers.filter(([, keeper]) => keeper === id).map(([town]) => town),
+    keeps: towns.get(id) ?? [],
   }));
   return JSON.stringify({ clock: host.state.clock, events, views });
 }

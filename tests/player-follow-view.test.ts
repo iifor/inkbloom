@@ -1,9 +1,44 @@
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
+import { InkTransition, localInk } from '@/systems/figures/ink-transition';
 import { PlayerFollowView } from '@/systems/player/spectator';
 import type { PlayerSystem } from '@/systems/player/player';
 import type { ToolBelt } from '@/systems/tools/tool';
 import { headless } from './support/headless';
+
+it('eases the follow distance with movement, leaves the lens alone and settles at rest', () => {
+  const { ctx } = headless();
+  const eye = new PerspectiveCamera(65, 16 / 9, 0.1, 100);
+  Object.assign(ctx, { renderer: { scene: new Scene(), camera: eye, renderFrame: vi.fn() } });
+  Object.assign(ctx.player, {
+    currentLook: { character: 'rpg/Ranger' }, waterMode: 'dry', body: { vel: new Vector3() },
+  });
+  const belt = { inHand: () => ({ item: null }) } as ToolBelt;
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, belt);
+  const now = vi.spyOn(performance, 'now');
+  let time = 1000;
+  function advance(speed: number) {
+    ctx.player.position.z -= speed / 60;
+    eye.position.copy(ctx.player.eye);
+    now.mockReturnValue(time += 1000 / 60);
+    view.update(1 / 60);
+    view.render();
+    return view.camera.position.distanceTo(eye.position);
+  }
+  try {
+    const rest = advance(0);
+    const first = advance(8);
+    for (let i = 0; i < 75; i++) advance(8);
+    expect(advance(8)).toBeGreaterThan(rest + 0.28);
+    expect(first).toBeLessThan(rest + 0.1);
+    for (let i = 0; i < 90; i++) advance(0);
+    expect(advance(0)).toBeCloseTo(rest, 2);
+    expect(view.camera.fov).toBe(65);
+  } finally {
+    now.mockRestore();
+    view.dispose();
+  }
+});
 
 it('centres the follow camera while swimming and returns to the correct shoulder on shore', () => {
   const { ctx } = headless();
@@ -106,6 +141,44 @@ it('keeps the aim on the target while the shoulder camera pulls in at a wall', (
     expect(renderFrame.mock.results[1]!.value).toBeLessThan(0.8);
     expect(eye.position.toArray()).toEqual(ctx.player.eye.toArray());
   } finally {
+    view.dispose();
+  }
+});
+
+it('hides only local bodies inside the camera and restores them after jumping past cover', () => {
+  const { ctx, physics, place } = headless();
+  const camera = new PerspectiveCamera(65, 16 / 9, 0.1, 100);
+  const scene = new Scene();
+  const alternate = new Scene();
+  const other = new Scene();
+  scene.add(alternate, other);
+  const ink = new InkTransition(false);
+  ink.localBody = alternate;
+  localInk.set(ctx, ink);
+  const frames: boolean[][] = [];
+  const renderFrame = () => frames.push([scene.getObjectByName('local-player-body')!.visible, alternate.visible, other.visible]);
+  Object.assign(ctx, { renderer: { scene, camera, renderFrame } });
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, {} as ToolBelt);
+  const now = vi.spyOn(performance, 'now');
+  let time = 1000;
+  const frame = (y: number) => {
+    place(0, y, 0);
+    camera.position.copy(ctx.player.eye);
+    now.mockReturnValue(time += 1000 / 60);
+    view.render();
+    expect(alternate.visible).toBe(true);
+    expect(scene.getObjectByName('local-player-body')!.visible).toBe(false);
+  };
+  try {
+    physics.addBox('cover', { x: -2, y: 0, z: 0.44 }, { x: 2, y: 2.5, z: 1 });
+    for (let jump = 0; jump < 3; jump++) {
+      frame(0);
+      expect(frames.at(-1)).toEqual([false, false, true]);
+      for (let i = 0; i < 12; i++) frame(2.3);
+      expect(frames.at(-1)).toEqual([true, true, true]);
+    }
+  } finally {
+    now.mockRestore();
     view.dispose();
   }
 });

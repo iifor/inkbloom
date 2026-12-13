@@ -114,8 +114,13 @@ func TestIsolationClearAndAttempts(t *testing.T) {
 	s.Prepare(n.Add(time.Second), a, "b")
 	s.Prepare(n.Add(2*time.Second), a, "b")
 	v := s.Prepare(n.Add(3*time.Second), a, "b")
-	if v.CanReply || s.Threads[0].Reason != "no_reply" {
-		t.Fatal("unlimited attempts")
+	stale := v
+	stale.ReplyTo = "previous"
+	if !v.CanReply || s.InferenceFailed(n, stale) || s.Threads[0].Attempts != 0 {
+		t.Fatal("preparing or stale reply consumed attempts")
+	}
+	if !s.InferenceFailed(n.Add(3*time.Second), v) || !s.Prepare(n.Add(3*time.Second), a, "b").CanReply || !s.InferenceFailed(n.Add(3*time.Second), v) || s.Threads[0].Reason != "model_failure" || s.InferenceFailed(n, v) {
+		t.Fatal("failed inference budget")
 	}
 	b.Epoch++
 	a["b"] = b

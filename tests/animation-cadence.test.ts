@@ -21,3 +21,12 @@ it('immediately refreshes on returning nearby and retains pending time', () => {
   expect(cadence.step(1 / 60, 0)).toBeCloseTo(2 / 60);
   expect(cadence.step(1 / 60, 0)).toBeCloseTo(1 / 60);
 });
+
+it('handles signed seeds and fractional frame times without skipping a close pose', () => {
+  const close = new AnimationCadence(-16);
+  expect(close.step(1 / 120, 0)).toBeCloseTo(1 / 120);
+  const far = new AnimationCadence();
+  const elapsed = Array.from({ length: 120 }, () => far.step(1 / 120, 45 ** 2)).filter(Boolean);
+  expect(elapsed).toHaveLength(15);
+  for (const dt of elapsed) expect(dt).toBeCloseTo(1 / 15);
+});

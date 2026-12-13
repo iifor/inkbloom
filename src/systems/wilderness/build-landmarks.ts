@@ -13,6 +13,18 @@ import { BOULDER } from './stone-shape';
 import type { FlagSpec } from '@/engine/render/wind-flags';
 
 const ROCK = BOULDER;
+const plank = new THREE.BoxGeometry();
+
+// Local axes keep the joints together even far from the world origin.
+function joinery(g: GeometryBuilder, x: number, y: number, z: number, yaw: number) {
+  const frame = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+  const m = new THREE.Matrix4();
+  return (u: number, v: number, w: number, width: number, height: number, depth: number,
+    pigment: number, tilt = 0) => {
+    m.makeRotationZ(tilt).scale(new THREE.Vector3(width, height, depth)).setPosition(u, v, w);
+    g.meshSmooth(plank, m.premultiply(frame), pigment);
+  };
+}
 /** Segments round a pool's rim. */
 const RIM = 20;
 
@@ -75,6 +87,34 @@ function appendSpring(s: Spring, w: Wilderness, g: GeometryBuilder): void {
     );
     g.meshSmooth(ROCK, m, stone);
   }
+  // A split timber flume over the rim. Sink the feet into the terrain
+  // instead of guessing the shore height from the water surface.
+  const a = Math.PI + (roll(s.seed, 99) - 0.5) * 2.6;
+  const dx = Math.cos(a), dz = Math.sin(a);
+  const x = s.x + dx * s.r, z = s.z + dz * s.r;
+  const beam = joinery(g, x, level, z, Math.PI - a);
+  const oak = color('bark'), cut = color('brown');
+  for (const side of [-1, 1]) {
+    const h = 1.24 + Math.max(0, level - w.heightAt(x + 0.27 * side * dz, z - 0.27 * side * dx));
+    beam(0, 1.12 - h / 2, 0.27 * side, 0.15, h, 0.13, oak);
+    beam(0.1, 1.02, 0.17 * side, 2.1, 0.19, 0.07, cut, -0.12);
+    beam(0, 0.83, 0.27 * side, 0.17, 0.072, 0.16, color('sand'));
+  }
+  beam(0, 0.87, 0, 0.2, 0.12, 0.84, oak);
+  beam(0.1, 0.95, 0, 2.1, 0.09, 0.34, oak, -0.12);
+  // The pool shader expects a single upward-facing sheet. Bend the
+  // spill into a narrowing blue ribbon where it leaves the trough.
+  const lip = (u: number, v: number, side: number) =>
+    ({ x: x - u * dx + side * dz, y: level + v, z: z - u * dz - side * dx });
+  g.quad(lip(-0.93, 1.15, -0.13), lip(-0.93, 1.15, 0.13),
+    lip(1.15, 0.9, 0.13), lip(1.15, 0.9, -0.13), up, water);
+  for (const side of [-1, 1]) {
+    const normal = { x: -dx * side, y: 0, z: -dz * side };
+    g.quad(lip(1.15, 0.9, -0.13 * side), lip(1.15, 0.9, 0.13 * side),
+      lip(1.29, 0.72, 0.09 * side), lip(1.29, 0.72, -0.09 * side), normal, color('sky'));
+    g.quad(lip(1.29, 0.72, -0.09 * side), lip(1.29, 0.72, 0.09 * side),
+      lip(1.34, -0.02, 0.05 * side), lip(1.34, -0.02, -0.05 * side), normal, color('sky'));
+  }
 }
 
 function appendLookout(l: Lookout, w: Wilderness, g: GeometryBuilder): void {
@@ -114,6 +154,37 @@ function appendLookout(l: Lookout, w: Wilderness, g: GeometryBuilder): void {
     { x: px + 0.05, y: top, z: l.z + 0.05 },
     { px: wood, nx: wood, pz: wood, nz: wood, py: wood },
   );
+  // Walkers tie scraps under the summit flag. Keep the crossbar below
+  // the animated cloth, and use its local colour for the newest knot.
+  const tie = joinery(g, px, top - 0.76, l.z, (roll(l.seed, 101) - 0.5) * 1.4);
+  tie(-0.19, 0, 0, 1.87, 0.085, 0.1, wood, -0.07);
+  tie(0, 0, 0, 0.14, 0.19, 0.14, color('sand'));
+  const scraps = [[-0.97, color('cream')], [-0.73, l.flag], [-0.41, color('orange')],
+    [0.31, color('cream')], [0.59, l.flag]] as const;
+  for (const [i, [u, pigment]] of scraps.entries()) {
+    const v = -0.07 * u;
+    const len = 0.28 + 0.39 * roll(l.seed, 120 + i);
+    const angle = 0.08 + 0.28 * roll(l.seed, 130 + i);
+    tie(u, v, 0, 0.09, 0.12, 0.13, pigment);
+    tie(u + 0.5 * len * Math.sin(angle), v - 0.5 * len * Math.cos(angle), 0.042,
+      0.076, len, 0.024, pigment, angle);
+  }
+  // A descending arc of smaller offerings echoes the summit silhouette.
+  // Keep them ankle-high and leave the opposite side open for the ascent.
+  const start = roll(l.seed, 150) * Math.PI * 2;
+  for (let i = 0; i < 4; i++) {
+    const a = start + i * 0.57, r = 1.14 + 0.43 * i;
+    const x = l.x + r * Math.cos(a), z = l.z + r * Math.sin(a);
+    let base = w.heightAt(x, z) - 0.045;
+    for (let j = 0; j < (i < 2 ? 3 : 2); j++) {
+      const width = (0.36 - i * 0.05) * (1 - j * 0.24);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a + j);
+      m.compose(new THREE.Vector3(x + 0.017 * j, base + width * 0.24, z), q,
+        new THREE.Vector3(width, width * 0.3, width * 0.82));
+      g.meshSmooth(ROCK, m, j === 2 ? color('stone') : stone);
+      base += width * 0.41;
+    }
+  }
 }
 
 /** Same seeded stone stack as appendLookout; the cloth is separate from the static pole. */

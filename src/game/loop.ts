@@ -15,12 +15,15 @@ export class Loop {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Completed simulation updates, separate from the renderer's submitted frames. */
   steps = 0;
+  /** Elapsed simulation time, including background steps but excluding dropped frames. */
+  simulationMs = 0;
   /** While profiling (dev tools): milliseconds spent in each system and in drawing, summed. */
   profile: Map<string, number> | null = null;
+  onProfileFrame?: (start: number, duration: number, steps: number) => void;
 
   constructor(
     private readonly systems: readonly System[],
-    private readonly before: () => void,
+    private readonly before: (first: boolean, simulationOnly: boolean) => void,
     private readonly after: () => void,
     private readonly onError: (e: unknown) => void,
   ) {}
@@ -72,29 +75,36 @@ export class Loop {
     schedule();
   }
 
-  private runSubstep(dt: number): void {
-    this.before();
+  private runSubstep(dt: number, first: boolean): void {
     const profile = this.profile;
+    const start = profile ? performance.now() : 0;
+    this.before(first, this.simulationOnly);
     if (!profile) {
-      for (const s of this.systems) s.update?.(dt);
-    } else {
       for (const s of this.systems) {
+        if (!this.simulationOnly || !s.presentationOnly) s.update?.(dt);
+      }
+    } else {
+      profile.set('(before)', (profile.get('(before)') ?? 0) + performance.now() - start);
+      for (const s of this.systems) {
+        if (this.simulationOnly && s.presentationOnly) continue;
         const t = performance.now();
         s.update?.(dt);
         profile.set(s.id, (profile.get(s.id) ?? 0) + performance.now() - t);
       }
     }
+    this.simulationMs += dt * 1000;
     this.steps++;
   }
 
   /** One frame. Exposed so tooling can advance the game deterministically. */
   step(dtOverride?: number): void {
     const now = performance.now();
+    const initialSteps = this.steps;
     const profile = this.profile;
+    let alpha = 1;
     if (dtOverride !== undefined) {
       this.last = now;
-      this.runSubstep(dtOverride);
-      for (const s of this.systems) s.interpolate?.(1);
+      this.runSubstep(dtOverride, true);
     } else if (this.paused) {
       this.last = now;
       this.accumulator = 0;
@@ -104,22 +114,25 @@ export class Loop {
       this.accumulator += frameDt;
       let ran = 0;
       while (this.accumulator >= FIXED_DT - 1e-4 && ran < MAX_SUBSTEPS) {
-        this.runSubstep(FIXED_DT);
+        this.runSubstep(FIXED_DT, ran === 0);
         this.accumulator = Math.max(0, this.accumulator - FIXED_DT);
         ran++;
       }
       if (this.accumulator > FIXED_DT) this.accumulator = FIXED_DT;
-      const alpha = this.accumulator / FIXED_DT;
-      for (const s of this.systems) s.interpolate?.(alpha);
+      alpha = this.accumulator / FIXED_DT;
     }
-    if (this.simulationOnly) return;
-    if (!profile) {
+    if (!this.simulationOnly) {
+      const t = profile ? performance.now() : 0;
+      if (!this.paused || dtOverride !== undefined)
+        for (const s of this.systems) s.interpolate?.(alpha);
+      const draw = profile ? performance.now() : 0;
       this.after();
-      return;
+      if (profile) {
+        profile.set('(interpolate)', (profile.get('(interpolate)') ?? 0) + draw - t);
+        profile.set('(draw)', (profile.get('(draw)') ?? 0) + performance.now() - draw);
+      }
     }
-    const t = performance.now();
-    this.after();
-    profile.set('(draw)', (profile.get('(draw)') ?? 0) + performance.now() - t);
+    this.onProfileFrame?.(now, performance.now() - now, this.steps - initialSteps);
   }
 
   stop(): void {

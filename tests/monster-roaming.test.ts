@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { afterEach, expect, it, vi } from 'vitest';
 import { enemyIndex } from '@/content/enemies';
+import { MonsterFigures } from '@/systems/combat/monster-figure';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { headless } from './support/headless';
 
 afterEach(() => vi.restoreAllMocks());
 function setup(seed = 42) {
+  // Three generates UUIDs when a mesh or joint is created. Keep their random draws
+  // out of the seeded AI route. The real draw path is exercised in figures.test.ts.
+  vi.spyOn(MonsterFigures.prototype, 'draw').mockReturnValue(undefined);
   let state = seed;
   vi.spyOn(Math, 'random').mockImplementation(
     () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296,

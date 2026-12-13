@@ -144,15 +144,17 @@ export function createWilderness(
   const riverDistance = (x: number, z: number): number =>
     Math.abs(x - riverMiddle(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z));
 
-  const legacyClimate = (x: number, z: number): ClimateSample => {
-    const dist = Math.hypot(x, z);
-    return {
-      relief: fbm(reliefN, x / 1100, z / 1100, 3),
-      moisture: fbm(moistN, x / 800, z / 800, 3),
-      water: Math.abs(fbm(waterN, x / 1400, z / 1400, 3)),
-      wildness: smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, dist),
-    };
-  };
+  // Height-only queries need no moisture noise or climate object.
+  const reliefAt = (x: number, z: number) => fbm(reliefN, x / 1100, z / 1100, 3);
+  const waterAt = (x: number, z: number) => Math.abs(fbm(waterN, x / 1400, z / 1400, 3));
+  const wildnessAt = (x: number, z: number) =>
+    smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, Math.hypot(x, z));
+  const legacyClimate = (x: number, z: number): ClimateSample => ({
+    relief: reliefAt(x, z),
+    moisture: fbm(moistN, x / 800, z / 800, 3),
+    water: waterAt(x, z),
+    wildness: wildnessAt(x, z),
+  });
   const climate = (x: number, z: number): ClimateSample => {
     const shore = planet?.shore(x, z) ?? Infinity;
     if (shore < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
@@ -184,16 +186,14 @@ export function createWilderness(
     return BIOME_INDEX.get(climateBiome(climate(x, z)))!;
   };
 
-  const inlandHeight = (x: number, z: number): number => {
-    const blend = regional(x, z);
+  const inlandHeight = (x: number, z: number, blend = regional(x, z)): number => {
     if (blend === 1) return landforms.heightAt(x, z) * (planet?.region(x,z)?.relief ?? 1);
-    const s = legacyClimate(x, z);
-    const wild = s.wildness;
+    const wild = wildnessAt(x, z);
     let h = 2.5 * fbm(baseN, x / 300, z / 300, 3) + 1.5;
     h += 6 * fbm(hillN, x / 140, z / 140, 3) * (0.25 + 0.75 * wild);
-    const mountain = smoothstep(0.2, 0.7, s.relief) * smoothstep(0.4, 0.8, wild);
+    const mountain = smoothstep(0.2, 0.7, reliefAt(x, z)) * smoothstep(0.4, 0.8, wild);
     if (mountain > 0) h += mountain * 26 * (0.65 + 0.35 * fbm(peakN, x / 60, z / 60, 2));
-    const river = smoothstep(0.09, 0.025, s.water) * smoothstep(0.25, 0.5, wild);
+    const river = smoothstep(0.09, 0.025, waterAt(x, z)) * smoothstep(0.25, 0.5, wild);
     h = lerp(h, -2, river);
     return blend ? lerp(h, landforms.heightAt(x, z), blend) : h;
   };
@@ -390,8 +390,8 @@ export function createWilderness(
   const skirt = S.townSkirt;
   /** The river channel cut into land of height h. Local widenings form pools, with a deep
    * channel and gently sloping shores. */
-  const river = (h: number, x: number, z: number): number => {
-    if (terrainVersion >= 2) return drainage.riverGround(h, x, z, riverAt, regional(x, z));
+  const river = (h: number, x: number, z: number, blend: number): number => {
+    if (terrainVersion >= 2) return drainage.riverGround(h, x, z, riverAt, blend);
     const bank = riverDistance(x, z);
     const width = riverHalf(z);
     const channel = lerp(WATER_LEVEL - 2.8, WATER_LEVEL, smoothstep(0, width, bank));
@@ -422,7 +422,8 @@ export function createWilderness(
       const shelf = planet.coastalHeight(shore, 0, WATER_LEVEL);
       return shore <= -180 ? shelf : outletBed(shelf, x, z, shore);
     }
-    let h = inlandHeight(x, z);
+    const blend = regional(x, z);
+    let h = inlandHeight(x, z, blend);
     if (planet && shore < 450) h = planet.coastalHeight(shore, h, WATER_LEVEL);
     if (h < WATER_LEVEL - 0.45) {
       // A small isolated hollow holds ankle-to-knee-deep water. Broad natural basins retain their depth.
@@ -436,9 +437,8 @@ export function createWilderness(
     }
     const start = 1 - smoothstep(16, 43, Math.hypot(x - spawn, z - spawn));
     h = lerp(h, Math.max(h, WATER_LEVEL + 2), start);
-    h = river(h, x, z);
+    h = river(h, x, z, blend);
     // Lakes open off river channels, with long shallow shelves and a broad, deep interior.
-    const blend = regional(x, z);
     const beforeBasin = h;
     if (blend < 1) {
       const basin = legacyLakeDistance(x, z);
@@ -458,12 +458,12 @@ export function createWilderness(
       // in a town the land keeps its shape but not its steepness, and stays above the water
       // except where a river runs through (the town bridges it); lakes stop at its edge
       const surveyed = regional(e.x, e.z) === 1;
-      const base = surveyed ? drainage.basinGround(river(rawHeightAt(x, z), x, z), x, z) : rawHeightAt(x, z);
+      const base = surveyed ? drainage.basinGround(river(rawHeightAt(x, z), x, z, blend), x, z) : rawHeightAt(x, z);
       const grade = Math.max(WATER_LEVEL + 0.6, e.y + S.townRelief * (base - e.y));
       // Valley shaping was already included in the survey; keep channels open through grading.
       const town = surveyed
         ? drainage.crossChannelGround(drainage.riverGround(grade, x, z, riverAt, 0), x, z)
-        : river(grade, x, z);
+        : river(grade, x, z, blend);
       if (dx === 0 && dz === 0) return town;
       h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
     }

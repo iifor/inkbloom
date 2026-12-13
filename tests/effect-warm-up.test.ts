@@ -4,7 +4,43 @@ import { Steam } from '@/engine/render/steam';
 import { WakeField } from '@/engine/render/wake-field';
 import { warmShaders } from '@/engine/render/warm-up';
 import { SunShadows } from '@/engine/render/sun-shadows';
+import { shared } from '@/engine/render/ink-material';
 import { InkRenderer } from '@/engine/render/renderer';
+
+it('reuses only one recent shadow map and redraws after a jump, light change or interruption', () => {
+  const previous = [shared.uShadowMap.value, shared.uShadowTexel.value, shared.uShadowOn.value] as const;
+  const matrix = shared.uShadowMatrix.value.clone();
+  const shadows = new SunShadows();
+  const draw = vi.spyOn(shadows, 'draw').mockImplementation(() => {});
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const sun = new THREE.Vector3(1, 1, 0).normalize();
+  const frame = (now: number) => {
+    camera.updateMatrixWorld();
+    shadows.update({} as THREE.WebGLRenderer, scene, camera, sun, undefined, now);
+  };
+  try {
+    frame(0);
+    const first = shared.uShadowMatrix.value.clone();
+    camera.position.x += 0.12;
+    frame(16);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(shared.uShadowMatrix.value.equals(first)).toBe(true);
+    frame(32);
+    expect(draw).toHaveBeenCalledTimes(2);
+    camera.position.z += 25;
+    frame(48);
+    sun.set(0, 1, 1).normalize();
+    frame(64);
+    shared.uShadowOn.value = 0;
+    frame(80);
+    frame(120);
+    expect(draw).toHaveBeenCalledTimes(6);
+  } finally {
+    shadows.dispose();
+    [shared.uShadowMap.value, shared.uShadowTexel.value, shared.uShadowOn.value] = previous;
+    shared.uShadowMatrix.value.copy(matrix);
+  }
+});
 
 it('keeps all character probes until asynchronous preparation finishes, then removes them', async () => {
   const scene = new THREE.Scene();
@@ -20,6 +56,10 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
       scene.traverse((object) => {
         if (object instanceof THREE.LineSegments) wilderness.add('web');
         if (!(object instanceof THREE.Mesh)) return;
+        if (object.material instanceof THREE.MeshBasicMaterial) {
+          if (object.material.transparent && !object.material.depthWrite) wilderness.add('ink-pool');
+          return;
+        }
         const defines = (object.material as THREE.ShaderMaterial).defines;
         if ('BOAT' in defines) wilderness.add('boat');
         if (object instanceof THREE.InstancedMesh) {
@@ -34,19 +74,22 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
             ? object.geometry.getAttribute('skinIndex').array.constructor.name
             : 'rigid';
         const cloth = (object.material as THREE.ShaderMaterial).defines.CLOTH !== undefined;
-        variants.add(`${paint ? 'character' : 'plain'}:${cloth ? 'cloth' : 'bare'}:${joints}`);
+        const albedo = (object.material as THREE.ShaderMaterial).defines.CHARACTER_ALBEDO !== undefined;
+        variants.add(`${albedo ? 'albedo' : paint ? 'character' : 'plain'}:${cloth ? 'cloth' : 'bare'}:${joints}`);
       });
     },
   };
   const preparation = warmShaders(renderer as unknown as InkRenderer, vi.fn(), async () => {});
   expect(camera.children.length).toBeGreaterThan(0);
   await preparation;
-  expect([...wilderness].sort()).toEqual(['boat', 'fish', 'tree', 'web', 'weed']);
+  expect([...wilderness].sort()).toEqual(['boat', 'fish', 'ink-pool', 'tree', 'web', 'weed']);
   for (const kind of ['character', 'plain'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
       expect(variants.has(`${kind}:bare:${joints}`)).toBe(true);
   for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
     expect(variants.has(`character:cloth:${joints}`)).toBe(true);
+    for (const joints of ['Uint8Array', 'Uint16Array'])
+      expect(variants.has(`albedo:bare:${joints}`)).toBe(true);
   expect(scene.children).toEqual([camera]);
   expect(camera.children).toHaveLength(0);
 });
@@ -136,9 +179,9 @@ it('prepares the ripple target without adding a wake or changing the render targ
 });
 
 it.each([false, true])(
-  'prepares both paint qualities before gameplay and restores cheap=%s',
+  'prepares one paint program without changing the selected quality cheap=%s',
   async (cheap) => {
-    const material = new THREE.ShaderMaterial({ defines: { OTHER: 1, ...(cheap ? { CHEAP: '' } : {}) } });
+    const material = new THREE.ShaderMaterial({ defines: { OTHER: 1 }, uniforms: { uCheapPaint: { value: cheap } } });
     const target = new THREE.WebGLRenderTarget(2, 2);
     const order: string[] = [];
     const setRenderTarget = vi.fn();
@@ -146,12 +189,12 @@ it.each([false, true])(
       getRenderTarget: () => target,
       setRenderTarget,
       async compileAsync() {
-        order.push(`compile:${'CHEAP' in material.defines}`);
+        order.push(`compile:${material.uniforms.uCheapPaint!.value}`);
         await Promise.resolve();
         order.push('compiled');
       },
       render() {
-        order.push(`draw:${'CHEAP' in material.defines}`);
+        order.push(`draw:${material.uniforms.uCheapPaint!.value}`);
       },
     };
     const ink = Object.assign(Object.create(InkRenderer.prototype), {
@@ -169,18 +212,13 @@ it.each([false, true])(
       order.push('yield');
     });
     expect(order).toEqual([
-      `compile:${!cheap}`,
-      'compiled',
-      `draw:${!cheap}`,
-      'yield',
-      'ready',
       `compile:${cheap}`,
       'compiled',
       `draw:${cheap}`,
       'yield',
       'ready',
     ]);
-    expect('CHEAP' in material.defines).toBe(cheap);
+    expect(material.uniforms.uCheapPaint!.value).toBe(cheap);
     expect(material.defines.OTHER).toBe(1);
     expect(setRenderTarget).toHaveBeenLastCalledWith(target);
     material.dispose();
@@ -189,7 +227,7 @@ it.each([false, true])(
 );
 
 it('restores the selected paint quality and target if asynchronous preparation fails', async () => {
-  const post = new THREE.ShaderMaterial({ defines: { CHEAP: '' } });
+  const post = new THREE.ShaderMaterial({ uniforms: { uCheapPaint: { value: true } } });
   const target = new THREE.WebGLRenderTarget(2, 2),
     setRenderTarget = vi.fn(),
     render = vi.fn();
@@ -208,7 +246,7 @@ it('restores the selected paint quality and target if asynchronous preparation f
     },
   }) as InkRenderer;
   await expect(ink['preparePaint'](async () => {})).rejects.toThrow('context lost');
-  expect('CHEAP' in post.defines).toBe(true);
+  expect(post.uniforms.uCheapPaint!.value).toBe(true);
   expect(render).not.toHaveBeenCalled();
   expect(setRenderTarget).toHaveBeenLastCalledWith(target);
   post.dispose();

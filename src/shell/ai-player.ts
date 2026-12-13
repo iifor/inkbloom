@@ -3,14 +3,15 @@ import clips from '@/content/ink-clips';
 import { STARTING_INK_MODEL } from '@/content/wild-models';
 import { localInk } from '@/systems/figures/ink-transition';
 import type { OpenWorld } from '@/modes/open-world';
+import { sceneKey } from '@/game/types';
 import { engineView } from './ai-perception';
-import { AiWalking, isWalkDirection, walkingTurn } from './ai-walking';
-import { DecisionPacing, localStride } from './ai-locomotion';
-import { ActionFeedbackLog } from './ai-feedback';
-import { aiRequest, AiRequestError, type AiRun } from './ai-session';
-import { publishAiConversation, type ConversationNotice } from './ai-conversation';
-import { AiActionScheduler } from './ai-action-scheduler';
-import { AiInstinctDriver, instinctAttack } from './ai-instinct-driver';
+import { isWalkDirection, walkingTurn } from './ai-walking';
+import type { AiRun } from './ai-session';
+import { publishAiConversation } from './ai-conversation';
+import { instinctAttack } from './ai-instinct-driver';
+import { availableSkills, isSkill, skillNames, type Skill } from './ai-skills';
+import { simulationClock, runAiPlayer } from './ai-runtime';
+export { decisionOutdated } from './ai-runtime';
 
 export interface PlayerCommand {
   id?: string;
@@ -20,12 +21,7 @@ export interface PlayerCommand {
   right?: number;
   up?: number;
   targetId?: number;
-}
-
-interface DecisionReply extends PlayerCommand {
-  contextEpoch: number;
-  social?: ConversationNotice[];
-  usage?: { prompt_tokens?: number | null; completion_tokens?: number | null } | null;
+  destination?: [number, number, number];
 }
 
 export function playerControls(
@@ -36,6 +32,7 @@ export function playerControls(
 ) {
   const { combat, input, player, state } = game.ctx;
   const view = engineView(game.ctx);
+  const clock = simulationClock(game.loop);
   const decision = readout ?? document.createElement('aside');
   if (!readout) {
     decision.className = 'ai-decision';
@@ -45,13 +42,14 @@ export function playerControls(
   let busy = false;
   let currentIntent: { id?: string; line: HTMLElement } | undefined;
   function actions(): Partial<Record<Action | 'wait', string>> {
+    const focus = game.ctx.interactions.focused;
     const common = {
       wait: '等待或转向',
       forward: '向前',
       back: player.grounded ? '转身向后走' : '后退',
       left: player.grounded ? '左转后向前走' : '向左',
       right: player.grounded ? '右转后向前走' : '向右',
-      interact: '执行当前互动提示，必要时长按',
+      ...(focus?.label() && focus.canHold?.() !== false ? { interact: '执行当前互动提示，必要时长按' } : {}),
     };
     if (!combat.alive) return { wait: '等待复活' };
     if (!combat.infected)
@@ -60,8 +58,8 @@ export function playerControls(
         jump: '跳跃',
         sit: '坐下',
         lieDown: '躺下',
-        secondary: '次要互动',
-        talk: '交谈',
+        ...(focus?.alt?.label() && focus.alt.canHold?.() !== false ? { secondary: '次要互动' } : {}),
+        ...(focus?.talk?.label() && focus.talk.canHold?.() !== false ? { talk: '交谈' } : {}),
         use: '使用手持物品',
         skill: '武器技能',
         alt: '副操作',
@@ -95,6 +93,8 @@ export function playerControls(
       alive: combat.alive,
       observing: state.observing,
       hp: combat.hp,
+      ink: state.inventory.ink,
+      pigment: state.inventory.generic,
       maxHp: combat.maxHp,
       position: player.position.toArray(),
       yaw: player.yaw,
@@ -104,23 +104,35 @@ export function playerControls(
       flying: player.flying || player.gliding,
       water: player.waterMode,
       scene: game.ctx.scenes.active.name,
+      sceneKey: sceneKey(game.ctx.scenes.active.ref),
       attack: instinctAttack(game),
       ...(combat.infected ? { recovery: '在明澜祭坛洗礼可变回明澜' } : {}),
     };
   }
-  function observe(combatOnly = false) {
+  function observe(combatOnly = false, preferred?: number, includeSkills = false) {
     check();
+    const visible = view(combatOnly, preferred);
+    const skills: Partial<Record<Skill, string>> =
+      includeSkills &&
+      !combatOnly &&
+      combat.alive &&
+      player.grounded &&
+      !player.flying &&
+      !player.gliding &&
+      player.waterMode !== 'swimming'
+        ? availableSkills(visible.objects, !combat.infected)
+        : {};
     return {
       ...snapshot(),
-      ...view(combatOnly),
-      actions: actions(),
+      ...visible,
+      actions: { ...actions(), ...skills },
     };
   }
   function prepare({ id, action, intent, ms = 250, right = 0, up = 0 }: PlayerCommand, signal?: AbortSignal) {
     check();
     signal?.throwIfAborted();
     const available = actions();
-    if (busy || !Object.hasOwn(available, action)) throw Error('当前无法执行该动作');
+    if (busy || (!isSkill(action) && !Object.hasOwn(available, action))) throw Error('当前无法执行该动作');
     if (
       ![ms, right, up].every(Number.isFinite) ||
       ms < 0 ||
@@ -134,7 +146,13 @@ export function playerControls(
         ? right || up
           ? []
           : ['等待']
-        : [action === 'interact' ? '互动' : available[action as Action]];
+        : [
+            isSkill(action)
+              ? skillNames[action]
+              : action === 'interact'
+                ? '互动'
+                : available[action as Action],
+          ];
     if (right) details.push((right > 0 ? '右转' : '左转') + Math.abs(right) + '°');
     if (up) details.push((up > 0 ? '抬头' : '低头') + Math.abs(up) + '°');
     const actionLine = document.createElement('div');
@@ -217,6 +235,9 @@ export function playerControls(
   }
   return {
     observe,
+    clock,
+    target: view.target,
+    focused: view.focused,
     snapshot,
     prepare,
     annotate(id: string, intent: string) {
@@ -225,7 +246,18 @@ export function playerControls(
       currentIntent.line.hidden = !intent.trim();
     },
     async act(command: PlayerCommand, signal?: AbortSignal) {
+      if (isSkill(command.action)) throw Error('持续行动需要 AI 调度器');
+      const item = game.ctx.interactions.focused;
+      const option =
+        command.action === 'interact'
+          ? item
+          : command.action === 'secondary'
+            ? item?.alt
+            : command.action === 'talk'
+              ? item?.talk
+              : null;
       const { ms, key } = prepare(command, signal);
+      const release = option && item ? game.ctx.interactions.guardNext?.(item) : undefined;
       const { action } = command;
       busy = true;
       try {
@@ -233,43 +265,18 @@ export function playerControls(
           input.tap(key);
           input.setHeld(key, true);
         }
-        await delay(ms, signal);
+        await clock.delay(option?.holdSeconds ? Math.max(ms, option.holdSeconds * 1000 + 150) : ms, signal);
       } finally {
         if (action !== 'wait') input.setHeld(key, false);
+        if (release) {
+          input.cancelTap?.(key);
+          release();
+        }
         busy = false;
       }
       return observe();
     },
   };
-}
-
-type Observation = ReturnType<ReturnType<typeof playerControls>['observe']>;
-export function decisionOutdated(before: Observation, now: Observation, command: PlayerCommand): boolean {
-  return (
-    before.scene !== now.scene ||
-    before.form !== now.form ||
-    before.observing !== now.observing ||
-    before.alive !== now.alive ||
-    now.hp < before.hp ||
-    !Object.hasOwn(now.actions, command.action) ||
-    (command.action === 'interact' && before.prompt !== now.prompt) ||
-    (command.action === 'secondary' && before.secondaryPrompt !== now.secondaryPrompt) ||
-    (command.action === 'talk' && before.talkPrompt !== now.talkPrompt)
-  );
-}
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const timer = window.setTimeout(() => {
-      signal?.removeEventListener('abort', abort);
-      resolve();
-    }, ms);
-    function abort() {
-      window.clearTimeout(timer);
-      reject(signal?.reason);
-    }
-    signal?.addEventListener('abort', abort, { once: true });
-  });
 }
 
 export function watchAiPlayer(
@@ -281,7 +288,7 @@ export function watchAiPlayer(
   disconnected: AbortSignal,
   reconnect: (label: HTMLElement, signal: AbortSignal) => void,
   leave: () => void,
-  reportStatus: (status: string) => void = () => {},
+  reportStatus: (status: string, phase?: 'waiting' | 'ready' | 'error') => void = () => {},
 ): void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -319,65 +326,8 @@ export function watchAiPlayer(
   const outputTokens = panel.querySelector<HTMLElement>('[data-usage-output]')!;
   const formatTokens = (count: number | null | undefined) =>
     count == null ? '未报告' : count.toLocaleString('zh-CN');
-  const walking = new AiWalking(game.ctx.input);
-  const feedback = new ActionFeedbackLog();
-  const scheduler = new AiActionScheduler();
   const instinctLabel = panel.querySelector<HTMLElement>('.ai-watch-instinct')!;
-  let currentRound: AbortController | undefined;
-  let waitUntil = 0;
-  let waitTimer: number | undefined;
-  let stopReason = '';
-  function finishWait(interrupted: boolean) {
-    if (waitTimer === undefined) return;
-    clearTimeout(waitTimer);
-    waitTimer = undefined;
-    waitUntil = 0;
-    feedback.sample(
-      controls.snapshot(),
-      interrupted ? 'interrupted' : 'input_finished',
-      interrupted ? '环境变化，停止等待' : '已完成等待或转向',
-    );
-  }
-  function interrupt() {
-    currentRound?.abort();
-    finishWait(true);
-    walking.stop(true);
-    return scheduler.interrupt();
-  }
-  const instinct = new AiInstinctDriver(
-    game,
-    controls.snapshot,
-    () => controls.observe(true),
-    () => overlay.hidden && !game.net?.down && !signal.aborted,
-    interrupt,
-    (label) => {
-      instinctLabel.textContent = label;
-      instinctLabel.hidden = !label;
-      panel.querySelector('.ai-watch-decision')?.classList.toggle('is-interrupted', !!label);
-    },
-  );
-  walking.onStop = (interrupted) => {
-    if (interrupted) currentRound?.abort();
-    try {
-      feedback.sample(
-        controls.observe(),
-        interrupted ? 'interrupted' : 'input_finished',
-        interrupted
-          ? stopReason || '环境或角色状态变化，已停止移动'
-          : '移动输入结束；目标是否达成请依据当前观察',
-      );
-    } catch {
-      /* Disconnect/menu prevents observing; never fabricate a success. */
-    }
-  };
-  const stop = () => {
-    finishWait(true);
-    walking.stop(true);
-    lifetime.abort();
-    instinct.stop();
-    void scheduler.interrupt();
-    game.ctx.input.clear();
-  };
+  const stop = () => lifetime.abort();
   panel.querySelector('button')!.onclick = () => {
     stop();
     leave();
@@ -407,252 +357,40 @@ export function watchAiPlayer(
     return;
   }
   disconnected.addEventListener('abort', connectionLost, { once: true, signal });
-  void (async () => {
-    try {
-      let previous: PlayerCommand | undefined;
-      let feedbackEpoch: number | undefined;
-      let failures = 0;
-      let nextDecision = 0;
-      const pacing = new DecisionPacing();
-      while (!signal.aborted) {
-        while (instinct.active && !signal.aborted) await delay(100, signal);
-        const wait = nextDecision - performance.now();
-        if (wait > 0) await delay(wait, signal);
-        if (instinct.active) continue;
-        const state = controls.observe();
-        const instinctRevision = instinct.revision;
-        const focus = game.ctx.interactions.focused;
-        formLabel.textContent = state.form === 'ink' ? '墨怪' : '人类';
-        feedback.sample(state);
-        status.textContent = '';
-        walking.interrupted = false;
-        const round = new AbortController();
-        currentRound = round;
-        const abort = () => round.abort(signal.reason);
-        signal.addEventListener('abort', abort, { once: true });
-        const started = performance.now();
-        nextDecision = started + 800;
-        let issued: DecisionReply | undefined;
-        let work: Promise<void> | undefined;
-        let workError: unknown;
-        const resetEpoch = (epoch: number) => {
-          if (epoch === feedbackEpoch) return;
-          if (feedbackEpoch !== undefined) {
-            walking.stop();
-            finishWait(true);
-            feedback.reset();
-            instinct.forgetFeedback();
-          }
-          previous = undefined;
-          feedbackEpoch = epoch;
-        };
-        // A new interaction while waiting invalidates the old view. A dispatched
-        // action may itself change focus, so leave its result to the action guard.
-        const watch = setInterval(() => {
-          if (round.signal.aborted || (issued && waitTimer === undefined)) return;
-          const ctx = game.ctx;
-          if (
-            ctx.combat.hp < state.hp ||
-            ctx.scenes.active.name !== state.scene ||
-            ctx.interactions.focused !== focus ||
-            ctx.combat.alive !== state.alive ||
-            ctx.combat.infected !== (state.form === 'ink') ||
-            ctx.state.observing !== state.observing
-          ) {
-            void interrupt();
-          }
-        }, 80);
-        const deliver = (reply: DecisionReply) => {
-          round.signal.throwIfAborted();
-          resetEpoch(reply.contextEpoch);
-          if (!reply.action || issued) return;
-          issued = reply;
-          pacing.record(performance.now() - started);
-          work = scheduler
-            .run(round.signal, async (actionSignal) => {
-              // Pre-fetch while waiting, but respect the requested minimum pause.
-              const left = waitUntil - performance.now();
-              if (left > 0) await delay(left, actionSignal);
-              finishWait(false);
-              actionSignal.throwIfAborted();
-              const { id, action, ms: duration, right, up, targetId, intent } = reply;
-              const command = { id, action, ms: duration, right, up, targetId, intent };
-              const latest = controls.observe();
-              const target = targetId ? latest.objects.find((item) => item.id === targetId) : undefined;
-              if (
-                instinct.active ||
-                instinct.revision !== instinctRevision ||
-                walking.interrupted ||
-                game.ctx.interactions.focused !== focus ||
-                decisionOutdated(state, latest, command) ||
-                (targetId &&
-                  (!target ||
-                    target.meters <= 2.1 ||
-                    !latest.grounded ||
-                    latest.flying ||
-                    latest.water === 'swimming'))
-              ) {
-                walking.stop();
-                feedback.begin(command, latest);
-                feedback.sample(latest, 'not_executed', '角色、场景或可见目标已变化，重新观察');
-                return;
-              }
-              previous = command;
-              if (isWalkDirection(action) && duration !== 0) {
-                feedback.sample(latest, 'input_finished', '已衔接下一动作；目标是否达成请依据当前观察');
-                const { ms, key } = controls.prepare(
-                  target ? { ...command, right: target.rightDeg } : command,
-                  actionSignal,
-                );
-                const { scenes, interactions, combat, player } = game.ctx;
-                const scene = scenes.active,
-                  initialFocus = interactions.focused;
-                const stride =
-                  key === 'forward' && latest.grounded && !latest.flying && latest.water !== 'swimming'
-                    ? localStride(game.ctx, targetId, () => controls.observe().objects)
-                    : undefined;
-                stopReason = '';
-                walking.start(
-                  key === 'forward' ? key : action,
-                  ms,
-                  () => {
-                    if (
-                      actionSignal.aborted ||
-                      !overlay.hidden ||
-                      game.net?.down ||
-                      scenes.active !== scene ||
-                      !combat.alive ||
-                      combat.hp < latest.hp ||
-                      combat.infected !== (latest.form === 'ink') ||
-                      game.ctx.state.observing !== latest.observing ||
-                      player.waterMode !== latest.water ||
-                      (interactions.focused && interactions.focused !== initialFocus)
-                    )
-                      return false;
-                    stopReason = stride?.() ?? '';
-                    return !stopReason;
-                  },
-                  stride ? Math.max(3000, pacing.lead) : 3000,
-                );
-                feedback.begin(command, latest);
-                await delay(pacing.sampleAfter(ms), actionSignal);
-              } else {
-                walking.stop();
-                feedback.begin(command, latest);
-                if (action === 'wait') {
-                  const { ms } = controls.prepare(command, actionSignal);
-                  waitUntil = performance.now() + ms;
-                  waitTimer = window.setTimeout(() => finishWait(false), ms);
-                  await delay(pacing.sampleAfter(ms), actionSignal);
-                } else {
-                  try {
-                    const after = await controls.act(command, actionSignal);
-                    feedback.sample(
-                      after,
-                      'input_finished',
-                      '操作输入已结束；交互或攻击是否成功请依据观察变化',
-                    );
-                  } catch (error) {
-                    feedback.sample(controls.snapshot(), 'interrupted', '动作被中断');
-                    throw error;
-                  }
-                }
-              }
-            })
-            .catch((error) => {
-              workError = error;
-              round.abort();
-            });
-        };
-        try {
-          const result = await aiRequest<DecisionReply>(
-            'decide',
-            round.signal,
-            {
-              id: config.id,
-              room: config.room,
-              token,
-              invitation: config.invitation,
-              observation: {
-                ...state,
-                previous,
-                feedbackEpoch,
-                feedback: [...feedback.receipts, ...instinct.feedback.receipts],
-              },
-            },
-            deliver,
+  void runAiPlayer(game, controls, config, token, signal, () => overlay.hidden, {
+    reportStatus,
+    status: (message) => {
+      status.textContent = message;
+    },
+    form: (value) => {
+      formLabel.textContent = value === 'ink' ? '墨怪' : '人类';
+    },
+    instinct: (label) => {
+      instinctLabel.textContent = label;
+      instinctLabel.hidden = !label;
+      panel.querySelector('.ai-watch-decision')?.classList.toggle('is-interrupted', !!label);
+    },
+    result(result) {
+      if (result.social) {
+        publishAiConversation(result.social);
+        if (window.parent !== window)
+          window.parent.postMessage(
+            { type: 'miralan:ai-conversation', social: result.social },
+            location.origin,
           );
-          round.signal.throwIfAborted();
-          if (!issued) deliver(result);
-          else if (result.intent && result.id) {
-            issued.intent = result.intent;
-            if (previous?.id === result.id) previous.intent = result.intent;
-            feedback.annotate(result.id, result.intent);
-            controls.annotate(result.id, result.intent);
-          }
-          if (result.social) {
-            publishAiConversation(result.social);
-            if (window.parent !== window)
-              window.parent.postMessage(
-                { type: 'miralan:ai-conversation', social: result.social },
-                location.origin,
-              );
-          }
-          const { usage } = result;
-          inputTokens.textContent = formatTokens(usage?.prompt_tokens);
-          outputTokens.textContent = formatTokens(usage?.completion_tokens);
-          const total =
-            usage?.prompt_tokens != null && usage.completion_tokens != null
-              ? usage.prompt_tokens + usage.completion_tokens
-              : null;
-          totalLabel.textContent = total == null ? '—' : formatTokens(total);
-          ratio.parentElement!.hidden = !total;
-          ratio.style.width = total ? `${(100 * usage!.prompt_tokens!) / total}%` : '0';
-          failures = 0;
-          await work;
-          if (workError) throw workError;
-        } catch (error) {
-          const interrupted = round.signal.aborted;
-          round.abort();
-          await work;
-          if (signal.aborted) return;
-          if (workError && !(workError instanceof DOMException && workError.name === 'AbortError'))
-            throw workError;
-          if (interrupted) continue;
-          walking.stop(true);
-          finishWait(true);
-          const transient =
-            error instanceof TypeError ||
-            (error instanceof AiRequestError &&
-              ([429, 502, 503, 504].includes(error.status) ||
-                (error.status === 409 && error.message.startsWith('Agent 上下文'))));
-          if (!transient || ++failures > 3) throw error;
-          status.textContent = issued
-            ? '动作已下发，后续回复中断 · 重新观察'
-            : `模型暂时不可用 · 准备第 ${failures} 次重试`;
-          await delay(750 * 2 ** (failures - 1), signal);
-        } finally {
-          clearInterval(watch);
-          signal.removeEventListener('abort', abort);
-          if (currentRound === round) currentRound = undefined;
-        }
       }
-    } catch (error) {
-      finishWait(true);
-      walking.stop(true);
-      instinct.stop();
-      if (signal.aborted) return;
-      game.ctx.input.clear();
-      status.textContent =
-        '已停止 · ' +
-        (error instanceof TypeError && error.message === 'Failed to fetch'
-          ? '网络连接失败'
-          : error instanceof Error
-            ? error.message
-            : String(error));
-      reportStatus(status.textContent);
-    }
-  })();
+      const { usage } = result;
+      inputTokens.textContent = formatTokens(usage?.prompt_tokens);
+      outputTokens.textContent = formatTokens(usage?.completion_tokens);
+      const total =
+        usage?.prompt_tokens != null && usage.completion_tokens != null
+          ? usage.prompt_tokens + usage.completion_tokens
+          : null;
+      totalLabel.textContent = total == null ? '—' : formatTokens(total);
+      ratio.parentElement!.hidden = !total;
+      ratio.style.width = total ? `${(100 * usage!.prompt_tokens!) / total}%` : '0';
+    },
+  });
 }
 
 declare global {

@@ -23,6 +23,7 @@ type Trace struct {
 	Started                                                time.Time
 	DurationMS                                             int64
 	FirstActionMS                                          int64 `json:",omitempty"`
+	RetryAfterSeconds                                      int64 `json:",omitempty"`
 	HTTP                                                   int
 	Input                                                  json.RawMessage
 	Prompt, Reply                                          string

@@ -28,6 +28,7 @@ import { WildSources } from './pigment-sources';
 import { WildMonsterCamps } from './wild-monster-camps';
 import { WildRuins, buildRuin } from './ruins';
 import { WildMarks } from './marks';
+import { mountCoastalGate } from './coastal-gate';
 import { WildFish } from './fish';
 import { Waterweed } from './waterweed';
 import { LakeFlora } from './lake-flora';
@@ -55,6 +56,7 @@ interface Loaded {
   readonly cx: number;
   readonly cz: number;
   readonly fauna: readonly LifeSite[];
+  readonly outings?: readonly LifeSite[];
   readonly trails: readonly Trail[];
   readonly mesh: THREE.Mesh;
   readonly release: (() => void)[];
@@ -112,10 +114,13 @@ export class WildScene implements GameScene {
   readonly monsters: WildMonsterCamps;
   private readonly ruins: WildRuins;
   private readonly marks: WildMarks;
+  private readonly disposeCoastalGate: () => void;
   private readonly deer: WildDeer;
   private readonly ambientLife: WildAmbientLife;
   private readonly travellers: WildTravellers;
   private readonly wells: WildInkWells;
+
+  nearbyInkWell() { return this.wells.nearby(); }
   private readonly grass: GrassField;
   private readonly flags: WindFlags;
   private readonly fish = new WildFish(this.root, (x, z) => this.ctx.renderer.ripple(x, z, false));
@@ -159,6 +164,7 @@ export class WildScene implements GameScene {
     this.monsters = new WildMonsterCamps(ctx, this.physics, this.root, this.material);
     this.ruins = new WildRuins(ctx, this.material, this.root);
     this.marks = new WildMarks(ctx, this.material, this.root);
+    this.disposeCoastalGate = mountCoastalGate(ctx, this.material, this.root, this.physics);
     this.deer = new WildDeer(ctx, this.root, this.material);
     this.ambientLife = new WildAmbientLife(ctx, this.root, this.material, this.physics);
     this.travellers = new WildTravellers(ctx, this.root, this.material, this.physics);
@@ -221,6 +227,23 @@ export class WildScene implements GameScene {
     this.load(Math.floor(x / W.chunkSize), Math.floor(z / W.chunkSize));
   }
 
+  /** A transfer can straddle a chunk boundary. Pin every chunk probed this step
+   * until the next probe or cancellation; stream() owns all actual construction. */
+  private arrival?: Map<string, { cx: number; cz: number }>;
+
+  prepareArrival(x: number, z: number): boolean {
+    const cx = Math.floor(x / W.chunkSize);
+    const cz = Math.floor(z / W.chunkSize);
+    const key = chunkKey(cx, cz);
+    this.arrival ??= new Map();
+    if (!this.arrival.has(key)) this.arrival.set(key, { cx, cz });
+    return this.loaded.has(key);
+  }
+
+  clearArrival(): void {
+    this.arrival?.clear();
+  }
+
   /** Populate the detailed neighbourhood and the first visual terrain beyond it. */
   async prepareStartup(
     nextFrame: () => Promise<void>,
@@ -280,19 +303,45 @@ export class WildScene implements GameScene {
     this.grass.update(p, flowers, grassCoverAt(phase), phase, budgetMs);
   }
 
+  private firstStep = true;
+  private simulationOnly = false;
+  private landscapeFirst = false;
+
+  setFrameMode(first: boolean, simulationOnly: boolean): void {
+    this.firstStep = first;
+    this.simulationOnly = simulationOnly;
+  }
+
   update(dt: number): void {
     const p = this.ctx.player.position;
-    const pcx = Math.floor(p.x / W.chunkSize);
-    const pcz = Math.floor(p.z / W.chunkSize);
     const vx = p.x - this.lastX,
       vz = p.z - this.lastZ;
     const distance = Math.hypot(vx, vz);
     const moving = Number.isFinite(distance) && distance > 0.001;
     this.lastX = p.x;
     this.lastZ = p.z;
+    // Catch-up steps still simulate every actor, but cannot restart the streaming budget.
+    if (this.firstStep) this.stream(p, moving, distance, vx, vz);
+    const t = this.ctx.state.clock;
+    if (!this.simulationOnly && this.firstStep) {
+      this.trees.update(p);
+      this.weed.update(p);
+      this.lakeFlora.update(p);
+      this.riverDrift.update(t, p);
+      this.riverSpray.update();
+      this.updateRivers(p);
+    }
+    if (!this.simulationOnly) this.riverSpray.playerWake(dt, vx, vz);
+    this.simulate(dt, p, t);
+  }
+
+  private stream(p: THREE.Vector3, moving: boolean, distance: number, vx: number, vz: number): void {
+    const pcx = Math.floor(p.x / W.chunkSize);
+    const pcz = Math.floor(p.z / W.chunkSize);
     // A fast turn or teleport must not finish a chunk already outside the retained neighbourhood.
     if (
       this.building &&
+      !this.arrival?.has(this.building.key) &&
       Math.max(Math.abs(this.building.cx - pcx), Math.abs(this.building.cz - pcz)) > W.unloadRadius
     ) {
       this.building.steps.return();
@@ -310,15 +359,19 @@ export class WildScene implements GameScene {
     }
     if (this.worker.available) {
       this.worker.pruneChunks(
-        (cx, cz) => Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= W.unloadRadius,
+        (cx, cz) => Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= W.unloadRadius ||
+          !!this.arrival?.has(chunkKey(cx, cz)),
       );
       const missing: { cx: number; cz: number; key: string; d: number }[] = [];
+      if (this.arrival?.size) for (const [key, { cx, cz }] of this.arrival) {
+        if (!this.loaded.has(key) && this.building?.key !== key) missing.push({ cx, cz, key, d: -1 });
+      }
       for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
         for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++) {
           const cx = pcx + dx;
           const cz = pcz + dz;
           const k = chunkKey(cx, cz);
-          if (this.loaded.has(k) || this.building?.key === k) continue;
+          if (this.loaded.has(k) || this.building?.key === k || this.arrival?.has(k)) continue;
           const d = dx * dx + dz * dz - (moving ? (0.6 * (dx * vx + dz * vz)) / distance : 0);
           missing.push({ cx, cz, key: k, d });
         }
@@ -334,7 +387,7 @@ export class WildScene implements GameScene {
                 cz: m.cz,
                 steps: this.commitPrebuiltSteps(prebuilt),
               };
-              const until = performance.now() + BUILD_MS;
+              const until = Math.min(streamUntil, performance.now() + BUILD_MS);
               while (performance.now() < until)
                 if (this.building.steps.next().done) {
                   this.building = null;
@@ -354,6 +407,12 @@ export class WildScene implements GameScene {
       // then start on the nearest missing chunk
       let best: [number, number] | null = null;
       let bestD = Infinity;
+      if (this.arrival?.size) for (const [key, { cx, cz }] of this.arrival) {
+        if (this.loaded.has(key) || this.building?.key === key) continue;
+        best = [cx, cz];
+        bestD = -1;
+        break;
+      }
       for (let dx = -W.loadRadius; dx <= W.loadRadius; dx++)
         for (let dz = -W.loadRadius; dz <= W.loadRadius; dz++) {
           const cx = pcx + dx;
@@ -377,28 +436,32 @@ export class WildScene implements GameScene {
     }
     let removed = 0;
     for (const [key, item] of this.loaded) {
-      if (Math.max(Math.abs(item.cx - pcx), Math.abs(item.cz - pcz)) > W.unloadRadius) {
+      if (!this.arrival?.has(key) && Math.max(Math.abs(item.cx - pcx), Math.abs(item.cz - pcz)) > W.unloadRadius) {
         this.unload(key, item);
         if (++removed >= W.streaming.unloads) break;
       }
     }
-    const grassBudget = Math.min(W.grassStreaming.buildMs, Math.max(0.25, streamUntil - performance.now()));
-    this.updateGrass(p, grassBudget);
-    const landscapeBudget = Math.min(1.5, Math.max(0.25, streamUntil - performance.now()));
-    this.landscape.update(p, this.loaded, landscapeBudget);
-    this.trees.update(p);
-    const t = this.ctx.state.clock;
-    this.weed.update(p);
-    this.lakeFlora.update(p);
-    this.riverDrift.update(t, p);
-    this.riverSpray.update();
-    this.riverSpray.playerWake(dt, vx, vz);
-    this.updateRivers(p);
+    if (this.simulationOnly) return;
+    // Alternate first choice so one expensive build cannot always starve the other.
+    const landscapeFirst = this.landscapeFirst;
+    for (let i = 0; i < 2; i++) {
+      const left = streamUntil - performance.now();
+      if (left <= 0) break;
+      if ((i === 0) === landscapeFirst) this.landscape.update(p, this.loaded, Math.min(1.5, left));
+      else this.updateGrass(p, Math.min(W.grassStreaming.buildMs, left));
+      if (i === 0) this.landscapeFirst = !this.landscapeFirst;
+    }
+  }
+
+  private simulate(dt: number, p: THREE.Vector3, t: number): void {
     this.sources.update(dt);
     this.countryside.update(this.ctx.state.clock, p);
     this.boats.update(dt);
     this.fish.update(t, p, dt, this.boats.movingHulls);
-    this.flags.update(dt, p);
+    if (!this.simulationOnly) {
+      const camera = this.ctx.renderer.camera;
+      this.flags.update(dt, camera.position, camera.zoom);
+    }
     this.monsters.update(dt);
     this.ruins.update(dt);
     this.deer.update(dt);
@@ -488,6 +551,7 @@ export class WildScene implements GameScene {
       prebuilt.sites,
       fromGeometryData(prebuilt.terrain),
       new GeometryBuilder(),
+      prebuilt.outings,
     );
   }
 
@@ -512,6 +576,7 @@ export class WildScene implements GameScene {
     sites: PrebuiltChunk['sites'],
     prebuiltTerrain: THREE.BufferGeometry | null,
     g: GeometryBuilder,
+    outings?: readonly LifeSite[],
   ): Generator<void, void, void> {
     const key = chunkKey(cx, cz);
     if (this.loaded.has(key)) {
@@ -633,6 +698,7 @@ export class WildScene implements GameScene {
         release,
         trails: chunk.trails,
         fauna,
+        outings,
       });
       committed = true;
     } finally {
@@ -682,6 +748,7 @@ export class WildScene implements GameScene {
     this.boats.dispose();
     this.monsters.dispose();
     this.marks.dispose();
+    this.disposeCoastalGate();
     this.deer.dispose();
     this.ambientLife.dispose();
     this.travellers.dispose();

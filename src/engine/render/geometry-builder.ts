@@ -7,6 +7,9 @@ import * as THREE from 'three';
 export const NO_SURFACE = -1;
 /** aSurface value for geometry that is always drawn in full colour (pickups, markers). */
 export const ALWAYS_COLOR = -2;
+/** Scene saturation like NO_SURFACE, but transmits speckled sunlight even
+ * when its pigment also appears on opaque buildings. -3 is tilled ground. */
+export const TREE_FOLIAGE = -4;
 
 export type BoxFace = 'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz';
 export type PerFace<T> = Partial<Record<BoxFace, T>>;
@@ -17,6 +20,9 @@ export class GeometryBuilder {
   private readonly col: number[] = [];
   private readonly srf: number[] = [];
   /** Two numbers a vertex, once the first window pane is added (see `pane`); zero elsewhere. */
+  // Only close deciduous trees need the byte per vertex. Track sparse
+  // ranges until build so non-tree builders never allocate a flex buffer.
+  private crownRanges?: { offset: number; values: THREE.BufferAttribute | THREE.InterleavedBufferAttribute }[];
   private panes: number[] | null = null;
   private readonly indices: number[] = [];
   private indexedThrough = 0;
@@ -174,6 +180,30 @@ export class GeometryBuilder {
     this.quadIndices(o);
   }
 
+  /** Share the corners of a continuous height field, including its normals and
+   * soil mask. Preserve the SW–NE split used by terrain collision. */
+  heightField(
+    steps: number,
+    point: (i: number, k: number) => THREE.Vector3Like,
+    normal: (i: number, k: number) => THREE.Vector3Like,
+    color: (i: number, k: number) => number,
+  ): void {
+    this.indexLooseVertices();
+    const first = this.vertexCount, stride = steps + 1;
+    for (let k = 0; k <= steps; k++) {
+      for (let i = 0; i <= steps; i++) {
+        const p = point(i, k), n = normal(i, k);
+        this.vertex(p.x, p.y, p.z, n.x, n.y, n.z, color(i, k), NO_SURFACE);
+        if (i && k) {
+          const sw = first + k * stride + i - 1;
+          const ne = sw + 1 - stride;
+          this.indices.push(sw, sw + 1, ne, sw, ne, ne - 1);
+        }
+      }
+    }
+    this.indexedThrough = this.vertexCount;
+  }
+
   /** Axis-aligned box. Faces missing from `colors` are skipped. */
   box(
     min: THREE.Vector3Like,
@@ -232,6 +262,12 @@ export class GeometryBuilder {
     const p = geometry.getAttribute('position');
     const nm = geometry.getAttribute('normal');
     const offset = this.vertexCount;
+    // Leaf fans share the existing two-component pane attribute. Reserve
+    // (-2.25 .. -1.25) between chimneys (-1) and paths (-3).
+    const fan = geometry.getAttribute('crownUv');
+    const flex = geometry.getAttribute('crownFlex');
+    if (flex) (this.crownRanges ??= []).push({ offset, values: flex });
+    if (fan) this.panes ??= new Array<number>(offset * 2).fill(0);
     if (geometry.index) this.indexLooseVertices();
     const normalMatrix = new THREE.Matrix3().getNormalMatrix(matrix);
     const v = new THREE.Vector3();
@@ -240,6 +276,10 @@ export class GeometryBuilder {
       v.fromBufferAttribute(p, i).applyMatrix4(matrix);
       n.fromBufferAttribute(nm, i).applyMatrix3(normalMatrix).normalize();
       this.vertex(v.x, v.y, v.z, n.x, n.y, n.z, color + (colorOffsets?.[i] ?? 0), surface);
+      if (fan && this.panes) {
+        this.panes[2 * (offset + i)] = fan.getX(i) - 2.25;
+        this.panes[2 * (offset + i) + 1] = fan.getY(i);
+      }
     }
     if (geometry.index) {
       for (let i = 0; i < geometry.index.count; i++) this.indices.push(offset + geometry.index.getX(i));
@@ -263,6 +303,10 @@ export class GeometryBuilder {
       this.nor.push(v.x, v.y, v.z);
       this.col.push(other.col[i]!);
       this.srf.push(other.srf[i]!);
+    }
+    if (other.crownRanges) {
+      for (const range of other.crownRanges)
+        (this.crownRanges ??= []).push({ offset: offset + range.offset, values: range.values });
     }
     if (other.panes) {
       this.panes ??= new Array<number>(offset * 2).fill(0);
@@ -299,6 +343,12 @@ export class GeometryBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('aColor', new THREE.Float32BufferAttribute(this.col, 1));
     g.setAttribute('aSurface', new THREE.Float32BufferAttribute(this.srf, 1));
+    if (this.crownRanges) {
+      const flex = new Uint8Array(this.vertexCount);
+      for (const { offset, values } of this.crownRanges)
+        for (let i = 0; i < values.count; i++) flex[offset + i] = values.getX(i);
+      g.setAttribute('aCrownFlex', new THREE.BufferAttribute(flex, 1));
+    }
     if (this.panes) g.setAttribute('aPane', new THREE.Float32BufferAttribute(this.panes, 2));
     g.computeBoundingSphere();
     g.computeBoundingBox();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
+import { TUNING } from '@/content/tuning';
 import { HandGait } from '@/systems/player/hand-gait';
 import { WalkArms } from '@/systems/player/walk-arms';
 import { WeaponSlot } from '@/systems/tools/weapons';
@@ -54,9 +55,9 @@ it('alternates the hands, increases stride at a run, and settles without drift',
     });
     return hi - lo;
   };
-  const walk = range(6);
+  const walk = range(TUNING.player.walkSpeed);
   expect(walk).toBeGreaterThan(0.08);
-  expect(range(10)).toBeGreaterThan(walk * 1.8);
+  expect(range(TUNING.player.sprintSpeed)).toBeGreaterThan(walk * 1.8);
   Object.assign(h.ctx.player, { speed: 0 });
   h.held.add('forward');
   h.held.add('sprint');

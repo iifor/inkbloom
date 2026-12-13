@@ -1,3 +1,4 @@
+import { snowAtFeet } from '@/systems/player/footfall';
 import { isHeavy } from '@/content/role-combat';
 import { strokeMotion } from '@/content/attack-motion';
 // All the game's sound. Listens to game events and plays procedural recipes; the rest of the
@@ -35,10 +36,8 @@ export class AudioSystem implements System {
   private glideBed: Stream | null = null;
   private tideBed: Stream | null = null;
   private tideActive = false;
-  private stepT = 0;
   private coverT = 0;
   private weatherExposure = 1;
-  private stepSide = 0;
   /** The weapon last fired or taken in hand (blade hits and switching sound by it). */
   private weapon = 'rifle';
   private dabAt = -1;
@@ -225,6 +224,18 @@ export class AudioSystem implements System {
       on('player:jump', ({ air }) =>
         s.noise({ dur: 0.12, gain: air ? 0.12 : 0.07, type: 'highpass', freq: 1200, freqEnd: 3000 }),
       ),
+      on('player:step', ({ side }) => {
+        if (!s.ctx) return;
+        const ground = groundUnder(ctx);
+        const rec = stepRecording(ground, side);
+        if (rec && s.sample(rec.key, { gain: rec.gain, rate: rec.rate, vary: 0.04 })) {
+          for (const layer of rec.extra) s.noise(layer);
+          if (rec.key === 'stepSnow') {
+            // A soft, low compression beneath the recorded crackle.
+            s.noise({ dur: 0.09, gain: 0.042 * ground.snow, type: 'lowpass', freq: 330, freqEnd: 160 });
+          }
+        } else for (const layer of stepLayers(ground, side)) s.noise(layer);
+      }),
       on('player:land', ({ impact, water }) => {
         if (water) {
           this.play('waterEntry', { gain: 0.2 + 0.42 * impact, rate: 1.08 - 0.2 * impact }, () => s.noise({
@@ -234,6 +245,12 @@ export class AudioSystem implements System {
             freq: 2400,
             freqEnd: 380,
           }));
+          return;
+        }
+        if (snowAtFeet(ctx) > 0.5) {
+          this.play('stepSnow', { gain: 0.5 + impact * 0.28, rate: 0.92 - impact * 0.16 }, () =>
+            s.noise({ dur: 0.21, gain: 0.18, type: 'bandpass', freq: 2600, freqEnd: 620 }));
+          s.noise({ dur: 0.14, gain: 0.09 + impact * 0.08, type: 'lowpass', freq: 300, freqEnd: 110 });
           return;
         }
         this.play('thudHeavy', { gain: 0.15 + impact * 0.4, rate: 1.1 - impact * 0.2 }, () =>
@@ -552,23 +569,6 @@ export class AudioSystem implements System {
     const rain = w.rain * this.weatherExposure;
     this.rainBed?.set(rain, 1);
     loops.rain?.set(this.rainBed?.playing ? 0 : rain);
-    // footsteps (a swimmer's strokes sound on 'player:stroke' instead)
-    const water = player.waterMode === 'wading';
-    const swimming = player.waterMode === 'swimming';
-    // Keep the remaining cadence across brief blocked/airborne frames on rough slopes.
-    this.stepT = Math.max(0, this.stepT - dt);
-    if ((player.grounded || water) && !swimming && player.speed > 1.5 && !player.flying) {
-      if (this.stepT <= 0) {
-        this.stepT = water ? 0.63 : player.speed > 8 ? 0.3 : 0.44;
-        this.stepSide ^= 1;
-        // what is underfoot: grass, paving, sand, rock or shallows, with snow, rain or leaves
-        const ground = groundUnder(this.ctx);
-        const rec = stepRecording(ground, this.stepSide);
-        if (rec && this.synth.sample(rec.key, { gain: rec.gain, rate: rec.rate, vary: 0.04 }))
-          for (const layer of rec.extra) this.synth.noise(layer);
-        else for (const layer of stepLayers(ground, this.stepSide)) this.synth.noise(layer);
-      }
-    }
     this.music.update(dt);
     this.ambience.update(dt);
   }

@@ -1,4 +1,5 @@
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
+import { PLAYER_MODEL_ROSTER, humanPlayerModel } from '@/content/player-model-roster';
 import { Group } from 'three';
 import {
   loadVillager,
@@ -30,7 +31,7 @@ const kaykitNames: Record<VillagerModel, string> = {
   barbarian: '伐木工',
   mage: '法师',
 };
-export type ResidentModel = VillagerModel | PackCharacterKey | FrontierModel;
+export type ResidentModel = (typeof PLAYER_MODEL_ROSTER.human)[number]['key'] | VillagerModel | PackCharacterKey | FrontierModel;
 export const RESIDENT_MODELS: readonly ResidentModel[] = [
   ...VILLAGER_MODELS,
   ...PACK_CHARACTERS.map((c) => c.key),
@@ -39,6 +40,8 @@ export const RESIDENT_MODELS: readonly ResidentModel[] = [
 const residentModelSet = new Set<string>(RESIDENT_MODELS);
 /** Map a playable 明澜 character to its animated ResidentModel twin (if it has native GLB clips). */
 export function residentModelForCharacter(character: CharacterKey): ResidentModel | null {
+  const player = humanPlayerModel(character);
+  if (player) return player.key;
   if (residentModelSet.has(character)) return character as ResidentModel;
   const model = characterDef(character).model;
   if (model?.startsWith('kaykit:')) {
@@ -48,6 +51,8 @@ export function residentModelForCharacter(character: CharacterKey): ResidentMode
   return null;
 }
 export function residentInfo(key: ResidentModel) {
+  const player = PLAYER_MODEL_ROSTER.human.find(m => m.key === key);
+  if (player) return { name: player.name, collection: '重彩', profession: null };
   if (isKayKit(key))
     return { name: kaykitNames[key], collection: 'KayKit 村民', profession: VILLAGER_ROLES[key].profession };
   const [pack, name] = key.split('/') as [string, string];
@@ -323,6 +328,7 @@ export function residentMotions(key: ResidentModel): ResidentMotions {
       // The cyber rig leads with the left hand, then extends the right.
       slash: { clip: 'Punch', label: '出拳', beat: key === 'cyber/Character' ? 0.67 : key.startsWith('cube/') ? 0.28 : 0.55 },
     };
+  if (key.startsWith('inkbloom/')) return { ...sharedMotions, ...WATER_AIR_MOTIONS, jump: { clip: 'Jump', label: '跳跃' }, 'native-Jump_Loop': sharedMotions.jump, 'native-Sprint': { clip: 'Sprint', label: '冲刺' } };
   if (key === 'animated/BaseCharacter') return { ...sharedMotions, ...WATER_AIR_MOTIONS };
   if (key.startsWith('animated/')) return sharedVillageMotions;
   const name = key.slice(4) as keyof typeof rpg;
@@ -371,7 +377,7 @@ function packedFile(key: ResidentModel): Promise<GLTF> {
   let request = pending.get(key);
   if (!request) {
     request = sharedGltfLoader
-      .loadAsync(`${import.meta.env.BASE_URL}models/quaternius/${key}.glb`)
+      .loadAsync(`${import.meta.env.BASE_URL}models/${key.startsWith('inkbloom/') ? key : `quaternius/${key}`}.glb`)
       .then(async source => {
         if (!key.startsWith('animated/') || key === 'animated/BaseCharacter') return source;
         const donor = await packedFile('animated/BaseCharacter');

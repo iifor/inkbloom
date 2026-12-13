@@ -1,6 +1,9 @@
 import type { NpcBattles, NpcEnemy, NpcFighter } from './npc-combat';
 import type { AlarmVillage, Movement } from './village-alarm';
 import type { Waypoint } from '@/world/nav/path';
+import { findPath } from '@/world/nav/path';
+import { COUNTERATTACK, type Counterattack } from '@/world/counterattack';
+import { CounterattackTrial } from './counterattack-trial';
 
 export interface ExpeditionOrder extends Movement {
   village: AlarmVillage;
@@ -17,8 +20,14 @@ export class VillageExpedition {
   private next = 0;
   private rally: Waypoint = { x: 0, z: 0 };
   private quarry?: NpcEnemy;
+  private readonly trial?: CounterattackTrial;
+  private startedAt = 0;
+  private used = false;
+  private pending?: Counterattack;
 
-  constructor(private readonly village: AlarmVillage, private readonly battles: NpcBattles) {}
+  constructor(private readonly village: AlarmVillage, private readonly battles: NpcBattles) {
+    if (battles.ctx) this.trial = new CounterattackTrial(battles.ctx, village.id);
+  }
 
   update(now: number, daytime: boolean, centre: Waypoint,
     recruit: (at: Waypoint, count: number) => { party: NpcFighter[]; rally: Waypoint } | undefined): void {
@@ -28,12 +37,21 @@ export class VillageExpedition {
       return false;
     });
     if (!this.members.length) {
+      if (this.used) { this.trial?.finish(); return; }
+      this.pending ??= this.trial?.take('expedition');
+      const started = this.pending;
+      if (started && (started.finished || now - started.at >= 30)) {
+        this.used = true;
+        this.trial?.finish();
+        return;
+      }
+      if (this.trial && !started && (!this.trial.ready || !this.battles.ctx?.state.infectedAt)) return;
       if (!daytime || now < this.next || this.battles.alarms.active(this.village)) return;
       this.next = now + 12;
       let nearest = Infinity;
       this.quarry = undefined;
       for (const enemy of this.battles.enemies) {
-        if (enemy.localPlayer || enemy.physics !== this.village.physics || !enemy.alive() ||
+        if (enemy.localPlayer || enemy.thrown || enemy.physics !== this.village.physics || !enemy.alive() ||
             this.village.contains?.(enemy.position)) continue;
         const d = distance(centre, enemy.position);
         if ((this.village.outsideDistance?.(enemy.position) ?? d) > 100 || d >= nearest) continue;
@@ -41,10 +59,19 @@ export class VillageExpedition {
         this.quarry = enemy;
       }
       if (!this.quarry) return;
-      const recruits = recruit(this.quarry.position, 5 + Math.floor(Math.random() * 6));
-      if (!recruits || recruits.party.length < 5) return;
-      this.members = recruits.party;
-      this.next = now + 180;
+      const recruits = recruit(this.quarry.position, COUNTERATTACK.size);
+      if (!recruits || recruits.party.length < COUNTERATTACK.size) return;
+      if (!findPath(this.village.area().grid, recruits.party[0]!.position, this.quarry.position, 600)) return;
+      if (this.trial && !started) {
+        this.trial.request('expedition');
+        this.next = now;
+        return;
+      }
+      this.members = recruits.party.slice(0, COUNTERATTACK.size);
+      this.pending = undefined;
+      this.used = true;
+      this.startedAt = now;
+      this.next = now + COUNTERATTACK.cooldown;
       this.rally = recruits.rally;
       this.order('assemble', this.members[0]!.position, now + 75);
       return;
@@ -54,7 +81,8 @@ export class VillageExpedition {
       if (now >= this.deadline || this.members.every(p => distance(p.position, this.rally) <= 6)) this.dispose();
       return;
     }
-    if (!daytime || !this.quarry?.alive() || this.members.length < 5 || this.battles.alarms.active(this.village)) {
+    if (now - this.startedAt >= COUNTERATTACK.lifetime || this.trial?.record?.finished) { this.dispose(); return; }
+    if (!daytime || !this.quarry?.alive() || this.members.length < 2 || this.battles.alarms.active(this.village)) {
       this.order('return', this.rally, now + 110);
     } else if (this.phase === 'assemble' && (this.members.every(here) || now >= this.deadline)) {
       this.members = this.members.filter(p => {
@@ -62,7 +90,7 @@ export class VillageExpedition {
         p.expedition = undefined;
         return false;
       });
-      if (this.members.length >= 5) this.order('outbound', this.quarry.position, now + 110);
+      if (this.members.length >= 2) this.order('outbound', this.quarry.position, now + 110);
       else this.dispose();
     } else if (this.phase === 'outbound' && (now >= this.deadline ||
         (this.members.every(here) && !this.members.some(p => p.target)))) {
@@ -81,6 +109,7 @@ export class VillageExpedition {
   }
 
   dispose(): void {
+    if (this.used) this.trial?.finish();
     for (const p of this.members) p.expedition = undefined;
     this.members = [];
     this.quarry = undefined;

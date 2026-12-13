@@ -19,8 +19,8 @@ import { loadCourier } from '@/systems/figures/quaternius-courier';
 import { loadResident, residentModelForCharacter } from '@/systems/figures/resident-models';
 import { modelLoading, prepareModelFrame } from '@/engine/render/model-loading';
 import { preloadAnimal } from '@/systems/combat/ink-animal';
-import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
-import { inkPlayerModel } from '@/content/player-model-roster';
+import { type WildModelKey } from '@/content/wild-models';
+import { pairedInk } from '@/content/player-model-roster';
 import { CombatOverlay } from '@/shell/combat-overlay';
 import { PlaytestSystem } from '@/systems/playtest/playtest-system';
 import { CityRegistry } from '@/systems/city/city-registry';
@@ -122,6 +122,7 @@ export async function startOpenWorld(opts: {
   ctx.input = new Input(opts.canvas, lifetime.signal, !opts.spectate);
   ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion, opts.state.circumference);
   ctx.renderer.planet = ctx.wilderness.planet;
+  ctx.renderer.sandTerrain = ctx.wilderness;
   ctx.renderer.cruiseHeightAt = ctx.wilderness.rawHeightAt;
   const cities = new CityRegistry(ctx);
   ctx.cities = cities;
@@ -145,7 +146,7 @@ export async function startOpenWorld(opts: {
   };
   ctx.apply = (patch) => {
     // Only the host can see every nearby player, including spectators outside the render budget.
-    if (patch.kind === 'overrun' && ctx.net) {
+    if ((patch.kind === 'overrun' || patch.kind === 'startCounterattack' || patch.kind === 'finishCounterattack') && ctx.net) {
       ctx.net.sendPatch(patch);
       return { ok: true };
     }
@@ -170,7 +171,7 @@ export async function startOpenWorld(opts: {
 
   // the held rifle hangs off the camera, so the camera has to be in the scene graph
   ctx.renderer.scene.add(ctx.renderer.camera);
-  let inkModel: WildModelKey = STARTING_INK_MODEL;
+  let inkModel: WildModelKey = pairedInk(opts.look.character);
   const combat = new CombatSystem(ctx, () => inkModel, () => ctx.player?.currentLook?.character ?? opts.look.character);
   ctx.combat = combat;
   const interactions = new InteractionSystem(ctx);
@@ -266,13 +267,15 @@ export async function startOpenWorld(opts: {
   // interaction/tools read the settled camera, then HUD and save observe the result.
 
   const followView = new PlayerFollowView(ctx, player, belt);
+  const battles = npcBattles(ctx);
   const systems: System[] = [
     clock,
     ...(net ? [net] : []),
     player,
     combat,
     scenes,
-    npcBattles(ctx),
+    battles,
+    { id: 'npc-outings', update: () => battles.paths.updateOutings() },
     panel,
     new InfectionSystem(ctx, () => player.currentLook, true, () => inkModel),
     ...(remote ? [remote] : []),
@@ -334,7 +337,11 @@ export async function startOpenWorld(opts: {
   const streaming = new ModelStreaming();
   const loop = new Loop(
     systems,
-    () => ctx.input.update(),
+    (first, simulationOnly) => {
+      scenes.setFrameMode(first, simulationOnly);
+      battles.paths.setFrameMode(first);
+      ctx.input.update();
+    },
     () => {
       const p = ctx.player.position;
       ctx.renderer.flightAltitude = ctx.player.flying
@@ -365,7 +372,7 @@ export async function startOpenWorld(opts: {
     net,
     arena,
     setInkModel(key?: WildModelKey) {
-      inkModel = inkPlayerModel(key)?.key ?? STARTING_INK_MODEL;
+      inkModel = pairedInk(player.currentLook.character);
       const morph = localInk.get(ctx);
       if (morph) morph.model = inkModel;
     },

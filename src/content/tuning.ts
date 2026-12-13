@@ -147,7 +147,11 @@ export const TUNING = {
     swimBodyDepth: 0.72,
     swimStrokeRate: 4.2,
     swimSpeed: 3,
-    walkSpeed: 6,
+    walkSpeed: 1.6,
+    // Net support-foot travel per full cycle at the in-game model height.
+    walkCycleMetres: { yanzhou: 1.1159, zhutang: 1.1566 },
+    walkAcceleration: 8,
+    walkBraking: 10,
     sprintSpeed: 10,
     inkWalkSpeed: 6,
     inkSprintSpeed: 10.2,

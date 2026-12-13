@@ -139,6 +139,14 @@ export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, de
     );
   }
   if (detail) addFacade(g, h, box);
+  else if (h.style === 'cottage') {
+    // Even when only drawing a shell, the planter boxes must still block movement.
+    const onFace = wallPoint(h);
+    const [lo, hi] = xFace(front) ? [z0, z1] : [x0, x1];
+    for (const { u, winHalf } of windowBays(h, front, lo, hi)) {
+      appendWindowBox(null, (x, y, d) => onFace(front, x, y, d), u, winHalf, walls?.[front] ?? NO_SURFACE, () => 0, box);
+    }
+  }
   if (detail) addIvy(g, h);
   addRoof(g, h, box, detail);
 }
@@ -193,6 +201,16 @@ function addIvy(g: GeometryBuilder, h: House): void {
     surface,
     (salt) => roll(h, salt),
   );
+}
+
+function* windowBays(h: House, f: Face, lo: number, hi: number) {
+  const bays = Math.max(f === h.front ? 2 : 1, Math.min(3, Math.floor((hi - lo) / 3.6)));
+  const winHalf = Math.min(0.88, (hi - lo) * 0.096);
+  for (let i = 0; i < bays; i++) {
+    const u = lo + ((hi - lo) * (i + 0.5)) / bays;
+    if (f === h.front && Math.abs(u - h.doorAt) < winHalf + 0.92) continue;
+    yield { i, u, winHalf };
+  }
 }
 
 function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
@@ -280,11 +298,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
       }
     }
     // Shutters, inset blue-grey panes, a single crossbar and a deep sill.
-    const bays = Math.max(f === front ? 2 : 1, Math.min(3, Math.floor((hi - lo) / 3.6)));
-    const winHalf = Math.min(0.88, (hi - lo) * 0.096);
-    for (let i = 0; i < bays; i++) {
-      const u = lo + ((hi - lo) * (i + 0.5)) / bays;
-      if (f === front && Math.abs(u - h.doorAt) < winHalf + 0.92) continue;
+    for (const { i, u, winHalf } of windowBays(h, f, lo, hi)) {
       const y = Math.min(2.6, height - 0.38);
       // a frame standing out round the glass, which lies back in it; glazing bars over the
       // glass, and a sill deep enough to throw its shadow down the wall

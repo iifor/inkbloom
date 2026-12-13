@@ -15,7 +15,7 @@ import { landmarks } from '@/world/wilderness/traveller-memory';
 import { journeyOn, travellerPose } from '@/world/wilderness/travellers';
 
 const SEED = 11;
-const LOOK = defaultLook('rpg/Ranger');
+const LOOK = defaultLook('zhutang');
 
 interface Client {
   readonly ws: WebSocket;
@@ -108,7 +108,7 @@ describe('world server over WebSockets', () => {
     a.send({ t: 'inkTouch', target: wb.id, cure: false });
     expect(await b.waitFor('inkBlow')).toMatchObject({ damage: 17, ranged: true, from: [0,0,0] });
     b.send({ t: 'roleHit', target: wa.id });
-    expect(await a.waitFor('inkBlow')).toMatchObject({ damage: 22, human: true, ranged: true });
+    expect(await a.waitFor('inkBlow')).toMatchObject({ damage: 20, human: true, ranged: true });
     a.send({ t: 'inkTouch', target: wb.id, cure: false });
     a.send({ t: 'gesture', g: 'skill' });
     await b.waitFor('gesture', m => m.t === 'gesture' && m.g === 'skill');
@@ -122,7 +122,7 @@ describe('world server over WebSockets', () => {
     const wa = await a.waitFor('welcome');
     const wb = await b.waitFor('welcome');
     if (wa.t !== 'welcome' || wb.t !== 'welcome') throw new Error('missing welcome');
-    const look = defaultLook('mason');
+    const look = defaultLook('yanzhou');
     a.send({ t: 'profile', id: wb.id, name: '换装后的甲', look });
     expect(await b.waitFor('profile')).toEqual({
       t: 'profile',

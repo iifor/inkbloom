@@ -15,6 +15,8 @@ import { travelStopsAfter } from '@/world/travel';
 import { travelAltar } from '@/world/city/travel-altar';
 import { TravelVeil } from './travel-veil';
 import { friendLanding } from '@/world/friend-landing';
+import { planetWaypoints, waypointVisited } from '@/world/planet/waypoints';
+import type { SurfacePoint } from '@/world/planet/surface';
 import { TUNING } from '@/content/tuning';
 import { cityApproachClearance } from '@/world/city/approach-clearance';
 import { groundedArrival } from '@/world/player-arrival';
@@ -28,7 +30,7 @@ export interface TravelDestination {
   readonly id: string;
   readonly name: string;
   readonly continent: string;
-  readonly kind: 'gate' | 'altar' | 'ink' | 'mark';
+  readonly kind: 'gate' | 'altar' | 'ink' | 'mark' | 'waypoint';
   readonly distance: number;
   readonly here: boolean;
   /** Non-empty when this destination cannot be reached from the player's current spot. */
@@ -61,6 +63,8 @@ export class SceneManager implements SceneApi, System {
   active: GameScene;
   /** Towns standing now, by city id. */
   private readonly towns = new Map<string, CityScene>();
+  private firstStep = true;
+  private detailElapsed = 0;
   /** The town the player is in. */
   private city: CityScene | null = null;
   private readonly veil = new TravelVeil();
@@ -68,8 +72,12 @@ export class SceneManager implements SceneApi, System {
   private transfer: {
     id: string;
     near?: () => { pos: THREE.Vector3; name: string } | null;
+    fixed?: boolean;
     time: number;
     placed: boolean;
+    town?: CityScene;
+    focus?: THREE.Vector3;
+    detailed?: boolean;
   } | null = null;
   private readonly stopTravel: () => void;
 
@@ -80,8 +88,8 @@ export class SceneManager implements SceneApi, System {
   ) {
     this.active = wild;
     this.stopTravel = ctx.events.on('player:hurt', () => {
-      if (!this.transfer?.placed) this.transfer = null;
-      this.veil.show(0);
+      if (this.transfer && !this.transfer.placed) this.cancelTravel();
+      else this.veil.show(0);
     });
     ctx.renderer.scene.add(wild.root);
   }
@@ -142,7 +150,8 @@ export class SceneManager implements SceneApi, System {
       }
     }
     for (const town of this.towns.values())
-      if (highFlight || townDistance(town.entrance, p.x, p.z) > HIDE) this.hide(town);
+      if (town !== this.transfer?.town && (highFlight || townDistance(town.entrance, p.x, p.z) > HIDE))
+        this.hide(town);
   }
 
   /** High flight can wait for the early layout instead of generating it on both threads.
@@ -183,7 +192,7 @@ export class SceneManager implements SceneApi, System {
       // Near the scenery (or on foot), finish first so solid walls and safe footing remain ready.
       if (!town.ready && this.ctx.player.flying && p.y > town.clearFlightAbove) continue;
       // walked in faster than it went up: have the rest of it now
-      town.finish();
+      if (!town.ready) town.finish();
       this.city = town;
       this.switchTo(town);
       this.ctx.events.emit('title', {
@@ -209,7 +218,10 @@ export class SceneManager implements SceneApi, System {
   private place(at: { pos: THREE.Vector3; yaw: number }, arrival?: 'saved' | 'spawn'): void {
     this.wild.ensureAt(at.pos.x, at.pos.z);
     const town = this.ctx.wilderness.townAt(at.pos.x, at.pos.z, SHOW_NOW);
-    if (town) this.show(town).finish();
+    if (town) {
+      const scene = this.show(town);
+      if (!scene.ready) scene.finish();
+    }
     const pos = arrival === 'saved' ? groundedArrival(this.wild.physics, at.pos) : at.pos;
     if (arrival) this.ctx.player.flying = false;
     this.ctx.player.teleport(pos, at.yaw, arrival === 'spawn');
@@ -254,8 +266,17 @@ export class SceneManager implements SceneApi, System {
     };
   }
 
-  /** Arrival at a fixed continent Grand Hub City, unlocked altar, or ink mark, and its name. */
-  private destination(id: string): { pos: THREE.Vector3; yaw: number; name: string } | null {
+  /** Prefer the worker's early layout; only build locally when no worker is available. */
+  private arrivalLayout(e: Entrance): CityLayout | undefined {
+    const cities = this.ctx.cities;
+    const cached = cities.byId(e.cityId);
+    if (cached) return cached;
+    cities.prefetch(e);
+    return cities.isPending(e.cityId) ? undefined : cities.layout(e);
+  }
+
+  /** Undefined while loading; null for a locked or missing destination. */
+  private destination(id: string): { pos: THREE.Vector3; yaw: number; name: string } | null | undefined {
     const mark = this.ctx.state.marks.find((m) => m.id === id);
     if (mark)
       return {
@@ -265,7 +286,8 @@ export class SceneManager implements SceneApi, System {
       };
     const gate = continentGateById(this.ctx.wilderness, id);
     if (gate) {
-      const layout = this.ctx.cities.layout(gate.entrance);
+      const layout = this.arrivalLayout(gate.entrance);
+      if (!layout) return undefined;
       const altar = travelAltar(layout);
       if (altar) return { pos: new THREE.Vector3(altar.x, altar.y + 0.26, altar.z), yaw: altar.yaw, name: layout.name };
       const street = this.mainStreet(id);
@@ -277,7 +299,8 @@ export class SceneManager implements SceneApi, System {
     if (this.ctx.state.infectedAt ? recovered : !recovered) return null;
     const e = this.ctx.cities.entranceOf(id);
     if (!e) return null;
-    const layout = this.ctx.cities.layout(e);
+    const layout = this.arrivalLayout(e);
+    if (!layout) return undefined;
     const altar = travelAltar(layout);
     return altar
       ? { pos: new THREE.Vector3(altar.x, altar.y + 0.26, altar.z), yaw: altar.yaw, name: layout.name }
@@ -302,11 +325,15 @@ export class SceneManager implements SceneApi, System {
     const standingAtGate = atGate || (!!currentEntrance && isGrandHubCity(currentEntrance.chunks));
     const ink = !!this.ctx.state.infectedAt;
     const myContinent = w.planet?.region(p.x, p.z)?.name;
+    const distanceTo = (target: SurfacePoint) => {
+      const delta = w.planet?.offset(p, target);
+      return delta ? Math.hypot(delta.x, delta.z) : Math.hypot(target.x - p.x, target.z - p.z);
+    };
     const out: TravelDestination[] = [];
     const listed = new Set<string>();
     // 1. Fixed Continent Grand Hub Cities (linked from game start; cross-continent jump requires a large city's gate).
     for (const gate of continentGatesOf(w)) {
-      const distance = Math.hypot(gate.x - p.x, gate.z - p.z);
+      const distance = distanceTo(gate);
       const here = gate.id === currentId;
       const visited = this.ctx.state.cities.has(gate.id);
       const sameContinent = gate.continent === myContinent;
@@ -336,7 +363,7 @@ export class SceneManager implements SceneApi, System {
       const layout = this.ctx.cities.byId(id);
       const name = layout?.name ?? `村镇 ${id}`;
       const continent = w.planet?.region(entrance.x, entrance.z)?.name ?? '弥澜';
-      const distance = Math.hypot(entrance.x - p.x, entrance.z - p.z);
+      const distance = distanceTo(entrance);
       out.push({
         id,
         name,
@@ -347,6 +374,18 @@ export class SceneManager implements SceneApi, System {
       });
     }
     // 3. Player-placed wilderness ink marks.
+    for (const point of planetWaypoints(w)) {
+      const distance = distanceTo(point);
+      out.push({
+        id: point.id,
+        name: point.name,
+        continent: point.continent,
+        kind: 'waypoint',
+        distance,
+        here: distance < 12,
+        lockedReason: waypointVisited(w, this.ctx.state.explored, point) ? undefined : '首次到访后解锁',
+      });
+    }
     for (const mark of this.ctx.state.marks) {
       const continent = w.planet?.region(mark.x, mark.z)?.name ?? '弥澜';
       out.push({
@@ -354,16 +393,31 @@ export class SceneManager implements SceneApi, System {
         name: `墨迹标记 ${mark.id.slice(1)}`,
         continent,
         kind: 'mark',
-        distance: Math.hypot(mark.x - p.x, mark.z - p.z),
+        distance: distanceTo(mark),
         here: false,
       });
     }
     return out;
   }
 
-  travelTo(id: string): void {
-    if (this.transfer || !this.ctx.combat.alive || this.ctx.arena?.inside || !this.destination(id)) return;
+  travelTo(id: string): boolean {
+    if (id.startsWith('waypoint-')) {
+      const world = this.ctx.wilderness;
+      const point = planetWaypoints(world).find(point => point.id === id);
+      return !!point && waypointVisited(world, this.ctx.state.explored, point) && this.travelToPoint(point, point.name);
+    }
+    if (this.transfer || !this.ctx.combat.alive || this.ctx.arena?.inside || this.destination(id) === null) return false;
     this.transfer = { id, time: 0, placed: false };
+    return true;
+  }
+
+  travelToPoint(point: SurfacePoint, name: string): boolean {
+    const world = this.ctx.wilderness;
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.z) || !world.planet?.valid(point.x, point.z)) return false;
+    const pos = new THREE.Vector3(point.x, world.terrainHeightAt(point.x, point.z), point.z);
+    if (!this.travelNear(() => ({ pos, name }))) return false;
+    this.transfer!.fixed = true;
+    return true;
   }
 
   travelNear(target: () => { pos: THREE.Vector3; name: string } | null): boolean {
@@ -372,26 +426,43 @@ export class SceneManager implements SceneApi, System {
     return true;
   }
 
+  /** Prepare terrain and town concurrently. Never drain a construction generator
+   * in a travel update. The normal stream budget advances both while the veil is up. */
+  private prepareLanding(x: number, z: number): boolean {
+    const t = this.transfer!;
+    const terrain = this.wild.prepareArrival(x, z);
+    const e = this.ctx.wilderness.townAt(x, z, SHOW_NOW);
+    if (!e) return terrain;
+    if (!this.towns.has(e.cityId)) {
+      this.ctx.cities.prefetch(e);
+      if (!this.ctx.cities.byId(e.cityId) && this.ctx.cities.isPending(e.cityId)) return false;
+    }
+    const town = this.show(e);
+    t.town = town;
+    return terrain && town.ready;
+  }
+
   private friendDestination(resolve: () => { pos: THREE.Vector3; name: string } | null) {
     const target = this.ctx.arena?.inside ? null : resolve();
     if (!target) return null;
-    const prepared = new Set<string>();
-    const prepare = (x: number, z: number): void => {
+    const prepared = new Map<string, boolean>();
+    const prepare = (x: number, z: number): boolean => {
       const size = TUNING.world.chunkSize;
       const key = `${Math.floor(x / size)},${Math.floor(z / size)}`;
-      if (prepared.has(key)) return;
-      prepared.add(key);
-      this.wild.ensureAt(x, z);
-      const town = this.ctx.wilderness.townAt(x, z, SHOW_NOW);
-      if (town) this.show(town).finish();
+      if (!prepared.has(key)) prepared.set(key, this.prepareLanding(x, z));
+      return prepared.get(key)!;
     };
     const pos = friendLanding(
       target.pos,
       this.wild.physics,
-      (x, z) => this.ctx.wilderness.heightAt(x, z),
+      (x, z) => this.transfer?.fixed
+        ? this.ctx.wilderness.terrainHeightAt(x, z)
+        : this.ctx.wilderness.heightAt(x, z),
       prepare,
+      this.transfer?.fixed,
     );
-    return pos ? { pos, yaw: this.ctx.player.yaw, name: `${target.name}身边` } : null;
+    if (!pos) return pos;
+    return { pos, yaw: this.ctx.player.yaw, name: `${target.name}身边` };
   }
 
   travelAction(fromCity: string, key: 'E' | 'F' = 'F'): InteractionAction {
@@ -425,7 +496,7 @@ export class SceneManager implements SceneApi, System {
               this.ctx.cities.prefetch(entrance);
               return id;
             }
-            if (this.destination(id)) return id;
+            if (this.destination(id) !== null) return id;
           }
         }
         index++;
@@ -486,34 +557,53 @@ export class SceneManager implements SceneApi, System {
     };
   }
 
+  private cancelTravel(): void {
+    this.wild.clearArrival();
+    this.transfer = null;
+    this.veil.show(0);
+  }
+
   private updateTravel(dt: number): void {
     const t = this.transfer;
     if (!t) return;
     if (!this.ctx.combat.alive || this.ctx.arena?.inside) {
-      this.transfer = null;
-      this.veil.show(0);
+      this.cancelTravel();
       return;
     }
     t.time += Math.max(0, Math.min(dt, 0.1));
-    this.veil.show(t.placed ? 1 - (t.time - 0.5) / 0.65 : Math.min(1, t.time / 0.35));
-    if (!t.placed && t.time >= 0.5) {
-      const target = t.near ? this.friendDestination(t.near) : this.destination(t.id);
-      if (!target) {
-        this.transfer = null;
-        this.veil.show(0);
-        if (t.near) this.ctx.events.emit('toast', { text: '无法传送：伙伴状态已变化，或附近没有安全落脚点' });
+    this.veil.show(t.placed ? 1 - (t.time - 0.5) / 0.65 : Math.min(1, t.time / 0.35), !t.placed && t.time > 0.75);
+    if (!t.placed) {
+      this.wild.clearArrival();
+      if (t.time > 20) {
+        this.cancelTravel();
+        this.ctx.events.emit('toast', { text: '目的地加载超时，请稍后重试' });
         return;
       }
+      // Re-evaluate the target on every step: a friend can move or leave mid-transfer.
+      const previous = t.town;
+      t.town = undefined;
+      const target = t.near ? this.friendDestination(t.near) : this.destination(t.id);
+      if (target === undefined) return;
+      if (!target) {
+        this.cancelTravel();
+        if (t.near) this.ctx.events.emit('toast', {
+          text: t.fixed ? '附近没有安全落脚点，请选择平坦陆地' : '无法传送：伙伴状态已变化，或附近没有安全落脚点',
+        });
+        return;
+      }
+      const ready = this.prepareLanding(target.pos.x, target.pos.z);
+      if (t.town !== previous || !t.focus || t.focus.distanceToSquared(target.pos) > 4) t.detailed = false;
+      t.focus = target.pos;
+      if (!ready || t.time < 0.5 || (t.town && t.town !== this.city && !t.detailed)) return;
       if (t.near) this.ctx.player.flying = false;
+      this.wild.clearArrival();
+      t.town = undefined;
       this.place(target);
       t.placed = true;
       t.time = 0.5;
       this.ctx.events.emit('title', { text: target.name });
     }
-    if (t.time >= 1.15) {
-      this.transfer = null;
-      this.veil.show(0);
-    }
+    if (t.time >= 1.15) this.cancelTravel();
   }
 
   /** Put the player back where a save says they were. */
@@ -569,22 +659,38 @@ export class SceneManager implements SceneApi, System {
     return this.wild.startupCharactersReady && [...this.towns.values()].every(town => town.startupCharactersReady);
   }
 
+  setFrameMode(first: boolean, simulationOnly: boolean): void {
+    this.firstStep = first;
+    this.wild.setFrameMode(first, simulationOnly);
+  }
+
   update(dt: number): void {
     this.updateTravel(dt);
     this.wild.update(dt);
     this.stream();
     this.follow();
     const p = this.ctx.player.position;
-    // one town a frame goes on being put together
-    for (const town of this.towns.values())
-      if (!town.ready) {
-        town.build(BUILD_MS);
-        break;
-      }
-    for (const town of this.towns.values()) {
-      town.updateDetail(this.ctx.renderer.camera, dt);
-      town.updateResidents(dt);
+    // Catch-up ticks share the frame's construction budget. Carry their elapsed
+    // time into the next detail pass so surface fades still run at game speed.
+    this.detailElapsed += dt;
+    if (this.firstStep) {
+      for (const town of this.towns.values())
+        if (!town.ready) {
+          town.build(BUILD_MS);
+          break;
+        }
     }
+    for (const town of this.towns.values()) {
+      const trip = this.transfer;
+      if (trip && town === trip.town && town !== this.city) {
+        if (this.firstStep && trip.focus)
+          trip.detailed = town.updateDetail(this.ctx.renderer.camera, this.detailElapsed, trip.focus);
+      } else {
+        if (this.firstStep) town.updateDetail(this.ctx.renderer.camera, this.detailElapsed);
+        town.updateResidents(dt);
+      }
+    }
+    if (this.firstStep) this.detailElapsed = 0;
     for (const town of this.towns.values())
       if (town === this.city) town.update(dt);
       else if (townDistance(town.entrance, p.x, p.z) < GUARDS_WAKE) town.updateOutside(dt);

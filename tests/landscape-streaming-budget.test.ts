@@ -23,8 +23,7 @@ it('yields inside long distant-tile borders without changing their full-detail e
   do {
     reads = 0;
     next = work.next();
-    // Each vertex reads height and four neighbours for its normal. No long
-    // perimeter side is allowed to monopolise one generator step.
+    // Bound height work even on a long fine border with normal samples.
     expect(reads).toBeLessThanOrEqual(25);
   } while (!next.done);
   const geometry = next.value;

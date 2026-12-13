@@ -32,7 +32,10 @@ it('sleeps absent insects, uploads only active seeds and rehomes them after a we
   expect(flies!.visible).toBe(false);
   expect(butterflies!.visible).toBe(true);
   expect(butterflies!.geometry.drawRange.count).toBe(9);
-  expect(ground).toHaveBeenCalledTimes(9);
+  // Each home samples the centre and four edges once, never per animation frame.
+  expect(ground).toHaveBeenCalledTimes(9 * 5);
+  critters.update(1 / 60, 0, 0, ground, { ...levels, butterflies: 0.25 });
+  expect(ground).toHaveBeenCalledTimes(9 * 5);
   const pos = butterflies!.geometry.getAttribute('position') as THREE.BufferAttribute;
   expect(pos.updateRanges).toEqual([{ start: 0, count: 27 }]);
   const version = pos.version;
@@ -44,9 +47,10 @@ it('sleeps absent insects, uploads only active seeds and rehomes them after a we
   expect(pos.version).toBeGreaterThan(version);
   expect(butterflies!.geometry.drawRange.count).toBe(36);
   expect(flies!.geometry.drawRange.count).toBe(22);
+  const origin = butterflies!.getWorldPosition(new THREE.Vector3());
   for (let i = 0; i < 36; i++) {
-    expect(Math.abs(pos.getX(i) - 2000)).toBeLessThan(36);
-    expect(Math.abs(pos.getZ(i) + 2000)).toBeLessThan(36);
+    expect(Math.abs(origin.x + pos.getX(i) - 2000)).toBeLessThan(36);
+    expect(Math.abs(origin.z + pos.getZ(i) + 2000)).toBeLessThan(36);
   }
   // Falling population neither draws nor uploads the stale tail from the larger swarm.
   critters.update(1 / 60, 2000, -2000, ground, { ...levels, butterflies: 0.1 });
@@ -77,11 +81,60 @@ it('animates only present bird flocks, keeps their fade and wakes them near the 
   birds.update(1 / 60, 2000, -2000, ground, 1);
   expect(geometry.drawRange.count).toBe(33);
   expect(pos.updateRanges).toEqual([{ start: 0, count: 99 }]);
+  const origin = draw.points()[0]!.getWorldPosition(new THREE.Vector3());
   for (let i = 0; i < 33; i++) {
-    expect(Math.abs(pos.getX(i) - 2000)).toBeLessThan(280);
-    expect(Math.abs(pos.getZ(i) + 2000)).toBeLessThan(280);
+    expect(Math.abs(origin.x + pos.getX(i) - 2000)).toBeLessThan(280);
+    expect(Math.abs(origin.z + pos.getZ(i) + 2000)).toBeLessThan(280);
   }
   birds.dispose();
+});
+
+it('keeps insects and birds in place when the viewer moves a centimetre on a distant continent', () => {
+  const texture = new THREE.Texture();
+  const birds = new Birds(texture);
+  const insects = new Critters(texture);
+  const camera = new THREE.PerspectiveCamera();
+  const ground = () => 2;
+  const sample = (x: number) => {
+    const draw = capture();
+    birds.update(0, x, -1048576, ground, 1);
+    birds.render(draw.renderer, camera, 0);
+    const flock = draw.points()[0]!;
+    insects.update(0, x, -1048576, ground, { butterflies: 1, fireflies: 1, windX: 0, windZ: 0 });
+    insects.render(draw.renderer, camera, 0);
+    return [flock, ...draw.points()].map(points => {
+      const local = points.geometry.getAttribute('position').getX(0);
+      expect(Math.abs(local)).toBeLessThan(280);
+      return points.getWorldPosition(new THREE.Vector3()).x + local;
+    });
+  };
+  const before = sample(1048576);
+  sample(1048576.01).forEach((x, i) => expect(x).toBeCloseTo(before[i]!, 4));
+  birds.dispose();
+  insects.dispose();
+  texture.dispose();
+});
+
+it.each([true, false])('keeps distant plumes anchored when their order changes (chimney=%s)', (chimney) => {
+  const steam = new Steam(new THREE.Texture(), chimney);
+  const draw = capture();
+  const camera = new THREE.PerspectiveCamera();
+  const a = { x: 1048831.987, y: 25, z: -1048576.014, r: 0.3 };
+  const b = { ...a, x: a.x + 2 };
+  const sample = (swap: boolean) => {
+    steam.set(swap ? [b, a] : [a, b], 1, 0, 0);
+    steam.render(draw.renderer, camera, 1, 0);
+    const points = draw.points()[0]!;
+    const u = points.material.uniforms;
+    const i = swap ? 1 : 0;
+    const local = u.uSprings!.value[i];
+    const origin = points.getWorldPosition(new THREE.Vector3());
+    expect(origin.x + Math.fround(local.x)).toBeCloseTo(a.x, 4);
+    expect(origin.z + Math.fround(local.z)).toBeCloseTo(a.z, 4);
+    return u.uPhase!.value[i];
+  };
+  expect(sample(false)).toBe(sample(true));
+  steam.dispose();
 });
 
 it('skips empty smoke sources while preserving sparse source slots and resuming their particles', () => {

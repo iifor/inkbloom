@@ -76,7 +76,7 @@ func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		raw, _ := json.Marshal(map[string]any{"t": "hello", "v": 24, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		raw, _ := json.Marshal(map[string]any{"t": "hello", "v": 25, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if e = c.Write(ctx, websocket.MessageText, raw); e != nil {
 			t.Fatal(e)
 		}
@@ -114,8 +114,14 @@ func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
 	defer ca.CloseNow()
 	defer cb.CloseNow()
 	var calls atomic.Int32
+	var limited atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if limited.Load() {
+			w.Header().Set("Retry-After", "45")
+			http.Error(w, "private-provider-details", http.StatusTooManyRequests)
+			return
+		}
 		var body struct {
 			Messages []struct{ Content string }
 			Stream   bool
@@ -218,6 +224,9 @@ func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
 	if err != nil || state.Goal == nil || state.Goal.SourceMessageID == "" {
 		t.Fatal("goal not linked", state, err)
 	}
+	if len(state.Contacts) != 1 || state.Contacts[0].ID != bID || state.Contacts[0].Exchanges != 3 {
+		t.Fatal("replayed social history changed contact count", state.Contacts)
+	}
 	if len(state.History) != 0 {
 		t.Fatal("speech created action receipts")
 	}
@@ -248,5 +257,21 @@ func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
 	state, _, err = (playeragent.Store{DB: db}).Load(ctx, aID, world, 0)
 	if err != nil || state.Pending == nil || state.Pending.ID != early.Data.ID || state.Pending.Intent != "走到渡口" || state.Goal == nil {
 		t.Fatal("incomplete streamed state", state, err)
+	}
+	limited.Store(true)
+	handler := NewPlayerAPI(admin)
+	for id, token := range map[string]string{aID: "ai-one-test-token", bID: "ai-two-test-token"} {
+		data, _ := json.Marshal(map[string]any{"id": id, "token": token, "room": "", "invitation": grants[id], "observation": map[string]any{"scene": "野外"}})
+		r := httptest.NewRequest("POST", "/api/ai-players/v1/decide", strings.NewReader(string(data)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/x-ndjson")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != 429 || rec.Header().Get("X-AI-Limit") != "provider" || rec.Header().Get("Retry-After") != "45" || strings.Contains(rec.Body.String(), "private-provider") {
+			t.Fatal("lost provider rate limit", rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+	if calls.Load() != 11 {
+		t.Fatal("second AI bypassed shared provider cooldown", calls.Load())
 	}
 }

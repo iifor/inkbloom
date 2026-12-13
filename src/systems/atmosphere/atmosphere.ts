@@ -10,7 +10,7 @@ import { SEA_SLOTS } from '@/engine/render/paint-shader';
 import { STEAM_SPRINGS } from '@/engine/render/steam';
 import type { GameContext, System } from '@/game/types';
 import { calendarAt, calendarClock, seasonBlend } from '@/world/climate/calendar';
-import { meanTemperature, snowCover } from '@/world/climate/temperature';
+import { alpinePack, meanTemperature, snowCover } from '@/world/climate/temperature';
 import { type WeatherAt, boltsAt, createWeather } from '@/world/climate/weather';
 import { smoothstep } from '@/world/math/noise';
 import { influenceOf, saturationAt } from '@/world/wilderness/drain';
@@ -40,6 +40,8 @@ interface WeatherLook {
   cloud: number;
   rain: number;
   snowfall: number;
+  /** Windborne flakes above the snow line, independent of cloud cover. */
+  flurry: number;
   fog: number;
   wet: number;
   freshSnow: number;
@@ -55,6 +57,7 @@ const look = (): WeatherLook => ({
   cloud: 0,
   rain: 0,
   snowfall: 0,
+  flurry: 0,
   fog: 0,
   wet: 0,
   freshSnow: 0,
@@ -124,13 +127,18 @@ export class AtmosphereSystem implements System {
     const clock = calendarClock(this.ctx.state, !!this.ctx.net);
     const w = this.weather(clock, x, z);
     // the shader lays settled snow by height itself; it only needs the fresh fall on top
-    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground), this.ctx.wilderness.planet?.dryClimate(x, z));
+    const dry = this.ctx.wilderness.planet?.dryClimate(x, z) ?? 0;
+    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground), dry);
+    const alpine = alpinePack(ground, dry);
+    const snow = Math.max(w.snow, alpine);
     const t = this.weatherTarget;
     t.cloud = w.cloud;
-    t.rain = w.precip * (1 - w.snow);
-    t.snowfall = w.precip * w.snow;
+    t.rain = w.precip * (1 - snow);
+    t.snowfall = w.precip * snow;
+    t.flurry = this.ctx.scenes.active.ref.kind === 'wild'
+      ? alpine * (0.43 + 0.17 * smoothstep(1, 7, Math.hypot(...w.wind))) : 0;
     t.fog = w.fog;
-    t.wet = w.wetness;
+    t.wet = w.wetness * (1 - alpine);
     t.freshSnow = Math.max(0, w.snowCover - settled);
     t.windX = w.wind[0];
     t.windZ = w.wind[1];
@@ -147,8 +155,10 @@ export class AtmosphereSystem implements System {
       ground > treelineAt(this.ctx.wilderness, x, z) - 4
         ? 0
         : 1 - smoothstep(0.35, 0.55, arid);
-    t.litter = litter * blow * (1 - 0.7 * w.precip) * litterClimate;
+    t.litter = litter * blow * (1 - 0.7 * w.precip) * litterClimate * (1 - alpine);
     this.litterSeason = year.t < 0.5 ? year.from : year.to;
+    // A fast travel to the valley shouldn't bring a cloud of alpine snow along.
+    if (alpine === 0) this.weatherNow.flurry = 0;
     if (snap) Object.assign(this.weatherNow, t);
   }
 
@@ -341,7 +351,8 @@ export class AtmosphereSystem implements System {
       dt,
       player.position.x,
       player.position.z,
-      (x, z) => Math.max(WATER_LEVEL, wilderness.heightAt(x, z)),
+      // Flocks spawn 28–58 m above ground. A distant bird must not build a road tile.
+      (x, z) => Math.max(WATER_LEVEL, wilderness.terrainHeightAt(x, z)),
       birds,
     );
   }

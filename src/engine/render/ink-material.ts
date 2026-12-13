@@ -1,7 +1,9 @@
 // The one material every world mesh uses. It writes a G-buffer the post pass turns into a
 // painting: R = light shade (sun facing, darkened where the sun's shadow map says something is
 // in the way), G = colour code, BA = view normal. Grass has an upward normal, so it uses
-// BA for a grass marker and the fraction of the pixel covered by the leaf.
+// BA for a grass marker with tip light in [2,3) and the leaf's pixel coverage.
+// Foliage preserves the palette and normal. A = normal.y - 4 for
+// solid foliage, normal.y - 8 for painted sprays and normal.y - 12 for bark.
 // Fish store diffuse pigment instead of the view normal: G = green, B = -2 - red, A = blue.
 // Textured characters pack sRGB and the view normal into three FP16-safe integers (B <= -16).
 // A window pane (aPane, see GeometryBuilder.pane) stores where on the pane the pixel is in
@@ -21,19 +23,27 @@
 import * as THREE from 'three';
 import { color, MAX_COLORS } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import { DRY_SNOWLINE_RISE, DRY_SNOW_LOSS } from '@/world/climate/temperature';
+import { ALPINE_FADE, ALPINE_LINE, DRY_SNOWLINE_RISE, DRY_SNOW_LOSS } from '@/world/climate/temperature';
 import { PLANT_COLUMNS } from './painted-textures';
+import { crownWindGLSL } from './crown-wind';
+import { SPRAY_PROFILES } from './crown-sprays';
+import { windFrontGLSL } from './wind-front';
+import { irisProjection, portraitLight } from './duo-portrait';
 
 /** Cleansed ink wells the drain shader knows about at once (the nearest). */
 export const MAX_WELLS = 4;
+/** Fine grass fades out before a patch switches to its simpler mesh. */
+export const FINE_GRASS_RANGE = 15;
 
 export const shared = {
+  uCharacterRain: { value: 0 },
   uSeaTemp: new THREE.Uniform<number>(TUNING.season.meanTemp),
   uFreshSnow: { value: 0 },
   uDryClimate: { value: 0 },
   uWarm: { value: new THREE.Vector4() },
   uPlanetBend: { value: 0 },
   uCanopyBrush: { value: null as THREE.Texture | null },
+  uCrownSprays: { value: null as THREE.Texture | null },
   /** The meadow's painted plants (painted-textures.ts): grass tufts and wildflowers. */
   uPlants: { value: null as THREE.Texture | null },
   uLightDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -75,6 +85,7 @@ export const shared = {
   uWind: { value: new THREE.Vector2(2.4, 1.5) },
   /** Wind travel in world metres, integrated across changes in the weather. */
   uWindDrift: { value: new THREE.Vector2() },
+  uWindAtOrigin: { value: new THREE.Vector2() },
   /** Local resting body footprint: xyz = feet origin, w = pose blend. */
   uRestArea: { value: new THREE.Vector4() },
   uRestDirection: { value: new THREE.Vector2(0, 1) },
@@ -118,7 +129,8 @@ export const snowHabitatGLSL = /* glsl */ `
 float groundSnow(vec3 root) {
   float elevation = root.y - ${DRY_SNOWLINE_RISE.toFixed(1)} * uDryClimate;
   float settled = (1.0 - smoothstep(-3.0, 1.0, uSeaTemp - uLapse * elevation)) * (1.0 - ${DRY_SNOW_LOSS} * uDryClimate);
-  float cover = max(settled, uFreshSnow);
+  float alpine = smoothstep(${(ALPINE_LINE - ALPINE_FADE).toFixed(2)}, ${ALPINE_LINE.toFixed(2)}, root.y) * (1.0 - uDryClimate);
+  float cover = max(alpine, max(settled, uFreshSnow));
   if (uWarm.z > 0.0) cover *= smoothstep(uWarm.z + 0.5, uWarm.z + 14.0, distance(root.xz, uWarm.xy));
   return cover;
 }
@@ -138,11 +150,21 @@ attribute vec3 aPropAlbedo;
 varying vec3 vPropAlbedo;
 #endif
 #ifdef CHARACTER_ALBEDO
+#ifdef DUO_FINISH
+attribute vec4 _inkweather;
+#ifdef DUO_PORTRAIT
+${irisProjection}
+#endif
+varying vec4 vFinish;
+#endif
 attribute vec3 aCharacterTint;
 varying vec3 vCharacterTint;
 #endif
 attribute float aSurface;
 attribute vec2 aPane;
+#ifdef TREE
+${crownWindGLSL}
+#endif
 uniform sampler2D uState;
 uniform int uStateWidth;
 ${wildernessDrainGLSL}
@@ -152,11 +174,13 @@ uniform mat4 uInvViewLocal;
 uniform vec2 uOrigin;
 uniform float uPlanetBend;
 uniform float uTime;
+#include <morphtarget_pars_vertex>
 #include <skinning_pars_vertex>
-#ifdef WIND
 uniform vec2 uWind;
+#ifdef WIND
 uniform vec2 uWindDrift;
 uniform sampler2D uWindMap;
+${windFrontGLSL}
 #ifdef REEDS
 attribute vec4 aReedRoot;
 #endif
@@ -176,6 +200,7 @@ varying float vTilled;
 #ifdef TREE
 varying vec3 vTreePosition;
 varying vec3 vTreeView;
+varying float vCrownLayer;
 #endif
 #ifdef CLOTH
 varying vec3 vCloth;
@@ -220,6 +245,11 @@ void main() {
   #endif
   vec3 transformed = position;
   vec3 objectNormal = normal;
+  #include <morphnormal_vertex>
+  #include <morphtarget_vertex>
+  #ifdef DUO_PORTRAIT
+    float eyeShift = irisOffset(position, transformed, _inkweather.w);
+  #endif
   #ifdef FIELD
     // Translated patches have a rigid model-view matrix. Its small translation was
     // composed on the CPU; recover the camera locally without subtracting huge floats.
@@ -230,6 +260,27 @@ void main() {
   #ifdef CHARACTER_PAINT
     vCharacterMaterial = aCharacterMaterial;
     vPaintNormal = normal;
+    // Resolve ambient wind into the actor's local frame before skinning.
+    vec2 air = uWind / (3.0 + length(uWind));
+    float sideWind = dot(air, normalize(modelMatrix[0].xz + 1e-6));
+    float breeze = length(air);
+    float pulse = sin(2.15 * uTime + 0.7 * sin(uTime * 0.89));
+    #ifndef INK_FIRST_PERSON
+      if (aCharacterMaterial > 3.0 && aCharacterMaterial < 3.5) {
+        float tip = (aCharacterMaterial - 3.0) * 2.5;
+        float fringe = sin(4.1 * uTime + position.x * 6.0 + tip * 2.0);
+        transformed.x += tip * (0.046 * sideWind * (0.7 + pulse) + 0.019 * breeze * fringe);
+        transformed.z -= tip * breeze * (0.025 + 0.015 * fringe);
+      }
+    #endif
+    // Cape coordinates run from the loose hem up to the pinned shoulders.
+    if (aPane.x >= 1.0) {
+      float freeHem = (1.0 - aPane.y) * (1.0 - aPane.y);
+      float ripple = sin(2.8 * uTime + aPane.y * 5.0 + aPane.x * 3.3);
+      transformed.z -= freeHem * (0.036 + 0.026 * ripple + breeze * (0.10 + 0.053 * pulse));
+      transformed.x += freeHem * (0.018 * sin(uTime * 1.9 + aPane.y * 3.0)
+                               + 0.13 * sideWind * (0.80 + 0.45 * ripple));
+    }
   #endif
   // rigged models (imported characters) bend with their bones; three defines USE_SKINNING for
   // a SkinnedMesh and binds the bone texture itself
@@ -239,6 +290,12 @@ void main() {
   #if defined(WIND) && defined(BLADES) && defined(USE_INSTANCING_COLOR)
     // Fixed at the planting site: adjacent tufts open differently even in still air.
     float habit = fract(3.13 * instanceColor.b + 4.37 * aBladePhase);
+    // A few stalks rise above the carpet. Keep their whole strip in one
+    // wind phase and thin them by plant, never by screen position.
+    if (aBladePhase >= 2.0 && instanceColor.b > 0.37) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     transformed.y *= 0.79 + 0.40 * habit;
     transformed.xz *= 1.0 + uv.y * uv.y * (0.24 - 0.43 * habit);
   #endif
@@ -281,6 +338,16 @@ void main() {
       }
       // Only coverage fades at the outer streaming boundary. Size and wind use the rest pose.
       vFieldCover = 1.0 - smoothstep(uFieldFade.x, uFieldFade.y, range);
+      #ifdef BLADES
+        if (aBladePhase >= 1.0) {
+          float eyeRange = distance(fieldCamera, instanceMatrix[3].xyz);
+          if (eyeRange >= ${FINE_GRASS_RANGE}.0) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
+          vFieldCover *= 1.0 - smoothstep(7.0, ${FINE_GRASS_RANGE}.0, eyeRange);
+        }
+      #endif
       vPlantMark = instanceMatrix[3].xz + position.xz + position.y * vec2(0.41, 0.73);
     #endif
     #ifdef PLANTS
@@ -299,13 +366,31 @@ void main() {
       vCardUv = uv;
       vPlantCell = floor(fract(instanceColor.b * 7.31) * ${PLANT_COLUMNS}.0);
     #else
-    transformed = (instanceMatrix * vec4(transformed, 1.0)).xyz;
     mat3 basis = mat3(instanceMatrix);
+    #ifdef INK_WINGS
+      // Bend in wing space. Its slope rotates the normals with the vanes.
+      float span = position.x * 0.49;
+      float bend = span * span * (instanceColor.g + span * instanceColor.b);
+      float slope = 0.49 * span * (2.0 * instanceColor.g + 3.0 * span * instanceColor.b);
+      transformed.y += bend;
+      objectNormal.x -= slope * objectNormal.y;
+      // The left wing reverses the winding. Account for the double-sided
+      // fragment pass so both dorsal surfaces receive the same sunlight.
+      if (determinant(basis) < 0.0) objectNormal = -objectNormal;
+    #endif
+    transformed = (instanceMatrix * vec4(transformed, 1.0)).xyz;
     #if defined(TREE) || (defined(FIELD) && !defined(BLADES))
       // Trees and meadow flowers scale independently in height and width.
       objectNormal /= vec3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
     #endif
-    objectNormal = basis * objectNormal;
+    #ifdef INK_CREATURE
+      // The thin end of a plume can be sheared by a breathing parent.
+      // Cofactors give the inverse-transpose direction without dividing by a vanishing scale.
+      mat3 cofactor = mat3(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
+      objectNormal = cofactor * objectNormal;
+    #else
+      objectNormal = basis * objectNormal;
+    #endif
     #endif
   #endif
   vec4 world = modelMatrix * vec4(transformed, 1.0);
@@ -329,6 +414,13 @@ void main() {
     #endif
   #endif
   vec2 swayDelta = vec2(0.0);
+  #ifdef TREE
+    // A willow shoot bends progressively along its length. Its flex
+    // values are not separate lighting layers on the same hanging branch.
+    vCrownLayer = aCrownFlex > 0.0 && aColor != ${color('grass')}.0 ? crownLayer() : 1.0;
+    swayDelta = crownOffset(uWind, uTime);
+    world.xz += swayDelta;
+  #endif
   #ifdef WATERWEED
     float current = 1.12 * uTime + transformed.x * 0.42 + transformed.z * 0.32 - 2.65 * position.y;
     vec2 weedBend = position.y * position.y * vec2(0.11 * sin(current), 0.057 * sin(0.79 * current + position.x * 2.2));
@@ -355,11 +447,13 @@ void main() {
     if (dot(uWind, uWind) > 0.0) {
       // Every vertex on a plant feels the same travelling gust at its root.
       #ifdef FIELD
-        vec2 air = texture2D(uWindMap, (root - fieldCamera.xz + uFieldWindAtCamera) / 96.0).rg;
+        vec2 windAt = root - fieldCamera.xz + uFieldWindAtCamera;
       #else
-        vec2 air = texture2D(uWindMap, (root - uWindDrift) / 96.0).rg;
+        vec2 windAt = root - uWindDrift;
       #endif
+      vec2 air = texture2D(uWindMap, windAt / 96.0).rg;
       float gust = smoothstep(0.22, 0.80, air.r);
+      float crest = windFront(windAt, uWind) * (0.55 + 0.45 * gust);
       float side = 2.0 * air.g - 1.0;
       #ifdef USE_INSTANCING_COLOR
         seed = instanceColor.b;
@@ -376,15 +470,20 @@ void main() {
       float speed = length(uWind);
       vec2 along = uWind / (4.0 + speed);
       vec2 across = vec2(-along.y, along.x);
-      vec2 bend = flex * (along * (0.06 + 0.39 * gust + 0.095 * flutter)
-                                   + across * (0.25 * side + 0.075 * flutter));
+      vec2 bend = flex * (along * (0.055 + 0.29 * gust + 0.32 * crest + 0.067 * flutter)
+                                   + across * (0.19 * side + 0.062 * flutter));
       #ifdef FIELD
+        #ifdef BLADES
+          // A leaning blade loses height as it bends. Limit the drop on
+          // open, already arching leaves and keep the root fixed.
+          transformed.y -= min(height * 0.21, 0.5 * dot(bend, bend) / max(height, 0.01));
+        #endif
         transformed.xz += bend;
       #else
         world.xz += bend;
         swayDelta += bend;
       #endif
-      vGust = gust * speed / (3.0 + speed);
+      vGust = (0.24 * gust + 0.76 * crest) * speed / (2.0 + speed);
     }
     #ifdef REEDS
       vTip = smoothstep(0.0, 1.2, height);
@@ -451,6 +550,10 @@ void main() {
   vCode = idx < 0.0 || idx >= ${MAX_COLORS}.0 ? idx : idx + 0.9 * clamp(sat, 0.0, 1.0);
   vNormalV = normalize(normalMatrix * objectNormal);
   vPane = aPane;
+  #ifdef INK_CREATURE
+    // No window coordinates on these meshes. Green marks ink, trim or a luminous pigment.
+    vPane = vec2(0.0, instanceColor.g);
+  #endif
   #ifdef BOAT
     // Metres on the moving part, before translation, yaw or hull roll.
     vec3 local = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
@@ -462,7 +565,9 @@ void main() {
   #endif
   vec3 localPos = (uInvViewLocal * mvPos).xyz;
   #ifdef TREE
-    vTreePosition = localPos;
+    // The radial normals on the trunk follow its rings through each bend.
+    // Use template coordinates so grain stays put across origin changes.
+    vTreePosition = aColor == ${color('bark')}.0 ? vec3(normal.x, position.y, normal.z) : localPos;
     vTreeView = mvPos.xyz;
   #endif
   vGroundAt = localPos.xz;
@@ -470,9 +575,24 @@ void main() {
   #ifdef CHARACTER_ALBEDO
     vCardUv = uv;
     vCharacterTint = aCharacterTint;
+    #ifdef DUO_FINISH
+      // The GLB stores linear contact occlusion at seams, beneath the jaw and inside folds.
+      vCharacterTint *= mix(vec3(1.0), sqrt(color.rgb), 0.78);
+      vFinish = _inkweather;
+      #ifdef DUO_PORTRAIT
+        vCardUv.y += eyeShift;
+      #endif
+    #endif
+    #ifdef INK_WINGS
+      // Per-instance palette, with common golden shafts and pale feather tips.
+      vec3 c = aCharacterTint;
+      if (instanceColor.r > 0.5 && c.b > c.r)
+        vCharacterTint = vec3(c.g, c.g*0.075 + c.r*0.8, c.b*0.25 + c.r*0.55);
+    #endif
   #endif
   #ifdef BLADES
     vCardUv = uv;
+    vPane = vec2(0.0, step(2.0, aBladePhase));
   #endif
   // pushed out along the normal a little, so surfaces do not shadow themselves
   #ifdef FIELD
@@ -518,6 +638,15 @@ varying vec3 vPropAlbedo;
 #endif
 #ifdef CHARACTER_ALBEDO
 uniform sampler2D uCharacterAlbedo;
+#ifdef DUO_FINISH
+varying vec4 vFinish;
+uniform float uDuoWet;
+#ifdef DUO_PORTRAIT
+uniform sampler2D uPortraitFinish;
+uniform sampler2D uPortraitGlow;
+${portraitLight}
+#endif
+#endif
 varying vec3 vCharacterTint;
 #endif
 #ifdef INK_FIRST_PERSON
@@ -528,7 +657,7 @@ uniform sampler2D uFishPaint;
 #endif
 uniform vec3 uLightDir;
 uniform float uShadeBias;
-uniform sampler2D uShadowMap;
+uniform highp sampler2DShadow uShadowMap;
 uniform float uReversedDepth;
 uniform vec3 uYardGrid;
 uniform vec2 uOrigin;
@@ -548,8 +677,10 @@ varying float vTilled;
 uniform sampler2D uCanopyBrush;
 #endif
 #ifdef TREE
+uniform sampler2D uCrownSprays;
 varying vec3 vTreePosition;
 varying vec3 vTreeView;
+varying float vCrownLayer;
 #endif
 #ifdef CLOTH
 varying vec3 vCloth;
@@ -577,26 +708,9 @@ uniform sampler2D uPlants;
 varying float vPlantCell;
 #endif
 
-/**
- * 1 in sunlight, 0 in shadow, fading out at the map's edge. Eight taps on a ring turned by a
- * per-pixel random angle: the edge comes out soft and slightly grainy, like a brushed shadow,
- * instead of in square steps.
- */
-/** The shadow map's depth at uv, the usual way round (0 near the sun, 1 far). */
-float shadowAt(vec2 uv) {
-  float d = texture2D(uShadowMap, uv).r;
-  return uReversedDepth > 0.5 ? 1.0 - d : d;
-}
-/** 2x2 bilinear depth comparison: eliminates hard square shadow-texel staircase blocks. */
+/** Match the reference and comparison direction to the depth map in SunShadows. */
 float shadowBilinear(vec2 uv, float zRef) {
-  vec2 texelPos = uv / uShadowTexel - 0.5;
-  vec2 f = fract(texelPos);
-  vec2 base = (floor(texelPos) + 0.5) * uShadowTexel;
-  float s00 = step(zRef, shadowAt(base));
-  float s10 = step(zRef, shadowAt(base + vec2(uShadowTexel, 0.0)));
-  float s01 = step(zRef, shadowAt(base + vec2(0.0, uShadowTexel)));
-  float s11 = step(zRef, shadowAt(base + vec2(uShadowTexel, uShadowTexel)));
-  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+  return texture(uShadowMap, vec3(uv, uReversedDepth > 0.5 ? 1.0 - zRef : zRef));
 }
 float sunlight() {
   vec3 p = vShadow.xyz / vShadow.w;
@@ -668,27 +782,56 @@ void main() {
   #endif
   #ifdef BLADES
     // Feather the outermost pixel of the ribbon. Interior colour and depth stay opaque.
-    float halfWidth = 0.5 * clamp((1.0 - vCardUv.y) / 0.17, 0.0, 1.0);
+    float taper = mix(0.17, 0.065, vPane.y);
+    float halfWidth = 0.5 * clamp((1.0 - vCardUv.y) / taper, 0.0, 1.0);
     float edge = halfWidth - abs(vCardUv.x - 0.5);
     float coverage = smoothstep(0.0, max(0.06, 1.25 * fwidth(edge)), edge);
     coverage *= mix(0.35, 1.0, smoothstep(0.0, 0.22, vCardUv.y));
   #endif
   vec3 n = normalize(vNormalV);
   #ifdef TREE
+    // Let the camera pass through close sprays. Keep side branches as a
+    // foreground frame and leave the shadow pass and collision mesh intact.
+    float eyeDepth = -vTreeView.z;
+    if (eyeDepth < 2.6 && floor(vCode) != ${color('bark')}.0) {
+      vec2 offset = vTreeView.xy / max(eyeDepth, 0.08);
+      float center = 1.0 - smoothstep(0.045, 0.52, dot(offset, offset));
+      float reach = 0.55 + 1.55 * center;
+      float cover = smoothstep(reach - 0.25, reach + 0.5, eyeDepth);
+      if (cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+    }
     // Break the outside of the foliage into little overlapping sprays. Where an outer
     // leaf is missing the depth buffer sees the next branch or the real sky behind it.
+    float leafLift = 0.0;
+    bool spray = vPane.x < -1.2 && vPane.x > -2.3;
+    if (spray) {
+      vec2 fanUv = vec2(vPane.x + 2.25, vPane.y);
+      vec2 texelUv = fanUv * vec2(${SPRAY_PROFILES}.0, 1.0);
+      vec2 du = dFdx(texelUv), dv = dFdy(texelUv);
+      // Projected area divided by squared stretch. Close to edge-on the
+      // mip average would otherwise turn a whole twig into a solid slash.
+      float aspect = abs(du.x * dv.y - du.y * dv.x) / max(dot(du, du) + dot(dv, dv), 1e-10);
+      float edge = 1.0 - smoothstep(0.15, 0.39, aspect);
+      float nearLeaf = 1.0 - smoothstep(6.0, 30.0, eyeDepth);
+      vec3 paint = texture2D(uCrownSprays, fanUv).rgb;
+      // Vary coverage leaf by leaf as the camera moves past the edge.
+      float edgeCut = edge * (0.77 + 0.19 * nearLeaf - 0.38 * (paint.g - 0.5));
+      if (paint.r < 0.27 + 0.16 * nearLeaf + edgeCut) discard;
+      leafLift = (paint.g - 0.56) * 0.56 + paint.b * 0.11 + (vCrownLayer - 1.0) * 0.053;
+    }
     float silhouette = abs(dot(n, normalize(vTreeView)));
-    if (-vTreeView.z < 40.0 && silhouette < 0.67 && floor(vCode) != ${color('bark')}.0) {
+    if (!spray && eyeDepth < 78.0 && silhouette < 0.81 && floor(vCode) != ${color('bark')}.0) {
       vec3 p = vTreePosition;
-      // the leaf clusters face whoever is looking, so the crown's outline is cut into whole
-      // leaves from every side (it shifts a little as one walks round the tree, not as one turns)
-      vec2 toEye = uInvViewLocal[3].xz - p.xz;
-      vec2 uv = vec2(dot(p.xz, normalize(vec2(toEye.y, -toEye.x))), p.y);
+      // Anchor both sprays to the bough. A projection onto the eye's tangent
+      // makes the cutout race across a distant trunk as the camera orbits it.
+      vec2 uv = vec2(p.x + 0.51 * p.z, p.y - 0.63 * p.z);
       vec2 sprigs = texture2D(uCanopyBrush, uv * 0.55).rg;
       float ink = floor(vCode) == ${color('cedar')}.0 ? sprigs.g : sprigs.r;
       float wash = texture2D(uCanopyBrush, vec2(p.z - 0.45 * p.x, p.y + 0.65 * p.x) * 0.81).b;
-      float cut = clamp(0.22 + 0.86 * (0.51 - ink) + 0.72 * (0.51 - wash), 0.0, 0.65);
-      if (silhouette < cut * (1.0 - smoothstep(27.0, 40.0, -vTreeView.z))) discard;
+      float cut = clamp(0.36 + 1.13 * (0.51 - ink) + 0.88 * (0.51 - wash), 0.0, 0.8);
+      // Feather the outer lobes well past the near-tree transition.
+      // The two projections stay locked to the same branch as it recedes.
+      if (silhouette < cut * (1.0 - smoothstep(33.0, 78.0, eyeDepth))) discard;
     }
   #endif
   #ifndef WIND
@@ -696,16 +839,41 @@ void main() {
     if (!gl_FrontFacing) n = -n;
   #endif
   float shade = clamp(dot(n, uLightDir) * 0.5 + 0.5 + uShadeBias, 0.0, 1.0);
+  #ifdef INK_CREATURE
+    float soft = clamp(dot(n, normalize(vec3(-0.4, 0.65, 0.8))) * 0.5 + 0.5, 0.0, 1.0);
+    if (vPane.y > 0.75) {
+      // Use the same luminous pigment band as a painted stroke.
+      gl_FragColor = vec4(3.0 + soft, vCode, n.x, n.y);
+      return;
+    }
+    shade = vPane.y > 0.25 ? 0.56 + 0.25 * soft + 0.19 * shade : mix(shade, soft, 0.32);
+  #endif
   #ifdef ATTACK_STROKE
     // Reserve a shade band above surface lighting for luminous attack pigment.
     gl_FragColor = vec4(3.0 + shade, vCode, n.x, n.y);
     return;
   #endif
   #ifdef TREE
+    shade = clamp(shade + leafLift, 0.0, 1.0);
     if (floor(vCode) == ${color('bark')}.0) {
-      // Long broken strokes turn around the taper and follow it into the forks.
-      vec2 grainUv = vec2(dot(vTreePosition.xz, vec2(1.4, 1.1)), vTreePosition.y * 0.16);
-      shade += (texture2D(uCanopyBrush, grainUv).b - 0.48) * 0.23;
+      if (eyeDepth < 17.0 && vTreePosition.y < 0.68) {
+        vec2 ring = vTreePosition.xz;
+        float height = vTreePosition.y;
+        vec2 uv = vec2(dot(ring, vec2(0.49, 0.37)), height * 0.71);
+        vec3 grain = texture2D(uCanopyBrush, uv).rgb;
+        // Integer cycles close around the trunk. Fade the hairline cuts
+        // as soon as a screen pixel spans a significant part of a ridge.
+        float phase = 23.0 * atan(ring.y, ring.x + 0.00001) + 2.6 * grain.b
+                    + 0.73 * sin(13.0 * height + 4.0 * ring.x);
+        float width = 23.0 * length(fwidth(ring));
+        float relief = (1.0 - smoothstep(0.75, 3.0, width)) * smoothstep(0.3, 0.72, dot(ring, ring));
+        float groove = smoothstep(0.44, 0.98, cos(phase));
+        float lip = smoothstep(0.54, 0.98, sin(phase));
+        float cut = (0.15 * lip - 0.24 * groove) * (0.4 + grain.r);
+        shade = clamp(shade + ((grain.b - 0.48) * 0.27 + relief * cut)
+                      * (1.0 - smoothstep(0.33, 0.68, height))
+                      * (1.0 - smoothstep(8.0, 17.0, eyeDepth)), 0.0, 1.0);
+      }
     }
   #endif
   #ifdef CLOTH
@@ -720,6 +888,13 @@ void main() {
     shade += (folds * 0.09 + dabs * 0.04) * (skin ? 0.3 : 1.0);
     #ifdef CHARACTER_PAINT
       float slot = floor(vCharacterMaterial + 0.5);
+      #ifdef DUO_FINISH
+        // The same dye can cover skin, brocade, and a polished clasp.
+        // Select weave from the authored material, independently of the dye.
+        float finish = vFinish.w;
+        slot = finish < 0.18 ? 0.0 : finish < 0.28 ? 1.0 : finish < 0.40 ? 3.0 :
+          abs(finish - 0.66) < 0.01 ? 2.0 : 4.0;
+      #endif
       vec3 weights = pow(abs(normalize(vPaintNormal)), vec3(4.0));
       weights /= max(0.001, weights.x + weights.y + weights.z);
       // Rest-space triplanar coordinates deform with the skinned mesh, avoiding
@@ -736,18 +911,27 @@ void main() {
   // draws a firm edge where the shade crosses a narrow band just above one half (see its
   // light); a shadow's soft edge is spread over that band, so the whole of it shows as a
   // smooth penumbra instead of the shadow map's steps.
-  if (uShadowOn > 0.5) {
+  if (uShadowOn > 0.5 && shade > 0.47) {
     float sun = sunlight();
-    if (sun < 1.0) shade = min(shade, 0.47 + 0.14 * sun);
+    #ifdef TREE
+      float penumbra = smoothstep(0.49, 1.0, sun);
+      shade = mix(min(shade, 0.47 + 0.14 * sun), shade, penumbra);
+    #else
+      if (sun < 1.0) shade = min(shade, 0.47 + 0.14 * sun);
+    #endif
   }
   #ifdef WIND
     // a tuft is dark down among the stems and catches the light at the tips
-    shade = clamp(shade * mix(0.62, 1.12, vTip), 0.0, 1.0);
+    shade = clamp(shade * mix(0.69, 1.13, vTip), 0.0, 1.0);
     #ifdef BLADES
-      shade *= mix(0.90, 1.00, vCardUv.y) * (0.96 + 0.04 * sin(vCardUv.x * 3.1416));
+      // A folded leaf with a fine central vein. Fade the vein before it
+      // becomes thinner than a pixel.
+      float rib = abs(vCardUv.x - 0.5);
+      float vein = (1.0 - smoothstep(0.02, 0.09, rib)) * (1.0 - smoothstep(0.05, 0.25, fwidth(vCardUv.x)));
+      shade *= mix(0.91, 1.07, vCardUv.y) * (1.0 - 0.18 * rib + 0.14 * vein);
     #endif
     // a gust turns the blades over and a wave of light runs across the meadow
-    shade = clamp(shade + vGust * vTip * 0.18, 0.0, 1.0);
+    shade = clamp(shade + vGust * vTip * 0.11, 0.0, 1.0);
   #endif
   #ifdef PLANTS
     float code = vCode;
@@ -766,13 +950,25 @@ void main() {
       // a tuft of grass: the painting's lights and darks over the blade's own shading, and
       // its cut edge feathered like a blade's
       shade = clamp(shade * mix(0.72, 1.0, plant.r), 0.0, 1.0);
-      gl_FragColor = vec4(shade, code, 2.0, smoothstep(0.5, 0.85, plant.g));
+      gl_FragColor = vec4(shade, code, 2.0 + vTip * vGust * 0.75, smoothstep(0.5, 0.85, plant.g));
     #endif
   #elif defined(FISH)
     vec3 pigment = texture2D(uFishPaint, vCardUv).rgb;
     gl_FragColor = vec4(shade, pigment.g, -2.0 - pigment.r, pigment.b);
   #elif defined(BLADES)
-    gl_FragColor = vec4(shade, vCode, 2.0, coverage);
+    // Reserve the top of the grass marker for seed heads. Keep the
+    // palette fraction intact so their colour still drains with the meadow.
+    float marker = 2.0 + vTip * vGust * 0.75;
+    if (vPane.y > 0.5 && vCardUv.y > 0.73) marker = 2.80 + 0.18 * smoothstep(0.73, 0.96, vCardUv.y);
+    gl_FragColor = vec4(shade, vCode, marker, coverage);
+  #elif defined(TREE)
+    float tag = floor(vCode) == ${color('bark')}.0 ? 12.0 : (spray ? 8.0 : 4.0);
+    // Separate normal bands for the sheltered interior and exposed tips.
+    if (spray && abs(vCrownLayer - 1.0) > 0.5) tag = vCrownLayer < 1.0 ? 16.0 : 20.0;
+    // Leaf normals follow the canopy, including the half turned away
+    // from the viewer. Retain the sign in a separate G-buffer band.
+    if (spray && n.z < 0.0) tag += 24.0;
+    gl_FragColor = vec4(shade, vCode, n.x, n.y - tag);
   #elif defined(CLOTH)
     // the normal's x lifted out of range marks a figure for the paint pass (renderer.ts),
     // which keeps building treatments (painted walls, paving) off people
@@ -788,12 +984,94 @@ void main() {
       // GLTFLoader marks base colour as sRGB; hardware sampling returns linear RGB.
       // The paint pass works in the palette's display space. Keep each colour byte
       // and four bits per normal component; integers up to 2047 survive RGBA16F.
-      vec3 albedo = sRGBTransferOETF(texture2D(uCharacterAlbedo, vCardUv)).rgb * vCharacterTint;
+      #ifdef INK_WINGS
+        vec3 albedo = sRGBTransferOETF(vec4(vCharacterTint,1.0)).rgb;
+        // Fine barbs follow the shaft in feather space and fade below a
+        // pixel, keeping the long sweeps of colour stable as the wing banks.
+        // Thin vanes transmit some skylight on the shaded underside.
+        shade += 0.21 * (1.0 - shade) * (1.0 - shade);
+        float vane = abs(vCardUv.x);
+        float barb = 32.0 * (vCardUv.y - 0.105 * vane);
+        float detail = (1.0 - smoothstep(0.18, 0.48, fwidth(barb))) * smoothstep(0.06, 0.26, vane);
+        albedo *= 1.0 + 0.057 * detail * sin(6.2831853 * barb);
+        float sheen = 1.0 - smoothstep(0.05, 0.44, abs(n.y - 0.38 * n.x - 0.25));
+        albedo += (0.05 * sheen + 0.055 * smoothstep(0.74, 1.0, vCardUv.y)) * vec3(0.78, 0.93, 1.0);
+      #else
+        vec3 albedo = sRGBTransferOETF(texture2D(uCharacterAlbedo, vCardUv)).rgb * vCharacterTint;
+      #endif
+      #if defined(CHARACTER_PAINT) && defined(CLOTH)
+        // Vary the pigments as well as the lighting so the weave survives
+        // in shade. Use the existing rest-space paint samples.
+        if (slot < 1.5 || slot == 3.0) {
+          #ifdef DUO_PORTRAIT
+            // These garments already carry their own woven patterns.
+            albedo *= 1.0 + grain * uCharacterPaintReady * 0.14 + folds * 0.04;
+          #else
+            albedo *= 1.0 + grain * uCharacterPaintReady * 0.49 + folds * 0.11;
+          #endif
+        }
+        if (vPane.x >= 1.0) {
+          vec2 uv = vec2(vPane.x - 1.5, vPane.y);
+          float fall = 1.0 - uv.y;
+          float pleat = sin(uv.x * (30.0 - 5.0 * fall) + folds * 0.62 + uv.y * 1.9);
+          albedo *= mix(vec3(0.65, 0.74, 0.85), vec3(1.09, 1.05, 0.97), uv.y);
+          albedo *= 1.0 + 0.081 * pleat * fall;
+          // A pair of gold threads and an embroidered three-leaf sprout.
+          float hem = uv.y - 0.22 * abs(uv.x);
+          float line = min(abs(hem - 0.062), abs(hem - 0.098) + 0.005);
+          float thread = 1.0 - smoothstep(0.007, 0.018, line);
+          vec2 leaf = vec2(abs(uv.x), uv.y - 0.47);
+          float blade = length(vec2(leaf.x * 6.5, (leaf.y - 0.55 * leaf.x) * 25.0));
+          float bud = length(vec2(leaf.x * 23.0, (leaf.y - 0.105) * 13.0));
+          float stitch = 1.0 - smoothstep(0.81, 1.06, min(blade, bud));
+          stitch = max(stitch, (1.0 - smoothstep(0.008, 0.019, leaf.x)) *
+                        smoothstep(-0.124, -0.101, leaf.y) * (1.0 - smoothstep(0.05, 0.09, leaf.y)));
+          vec3 gold = vec3(0.98, 0.79, 0.43) * (0.91 + folds * 0.3);
+          albedo = mix(albedo, gold, max(stitch, thread) * (1.0 - smoothstep(9.0, 22.0, vClothDepth)) * 0.86);
+        }
+      #endif
+      #ifdef DUO_FINISH
+        // The finish map stores absorption, wet roughness, reflectivity and material ID.
+        float kind = vFinish.w;
+        float skinMask = 1.0 - smoothstep(0.008, 0.017, abs(kind - 0.66));
+        float gilt = 1.0 - smoothstep(0.015, 0.034, abs(kind - 0.57));
+        float fibre = 1.0 - smoothstep(0.025, 0.052, abs(kind - 0.32));
+        float silk = 1.0 - smoothstep(0.14, 0.21, kind);
+        float key = smoothstep(0.16, 0.8, shade);
+        float edge = 1.0 - smoothstep(0.06, 0.63, abs(n.z));
+        float halfDot = max(0.0, dot(n, normalize(uLightDir + vec3(0.0, 0.0, 1.01))));
+        float gleam = pow(halfDot, mix(68.0, 14.0, vFinish.y));
+        float band = 1.0 - smoothstep(0.02, 0.24, abs(n.y - 0.36 + 0.14 * n.x));
+        float water = uDuoWet;
+        #ifdef CLOTH
+          // Pigment pools in the folds. Use bind-space noise so patches travel with the garment.
+          water = clamp(water + water * (1.0 - water) * (folds + dabs), 0.0, 1.0);
+        #endif
+        albedo *= 1.0 - 0.56 * vFinish.x * water;
+        albedo *= 1.0 + skinMask * vec3(0.060, 0.031, 0.027);
+        #ifdef DUO_PORTRAIT
+          vec2 finishMap = texture2D(uPortraitFinish, vCardUv).gb;
+          vec3 glow = texture2D(uPortraitGlow, vCardUv).rgb;
+          albedo += portraitAccent(albedo,n,uLightDir,kind,key,water,finishMap);
+          albedo += glow * (0.23 - 0.12 * key);
+          // Preserve the small painted highlights when the face turns away.
+          if (kind > 0.94) shade = mix(shade, 0.76, 0.52);
+        #else
+        albedo += vec3(1.0, 0.87, 0.60) * gilt * (0.30 * gleam + 0.09 * edge) * key;
+        albedo += (0.24 + 0.76 * key) * (1.0 - 0.6 * water) *
+          (vec3(0.060, 0.063, 0.091) * fibre * (band + 0.56 * edge)
+          + albedo * silk * (0.09 * band + 0.065 * edge));
+        #endif
+        albedo += vec3(0.65, 0.83, 1.0) * water * vFinish.z * (0.18 * gleam + 0.09 * edge) * key;
+      #endif
       vec3 rgb = floor(clamp(albedo, 0.0, 1.0) * 255.0 + 0.5);
       vec2 xy = floor(clamp(n.xy * 0.5 + 0.5, 0.0, 1.0) * 15.0 + 0.5);
       float red = rgb.r + 256.0 * floor(xy.x * 0.5);
       float pigment = floor(vCode + 0.001);
       bool bareSkin = pigment == ${color('skinLight')}.0 || pigment == ${color('skinWarm')}.0 || pigment == ${color('skinDeep')}.0;
+      #ifdef DUO_FINISH
+        bareSkin = skinMask > 0.5;
+      #endif
       gl_FragColor = vec4(shade, bareSkin ? -1.0 - red : red,
         -16.0 - rgb.b * 4.0 - dot(mod(xy, 2.0), vec2(2.0, 1.0)),
         rgb.g + 256.0 * floor(xy.y * 0.5));
@@ -899,10 +1177,12 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uShadowTexel: shared.uShadowTexel,
       uShadowOn: shared.uShadowOn,
       uTime: shared.uTime,
+      uWind: shared.uWind,
       ...(opts.wind
-        ? { uWind: shared.uWind, uWindDrift: shared.uWindDrift, uWindMap: { value: opts.wind } }
+        ? { uWindDrift: shared.uWindDrift, uWindMap: { value: opts.wind } }
         : {}),
       uCanopyBrush: shared.uCanopyBrush,
+      ...(opts.tree ? { uCrownSprays: shared.uCrownSprays } : {}),
       ...(opts.plants ? { uPlants: shared.uPlants } : {}),
       uState: { value: opts.state?.texture ?? empty() },
       uStateWidth: { value: opts.state?.width ?? 1 },
@@ -960,6 +1240,19 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       material.uniformsNeedUpdate = true;
     };
   }
+  return material;
+}
+
+export function makeInkCreatureMaterial(): THREE.ShaderMaterial {
+  const material = makeInkMaterial();
+  material.defines.INK_CREATURE = '';
+  return material;
+}
+
+export function makeWingMaterial(): THREE.ShaderMaterial {
+  const material = makeInkMaterial({ side: THREE.DoubleSide });
+  material.defines.CHARACTER_ALBEDO = '';
+  material.defines.INK_WINGS = '';
   return material;
 }
 

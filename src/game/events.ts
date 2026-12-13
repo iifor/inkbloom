@@ -4,6 +4,8 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
+  'interaction:activated': { readonly key: 'interact' | 'secondary' | 'talk' };
+  'traveller:reply': { readonly words: string };
   'role:arc': { from: Point3; to: Point3 };
   'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; local?: boolean; muzzle?: Point3; missedField?: boolean; direction: Point3; end: Point3 };
   'monster:trail': { from: Point3; to: Point3; width: number; tint: number };
@@ -83,6 +85,7 @@ export interface GameEvents {
   'tide:end': { readonly held: boolean };
   /** A drop of ink falling off the tide curtain (effects only). */
   'tide:drip': { readonly at: Point3 };
+  'player:step': { readonly side: number };
   'player:jump': { readonly air: boolean };
   'player:land': { readonly impact: number; readonly water?: boolean };
   /** A swimming stroke kicked: the hands shot forward through the water (where they broke it). */

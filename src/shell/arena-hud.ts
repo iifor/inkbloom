@@ -15,6 +15,7 @@ const EVERY = 0.2;
 
 export class ArenaHud implements System {
   readonly id = 'arena-hud';
+  readonly presentationOnly = true;
   private readonly strip: HTMLElement;
   private readonly feed: HTMLElement;
   private readonly table: HTMLElement;

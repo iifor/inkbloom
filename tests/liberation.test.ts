@@ -52,7 +52,8 @@ describe('altar liberation rules', () => {
     h.saved.peaceful = true;
     h.saved.defeated.fill(1);
     h.physics.ground = () => 3;
-    h.place(h.altar.x + 90, 3, h.altar.z + 90);
+    // The incoming party is admitted only at a distant entrance behind the player.
+    h.place(h.altar.x + 90, 3, h.altar.z + 90, new THREE.Vector3(1, 0, 1));
     Object.assign(h.ctx, { wilderness: { townAt: () => ({ cityId: h.layout.id }) } });
     Object.assign(h.ctx.scenes.active, { ref: { kind: 'city', id: h.layout.id } });
     const invasion = new CityMonsters(h.ctx, h.layout, h.saved.defeated, h.physics, new THREE.Group(), new THREE.MeshBasicMaterial());

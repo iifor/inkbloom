@@ -85,7 +85,10 @@ func profileMemory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		http.Error(w, "无效的玩家档案", 400)
 		return
 	}
-	query := "SELECT memories FROM ai_player_profiles WHERE id=$1"
+	query := `SELECT COALESCE(jsonb_agg(m.payload || jsonb_build_object('superseded',m.superseded) ORDER BY m.seq DESC)
+	  FILTER (WHERE m.seq IS NOT NULL),'[]'::jsonb)
+	  FROM ai_player_profiles p LEFT JOIN ai_player_memories m ON m.profile_id=p.id AND m.memory_epoch=p.memory_epoch
+	  WHERE p.id=$1 GROUP BY p.id`
 	if r.Method == http.MethodPost {
 		// Lock the profile before deleting context, matching Store.Save lock order.
 		tx, err := db.BeginTx(r.Context(), nil)
@@ -102,6 +105,9 @@ func profileMemory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 		if err == nil {
 			_, err = tx.ExecContext(r.Context(), "DELETE FROM ai_player_agent_state WHERE profile_id=$1", id)
+		}
+		if err == nil {
+			_, err = tx.ExecContext(r.Context(), "DELETE FROM ai_player_memories WHERE profile_id=$1", id)
 		}
 		if err == nil {
 			err = tx.Commit()

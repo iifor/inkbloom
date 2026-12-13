@@ -1,4 +1,11 @@
 interface MemoryNote {
+  kind?: 'place' | 'experience' | 'relationship' | 'knowledge';
+  source?: 'observed' | 'heard' | 'inferred';
+  important?: boolean;
+  superseded?: boolean;
+  factKey?: string;
+  scene?: string;
+  subject?: string;
   note: string;
   room: string;
   time: string;
@@ -59,16 +66,31 @@ export class AiMemoryPanel {
         ...notes.map((note) => {
           const row = document.createElement('li');
           const text = document.createElement('span');
-          text.textContent = note.note;
+          const tags = [
+            note.superseded && '已更正',
+            note.important && '重要',
+            note.kind &&
+              { place: '地点', experience: '经历', relationship: '关系', knowledge: '知识' }[note.kind],
+            note.source && { observed: '亲见', heard: '听说', inferred: '推测' }[note.source],
+            note.subject,
+            note.factKey,
+          ].filter(Boolean);
+          text.textContent = tags.length ? '【' + tags.join(' · ') + '】' + note.note : note.note;
           const source = document.createElement('a');
           source.href = '?view=trace&call=' + encodeURIComponent(note.traceId);
-          source.textContent =
-            (note.room || '持久世界') + ' · ' + new Date(note.time).toLocaleString() + ' · 查看调用';
+          source.textContent = [
+            note.room || '持久世界',
+            note.scene,
+            new Date(note.time).toLocaleString(),
+            '查看调用',
+          ]
+            .filter(Boolean)
+            .join(' · ');
           row.append(text, source);
           return row;
         }),
       );
-      this.clear.disabled = !notes.length;
+      this.clear.disabled = clear;
       this.status.textContent = notes.length
         ? ''
         : clear

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { Mesh, MeshStandardMaterial, type Object3D, ShaderMaterial } from 'three';
-import { expect, it } from 'vitest';
+import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, type Object3D, ShaderMaterial } from 'three';
+import { expect, it, vi } from 'vitest';
+import { cloneCharacterGeometry, updateCharacterTint } from '@/engine/render/character-paint';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { InkAnimal } from '@/systems/combat/ink-animal';
@@ -26,8 +27,33 @@ function meshes(root: Object3D) {
   return result;
 }
 
+it('indexes shared atlas seams once and keeps each clone’s garment dye independent', () => {
+  const source = new BufferGeometry();
+  source.setAttribute('position', new Float32BufferAttribute(new Float32Array(9), 3));
+  source.setAttribute('uv', new Float32BufferAttribute([0, 0, 0, 0, 1, 1], 2));
+  source.setAttribute('_inkcolor', new Float32BufferAttribute(Array(3).fill(color('cream')), 1));
+  const first = cloneCharacterGeometry(source);
+  const next = cloneCharacterGeometry(source);
+  const wear = (g: BufferGeometry, pigment: number) => {
+    g.setAttribute('aColor', new Float32BufferAttribute([pigment, color('cream'), color('cream')], 1));
+    updateCharacterTint(g);
+    return g.getAttribute('aCharacterTint');
+  };
+  const red = wear(first, color('red'));
+  const snapshot = Array.from(red.array);
+  const scan = vi.spyOn(next.getAttribute('position'), 'getX');
+  const blue = wear(next, color('blue'));
+  expect(scan).not.toHaveBeenCalled();
+  expect(blue.getX(0)).toBe(blue.getX(1));
+  expect(blue.getX(2)).toBe(1);
+  expect(Array.from(blue.array)).not.toEqual(snapshot);
+  expect(Array.from(red.array)).toEqual(snapshot);
+  expect(source.hasAttribute('aCharacterTint')).toBe(false);
+  for (const g of [first, next, source]) g.dispose();
+});
+
 it.each(PLAYER_MODEL_ROSTER.human)('applies each offered garment on $name and restores the original equipment', async role => {
-  const path = (role.key.includes('/') ? 'quaternius/' : 'kaykit/') + role.key;
+  const path = role.key;
   const source = await loadAsset(path);
   const actor = new ResidentFigure(source, 0, residentMotions(role.key));
   const look = defaultLook(role.look);
@@ -129,7 +155,7 @@ it.each(['Warrior', 'Wizard', 'Cleric', 'Rogue', 'Ranger', 'Monk'] as const)(
 
 it.each(PLAYER_MODEL_ROSTER.ink)('restores the original texture on $name after a whole-body hit flash', async role => {
   const base = makeInkMaterial();
-  const path = (role.key.includes('/') ? 'quaternius/' : 'kaykit/') + role.key;
+  const path = 'inkbloom/' + role.file;
   const actor = new InkAnimal(role.key, await loadAsset(path), base);
   const parts = meshes(actor.root);
   const textured = parts.map(part => part.material);

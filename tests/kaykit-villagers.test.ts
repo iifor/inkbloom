@@ -112,8 +112,9 @@ describe.each(VILLAGER_MODELS)('KayKit %s resident', (key) => {
       });
       expect(arms).toBe(2);
       actor.previewMotion(motion, false, 0.3);
+      const stowed = motion === 'swim' || motion === 'tread' ? equipment[key] ?? [] : [];
       actor.model.traverse((o) => {
-        if (o instanceof THREE.Mesh) expect(o.visible).toBe(true);
+        if (o instanceof THREE.Mesh) expect(o.visible, o.name).toBe(!stowed.includes(o.name));
       });
     }
     actor.dispose();

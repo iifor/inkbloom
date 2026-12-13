@@ -8,12 +8,19 @@ import { enemyIndex } from '@/content/enemies';
 import { headless } from './support/headless';
 import { Residents } from '@/systems/city/residents';
 import { VillageExpedition } from '@/systems/combat/village-expedition';
+import { cityStates } from '@/world/state';
+import { generateCity } from '@/world/city/layout';
+import { COUNTERATTACK } from '@/world/counterattack';
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each([[0, 5], [0.99, 10]])('assembles a daylight party, defeats an outlying monster and marches back (%s)', (roll, count) => {
+it.each([0, 0.99])('assembles at most three existing villagers, defeats a monster and never repeats (%s)', roll => {
   vi.spyOn(Math, 'random').mockReturnValue(roll);
-  const h = headless();
+  const layout = generateCity('v', 42, 3);
+  const h = headless({ cities: { v: layout } });
+  cityStates(h.ctx.state, 'v', layout);
+  h.ctx.state.cities.get('v')!.peaceful = true;
+  h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
   h.physics.ground = () => 0;
   const battles = npcBattles(h.ctx);
   const rally = { x: 0, z: 0 };
@@ -28,21 +35,33 @@ it.each([[0, 5], [0.99, 10]])('assembles a daylight party, defeats an outlying m
     return p;
   });
   let hp = 26;
-  battles.enemies.add({ physics: h.physics, position: new Vector3(0, 0, 25), radius: 0.5,
+  battles.enemies.add({ physics: h.physics, position: new Vector3(0, 0, 60), radius: 0.5,
     alive: () => hp > 0, damage: n => { hp -= n; } });
   const party = new VillageExpedition(village, battles);
   const recruit = (_: { x: number; z: number }, n: number) => ({ rally, party: people.slice(0, n) });
   party.update(0, false, rally, recruit);
   expect(people.filter(p => p.expedition)).toHaveLength(0);
-  party.update(0, true, rally, recruit);
-  expect(people.filter(p => p.expedition)).toHaveLength(count);
-  h.run(50, dt => {
+  h.ctx.state.clock = COUNTERATTACK.warmup;
+  party.update(h.ctx.state.clock, true, rally, recruit);
+  party.update(h.ctx.state.clock, true, rally, recruit);
+  expect(people.filter(p => p.expedition)).toHaveLength(3);
+  h.run(150, dt => {
     party.update(h.ctx.state.clock, true, rally, recruit);
     for (const p of people) p.update(dt);
+    battles.alarms.update();
   });
   expect(hp).toBeLessThanOrEqual(0);
   expect(people.filter(p => p.expedition || p.position.length() >= 8).map(p => p.position.toArray())).toEqual([]);
   expect(h.count('npc:alarm')).toBeGreaterThan(0);
+  hp = 26;
+  h.ctx.state.clock += COUNTERATTACK.cooldown;
+  party.update(h.ctx.state.clock, true, rally, recruit);
+  expect(people.filter(p => p.expedition)).toHaveLength(0);
+  const reloaded = new VillageExpedition(village, battles);
+  h.ctx.state.clock += COUNTERATTACK.cooldown;
+  reloaded.update(h.ctx.state.clock, true, rally, recruit);
+  expect(people.filter(p => p.expedition)).toHaveLength(0);
+  party.dispose(); reloaded.dispose(); people.forEach(p => p.dispose());
 });
 
 it('a wilderness witness calls when a listener comes within earshot and shares the sighting locally', () => {

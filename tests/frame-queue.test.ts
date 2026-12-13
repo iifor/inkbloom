@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { GpuFrameQueue } from '@/engine/render/frame-queue';
+import { PassTimer } from '@/engine/render/pass-timer';
+import { ResumeResolution } from '@/engine/render/resume-resolution';
 import { InkRenderer } from '@/engine/render/renderer';
 import { Loop } from '@/game/loop';
 
@@ -30,13 +32,28 @@ it('allows four in-flight frames and polls them without a blocking wait', () => 
   }
   for (let i = 0; i < 20; i++) expect(h.queue.ready()).toBe(false);
   expect(h.gl.fenceSync).toHaveBeenCalledTimes(4);
-  expect(h.gl.flush).toHaveBeenCalledTimes(4);
+  expect(h.gl.flush).toHaveBeenCalledOnce();
+  expect(h.queue.deferred).toBe(20);
+  expect(h.queue.depth).toBe(4);
   expect(h.gl.clientWaitSync.mock.calls.every((args) => args[1] === 0 && args[2] === 0)).toBe(true);
   h.status.set(h.fences()[0]!, h.gl.CONDITION_SATISFIED);
   expect(h.queue.ready()).toBe(true);
   expect(h.gl.deleteSync).toHaveBeenCalledWith(h.fences()[0]);
   h.queue.submitted();
   expect(h.queue.ready()).toBe(false);
+  expect(h.gl.flush).toHaveBeenCalledTimes(2);
+});
+
+it('leaves normal animation-frame presentation to the browser while capacity remains', () => {
+  const h = fixture();
+  for (let i = 0; i < 60; i++) {
+    if (i >= 2) h.status.set(h.fences()[i - 2]!, h.gl.ALREADY_SIGNALED);
+    expect(h.queue.ready()).toBe(true);
+    h.queue.submitted();
+  }
+  expect(h.queue.depth).toBe(2);
+  expect(h.queue.deferred).toBe(0);
+  expect(h.gl.flush).not.toHaveBeenCalled();
 });
 
 it('keeps drawing when completion notifications arrive four updates behind', () => {
@@ -108,12 +125,43 @@ function rendererFixture() {
   const renderer = Object.assign(Object.create(InkRenderer.prototype) as object, {
     camera: { visible: true },
     frameQueue: h.queue,
+    timer: new PassTimer(),
+    resumeResolution: new ResumeResolution(),
     draw,
     renderer: { info: { render: { calls: 4, triangles: 200 } } },
     frameStats: { frames: 0, calls: 0, triangles: 0 },
   }) as unknown as InkRenderer;
   return { ...h, draw, renderer };
 }
+
+it('attributes polling and submission separately and does not downscale after a blocked fence', () => {
+  const h = rendererFixture();
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    const r = h.renderer;
+    r.passTimes = new Map();
+    h.gl.fenceSync.mockImplementationOnce(() => {
+      now += 678;
+      return {} as WebGLSync;
+    });
+    expect(r.renderFrame()).toBe(true);
+    expect(r['resumeResolution'].update(690, 690)).toBe(false);
+    h.gl.clientWaitSync.mockImplementationOnce(() => {
+      now += 3;
+      return h.gl.TIMEOUT_EXPIRED;
+    });
+    for (let i = 0; i < 3; i++) expect(r.renderFrame()).toBe(true);
+    expect(r.renderFrame()).toBe(false);
+    expect(r.pendingGpuFrames).toBe(4);
+    expect(r.deferredGpuFrames).toBe(1);
+    expect(r.submissionTimes.get('(queue submit)')).toBe(678);
+    expect(r.submissionTimes.get('(queue poll)')).toBe(3);
+    r.passTimes = null;
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 it('continues input and simulation and draws the latest state when capacity returns', () => {
   const h = rendererFixture();
