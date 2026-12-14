@@ -5,7 +5,7 @@ import { aridityAt, hasHumanPresence, isDesert, rareException, treelineAt, water
 import { pathsOf } from './paths';
 import type { WildChunk } from './chunk';
 import { springLevel } from './landmarks';
-import { PIGMENT_SOURCES } from '@/content/pigment-sources';
+import { SCENERY_TYPES } from '@/content/scenery';
 
 export type AnimalSpecies =
   | 'fox'
@@ -52,7 +52,7 @@ export interface LifeSite {
   readonly feeder?: { x: number; z: number };
 }
 
-/** Use the props in the finished chunk, including the farm's actual gate and the painted flowers. */
+/** Use the props in the finished chunk, including the farm's actual gate and nearby flower beds. */
 export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
   const { cx, cz, farmstead: farm } = chunk;
   const sites: LifeSite[] = [];
@@ -102,15 +102,15 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
       z = gate + farm.front * 1.6;
     if (lifeGround(w, x, z, 1)) add('fieldMouse', x, z, 1, undefined, { shelter: { x: x - side * 2.7, z } });
   }
-  const flowers = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'flowers');
+  const flowers = chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'flowers');
   if (flowers) add('bee', flowers.x, flowers.z, 2 + (hashAt(w.seed, 'bees', cx, cz) % 2));
   function inside(x: number, z: number) {
     const size = chunk.cell * chunk.n;
     return x >= chunk.x0 + 2 && z >= chunk.z0 + 2 && x < chunk.x0 + size - 2 && z < chunk.z0 + size - 2;
   }
-  for (const src of chunk.sources) {
-    const kind = PIGMENT_SOURCES[src.kind]?.key;
-    if (kind === 'ore') add('oreSpirit', src.x, src.z, 1, undefined, { landmarkId: src.id });
+  for (const site of chunk.sources) {
+    const kind = SCENERY_TYPES[site.kind]?.key;
+    if (kind === 'ore') add('oreSpirit', site.x, site.z, 1, undefined, { landmarkId: site.id });
     if (kind === 'reeds') {
       for (const [dx, dz] of [
         [2.4, 0],
@@ -118,14 +118,14 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
         [0, 2.4],
         [0, -2.4],
       ] as const) {
-        const x = src.x + dx,
-          z = src.z + dz;
+        const x = site.x + dx,
+          z = site.z + dz;
         if (
           inside(x, z) &&
           w.heightAt(x, z) > WATER_LEVEL + 0.25 &&
-          Math.abs(w.heightAt(x, z) - src.y) < 0.7
+          Math.abs(w.heightAt(x, z) - site.y) < 0.7
         ) {
-          add('grassSnake', x, z, 1, undefined, { shelter: { x: src.x, z: src.z } });
+          add('grassSnake', x, z, 1, undefined, { shelter: { x: site.x, z: site.z } });
           break;
         }
       }
@@ -154,7 +154,7 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
     }
     add('ridgeDragon', lookout.x, lookout.z, 1, flightY);
   }
-  const berries = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'berries');
+  const berries = chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'berries');
   if (berries) {
     const start = unit(hashAt(w.seed, 'berry-perch', cx, cz)) * Math.PI * 2;
     for (let i = 0; i < 4; i++) {
@@ -217,7 +217,7 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
     // Pick a dry shore cell sharing an edge with water; never place a frog in midstream.
     const { n, heights, cell } = chunk;
     const start = hashAt(w.seed, 'bank', cx, cz) % heights.length;
-    const shells = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'shells');
+    const shells = chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'shells');
     let frogPlaced = false;
     let crabBank: { x: number; z: number; distance: number } | undefined;
     for (let j = 0; j < heights.length; j++) {

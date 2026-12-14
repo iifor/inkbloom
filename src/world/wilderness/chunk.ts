@@ -9,7 +9,7 @@ import { grovesNear, patchMask, seasNear, prepareGroves } from './groves';
 import { inkWellInChunk } from './ink-wells';
 import { type Lookout, lookoutsInChunk, type Spring, springsInChunk, prepareLandmarks } from './landmarks';
 import { type Bridge, type Trail, pathsOf } from './paths';
-import { type PigmentSource, sourcesInChunk } from './sources';
+import { type ScenerySite, sourcesInChunk } from './sources';
 import { type Ruin, ruinsInChunk } from './ruins';
 import { type Farmstead, farmsteadInChunk, onFarmApproach } from './farmsteads';
 import { groundPropsInChunk, type GroundProp } from './ground-props';
@@ -41,7 +41,7 @@ export interface WildChunk {
   readonly trees: readonly Tree[];
   readonly groundProps: readonly GroundProp[];
   readonly hasWater: boolean;
-  readonly sources: readonly PigmentSource[];
+  readonly sources: readonly ScenerySite[];
   readonly ruins: readonly Ruin[];
   readonly trails: readonly Trail[];
   /** Footpath bridges whose deck's middle is in this chunk (see paths.ts). */
@@ -213,7 +213,7 @@ export function* generateWildChunkSteps(
   );
   const paths = pathsOf(w);
   const offPath = (x: number, z: number): boolean => paths.edgeDistance(x, z) > PATH_ROOM;
-  // keep trees off sources, ruins, paths and landmarks so they stay visible and reachable
+  // keep trees off scenery sites, ruins, paths and landmarks so they stay visible and reachable
   const clearTrees = trees.filter(
     (t) =>
       !sources.some((src) => Math.hypot(t.x - src.x, t.z - src.z) < 4) &&
@@ -325,7 +325,7 @@ export function* ruralSites(w: Wilderness, cx: number, cz: number, isPeaceful?: 
 const GREAT = { chance: 0.35, height: [16, 22], crown: [8.5, 11.5], room: 14, steep: 1.6 } as const;
 
 /** A chunk's great old tree, if it has one: on gentle open ground, dry, away from spawn, towns,
- * pigment sources and ruins. Deterministic from the world seed, like everything else in a chunk. */
+ * scenery sites and ruins. Deterministic from the world seed, like everything else in a chunk. */
 export function greatTreeIn(
   w: Wilderness,
   cx: number,

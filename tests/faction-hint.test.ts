@@ -17,12 +17,12 @@ describe('recommendFaction', () => {
     village.completed = false;
     const nearOccupied = recommendFaction(land, state, { kind: 'wild' }, nearPos);
     expect(nearOccupied.recommended).toBe('villager');
-    expect(nearOccupied.ink?.label).toBe('沦陷村庄');
+    expect(nearOccupied.ink?.label).toBe('玄墨聚落');
 
     village.peaceful = true;
     const nearPeaceful = recommendFaction(land, state, { kind: 'wild' }, nearPos);
     expect(nearPeaceful.recommended).toBe('ink');
-    expect(nearPeaceful.human?.label).toBe('和平村庄');
+    expect(nearPeaceful.human?.label).toBe('明澜家园');
   });
 
   it('uses the current city status immediately when observing inside a village', () => {
@@ -34,12 +34,23 @@ describe('recommendFaction', () => {
 
     village.peaceful = false;
     village.completed = false;
-    const inOccupied = recommendFaction(land, state, { kind: 'city', id: town.cityId }, { x: town.x, z: town.z });
+    const inOccupied = recommendFaction(
+      land,
+      state,
+      { kind: 'city', id: town.cityId },
+      { x: town.x, z: town.z },
+    );
     expect(inOccupied.recommended).toBe('villager');
 
     village.completed = true;
-    const inRestored = recommendFaction(land, state, { kind: 'city', id: town.cityId }, { x: town.x, z: town.z });
+    const inRestored = recommendFaction(
+      land,
+      state,
+      { kind: 'city', id: town.cityId },
+      { x: town.x, z: town.z },
+    );
     expect(inRestored.recommended).toBe('ink');
+    expect(inRestored.human?.label).toBe('明澜村庄（祭坛已修复）');
   });
 
   it('accounts for nearby online peers and counts both factions', () => {
@@ -53,7 +64,7 @@ describe('recommendFaction', () => {
       { faction: 'ink', x: 240, z: 100 },
     ]);
     expect(nearHumanPeer.recommended).toBe('ink');
-    expect(nearHumanPeer.human?.label).toBe('人类玩家');
+    expect(nearHumanPeer.human?.label).toBe('明澜玩家');
     expect(nearHumanPeer.counts).toEqual({ villagers: 2, inks: 1 });
 
     const nearInkPeer = recommendFaction(land, state, { kind: 'wild' }, origin, [
@@ -61,7 +72,7 @@ describe('recommendFaction', () => {
       { faction: 'ink', x: 110, z: 100 },
     ]);
     expect(nearInkPeer.recommended).toBe('villager');
-    expect(nearInkPeer.ink?.label).toBe('墨怪玩家');
+    expect(nearInkPeer.ink?.label).toBe('玄墨玩家');
     expect(nearInkPeer.counts).toEqual({ villagers: 1, inks: 1 });
   });
 
@@ -83,6 +94,6 @@ describe('recommendFaction', () => {
 
     const hint = recommendFaction(land, state, { kind: 'wild' }, pos);
     expect(hint.recommended).toBe('villager');
-    expect(hint.ink?.label).toBe('墨怪占领区');
+    expect(hint.ink?.label).toBe('玄墨据点');
   });
 });

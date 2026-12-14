@@ -12,6 +12,8 @@ export const TUNING = {
     loadRadius: 2,
     /** Chunks beyond this radius are unloaded. */
     unloadRadius: 3,
+    /** View distance for decorative wilderness plants and rocks, in metres. */
+    sceneryView: 140,
     /** Decorative ground cover streams ahead of the visible field, within a per-frame CPU budget. */
     grassStreaming: { buildMs: 1.5, ahead: 8 },
     /** Per-frame CPU allowances and disposal limit for streamed world detail. */
@@ -35,22 +37,18 @@ export const TUNING = {
     townRelief: 0.5,
     /** Metres over which the land eases from a town's gentler hills back to the wild ones. */
     townSkirt: 60,
-    /** Trees, pigment sources, ruins and wild monsters keep this far outside a town's wall. */
+    /** Minimum distance between a town wall and wild flora, ruins or monsters. */
     townClearance: 12,
     /** Ruins: one chance per grid cell of this many chunks. design: every 4×4 chunks, 60% */
     ruinGrid: 4,
     ruinChance: 0.6,
-    /** Walk this close to a ruin's crayon to discover it. */
+    /** Distance for discovering a ruin. */
     ruinRadius: 6,
-    /** Pigment given instead when a ruin's colour is already unlocked. */
-    ruinPigment: 8,
   },
-  drain: {
-    /** Wilderness within this distance of an unrestored town's wall is fully drained. Town
-     * walls are as little as ~140 m apart, so keep outerRadius near that or nothing between
-     * two grey towns ever has colour. */
+  influence: {
+    /** The influence of a Xuanmo settlement is strongest inside this radius. */
     innerRadius: 40,
-    /** Drain fades out completely by this distance from the wall. */
+    /** Xuanmo influence fades out completely by this distance from the wall. */
     outerRadius: 170,
     /** Shader uniform capacity for nearby cities. */
     maxCities: 8,
@@ -73,13 +71,13 @@ export const TUNING = {
     /** 刚撤退的敌人在边界徘徊时不反复报警；再次遇袭会立即报警。 */
     cooldownSeconds: 20,
   },
-  /** 野外墨怪占领：人数始终达标，且至少一只连续驻留，才开始抽色。 */
+  /** 野外占领要求墨怪数量持续达标，且至少一只连续驻留。 */
   occupation: {
     enabled: true,
     monsters: 3,
     dwellSeconds: 60,
     radius: 24,
-    drainSeconds: 20,
+    expandSeconds: 20,
     recoverSeconds: 8,
   },
   city: {
@@ -100,8 +98,8 @@ export const TUNING = {
       /** Other rolls split equally between the other two materials and no boundary. */
       typicalBoundary: 0.85,
     },
-    /** Paid once when every block of a city has colour again. */
-    completeReward: { generic: 60, ink: 40 },
+    /** Each player can claim this once per liberated village. */
+    completeReward: { ink: 40 },
     /** Raster cell for road growth and lots, metres. */
     cell: 4,
     /** Street widths, metres. */
@@ -135,7 +133,7 @@ export const TUNING = {
       density: [0.95, 0.4],
       floorHeight: 3.2,
     },
-    /** Yards are cut into paintable patches of at most this many cells per side. */
+    /** Maximum width of a yard patch, in cells. */
     yardPatch: 6,
   },
   player: {
@@ -190,7 +188,7 @@ export const TUNING = {
     playerHp: 100,
     /** Seconds without damage before health comes back. */
     regenDelay: 4.5,
-    /** Shorter regen delay for Xuanmo players standing on grey/ink turf. */
+    /** Shorter regen delay for Xuanmo players standing on friendly territory. */
     inkTurfRegenDelay: 2.5,
     /** design: 11 per second while exploring */
     regenPerSecond: 11,
@@ -199,21 +197,18 @@ export const TUNING = {
     /** Share of held ink dropped on death, recoverable where you fell. design: half */
     deathInkShare: 0.5,
     dropPickupRadius: 2.5,
-    /** Monsters per drained block's stronghold: [min, max] for the first city and the rest. */
+    /** Monsters per Xuanmo stronghold: [min, max] for the first city and the rest. */
     stronghold: { first: [2, 3], other: [3, 6] },
     /** Chance that a stronghold monster is a spitter rather than a blot. */
     spitterChance: 0.35,
-    /** Chance that the first monster of a drained wilderness chunk is a 墨巨, and that an ink
-     * tide brings one along. */
-    giantChance: { wild: 0.15, tide: 0.35 },
-    /** Chance that a wild or tide monster that is not a spitter is a 墨鼬 rather than a blot. */
+    /** Chance the first wild monster in an occupied chunk is a 墨巨. */
+    giantChance: { wild: 0.15 },
+    /** Chance of a 墨鼬 among wild monsters other than spitters. */
     weaselChance: 0.3,
     /** Upper end of the wild kind roll reserved for ink frogs. */
     wildFrogChance: 0.12,
     /** Share of wild rolls reserved for imported wilderness creatures other than frogs. */
     wildCreatureChance: 0.23,
-    /** Monsters that come with each ink tide: [min, max]. */
-    tideMonsters: [2, 4],
     /** A monster gives up and goes home beyond this distance from its post. */
     leash: 45,
     /** Highest ledge a monster jumps up onto, metres. Above the player's own jump (about
@@ -221,15 +216,13 @@ export const TUNING = {
     monsterJump: 1.6,
     /** Highest drop a monster's path will step down, metres. */
     monsterDrop: 4,
-    /** Wilderness monsters per chunk by how drained the land is (derived saturation below
-     * `drainedBelow` counts as drained, below `greyBelow` as grey): [min, max]. */
-    wild: { drainedBelow: 0.35, greyBelow: 0.75, drained: [4, 7], grey: [1, 3] },
-    /** Seconds of play before a defeated wilderness monster comes back. */
+    /** Monster counts per chunk in Xuanmo strongholds and on their frontier.
+     * Both thresholds use Minglan influence, from 0 to 1. */
+    wild: { coreBelow: 0.35, frontierBelow: 0.75, core: [4, 7], frontier: [1, 3] },
+    /** Seconds of play before a defeated ink well guard can return. */
     wildRespawnSeconds: 900,
-    /** Ink wells (墨泉) in grey land: the chance a chunk near an unrestored town has one, its
-     * guards ([min, max]), what cleansing it pays, metres round it the colour comes back
-     * (`bloom`), and how close a player must stand to cleanse it (`reach`). */
-    wells: { chance: 0.16, guards: [2, 3], ink: 20, pigment: 8, bloom: 45, reach: 4, spawnSafeRadius: 60 },
+    /** Ink well placement, guard count, rewards and the radius of the visual effect. */
+    wells: { chance: 0.16, guards: [2, 3], ink: 20, bloom: 45, reach: 4, spawnSafeRadius: 60 },
     /** How hits feel. design: docs/game-design.md section 8 */
     feel: {
       /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
@@ -257,79 +250,10 @@ export const TUNING = {
     },
   },
   marks: {
-    /** design: ink marks cost 10 pigment, at most 3 per world */
-    cost: 10,
     max: 3,
   },
   interaction: {
     radius: 4,
-  },
-  brush: {
-    /** Range and speed are per brush tier: content/brush-tiers.ts */
-    largeSurfaceArea: 260,
-    startingGeneric: 40,
-  },
-  blocks: {
-    /** Share of coloured surfaces at which a block counts as cleared, coloured, thriving. */
-    clearedAt: 0.15,
-    coloredAt: 0.7,
-    thrivingAt: 1,
-    /** Cleared blocks next to a drained one lose this share of their surfaces per minute.
-     * design: 10% per 10 minutes */
-    erosionPerMinute: 0.01,
-  },
-  tide: {
-    /** Seconds of play in a city between ink tides. design: 8–12 minutes */
-    intervalMin: 480,
-    intervalMax: 720,
-    /** First tide after entering a city comes sooner, so a short visit still sees one. */
-    firstDelay: 150,
-    warning: 30,
-    duration: 90,
-    /** A wave pushed back to its entry edge only counts as repelled after this many seconds. */
-    repelAfter: 3,
-    /** When no block can be struck, look again after this many seconds. */
-    retry: 60,
-    /** Share of the block an undefended wave sweeps in `duration`; what it leaves behind is the
-     * design's 30% for a lost block. */
-    reach: 0.7,
-    /** Metres per second the brush pushes it back while held on the wave. */
-    pushSpeed: 4,
-    /** Generic pigment spent per second of pushing. */
-    pushCostPerSecond: 1,
-    /** How far from the eye the brush reaches the wave. */
-    pushRange: 12,
-    /** Held when the block keeps at least this share of colour. design: 50% */
-    holdRatio: 0.5,
-    reward: { generic: 12, ink: 10 },
-    /** Metres the curtain falls back for each monster of the wave that is defeated. */
-    monsterKnockBack: 6,
-  },
-  economy: {
-    /** Metres within which a wilderness pigment source is drawn (beyond it is a few pixels). */
-    sourceView: 140,
-    /** Ink from one city ink stain. Tuned so a city's own stains plus starting pigment cover
-     * about 90% of getting every block to 有色; the rest comes from one wilderness trip. */
-    inkPerStain: 10,
-    /** Ink stains scattered on the roads of each city chunk. */
-    stainsPerChunk: 14,
-    /** Walk within this many metres of a stain to soak it up. */
-    stainPickupRadius: 1.8,
-    /** Studio refining: this much ink makes one generic pigment. design: 2 ink = 1 */
-    inkPerGeneric: 2,
-    /** A thriving block's studio makes one generic pigment per this many seconds of play.
-     * design: every 5 minutes, nothing while offline */
-    studioStockSeconds: 300,
-    /** Most a studio holds before it is collected. */
-    studioStockCap: 12,
-    /** Seconds of play before a harvested wilderness source grows back. design: 10 min */
-    regrowSeconds: 600,
-  },
-  /** Colour set free without pigment: a defeated stronghold monster gives back what it stole
-   * around its post. Nearest drained surfaces
-   * within `radius` metres, at most `max` of them. */
-  release: {
-    monster: { radius: 14, max: 10 },
   },
   /** The day cycle (presentation only: light, sky, lit windows). The hour follows the world
    * clock, so it is saved with the world. */

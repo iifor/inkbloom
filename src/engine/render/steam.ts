@@ -9,6 +9,7 @@ import { OVERLAY_DEPTH } from './precipitation';
 /** Springs steaming at once (the nearest ones). */
 export const STEAM_SPRINGS = 3;
 const PUFFS = 70;
+const PULSES = 3;
 export const SMOKE_CHIMNEYS = 10;
 const SMOKE_PUFFS = 22;
 /** Metres a puff rises before it is gone, and seconds that takes. */
@@ -28,6 +29,9 @@ const steamVertex = (sourceCount: number) => /* glsl */ `
 attribute vec4 aSeed;
 uniform float uTime;
 uniform vec4 uSprings[${sourceCount}];
+#ifdef SPRING_STEAM
+  uniform vec4 uPulses[${PULSES}];
+#endif
 uniform float uPhase[${sourceCount}];
 uniform float uOpacity[${sourceCount}];
 uniform vec2 uWind;
@@ -44,6 +48,22 @@ void main() {
   vec3 p = vec3(s.x + cos(a) * d, s.y, s.z + sin(a) * d);
   p.y += age * ${RISE.toFixed(1)};
   p.xz += uWind * age * 0.9 + vec2(sin(uTime * 0.7 + aSeed.x * 20.0), cos(uTime * 0.5 + aSeed.y * 20.0)) * 0.25 * age;
+  #ifdef SPRING_STEAM
+    // Let a small pocket of warm air rise, then spread as the crest passes.
+    // Older puffs drift on undisturbed and the water clears behind each foot.
+    for (int i = 0; i < ${PULSES}; i++) {
+      vec4 impulse = uPulses[i];
+      float t = uTime - impulse.z;
+      if (t < 0.0 || t > 1.6 || impulse.w <= 0.0) continue;
+      vec2 away = p.xz - impulse.xy;
+      float r = length(away);
+      float front = r - 1.25 * t;
+      float up = impulse.w * smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.38, 1.60, t));
+      up *= exp(-1.45 * front * front) * (1.0 - smoothstep(0.08, 0.63, age));
+      p.xz += away * (0.56 * up / max(r, 0.25));
+      p.y += 0.72 * up;
+    }
+  #endif
   vec4 view = modelViewMatrix * vec4(p, 1.0);
   vDepth = -view.z;
   // in quickly, out slowly; nothing for an empty slot (radius 0)
@@ -70,6 +90,8 @@ export class Steam {
   private readonly uniforms: Record<string, THREE.IUniform>;
   private readonly geometry = new THREE.BufferGeometry();
   private readonly material: THREE.ShaderMaterial;
+  private readonly pulses = Array.from({ length: PULSES }, () => new THREE.Vector4(0, 0, 0, 0));
+  private nextPulse = 0;
   private strength = 0;
   private any = false;
 
@@ -84,6 +106,7 @@ export class Steam {
       uReversedDepth: shared.uReversedDepth,
       uTime: { value: 0 },
       uSprings: { value: Array.from({ length: sourceCount }, () => new THREE.Vector4()) },
+      uPulses: { value: this.pulses.map(() => new THREE.Vector4(0, 0, 0, 0)) },
       uPhase: { value: new Float32Array(sourceCount) },
       uOpacity: { value: new Float32Array(sourceCount) },
       uWind: { value: new THREE.Vector2() },
@@ -102,6 +125,7 @@ export class Steam {
     this.geometry.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 4));
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
+      defines: chimneySmoke ? {} : { SPRING_STEAM: 1 },
       vertexShader: steamVertex(sourceCount),
       fragmentShader: frag,
       transparent: true,
@@ -143,6 +167,10 @@ export class Steam {
     (this.uniforms.uWind!.value as THREE.Vector2).set(windX, windZ);
   }
 
+  disturb(x: number, z: number, time: number, strength: number): void {
+    this.pulses[this.nextPulse++ % PULSES]!.set(x, z, time, THREE.MathUtils.clamp(strength, 0, 1));
+  }
+
   setSize(width: number, height: number): void {
     (this.uniforms.uRes!.value as THREE.Vector2).set(width, height);
   }
@@ -171,6 +199,13 @@ export class Steam {
     u.uFar!.value = camera.far;
     u.uTime!.value = time;
     u.uStrength!.value = this.strength;
+    if (this.nextPulse) {
+      const local = u.uPulses!.value as THREE.Vector4[];
+      for (let i = 0; i < PULSES; ++i) {
+        const p = this.pulses[i]!;
+        local[i]!.set(p.x - this.scene.position.x, p.y - this.scene.position.z, p.z, p.w);
+      }
+    }
     u.uLight!.value = 1 - 0.65 * night;
     u.uScale!.value = (camera.projectionMatrix.elements[5]! * (u.uRes!.value as THREE.Vector2).y) / 2;
     r.render(this.scene, camera);

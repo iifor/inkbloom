@@ -1,7 +1,5 @@
-// The infinite wilderness. Streams chunks around the player (one build per frame so walking
-// never hitches), owns their colliders (and, while they stand, the towns'), registers each
-// pigment source as an interactable, and hosts the monsters that roam drained land (and guard
-// its ink wells) and the deer that graze the rest.
+// The infinite wilderness streams chunks, owns the collision world shared with towns,
+// and hosts local wildlife, landmarks and the guardians of ink wells.
 import type { Trail } from '@/world/wilderness/paths';
 import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
 import { springsNear } from '@/world/wilderness/landmarks';
@@ -24,7 +22,7 @@ import { waterCurrentsOf } from '@/world/wilderness/water-current';
 import { buildTerrainSteps, addChunkColliders } from './build-chunk';
 import { spawnWalkSurface } from './build-spawn-circle';
 import { WildTrees } from './wild-trees';
-import { WildSources } from './pigment-sources';
+import { WildScenery } from './wild-scenery';
 import { WildMonsterCamps } from './wild-monster-camps';
 import { WildRuins, buildRuin } from './ruins';
 import { WildMarks } from './marks';
@@ -35,6 +33,9 @@ import { LakeFlora } from './lake-flora';
 import { RiverDrift } from './river-drift';
 import { RiverSpray } from './river-spray';
 import { GrassField } from './grass';
+import { LeafLitter } from './leaf-litter';
+import { footContact, snowAtFeet } from '@/systems/player/footfall';
+import { groundUnder } from '@/systems/audio/footsteps';
 import { WildDeer } from './deer';
 import { WildAmbientLife } from './ambient-life';
 import { habitatAnimals, type LifeSite } from '@/world/wilderness/ambient-life';
@@ -110,7 +111,7 @@ export class WildScene implements GameScene {
   private lastZ = NaN;
   private drainT = 0;
   private cityColours: { id: string; shown: number; target: number }[] = [];
-  private readonly sources: WildSources;
+  private readonly scenery: WildScenery;
   readonly monsters: WildMonsterCamps;
   private readonly ruins: WildRuins;
   private readonly marks: WildMarks;
@@ -122,6 +123,7 @@ export class WildScene implements GameScene {
 
   nearbyInkWell() { return this.wells.nearby(); }
   private readonly grass: GrassField;
+  private readonly litter: LeafLitter;
   private readonly flags: WindFlags;
   private readonly fish = new WildFish(this.root, (x, z) => this.ctx.renderer.ripple(x, z, false));
   private readonly weed = new Waterweed(this.root);
@@ -131,6 +133,7 @@ export class WildScene implements GameScene {
   private lawns = '';
   private readonly offStroke: () => void;
   private readonly offWaterLand: () => void;
+  private readonly offWaterStep: () => void;
   private readonly riverSpray: RiverSpray;
   private readonly riverSurfaceAt: (x: number, z: number) => { x: number; z: number };
   private readonly riverCurrentAt: (x: number, z: number) => { x: number; z: number };
@@ -150,6 +153,7 @@ export class WildScene implements GameScene {
     this.worker = new WildernessWorkerClient(ctx.wilderness);
     this.landscape = new DistantTerrain(ctx.wilderness, this.root, this.worker);
     this.physics.ground = spawnWalkSurface(ctx.wilderness);
+    this.litter = new LeafLitter(ctx.wilderness, this.root);
     this.grass = new GrassField(
       ctx.wilderness,
       this.root,
@@ -158,11 +162,11 @@ export class WildScene implements GameScene {
       (x, z) => this.countryside.cultivated(x, z),
     );
     this.boats = new RiverBoats(ctx, this.root, this.material, this.physics);
-    this.sources = new WildSources(ctx, this.material, this.root, this.grass.windMap);
+    this.scenery = new WildScenery(ctx, this.material, this.root, this.grass.windMap);
     this.lakeFlora = new LakeFlora(this.root, this.grass.windMap);
     this.flags = new WindFlags(this.root, ctx.wilderness.seed, this.grass.windMap);
     this.monsters = new WildMonsterCamps(ctx, this.physics, this.root, this.material);
-    this.ruins = new WildRuins(ctx, this.material, this.root);
+    this.ruins = new WildRuins(ctx);
     this.marks = new WildMarks(ctx, this.material, this.root);
     this.disposeCoastalGate = mountCoastalGate(ctx, this.material, this.root, this.physics);
     this.deer = new WildDeer(ctx, this.root, this.material);
@@ -172,11 +176,41 @@ export class WildScene implements GameScene {
     this.offStroke = ctx.events.on('player:stroke', ({ hands, power }) => {
       for (const h of hands) this.riverSpray.impact(h.x, h.z, 0.32 + 0.28 * power);
     });
-    this.offWaterLand = ctx.events.on('player:land', ({ impact, water }) => {
-      if (!water) return;
-      const { x, z } = ctx.player.position;
-      this.riverSpray.impact(x, z, Math.min(1, 0.45 + impact));
+    this.offWaterStep = ctx.events.on('player:step', ({ side }) => {
+      if (ctx.scenes.active !== this) return;
+      this.riverSpray.footstep(side);
+      this.brushMeadow(side, 0);
     });
+    this.offWaterLand = ctx.events.on('player:land', ({ impact, water, surfaceY }) => {
+      if (ctx.scenes.active !== this) return;
+      if (!water) {
+        if (impact > 0.10) this.brushMeadow(0, impact);
+        return;
+      }
+      const { x, z } = ctx.player.position;
+      this.riverSpray.land(x, z, Math.min(1, 0.45 + impact), surfaceY);
+    });
+  }
+
+  leafCoverAt(x: number, z: number): number {
+    return this.litter.coverAt(x, z);
+  }
+
+  private brushMeadow(side: number, impact: number): void {
+    const { player, renderer, wilderness } = this.ctx;
+    if (player.waterMode !== 'dry' || player.flying || player.pilotBoat) return;
+    const ground = groundUnder(this.ctx, impact ? undefined : side);
+    if (ground.snow > 0.15 || (ground.footing !== 'grass' && ground.footing !== 'trail')) return;
+    const p = player.position;
+    const { x, z } = impact ? p : footContact(p, player.walkYaw, side);
+    const y = wilderness.heightAt(x, z);
+    if (Math.abs(p.y - y) > 0.28) return;
+    const force = Math.min(1, 0.27 + 0.074 * player.speed + 1.42 * impact);
+    const now = performance.now() / 1000;
+    this.grass.motion.press(x, y, z, now, 0.56 + force * 0.58);
+    const flower = this.grass.blossomAt(x, z, 0.47 + force * 0.37);
+    if (flower || ground.leaves > 0)
+      this.litter.disturb(x, z, player.walkYaw, force, now, renderer.atmosphere.weather, flower);
   }
 
   spawn(): { pos: THREE.Vector3; yaw: number } {
@@ -328,6 +362,7 @@ export class WildScene implements GameScene {
       this.weed.update(p);
       this.lakeFlora.update(p);
       this.riverDrift.update(t, p);
+      this.litter.update(p, this.ctx.renderer.atmosphere.year, snowAtFeet(this.ctx), performance.now() / 1000);
       this.riverSpray.update();
       this.updateRivers(p);
     }
@@ -454,7 +489,7 @@ export class WildScene implements GameScene {
   }
 
   private simulate(dt: number, p: THREE.Vector3, t: number): void {
-    this.sources.update(dt);
+    this.scenery.update(dt);
     this.countryside.update(this.ctx.state.clock, p);
     this.boats.update(dt);
     this.fish.update(t, p, dt, this.boats.movingHulls);
@@ -506,7 +541,7 @@ export class WildScene implements GameScene {
     const near = this.ctx.wilderness
       .entrancesNear(p.x, p.z, 1)
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
-      .slice(0, TUNING.drain.maxCities);
+      .slice(0, TUNING.influence.maxCities);
     this.cityColours = near.map((e, i) => {
       const target = this.ctx.cities.progress(e.cityId);
       const shown = this.cityColours.find(city => city.id === e.cityId)?.shown ?? target;
@@ -514,7 +549,7 @@ export class WildScene implements GameScene {
       return { id: e.cityId, target, shown };
     });
     shared.uCityCount.value = near.length;
-    shared.uSceneSat.value = 1;
+    shared.uDomainMix.value = 1;
   }
 
   private peacefulOverrides(): (readonly [string, boolean])[] {
@@ -639,6 +674,7 @@ export class WildScene implements GameScene {
         yield;
       }
       release.push(this.trees.add(chunk, this.ctx.player.position));
+      release.push(this.litter.add(chunk));
       for (const l of chunk.lookouts) release.push(this.flags.add(lookoutFlag(l, this.ctx.wilderness)));
       for (const r of chunk.ruins) buildRuin(r, g, this.physics, group);
       release.push(this.boats.addChunk(chunk, sites.filter(site => site.model.startsWith('sea_'))));
@@ -652,7 +688,7 @@ export class WildScene implements GameScene {
       );
       yield;
       release.push(this.ruins.add(chunk.ruins));
-      release.push(this.sources.add(chunk.sources));
+      release.push(this.scenery.add(chunk.sources));
       release.push(this.monsters.add(chunk));
       release.push(this.wells.add(chunk));
       yield;
@@ -732,6 +768,8 @@ export class WildScene implements GameScene {
   }
 
   activate(): void {
+    this.grass.motion.clear();
+    this.litter.clear();
     this.ctx.renderer.setWildWater(true);
     this.updateDrain();
   }
@@ -743,8 +781,9 @@ export class WildScene implements GameScene {
     this.worker.dispose();
     this.offStroke();
     this.offWaterLand();
+    this.offWaterStep();
     for (const [key, item] of [...this.loaded]) this.unload(key, item);
-    this.sources.dispose();
+    this.scenery.dispose();
     this.boats.dispose();
     this.monsters.dispose();
     this.marks.dispose();
@@ -754,6 +793,7 @@ export class WildScene implements GameScene {
     this.travellers.dispose();
     this.wells.dispose();
     this.grass.dispose();
+    this.litter.dispose();
     this.flags.dispose();
     this.fish.dispose();
     this.weed.dispose();

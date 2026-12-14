@@ -82,7 +82,7 @@ const ROAM_RADIUS = 6;
 
 /** Ids are unique across every group, so overlays can track one monster. */
 let nextId = 1;
-// City, tide, infection and wilderness groups share the same physical space.
+// City, infection and wilderness groups share the same physical space.
 const contacts = new WeakMap<PhysicsWorld, MonsterContacts<Monster>>();
 
 interface Monster {
@@ -96,8 +96,8 @@ interface Monster {
   /** Distant guards can stay at their spawn until their first active physics update. */
   fresh: boolean;
   readonly home: THREE.Vector3;
-  /** Stolen colours it wears (palette indices). */
-  readonly colors: readonly number[];
+  /** Natural markings on the ink body, as palette indices. */
+  readonly accents: readonly number[];
   yaw: number;
   /** Walk cycle phase. */
   walk: number;
@@ -191,11 +191,11 @@ const _sight = new THREE.Vector3();
 export interface SpawnOptions {
   readonly roamRadius?: number;
   readonly destination?: Waypoint;
-  /** Group label so a set (e.g. a tide's monsters) can be cleared together. */
+  /** Group label for removing a garrison or an unloaded camp together. */
   readonly tag: string;
   readonly onDefeat?: (byNpc: boolean, position: Point3) => void;
-  /** The colours it stole from where it lives; see world/paint/stolen.ts. */
-  readonly colors?: readonly number[];
+  /** Optional habitat accents for the markings on the body. */
+  readonly accents?: readonly number[];
   /** Its saved identity (a stronghold slot, a wild monster id), so a defeat elsewhere (another
    * player's, in a server world) can take it away here too. */
   readonly key?: string;
@@ -240,7 +240,7 @@ export class MonsterGroup implements TargetSource {
       hitCenterHeight: ((def.hitBottom ?? 0) + def.height) / 2,
       home: opts.destination ? new THREE.Vector3(opts.destination.x, pos.y, opts.destination.z) : pos.clone(),
       roamRadius: opts.roamRadius ?? ROAM_RADIUS,
-      colors: opts.colors?.length ? opts.colors : [color('red')],
+      accents: opts.accents?.length ? opts.accents : [color('red')],
       yaw: Math.random() * Math.PI * 2,
       walk: Math.random() * Math.PI * 2,
       act: null,
@@ -304,7 +304,7 @@ export class MonsterGroup implements TargetSource {
       .map(m => ({ id: m.key!, x: m.body.pos.x, z: m.body.pos.z }));
   }
 
-  /** Remove every monster with this tag (no rewards): a tide's monsters dissolve with it. */
+  /** Remove every monster with this tag without issuing rewards. */
   clear(tag: string): void {
     for (const m of this.monsters) if (m.tag === tag && !m.dead) this.remove(m);
   }
@@ -343,9 +343,11 @@ export class MonsterGroup implements TargetSource {
   }
 
   /** A hit on one monster that damages it through the same path as a shot. */
-  private hitOn(m: Monster, dist: number): TargetHit {
+  private hitOn(m: Monster, dist: number, fieldPoint?: Point3): TargetHit {
     return {
       dist,
+      targetId: m.id,
+      fieldPoint,
       damage: (amount, from, opts: HitOptions = {}) => {
         if (m.dead) return false;
           if (!opts.byNpc && amount > 0) m.regroup.hitByPlayer(this.ctx.state.clock);
@@ -413,7 +415,7 @@ export class MonsterGroup implements TargetSource {
       if (m.dead) continue;
       toMonsterAxis(m, p, _to);
       const dist = Math.max(0, _to.length() - m.def.halfWidth);
-      if (dist <= radius) out.push(this.hitOn(m, dist));
+      if (dist <= radius) out.push(this.hitOn(m, dist, { x: p.x + _to.x, y: p.y + _to.y, z: p.z + _to.z }));
     }
     return out.sort((a, b) => a.dist - b.dist);
   }
@@ -440,7 +442,7 @@ export class MonsterGroup implements TargetSource {
   private defeat(m: Monster, at: Point3, amount: number, byNpc = false): void {
     m.hp = 0;
     this.remove(m);
-    if (!byNpc) this.ctx.events.emit('monster:died', { at, id: m.id, amount, colors: m.colors });
+    if (!byNpc) this.ctx.events.emit('monster:died', { at, id: m.id, amount });
     const p = m.body.pos;
     const y = this.physics.groundBelow(p.x, p.y + 0.5, p.z, 100) ?? p.y;
     m.onDefeat?.(byNpc, new THREE.Vector3(p.x, y, p.z));
@@ -1097,7 +1099,7 @@ export class MonsterGroup implements TargetSource {
         if (!_view.intersectsSphere(_sphere)) continue;
       }
       // a heavy hit holds the drawn pose still for a moment (the body still moves underneath)
-      // a hit flashes the body in the colour it stole for a blink (also through the hitstop)
+      // Keep the hit flash visible while the pose is frozen.
       const emergence = (m.tag === 'infected' || m.tag === 'reborn') && m.key ? monsterSize(npcInk(this.ctx, m.key)) : 1;
       if (emergence <= 0) continue;
       const flash = !m.dead && m.hurtT > FLASH_AFTER;
@@ -1137,7 +1139,7 @@ export class MonsterGroup implements TargetSource {
         air: !m.dead && !b.onGround,
         dying: m.dead ? m.melt : -1,
         t,
-        colors: m.colors,
+        colors: m.accents,
         flash, emergence,
       };
       const skin = this.figures.draw(m.def, m.pose, distSq);

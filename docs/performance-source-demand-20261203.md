@@ -1,5 +1,9 @@
 # Visible-source construction and narrow road rasterization
 
+> Archived benchmark. The test interactions and inventory values describe the December 3 build only. See [current gameplay](game-design.md).
+>
+> Today, [WildScenery](../src/systems/wilderness/wild-scenery.ts) streams decorative meshes within `TUNING.world.sceneryView`. The plants and minerals in this test no longer offer a harvest action or award inventory items.
+
 This batch reduces work for scenery that cannot yet be seen. The overall stutter goal remains open: the final test found a separate long worker-message task outside the game update.
 
 ## Evidence and changes

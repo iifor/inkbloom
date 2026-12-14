@@ -9,7 +9,7 @@ const LIFE = 0.95;
 
 const common = /* glsl */ `
 uniform vec4 uBursts[${BURSTS}];
-uniform vec2 uFlow[${BURSTS}];
+uniform vec3 uFlow[${BURSTS}];
 uniform vec2 uBankNormal[${BURSTS}];
 uniform float uTime;
 varying float vDepth;
@@ -23,7 +23,8 @@ float packet(float age) {
 export class WaterSpray {
   private readonly scene = new THREE.Scene();
   private readonly bursts = Array.from({ length: BURSTS }, () => new THREE.Vector4());
-  private readonly flow = Array.from({ length: BURSTS }, () => new THREE.Vector2());
+  // Pack a burst's launch plane alongside its two horizontal velocity components.
+  private readonly flow = Array.from({ length: BURSTS }, () => new THREE.Vector3());
   private readonly bankNormals = Array.from({ length: BURSTS }, () => new THREE.Vector2());
   private readonly uniforms = {
     uDepth: { value: null as THREE.Texture | null },
@@ -35,7 +36,7 @@ export class WaterSpray {
     uScale: { value: 600 },
     uLight: { value: 1 },
     uSun: { value: new THREE.Vector3() },
-    uBursts: { value: this.bursts },
+    uBursts: { value: this.bursts.map(() => new THREE.Vector4()) },
     uFlow: { value: this.flow },
     uBankNormal: { value: this.bankNormals },
   };
@@ -87,11 +88,11 @@ export class WaterSpray {
           vec2 fan = bankNormal * mix(-0.35, 0.95, aDrop.y) + bankTangent * cos(a) * 0.9;
           dir = mix(dir, fan, bank);
           float speed = mix(0.65, 2.6, aDrop.y) * event.w;
-          vec2 xz = event.xy + (dir * speed + uFlow[i] * mix(0.45, 0.28, bank)) * age;
+          vec2 xz = event.xy + (dir * speed + uFlow[i].xy * mix(0.45, 0.28, bank)) * age;
           vMist = step(mix(0.73, 0.83, bank), aDrop.z);
           float launch = mix(1.6, 3.55, aDrop.z) * sqrt(event.w) * mix(1.0, 1.27, bank);
           float height = (launch - 4.9 * age) * age;
-          vec4 view = modelViewMatrix * vec4(xz.x, ${WATER_LEVEL} + mix(0.05, 0.075, bank) + height, xz.y, 1.0);
+          vec4 view = modelViewMatrix * vec4(xz.x, uFlow[i].z + mix(0.05, 0.075, bank) + height, xz.y, 1.0);
           vDepth = -view.z;
           vAge = age / ${LIFE};
           vAlpha = event.w * mix(1.0, 1.45, bank) * packet(age) * smoothstep(-0.02, 0.08, height);
@@ -133,7 +134,7 @@ export class WaterSpray {
           vec4 event = uBursts[i];
           float age = clamp(uTime - event.z, 0.0, ${LIFE});
           float shape = packet(age);
-          vec2 v = uFlow[i];
+          vec2 v = uFlow[i].xy;
           vBank = step(0.5, length(uBankNormal[i]));
           vec2 currentDir = length(v) > 0.01 ? normalize(v) : vec2(0.0, 1.0);
           vec2 along = mix(currentDir, uBankNormal[i], vBank);
@@ -144,7 +145,7 @@ export class WaterSpray {
           // Gerstner displacement: the crest rises and folds forward with the same phase.
           vec2 xz = event.xy + mix(v * 0.65, v * 0.23 + along * 1.05, vBank) * age + across * position.x * 0.78 +
             along * (position.y * 0.32 + 0.52 * amplitude * cos(theta));
-          vec4 view = modelViewMatrix * vec4(xz.x, ${WATER_LEVEL} + amplitude * (0.82 + sin(theta)), xz.y, 1.0);
+          vec4 view = modelViewMatrix * vec4(xz.x, uFlow[i].z + amplitude * (0.82 + sin(theta)), xz.y, 1.0);
           vDepth = -view.z;
           vPatch = position.xy;
           vNormal = normalize(vec3(-along.x * amplitude * 9.0 * cos(theta), 1.0, -along.y * amplitude * 9.0 * cos(theta)));
@@ -176,10 +177,13 @@ export class WaterSpray {
     this.scene.add(crests, drops);
   }
 
-  add(x: number, z: number, time: number, strength: number, flowX: number, flowZ: number, bankNormal?: { x: number; z: number }): void {
+  add(
+    x: number, z: number, time: number, strength: number, flowX: number, flowZ: number,
+    bankNormal?: { x: number; z: number }, surfaceY = WATER_LEVEL,
+  ): void {
     const i = this.slot++ % BURSTS;
     this.bursts[i]!.set(x, z, time, Math.min(1, Math.max(0, strength)));
-    this.flow[i]!.set(flowX, flowZ);
+    this.flow[i]!.set(flowX, flowZ, surfaceY);
     this.bankNormals[i]!.set(bankNormal?.x ?? 0, bankNormal?.z ?? 0);
     this.latest = time;
   }
@@ -217,15 +221,22 @@ export class WaterSpray {
       this.clipFromWorld,
       shared.uReversedDepth.value ? THREE.WebGPUCoordinateSystem : camera.coordinateSystem,
     );
+    // Localise on the CPU before conversion to floats. At distant springs the
+    // distance between two droplets can be smaller than one world-space ULP.
+    const ox = Math.round(camera.matrixWorld.elements[12]! / 512) * 512;
+    const oz = Math.round(camera.matrixWorld.elements[14]! / 512) * 512;
+    this.scene.position.set(ox, 0, oz);
     let count = 0;
     let changed = false;
     for (let slot = 0; slot < this.bursts.length; slot++) {
       const burst = this.bursts[slot]!;
       const age = time - burst.z;
       if (burst.w <= 0 || age < 0 || age >= LIFE) continue;
-      this.bounds.center.set(burst.x, WATER_LEVEL + 0.35, burst.y);
-      this.bounds.radius = 3.1 + this.flow[slot]!.length() * LIFE * 0.65;
+      const flow = this.flow[slot]!;
+      this.bounds.center.set(burst.x, flow.z + 0.35, burst.y);
+      this.bounds.radius = 3.1 + Math.hypot(flow.x, flow.y) * LIFE * 0.65;
       if (!this.frustum.intersectsSphere(this.bounds)) continue;
+      this.uniforms.uBursts.value[slot]!.set(burst.x - ox, burst.y - oz, burst.z, burst.w);
       // Keep each live burst's original particle seeds when other slots expire.
       if (this.crestSlots.array[count] !== slot) {
         this.crestSlots.array[count] = slot;

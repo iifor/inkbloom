@@ -93,8 +93,9 @@ function resettledFamilies(
   families: readonly ReturningFamily[],
   restoredAt: number,
 ): ResidentSpot[][] {
-  const studios = new Set(layout.studios.map((s) => s.building));
-  const homes = layout.buildings.filter((b) => !studios.has(b.id));
+  // Keep returning families at the same addresses as in existing worlds.
+  const reserved = new Set(layout.centralPlots);
+  const homes = layout.buildings.filter((b) => !reserved.has(b.id));
   if (!homes.length) homes.push(...layout.buildings);
   homes.sort(
     (a, b) =>

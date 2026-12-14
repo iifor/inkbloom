@@ -1,9 +1,6 @@
-// The server's word on the shared world. Clients apply their own patches at once and others'
-// as they arrive, so two players acting on the same thing can end up seeing it differently
-// (one restores a wall while the keeper's erosion drains it). So with every shared change the
-// server also sends the values it ended with, in the order it applied the changes, to everyone,
-// the sender included; each client sets them. Whatever the order things arrived in, everyone
-// ends on the server's values.
+// A player can finish a local action while the server is already resolving
+// a takeover in the same village. Reconcile everyone, including the sender,
+// with the authoritative state in server order.
 import type { CitySave, RescueHome, WorldState } from '../state';
 import { validInkPool, type InkSite, type InkPool, type InfectedPerson } from '../infection';
 import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
@@ -16,10 +13,7 @@ export interface CityFix {
   readonly counterattack?: Counterattack | null;
   readonly id: string;
   readonly states?: Pairs;
-  readonly stains?: Pairs;
   readonly defeated?: Pairs;
-  readonly coloredOnce?: Pairs;
-  readonly stockFrom?: Pairs;
   readonly completed?: boolean;
   readonly restoredAt?: number | null;
   readonly peaceful?: boolean;
@@ -33,9 +27,7 @@ export interface Fix {
   readonly infectedPerson?: [string, InfectedPerson | null];
   readonly inkArea?: [string, InkSite | null];
   readonly city?: CityFix;
-  /** Wilderness source / monster id -> clock time it was harvested / hunted (for a monster,
-   * null: not hunted, so a kill the server refused comes back). */
-  readonly harvested?: [string, number][];
+  /** Monster id -> time hunted, or null when rolling a kill back. */
   readonly hunted?: [string, number | null][];
   /** Ink well id -> clock time it was cleansed, or null: not cleansed (a refused cleanse is
    * taken back). Wells, unlike sources and monsters, never come back by themselves. */
@@ -43,7 +35,7 @@ export interface Fix {
   readonly cleansed?: [string, number | null][];
 }
 
-const ARRAYS = ['states', 'stains', 'defeated', 'coloredOnce'] as const;
+const ARRAYS = ['states', 'defeated'] as const;
 
 function diff(before: ArrayLike<number> | undefined, after: ArrayLike<number>): Pairs | undefined {
   const out: Pairs = [];
@@ -60,8 +52,6 @@ export function cityFix(id: string, before: CitySave | undefined, after: CitySav
     const d = diff(before?.[k], after[k]);
     if (d) fix[k] = d;
   }
-  const stock = diff(before?.stockFrom, after.stockFrom);
-  if (stock) fix.stockFrom = stock;
   if (!before || before.completed !== after.completed) fix.completed = after.completed;
   if (!before || before.restoredAt !== after.restoredAt) fix.restoredAt = after.restoredAt;
   if (!before || before.peaceful !== after.peaceful) fix.peaceful = after.peaceful;
@@ -75,15 +65,14 @@ export interface Changed {
   readonly city: string | null;
   /** Surfaces whose state changed. */
   readonly surfaces: number[];
-  /** Stains newly soaked up, guards newly defeated. */
-  readonly stains: number[];
+  /** Guards newly defeated. */
   readonly defeated: number[];
 }
 
 /** Set the server's values. A town this client has no save for yet is left alone (its save
  * arrives with the patch that creates it). Malformed parts are skipped. */
 export function applyFix(state: WorldState, fix: Fix | null | undefined): Changed {
-  const changed: Changed = { city: null, surfaces: [], stains: [], defeated: [] };
+  const changed: Changed = { city: null, surfaces: [], defeated: [] };
   if (!fix) return changed;
   if (fix.inkPool) {
     const [id, pool] = fix.inkPool;
@@ -124,15 +113,6 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
     (changed as { city: string | null }).city = c.id;
     set(saved.states, c.states, changed.surfaces);
     set(
-      saved.stains,
-      c.stains?.filter(([, v]) => v === 1),
-      changed.stains,
-    );
-    set(
-      saved.stains,
-      c.stains?.filter(([, v]) => v !== 1),
-    );
-    set(
       saved.defeated,
       c.defeated?.filter(([, v]) => v === 1),
       changed.defeated,
@@ -141,8 +121,6 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
       saved.defeated,
       c.defeated?.filter(([, v]) => v !== 1),
     );
-    set(saved.coloredOnce, c.coloredOnce);
-    set(saved.stockFrom, c.stockFrom);
     if (typeof c.completed === 'boolean') saved.completed = c.completed;
     if (
       c.restoredAt === null ||
@@ -153,8 +131,6 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
     if (Number.isInteger(c.altarGuards) && c.altarGuards! >= 0 && c.altarGuards! <= 7)
       saved.altarGuards = c.altarGuards;
   }
-  for (const [k, t] of fix.harvested ?? [])
-    if (typeof k === 'string' && Number.isFinite(t)) state.harvested.set(k, t);
   for (const [k, t] of fix.hunted ?? [])
     if (typeof k !== 'string') continue;
     else if (t === null) state.hunted.delete(k);

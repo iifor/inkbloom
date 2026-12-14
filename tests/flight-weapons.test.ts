@@ -44,7 +44,7 @@ it('blocks the launcher skill and scope while gliding, including switching tools
   const launcher = new WeaponSlot(h.ctx);
   const belt = new ToolBelt(h.ctx, [
     launcher,
-    { id: 'empty', name: '', update() {}, hud: () => ({ lines: [], progress: null, swatch: null }) },
+    { id: 'empty', name: '', update() {}, hud: () => ({ lines: [], progress: null }) },
   ]);
   Object.assign(h.ctx.player, { gliding: true, grounded: false });
   h.held.add('use');
@@ -56,7 +56,7 @@ it('blocks the launcher skill and scope while gliding, including switching tools
   expect(h.count('weapon:skill')).toBe(0);
   expect(h.count('weapon:fired')).toBe(0);
   expect(h.ctx.scenes.active.root.children).toHaveLength(0);
-  expect(belt.inHand()).toEqual({ item: null, aiming: false, painting: false });
+  expect(belt.inHand()).toEqual({ item: null, aiming: false });
 
   h.ctx.state.inventory.weapons = ['sniper'];
   belt.update(1 / 60);

@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="./src/shell/style.css" />
     <link rel="stylesheet" href="./src/shell/startup.css" />
     <link rel="preload" href="/ui/loading/village.webp" as="image" fetchpriority="high" />
-    <!-- brush calligraphy for titles, a handwritten serif for labels; system fonts if offline -->
+    <!-- Calligraphic titles and handwritten labels, with system fonts offline. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -31,177 +31,35 @@
         <p id="overlay-error"></p>
       </div>
       <section id="startup" data-phase="ink" aria-labelledby="startup-title" aria-busy="true">
-        <div class="startup-atmosphere" aria-hidden="true">
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
-          <span class="startup-mote"></span>
+        <div class="startup-landscape" aria-hidden="true">
+          <svg class="startup-hills" viewBox="0 0 1440 480" preserveAspectRatio="none">
+            <path fill="#96bfba" d="M0 380Q108 330 210 361T460 282L574 303Q640 244 705 247L830 159 884 177 960 121 1045 193 1101 158 1209 217 1314 140 1440 192V480H0Z"/>
+            <path fill="#639a95" d="M0 446Q260 403 421 415T721 322Q772 274 849 291L947 218 1035 261 1140 201 1184 213 1282 149 1365 87 1440 119V480H0Z"/>
+          </svg>
+          <svg class="startup-birds" viewBox="0 0 160 70" fill="#365653">
+            <path id="swift" d="M0 2Q12 1 17 7Q22 0 36 0Q24 2 17 12Q10 4 0 2"/>
+            <use href="#swift" transform="translate(45 29) scale(.74) rotate(-10)"/>
+            <use href="#swift" transform="translate(106 14) scale(.52) rotate(12)"/>
+            <use href="#swift" transform="translate(83 55) scale(.42)"/>
+          </svg>
+          <img class="startup-world" src="/ui/loading/village.webp" alt="" fetchpriority="high" draggable="false" />
         </div>
+        <div class="startup-stage" aria-hidden="true"></div>
         <button id="startup-sound" type="button" aria-pressed="false" hidden>开启音乐</button>
-        <div class="startup-layout">
-          <header class="startup-brand">
-            <div class="startup-title-row">
-              <h1 id="startup-title">弥澜</h1>
-              <span class="startup-seal" aria-hidden="true">澜</span>
-            </div>
-            <div class="startup-wordmark-row" aria-hidden="true">
-              <i class="startup-rule"></i>
-              <span class="startup-wordmark">MIRALAN</span>
-              <i class="startup-rule"></i>
-            </div>
-          </header>
-
-          <div class="startup-stage" aria-hidden="true">
-            <svg class="startup-astrolabe" viewBox="0 0 420 420" fill="none">
-              <g class="startup-orbit-outer">
-                <circle cx="210" cy="210" r="196" stroke="#8a7459" stroke-width="1" stroke-dasharray="3 7" opacity="0.45" />
-                <circle cx="210" cy="14" r="3.2" fill="#5e968b" />
-                <circle cx="380" cy="308" r="2.4" fill="#d48866" />
-                <circle cx="40" cy="308" r="2.2" fill="#57516d" />
-              </g>
-              <g class="startup-orbit-inner">
-                <ellipse
-                  cx="210"
-                  cy="210"
-                  rx="184"
-                  ry="176"
-                  stroke="#9c7c57"
-                  stroke-width="1"
-                  opacity="0.34"
-                  transform="rotate(-18 210 210)"
-                />
-                <circle cx="387" cy="160" r="2.6" fill="#c7954b" />
-                <circle cx="33" cy="260" r="2" fill="#6d8f9e" />
-              </g>
-            </svg>
-
-            <div class="startup-halo"></div>
-
-            <div class="startup-planet">
-              <img
-                class="startup-world startup-world-ink"
-                src="/ui/loading/village.webp"
-                alt=""
-                width="1440"
-                height="720"
-                fetchpriority="high"
-                draggable="false"
-              />
-              <img
-                class="startup-world startup-world-colour"
-                src="/ui/loading/village.webp"
-                alt=""
-                width="1440"
-                height="720"
-                draggable="false"
-              />
-              <svg class="startup-veins" viewBox="0 0 320 320" fill="none">
-                <g class="startup-vein-paths" stroke-linecap="round">
-                  <path
-                    d="M160 198 C134 182 118 192 94 172 C74 156 64 134 44 124"
-                    stroke="#3b364d"
-                    stroke-width="1.5"
-                  />
-                  <path
-                    d="M160 198 C186 184 204 190 228 168 C248 150 260 130 278 118"
-                    stroke="#3b364d"
-                    stroke-width="1.4"
-                  />
-                  <path
-                    d="M160 198 C148 168 172 142 158 110 C150 90 156 66 168 48"
-                    stroke="#4c8d86"
-                    stroke-width="1.3"
-                  />
-                  <path
-                    d="M108 178 C96 154 112 132 104 106"
-                    stroke="#5e7f91"
-                    stroke-width="1.1"
-                  />
-                  <path
-                    d="M214 176 C228 152 214 128 226 102"
-                    stroke="#c67f5c"
-                    stroke-width="1.1"
-                  />
-                </g>
-                <g class="startup-ripples">
-                  <circle cx="160" cy="198" r="16" stroke="#3c374c" stroke-width="1.2" />
-                  <circle cx="160" cy="198" r="16" stroke="#53938a" stroke-width="1.1" />
-                  <circle cx="160" cy="198" r="16" stroke="#d18b62" stroke-width="1" />
-                </g>
-                <circle class="startup-heart" cx="160" cy="198" r="3.6" fill="#3a354b" opacity="0.72" />
-              </svg>
-
-              <div class="startup-waves">
-                <svg class="startup-wave startup-wave-back" viewBox="0 0 640 96" preserveAspectRatio="none">
-                  <path
-                    d="M0 44 C80 18 160 68 240 42 C320 16 400 68 480 42 C560 16 600 54 640 44 L640 96 L0 96 Z"
-                    fill="#343045"
-                  />
-                </svg>
-                <svg class="startup-wave startup-wave-front" viewBox="0 0 640 96" preserveAspectRatio="none">
-                  <path
-                    d="M0 54 C75 74 155 26 240 52 C325 78 405 26 485 52 C560 76 605 42 640 54 L640 96 L0 96 Z"
-                    fill="#4c8c85"
-                  />
-                </svg>
-              </div>
-              <div class="startup-rim"></div>
-            </div>
-
-            <div class="startup-bloom-ring"></div>
+        <header class="startup-brand">
+          <h1 id="startup-title">弥澜</h1>
+          <span class="startup-seal" aria-hidden="true">澜</span>
+          <span class="startup-wordmark" aria-hidden="true">MIRALAN</span>
+        </header>
+        <div class="startup-copy">
+          <p id="startup-message">墨脉微动，星球在呼吸…</p>
+          <div class="startup-meter">
+            <progress id="startup-progress" aria-label="加载进度" max="100" value="0"></progress>
+            <img class="startup-crest" src="/inkling.svg" alt="" draggable="false" />
+            <span id="startup-percent" aria-hidden="true">0%</span>
           </div>
-
-          <div class="startup-copy">
-            <p id="startup-message">墨脉微动，星球在呼吸…</p>
-            <div class="startup-meter">
-              <progress id="startup-progress" aria-label="加载进度" max="100" value="0"></progress>
-              <div class="startup-trail" aria-hidden="true">
-                <svg viewBox="0 0 460 32" fill="none">
-                  <path
-                    d="M10 18 C58 4 102 30 152 16 C202 2 246 30 298 16 C350 2 396 28 450 15"
-                    stroke="#cbbba2"
-                    stroke-width="6.5"
-                    stroke-linecap="round"
-                    opacity="0.42"
-                  />
-                </svg>
-                <svg class="startup-trail-colour" viewBox="0 0 460 32" fill="none">
-                  <defs>
-                    <linearGradient id="miralan-tide-grad" x1="0" y1="0" x2="460" y2="0" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stop-color="#38344c" />
-                      <stop offset="38%" stop-color="#4e8f88" />
-                      <stop offset="72%" stop-color="#c9954c" />
-                      <stop offset="100%" stop-color="#d47d62" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M10 18 C58 4 102 30 152 16 C202 2 246 30 298 16 C350 2 396 28 450 15"
-                    stroke="url(#miralan-tide-grad)"
-                    stroke-width="6.5"
-                    stroke-linecap="round"
-                  />
-                  <path
-                    d="M12 13 C60 0 104 25 154 11 C204 -2 248 25 300 11 C352 -2 398 23 448 11"
-                    stroke="#fcf6e8"
-                    stroke-width="1.3"
-                    stroke-linecap="round"
-                    opacity="0.62"
-                  />
-                </svg>
-                <span class="startup-crest">
-                  <img src="/inkling.svg" alt="" width="48" height="48" draggable="false" />
-                </span>
-              </div>
-              <span id="startup-percent" aria-hidden="true">0%</span>
-            </div>
-            <p id="startup-status" role="status" aria-live="polite">正在唤醒弥澜…</p>
-            <button id="startup-reload" type="button" hidden>重新加载</button>
-            <p class="startup-tip">万千声息，曾是同一次呼吸。</p>
-          </div>
+          <p id="startup-status" role="status" aria-live="polite">正在唤醒弥澜…</p>
+          <button id="startup-reload" type="button" hidden>重新加载</button>
         </div>
       </section>
     </div>

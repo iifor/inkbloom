@@ -5,8 +5,6 @@ import type { GameContext } from '@/game/types';
 import { Music } from '@/systems/audio/music';
 import { MusicBed } from '@/systems/audio/music-bed';
 
-vi.mock('@/world/wilderness/drain', () => ({ influenceOf: vi.fn(), saturationAt: () => 1 }));
-vi.mock('@/world/wilderness/ink-wells', () => ({ cleansedNear: () => [] }));
 afterEach(() => vi.restoreAllMocks());
 
 function audio() {
@@ -61,7 +59,6 @@ function audio() {
 
 function scene() {
   const sound = audio();
-  let colour = 1;
   const village = { peaceful: false, completed: false, defeated: new Uint8Array([1, 1]) };
   const villages = new Map([['c0_0', village]]);
   const atmosphere = { hour: 12, declination: 0, year: 0.125, weather: { rain: 0, snowfall: 0 } };
@@ -71,10 +68,7 @@ function scene() {
   const ctx = {
     renderer: { atmosphere },
     scenes: { active },
-    cities: { progress: () => colour },
-    player: { position: { x: 0, z: 0 } },
-    wilderness: { entrancesNear: () => [] },
-    state: { cleansed: [], cities: villages },
+    state: { cities: villages },
   } as unknown as GameContext;
   const music = new Music(sound.synth, ctx);
   const tick = (seconds = 1.1) => {
@@ -91,9 +85,6 @@ function scene() {
     villages,
     music,
     tick,
-    colour: (value: number) => {
-      colour = value;
-    },
   };
 }
 
@@ -104,19 +95,14 @@ describe('music recordings', () => {
     { hour: 12, year: 0.875 },
     { hour: 0, year: 0.875 },
   ])(
-    'keeps an occupied village tense at $hour hours in season $year, even with colour restored',
+    'keeps an occupied village tense at $hour hours in season $year',
     ({ hour, year }) => {
       const h = scene();
       Object.assign(h.atmosphere, { hour, year });
       h.village.defeated[1] = 0;
       h.tick(12);
       expect(h.streams).toHaveLength(1);
-      expect(h.streams[0]!.url).toContain(MUSIC_BEDS.tide);
-      h.music.setTide(true);
-      h.tick(0.1);
-      h.music.setTide(false);
-      h.tick(0.1);
-      expect(h.streams).toHaveLength(1);
+      expect(h.streams[0]!.url).toContain(MUSIC_BEDS.occupied);
       expect(h.streams[0]!.playing).toBe(true);
     },
   );
@@ -131,27 +117,26 @@ describe('music recordings', () => {
     h.active.ref = { kind: 'city', id: 'c0_0' };
     h.tick(0.1);
     expect(featured.stop).toHaveBeenCalledWith(4);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.tide);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.occupied);
     const tense = h.streams.at(-1)!;
     h.active.ref = { kind: 'wild' };
     h.tick(0.1);
     expect(tense.stop).toHaveBeenCalledWith(4);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.colour);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.calm);
   });
 
   it('stays tense after street guards fall and returns to normal only after liberation', () => {
     const h = scene();
-    h.colour(0);
     h.village.defeated[0] = 0;
     h.tick(8);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.tide);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.occupied);
     h.village.defeated[0] = 1;
     h.tick(1.2);
     expect(h.village.completed).toBe(false);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.tide);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.occupied);
     h.village.completed = true;
     h.tick(1.2);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.grey);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.calm);
   });
 
   it.each(['peaceful', 'completed'] as const)(
@@ -162,10 +147,10 @@ describe('music recordings', () => {
       h.village.defeated.fill(0);
       h.villages.set('c1_1', { peaceful: false, completed: false, defeated: new Uint8Array([0]) });
       h.tick(5);
-      expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.colour);
+      expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.calm);
       h.active.ref = { kind: 'city', id: 'c1_1' };
       h.tick(0.1);
-      expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.tide);
+      expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.occupied);
     },
   );
 
@@ -179,47 +164,47 @@ describe('music recordings', () => {
     expect(h.tone.mock.calls.some(([note]) => note.freq === 1800 && note.bus === 'music')).toBe(true);
   });
 
-  it('selects all five moods with tide, night and winter priority', () => {
+  it('prioritizes occupation, night and winter over rain and calm weather', () => {
     const h = scene();
     h.village.peaceful = true;
     const last = () => h.streams.at(-1)!.url;
     h.tick();
-    expect(last()).toContain(MUSIC_BEDS.colour);
-    h.colour(0);
+    expect(last()).toContain(MUSIC_BEDS.calm);
+    h.atmosphere.weather.rain = 1;
     h.tick(5);
-    expect(last()).toContain(MUSIC_BEDS.grey);
+    expect(last()).toContain(MUSIC_BEDS.rain);
     h.atmosphere.year = 0.875;
     h.tick();
     expect(last()).toContain(MUSIC_BEDS.winter);
     h.atmosphere.hour = 0;
     h.tick();
     expect(last()).toContain(MUSIC_BEDS.night);
-    h.music.setTide(true);
-    h.tick(0.1);
-    expect(last()).toContain(MUSIC_BEDS.tide);
-    h.music.setTide(false);
-    h.tick(0.1);
+    h.village.peaceful = false;
+    h.tick(1.2);
+    expect(last()).toContain(MUSIC_BEDS.occupied);
+    h.village.completed = true;
+    h.tick(1.2);
     expect(last()).toContain(MUSIC_BEDS.night);
     h.music.dispose();
     expect(h.streams.every((s) => s.over)).toBe(true);
   });
 
-  it('keeps colour-boundary fluctuations from repeatedly restarting music', () => {
+  it('keeps light rain fluctuations from repeatedly restarting music', () => {
     const h = scene();
     h.village.peaceful = true;
     h.tick(10);
     for (let i = 0; i < 20; i++) {
-      h.colour(i % 2 ? 0.49 : 0.51);
+      h.atmosphere.weather.rain = i % 2 ? 0.49 : 0.51;
       h.tick();
     }
     expect(h.streams).toHaveLength(1);
-    h.colour(0);
+    h.atmosphere.weather.rain = 1;
     h.tick(8);
     expect(h.streams).toHaveLength(2);
-    expect(h.streams[1]!.url).toContain(MUSIC_BEDS.grey);
+    expect(h.streams[1]!.url).toContain(MUSIC_BEDS.rain);
   });
 
-  it('plays M01 then M02 on calm days, yields the bed and interrupts for a tide', () => {
+  it('plays M01 then M02 on calm days, yields the bed and stops on entering an occupied village', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     const h = scene();
     h.active.ref = { kind: 'wild' };
@@ -235,10 +220,10 @@ describe('music recordings', () => {
     h.tick(152);
     const second = h.streams.find((s) => s.url.endsWith(TRACKS[1]!))!;
     expect(second?.playing).toBe(true);
-    h.music.setTide(true);
+    h.active.ref = { kind: 'city', id: 'c0_0' };
     h.tick(0.1);
     expect(second.stop).toHaveBeenCalledWith(4);
-    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.tide);
+    expect(h.streams.at(-1)!.url).toContain(MUSIC_BEDS.occupied);
   });
 
   it('rain reduces music and stops a featured piece; the scene bed continues', () => {
@@ -249,21 +234,23 @@ describe('music recordings', () => {
     h.atmosphere.weather.rain = 1;
     h.tick(10);
     expect(first.over).toBe(true);
-    expect(h.streams[0]!.level).toBeLessThan(0.6);
-    expect(h.streams[0]!.level).toBeGreaterThan(0.4);
+    const rain = h.streams.at(-1)!;
+    expect(rain.url).toContain(MUSIC_BEDS.rain);
+    expect(rain.playing).toBe(true);
+    expect(rain.level).toBeLessThan(0.6);
+    expect(rain.level).toBeGreaterThan(0.4);
   });
 
-  it('silences procedural tide pulses once M07 plays and restores them if it fails', () => {
+  it('silences procedural pulses once M07 plays and restores them if it fails', () => {
     const h = scene();
-    h.music.setTide(true);
     h.tick(12);
     h.tone.mockClear();
     h.tick(2);
     expect(h.tone).not.toHaveBeenCalled();
-    const tide = h.streams.at(-1)!;
-    tide.playing = false;
-    tide.over = true;
-    tide.remaining = 40;
+    const bed = h.streams.at(-1)!;
+    bed.playing = false;
+    bed.over = true;
+    bed.remaining = 40;
     h.tick(10);
     expect(h.tone).toHaveBeenCalled();
     expect(h.streams).toHaveLength(1);

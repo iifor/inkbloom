@@ -40,18 +40,14 @@ export function listenForOutcomes(ctx: GameContext, log: ActionFeedbackLog, jour
     events.on('patch:applied', ({ patch, remote }) => {
       if (remote) return;
       switch (patch.kind) {
-        case 'collect':
-        case 'refine':
-        case 'harvest':
-        case 'collectStock':
+        case 'captureVillage':
+        case 'defeatAltarGuard':
         case 'baptize':
         case 'discover':
         case 'recover':
         case 'restoreAltar':
         case 'cleanse':
         case 'chooseFaction':
-        case 'paintInkPool':
-        case 'rescueInvader':
         case 'mark':
         case 'unmark':
           fact('本地状态变更 ' + patch.kind);

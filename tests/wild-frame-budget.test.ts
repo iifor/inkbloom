@@ -31,9 +31,14 @@ it('rotates the remaining budget, keeps nearby terrain active and simulates ever
   const landscape = vi.fn(() => { now += 5; });
   const pruneChunks = vi.fn();
   const decor = { update: vi.fn(), playerWake: vi.fn() };
+  const litter = { update: vi.fn() };
   // Exercise the actual scene update without a WebGL context or worker.
   const scene: WildScene = Object.assign(Object.create(WildScene.prototype), {
-    ctx: { player: { position: { x: 0, z: 0 } }, state: { clock: 1 } },
+    ctx: {
+      player: { position: { x: 0, z: 0 } }, state: { clock: 1 },
+      renderer: { atmosphere: { year: 0.375 } },
+    },
+    litter,
     worker: { available: true, pruneChunks },
     loaded: { has: () => true, [Symbol.iterator]: function* () {} },
     landscape: { update: landscape }, landscapeFirst: false, updateGrass: grass,
@@ -48,5 +53,6 @@ it('rotates the remaining budget, keeps nearby terrain active and simulates ever
   expect(pruneChunks).toHaveBeenCalledTimes(3);
   expect(grass).toHaveBeenCalledOnce();
   expect(landscape).toHaveBeenCalledOnce();
+  expect(litter.update).toHaveBeenCalledTimes(2);
   expect(decor.playerWake).toHaveBeenCalledTimes(3);
 });

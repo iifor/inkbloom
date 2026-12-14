@@ -220,7 +220,6 @@ export class CourierActor {
   private readonly lastAt = new THREE.Vector3();
   private lastHeld: ReturnType<typeof heldIn> = null;
   private fingerGrip = 0;
-  private readonly brushSocket?: THREE.Object3D;
   private readonly previous = new Map<
     THREE.Object3D,
     {
@@ -236,7 +235,6 @@ export class CourierActor {
     for (const clip of clips) this.motionActions.set(clip.name, this.motionMixer.clipAction(clip));
     useLocalSkinning(this.model, this.model);
     this.soles = new SoleSupport(this.model);
-    this.brushSocket = this.model.getObjectByName('grip_r');
     this.rig = courierRig(this.model);
     this.material = material.clone();
     // Keep the live world uniforms shared; only the per-character ink threshold is private.
@@ -464,23 +462,6 @@ export class CourierActor {
       this.model.position.y += this.groundLift;
       this.rig.root.position.y += this.groundLift;
       this.rig.root.updateMatrixWorld(true);
-    }
-    // Breathing scales the torso non-uniformly. Anchor the carried shaft to the
-    // final skinned socket after blending and scaling the arms.
-    if (held === 'brush' && this.brushSocket) {
-      const brush = this.rig.props.brush.node;
-      brush.position.copy(brush.parent!.worldToLocal(this.brushSocket.getWorldPosition(this.position)));
-      if (
-        look.character.startsWith('cube/') ||
-        look.character === 'platformer/Character' ||
-        look.character === 'cyber/Character'
-      ) {
-        // Their closed fists hold the shaft across the palm. Following the forearm's
-        // pitch alone sends the bristles back through the cheek on the upward stroke.
-        const paint = pose.paint ?? 0;
-        brush.rotation.set(0.88 - paint * (0.4 + 0.1 * Math.cos(pose.t * 3.8)) + 0.3 * pose.pitch, -0.12, 0);
-      }
-      brush.updateMatrixWorld(true);
     }
     this.material.uniforms.uInfectionHeight!.value =
       pose.dying >= 0 ? pose.y + Math.min(1, pose.dying / 0.6) * 1.9 : -1e6;

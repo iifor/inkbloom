@@ -19,15 +19,15 @@ it('reports measured movement while inference overlaps, then one final receipt',
 
 it('retains the terminal resource change if a running sample is acknowledged late', () => {
   const log = new ActionFeedbackLog(() => 1);
-  log.begin({ id: 'harvest', action: 'interactWith' }, { ...initial, ink: 7, pigment: 2 });
+  log.begin({ id: 'recover', action: 'interactWith' }, { ...initial, ink: 0 });
   log.sample(initial);
   const sent = log.receipts;
-  log.record('本地状态变更 refine');
-  log.sample({ ...initial, ink: 0, pigment: 9 }, 'input_finished');
+  log.record('本地状态变更 recover');
+  log.sample({ ...initial, ink: 7 }, 'input_finished');
   log.acknowledge(sent);
-  expect(log.receipts[0]?.events).toEqual(['颜料 2 → 9', '墨量 7 → 0', '本地状态变更 refine']);
+  expect(log.receipts[0]?.events).toEqual(['墨量 0 → 7', '本地状态变更 recover']);
   log.receipts[0]!.events!.pop();
-  expect(log.receipts[0]?.events).toHaveLength(3);
+  expect(log.receipts[0]?.events).toHaveLength(2);
   log.acknowledge(log.receipts);
   expect(log.receipts).toHaveLength(0);
 });

@@ -33,7 +33,7 @@ it('relays AI health from combat to a nearby player without adding health to hum
     } as unknown as Connection,
     {} as RemotePlayers,
     { apply() {}, flush() {}, correct() {} },
-    () => ({ item: null, painting: false, aiming: false }),
+    () => ({ item: null, aiming: false }),
     aiPlayer,
   );
   const bot = client(ai, true);

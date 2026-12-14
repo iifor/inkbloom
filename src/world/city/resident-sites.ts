@@ -13,7 +13,6 @@ import { doorFront } from './features';
 import { groundAt, ROAD_MAIN, type CityLayout } from './layout';
 import type { ActivitySite, Neighbourhood } from './resident-routine';
 import { travelAltar } from './travel-altar';
-import { studioBench } from './studio-bench';
 
 function walkingGrid(
   ox: number,
@@ -130,41 +129,11 @@ export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): G
   const gates = l.gates.map((g) => ({ x: l.ox + (g.ix + 0.5) * l.cell, z: l.oz + (g.iz + 0.5) * l.cell }));
   const streets = l.streets.flatMap((s) => s.points.filter((_, i) => i % 8 === 0));
   const roads = l.streets.map(street => street.points);
-  const studios: ActivitySite[] = [];
-  for (const s of l.studios) {
-    const b = l.buildings[s.building]!;
-    const bench = studioBench(l, b);
-    if (bench) {
-      block(bench.x, bench.z, bench.halfWidth, bench.halfDepth, b.angle);
-      const c = Math.cos(b.angle),
-        sn = Math.sin(b.angle);
-      const positions = [
-        [0, 1.28],
-        [-0.6, 1.28],
-        [0.6, 1.28],
-        [0, 1.48],
-        [-1.48, 0],
-        [1.48, 0],
-      ] as const;
-      const work = positions
-        .map(([u, v]) => ({
-          x: bench.x + c * u + sn * v,
-          z: bench.z - sn * u + c * v,
-        }))
-        .find((p) =>
-          grid.walkable(Math.floor((p.x - grid.ox) / grid.cell), Math.floor((p.z - grid.oz) / grid.cell)),
-        );
-      if (work) {
-        studios.push({ ...work, facing: Math.atan2(bench.x - work.x, bench.z - work.z) });
-        continue;
-      }
-    }
-    studios.push({ ...doorFront(b, 2 + b.garden), facing: b.angle + Math.PI });
-  }
+  const altarSites: ActivitySite[] = [];
   const altar = travelAltar(l);
   if (altar) {
     block(altar.x, altar.z, 2, 2);
-    studios.push({ x: altar.x + 3.5, z: altar.z, facing: -Math.PI / 2 });
+    altarSites.push({ x: altar.x + 3.5, z: altar.z, facing: -Math.PI / 2 });
   }
   const banks: ActivitySite[] = [];
   for (let row = 1; row < l.n - 1; row += 8) {
@@ -213,7 +182,7 @@ export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): G
           .map((s) => s.points[Math.floor(s.points.length / 2)]!),
       ],
       woodcutter: timber,
-      mage: studios,
+      mage: altarSites,
       villager: [...gardens, ...banks, square, ...homes],
     },
   };

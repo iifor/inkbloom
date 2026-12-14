@@ -10,14 +10,13 @@
 // Boxes are axis-aligned unless added with a yaw: a turned box keeps its AABB in min/max for
 // the hash and as a cheap first test, then gets an exact test in its own frame (separating
 // axes against the body's footprint, slabs for rays). Bodies slide off turned walls along
-// their normal instead of stopping axis by axis. A box turned by whole quarters is its AABB,
-// so it collides as one; either way its faces and decals are named in its own frame.
+// their normal instead of stopping axis by axis. Whole quarter turns use the AABB directly.
 import * as THREE from 'three';
 
 const EPS = 1e-4;
 /** Steepest ground a body can walk up (rise over run). */
 export const MAX_SLOPE = 1;
-/** Stand-in box for ray hits on the ground; it has no faces, so no surface either. */
+/** Stand-in collider for ray hits on the terrain. */
 const GROUND_BOX: Box = {
   min: { x: 0, y: 0, z: 0 },
   max: { x: 0, y: 0, z: 0 },
@@ -34,13 +33,9 @@ export interface Vec3Like {
   z: number;
 }
 
-/** What a collider is, for raycast consumers (e.g. which surface a brush hit). */
+/** Collision flags and interaction metadata shared with the city worker. */
 export interface ColliderData {
-  /** Surface ids per face, when the box is paintable. */
-  readonly faces?: Partial<Record<'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz', number>>;
-  /** Optional sub-rectangles on a face that map to another surface (doors). */
-  readonly decals?: readonly Decal[];
-  /** Not hit by brush or line-of-sight rays. */
+  /** Allows line-of-sight checks to ignore this collider. */
   readonly seeThrough?: boolean;
   /** A horizontal collision with this prop cannot be climbed by automatic stepping. */
   readonly noAutoStep?: boolean;
@@ -48,13 +43,6 @@ export interface ColliderData {
   /** Resting yaw for a horizontal mattress, with the sleeper's head at the pillow. */
   readonly bedYaw?: number;
   readonly benchYaw?: number;
-}
-
-export interface Decal {
-  readonly face: 'px' | 'nx' | 'pz' | 'nz';
-  readonly min: Vec3Like;
-  readonly max: Vec3Like;
-  readonly surface: number;
 }
 
 /** A box turned about its vertical centre line, in the three.js `rotation.y` sense. */
@@ -75,9 +63,7 @@ export interface Box {
   readonly max: Vec3Like;
   readonly data: ColliderData;
   readonly group: string;
-  /** Its own frame, when added with a yaw: surfaceAt names faces and places decals in it. */
-  readonly frame?: BoxTurn;
-  /** The same, when the box is turned off the axes and so needs the exact tests. */
+  /** Local axes for exact collision tests when the box is off the world axes. */
   readonly turn?: BoxTurn;
   /** Query stamp to de-duplicate boxes spanning several grid cells. */
   q: number;
@@ -252,14 +238,12 @@ export class PhysicsWorld {
       if (square) [c, s] = [Math.round(c), Math.round(s)];
       const ex = hx * Math.abs(c) + hz * Math.abs(s);
       const ez = hx * Math.abs(s) + hz * Math.abs(c);
-      const frame = { yaw, cx, cz, hx, hz, c, s };
       box = {
         min: { x: cx - ex, y: min.y, z: cz - ez },
         max: { x: cx + ex, y: max.y, z: cz + ez },
         data,
         group,
-        frame,
-        ...(square ? {} : { turn: frame }),
+        ...(square ? {} : { turn: { yaw, cx, cz, hx, hz, c, s } }),
         q: -1,
       };
     }
@@ -794,46 +778,4 @@ export class PhysicsWorld {
     const hit = this.raycast({ x, y, z }, { x: 0, y: -1, z: 0 }, maxDrop);
     return hit ? hit.point.y : null;
   }
-}
-
-/**
- * Which surface a ray hit on a paintable box, or null. A turned box's faces and decals are
- * named and placed as before it turned.
- */
-export function surfaceAt(hit: RayHit): number | null {
-  const { box } = hit;
-  let { normal, point } = hit;
-  const t = box.frame;
-  if (t) {
-    const rx = point.x - t.cx;
-    const rz = point.z - t.cz;
-    point = new THREE.Vector3(t.cx + rx * t.c - rz * t.s, point.y, t.cz + rx * t.s + rz * t.c);
-    normal = new THREE.Vector3(normal.x * t.c - normal.z * t.s, normal.y, normal.x * t.s + normal.z * t.c);
-  }
-  const face =
-    normal.x > 0.5
-      ? 'px'
-      : normal.x < -0.5
-        ? 'nx'
-        : normal.y > 0.5
-          ? 'py'
-          : normal.y < -0.5
-            ? 'ny'
-            : normal.z > 0.5
-              ? 'pz'
-              : 'nz';
-  for (const d of box.data.decals ?? []) {
-    if (d.face !== face) continue;
-    const e = 0.05;
-    if (
-      point.x >= d.min.x - e &&
-      point.x <= d.max.x + e &&
-      point.y >= d.min.y - e &&
-      point.y <= d.max.y + e &&
-      point.z >= d.min.z - e &&
-      point.z <= d.max.z + e
-    )
-      return d.surface;
-  }
-  return box.data.faces?.[face] ?? null;
 }

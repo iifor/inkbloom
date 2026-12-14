@@ -11,7 +11,9 @@ import { Homecomings } from '@/world/city/homecoming';
 import { headless } from './support/headless';
 import { Lamps } from '@/engine/render/lamps';
 
-function fingerprint(tiles: CityTile[], boxes: unknown[]): string {
+type RecordedBox = Parameters<ColliderSink['addBox']>;
+
+function fingerprint(tiles: CityTile[], boxes: RecordedBox[]): string {
   const hash = createHash('sha256');
   for (const tile of tiles) {
     hash.update(JSON.stringify(tile.paving));
@@ -32,16 +34,18 @@ function fingerprint(tiles: CityTile[], boxes: unknown[]): string {
 }
 
 function recorder() {
-  const boxes: unknown[] = [];
+  const boxes: RecordedBox[] = [];
   const physics: ColliderSink = { addBox: (...box) => boxes.push(structuredClone(box)) };
   return { boxes, physics };
 }
 
+// Predicted from the previous synchronous builds by removing only faces and decals from
+// the recorded colliders. The fingerprint below hashes every field the builder emits.
 const fixtures = [
   [
     'seeded',
     () => generateCity('incremental-city', 42, 1),
-    'cc0342dcad107896f5b3d705d2f2c7187f866f99f8ad7eefdb5713c0eb26781e',
+    'bc11c4fdf5451334eac17eba63cd946cdcf17fced0369660e7291d035917f6ec',
   ],
   [
     'liuchuan',
@@ -50,20 +54,25 @@ const fixtures = [
       const town = land.entrancesNear(388, 188, 0).find((e) => e.cityId === 'c2_1')!;
       return townLayout(town, land);
     },
-    '0c9c52b1dd1ba7bbdee7d89778805143584e0e584054e4aeb128628fac1416b4',
+    'b2fa35cbb435f26b119eb415d5c489d6a8b6a3b1b53e94494cd6a1990cfaea29',
   ],
 ] as const;
 
-// Captured with the original synchronous builder and the current tree templates.
 it.each(fixtures)(
   'preserves all geometry attributes, paving and colliders for %s',
   (_name, layout, expected) => {
     const { boxes, physics } = recorder();
-    expect(fingerprint(buildCity(layout(), physics), boxes)).toBe(expected);
+    const tiles = buildCity(layout(), physics);
+    expect(boxes.every(([, , , data = {}]) => !('faces' in data) && !('decals' in data))).toBe(true);
+    expect(boxes.every(([, min, max]) => min.x < max.x && min.y < max.y && min.z < max.z)).toBe(true);
+    expect(boxes.some(([, , , , yaw = 0]) => Math.abs(Math.sin(2 * yaw)) > 0.05)).toBe(true);
+    expect(boxes.some(([, , , data]) => data?.tag === 'walk-surface')).toBe(true);
+    expect(boxes.some(([, , , data]) => data?.noAutoStep)).toBe(true);
+    expect(fingerprint(tiles, boxes)).toBe(expected);
   },
 );
 
-it.each(fixtures)('streams %s with identical collision, decals and paving', (_name, layout) => {
+it.each(fixtures)('streams %s with identical colliders and paving', (_name, layout) => {
   const city = layout();
   const original = recorder();
   const streamed = recorder();

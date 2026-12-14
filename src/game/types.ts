@@ -34,6 +34,8 @@ export interface GameScene {
   readonly name: string;
   readonly root: THREE.Group;
   readonly physics: PhysicsWorld;
+  /** Deciduous canopy above a ground contact, if this scene has one. */
+  leafCoverAt?(x: number, z: number): number;
   /** Where to put the player when entering without a saved position. */
   spawn(): { readonly pos: THREE.Vector3; readonly yaw: number };
   update(dt: number): void;
@@ -41,12 +43,6 @@ export interface GameScene {
   activate?(): void;
   /** Called when the scene stops being active. Scenes may stay cached. */
   deactivate?(): void;
-  /**
-   * Distance along a ray to something that is not a collider but still stops the brush (the
-   * ink tide's curtain), or null when nothing is in the way.
-   */
-  pushInkCurtain?(dt: number): void;
-  brushStop?(eye: THREE.Vector3, forward: THREE.Vector3): number | null;
   dispose(): void;
 }
 
@@ -170,7 +166,7 @@ export interface CityApi {
   /** Layout by id, if it has been generated this session. */
   byId(id: string): CityLayout | undefined;
   entranceOf(id: string): Entrance | undefined;
-  /** 0..1 share of coloured surfaces, from saved state alone. */
+  /** Village control in saved state: 1 for Minglan, 0 for Xuanmo. */
   progress(id: string): number;
 }
 
@@ -188,6 +184,8 @@ export interface InteractionApi {
 /** One thing that was hit, and a way to hurt it (returns whether it died). */
 /** How a hit lands beyond its damage. */
 export interface HitOptions {
+  /** Extra targets around an impact, one multiplier per visible target, nearest first. */
+  readonly field?: { readonly radius: number; readonly factors: readonly number[] };
   /** Receives the target's actual contact position after damage is applied. */
   readonly onContact?: (at: import('@/game/events').Point3) => void;
   /** NPC self-defence must not award the observing player personal kill rewards. */
@@ -199,6 +197,10 @@ export interface HitOptions {
 }
 
 export interface TargetHit {
+  /** Local monster id shared across ray and area queries. Arena proxies have no id. */
+  readonly targetId?: number;
+  /** Point on the body axis to check for cover in a sphere query. */
+  readonly fieldPoint?: Vec3Like;
   readonly dist: number;
   damage(amount: number, from: THREE.Vector3, opts?: HitOptions): boolean;
 }
@@ -317,7 +319,7 @@ export interface NetApi {
   readonly friendGuide: string;
   trackFriend(id: number): void;
   visitFriend(id: number): boolean;
-  /** Whether this client runs the town's ink tide and erosion (one player per town does). */
+  /** Whether this client is the current town keeper. */
   keeps(town: string): boolean;
   /** Everyone else in the world. */
   readonly players: readonly PlayerInfo[];

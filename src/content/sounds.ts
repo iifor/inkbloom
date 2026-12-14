@@ -29,7 +29,6 @@ export const SOUNDS = {
   cloth: kenney(['cloth1', 'cloth2', 'cloth3', 'cloth4']),
   // interface (Kenney, Interface Sounds)
   refused: kenney(['error_006']),
-  pickUp: kenney(['drop_002']),
 } as const satisfies Record<string, readonly string[]>;
 
 export type SoundKey = keyof typeof SOUNDS;
@@ -47,10 +46,9 @@ export const BEDS = {
   /** SoundBits, SOME OF MANY (free), via AiSHA; edited in-game excerpts. */
   wind: 'sounds/ambience/aisha-wind.ogg',
   glideWind: 'sounds/ambience/aisha-glide-wind.ogg',
-  inkRumble: 'sounds/ambience/aisha-ink-rumble.ogg',
 } as const;
 
-/** M01–M02: occasional complete pieces on calm, colourful days in the wild. */
+/** M01–M02: occasional complete pieces on calm days in the wild. */
 export const TRACKS: readonly string[] = [
   'sounds/music/inkbloom-colour-fields.mp3',
   'sounds/music/inkbloom-blue-distance.mp3',
@@ -58,11 +56,11 @@ export const TRACKS: readonly string[] = [
 
 /** M03–M07: repeat with a short overlap rather than a hard file-end restart. */
 export const MUSIC_BEDS = {
-  grey: 'sounds/music/inkbloom-grey-world.mp3',
-  colour: 'sounds/music/inkbloom-colour-world.mp3',
+  rain: 'sounds/music/inkbloom-grey-world.mp3',
+  calm: 'sounds/music/inkbloom-colour-world.mp3',
   night: 'sounds/music/inkbloom-night.mp3',
   winter: 'sounds/music/inkbloom-winter.mp3',
-  tide: 'sounds/music/inkbloom-ink-tide.mp3',
+  occupied: 'sounds/music/inkbloom-ink-tide.mp3',
 } as const;
 
 export type MusicMood = keyof typeof MUSIC_BEDS;

@@ -355,10 +355,10 @@ function look() {
   $('#desc').textContent = !focus
     ? ink
       ? '枝角墨兽与三尾墨兽'
-      : '绘图师与采色师'
+      : '明澜 · 人形'
     : focus === 1
-      ? '绘图师 · 枝角与笔锋尾'
-      : '采色师 · 花簪与三尾';
+      ? '砚舟 · 枝角墨兽涌潮'
+      : '朱棠 · 三尾墨兽绯翎';
   $('#scope').textContent = focus ? '只调整当前角色' : '双人同时调整';
   $('#save').disabled = !focus;
   $('#help').textContent = focus

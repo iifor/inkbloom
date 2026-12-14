@@ -1,5 +1,4 @@
-// Advances the world's play clock. Cooldowns (source regrowth, later studio output and ink
-// tides) read state.clock, so nothing progresses while the game is closed.
+// Gameplay cooldowns follow elapsed play time. Time scaling advances only the calendar.
 import type { GameContext, System } from '@/game/types';
 import { validTimeScale } from '@/world/settings';
 

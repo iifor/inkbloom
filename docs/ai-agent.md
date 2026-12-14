@@ -60,7 +60,7 @@
 
 客户端最多暂存 8 条模型回执和 4 条本能回执。收到已校验的动作或完整回复后移除当批已提交的终态，正在执行的样本继续更新。丢包时重传，服务端按 ID 去重。跨场景不累计步行位移。观察数据按 16 KiB 预算裁剪。
 
-互动触发、旅行者即时答复、墨量与颜料变化随动作回执提交，每条最多 6 个事件。触发互动只证明游戏执行了回调。`ai-events.ts` 单独收集命中、部分本地状态变更、拒绝、成长点和场景变化。即使动作已结束也能记录。世界事件缓存最多 24 条，每批最多 6 条，按独立 ID 去重，收到回复后确认。时间重叠不能证明因果，目标是否完成仍由模型结合最新观察判断。
+互动触发、旅行者即时答复、墨量变化随动作回执提交，每条最多 6 个事件。触发互动只证明游戏执行了回调。`ai-events.ts` 单独收集命中、部分本地状态变更、拒绝、成长点和场景变化。即使动作已结束也能记录。世界事件缓存最多 24 条，每批最多 6 条，按独立 ID 去重，收到回复后确认。时间重叠不能证明因果，目标是否完成仍由模型结合最新观察判断。
 
 ## 实时决策与连续执行
 
@@ -99,12 +99,13 @@
 
 ## 部署与验证
 
-先暂停旧版本写入，按顺序补齐缺少的数据库迁移，再启动新版 Go 服务和前端。已执行到 012 的库只需追加 013。013 首次建表时按原顺序导入旧见闻，此后按档案、世界和记忆版本读取独立记录。重复执行不会重复导入。旧归档列保留至管理员清空记忆，新写入只进新表。依赖锁定 Eino `v0.9.0`。
+先暂停旧版本写入，按顺序补齐缺少的数据库迁移，再启动新版 Go 服务和前端。已执行到 012 的库依次追加 013 和 014。013 首次建表时按原顺序导入旧见闻，此后按档案、世界和记忆版本读取独立记录。重复执行不会重复导入。旧归档列保留至管理员清空记忆，新写入只进新表。014 逐项核对旧默认内容的 SHA-256 指纹，更新仍沿用原文的背景与玩法。公共提示词还须匹配原编号和标题。自定义内容、已删除的条目与档案的引用保持原样。依赖锁定 Eino `v0.9.0`。
 
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/011_ai_agent_state.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/012_ai_conversations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/013_ai_player_memories.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/014_miralan_prompts.sql
 go test ./internal/playeragent ./internal/admin ./internal/conversation
 npx vitest run tests/ai-
 npm run build

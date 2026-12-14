@@ -1,3 +1,4 @@
+import { heroCombatKey, type HeroSelection } from '@/content/player-model-roster';
 import { humanAttack } from '@/content/role-combat';
 import { STARTING_INK_MODEL } from '@/content/wild-models';
 // Player health, death and respawn, plus the registry of things that can be shot. Weapons call
@@ -5,7 +6,7 @@ import { STARTING_INK_MODEL } from '@/content/wild-models';
 import * as THREE from 'three';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetSource } from '@/game/types';
+import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetHit, TargetSource } from '@/game/types';
 import { afterArmor, levelOf, stats } from '@/world/progression';
 import { inInkTurf } from '@/world/faction-combat';
 import { inkLevel, inkStrength } from '@/world/infection';
@@ -35,11 +36,17 @@ export class CombatSystem implements System, CombatApi {
   private wasInfected = false;
 
   constructor(private readonly ctx: GameContext, private readonly inkModel: () => string = () => STARTING_INK_MODEL,
-    private readonly character: () => string | undefined = () => ctx.player?.currentLook?.character) {
+    private readonly character: () => string | HeroSelection | undefined = () => ctx.player?.currentLook) {
     this.appliedInkHealth = this.inkHealth;
     this.wasInfected = this.infected;
-    this.lastRole = this.infected ? this.inkModel() : this.character();
+    this.lastRole = this.roleKey();
     this.hp = this.maxHp;
+  }
+
+  private roleKey(): string | undefined {
+    if (this.infected) return this.inkModel();
+    const look = this.character();
+    return look && typeof look !== 'string' ? heroCombatKey(look) : look;
   }
 
   get infected(): boolean {
@@ -58,7 +65,7 @@ export class CombatSystem implements System, CombatApi {
 
   private syncInkHealth(): void {
     const bonus = this.inkHealth;
-    const role = this.infected ? this.inkModel() : this.character();
+    const role = this.roleKey();
     const switchedModel = this.wasInfected === this.infected && this.lastRole !== role;
     this.lastRole = role;
     if (this.wasInfected !== this.infected) {
@@ -145,23 +152,53 @@ export class CombatSystem implements System, CombatApi {
   shoot(origin: THREE.Vector3, dir: THREE.Vector3, range: number, damage: number, feel?: HitOptions): ShotResult {
     if (this.ctx.state.observing) return { point: origin.clone().addScaledVector(dir, range), hitTarget: false, hitWorld: false, killed: false };
     const { wall, wallDist, best } = this.traceShot(origin, dir, range, true);
-    if (best) {
-      const heavy = feel?.heavy ?? (damage >= 80);
-      const killed = best.damage(damage, origin, { ...feel, knock: heavy ? 5.5 : 2.2, heavy });
-      this.ctx.events.emit('shot:hit', { killed, heavy });
-      return {
-        point: origin.clone().addScaledVector(dir, best.dist),
-        hitTarget: true,
-        hitWorld: false,
-        killed,
-      };
+    const point = origin.clone().addScaledVector(dir, best?.dist ?? wallDist);
+    const hitWorld = !best && wall !== null;
+    const field = feel?.field;
+    if (!best && (!wall || !field)) return { point, hitTarget: false, hitWorld, killed: false };
+
+    // Resolve before damage callbacks can remove a group or spawn new monsters.
+    const nearby = field && this.fieldTargets(point, best?.targetId, best ? undefined : wall?.normal, field);
+    const heavy = feel?.heavy ?? (damage >= 80);
+    const opts = { ...feel, knock: heavy ? 5.5 : 2.2, heavy };
+    let killed = best?.damage(damage, origin, opts) ?? false;
+    if (nearby) {
+      for (const { hit, factor } of nearby) {
+        if (hit.damage(damage * factor, point, opts)) killed = true;
+      }
     }
-    return {
-      point: origin.clone().addScaledVector(dir, wallDist),
-      hitTarget: false,
-      hitWorld: wall !== null,
-      killed: false,
-    };
+    if (best || nearby?.length) this.ctx.events.emit('shot:hit', { killed, heavy });
+    return { point, hitTarget: !!best, hitWorld, killed };
+  }
+
+  private fieldTargets(
+    point: THREE.Vector3,
+    primaryId: number | undefined,
+    normal: THREE.Vector3 | undefined,
+    field: NonNullable<HitOptions['field']>,
+  ) {
+    const targets: { hit: TargetHit; factor: number }[] = [];
+    if (!(field.radius > 0) || !field.factors.length) return targets;
+    const nearby: TargetHit[] = [];
+    for (const source of this.sources) nearby.push(...source.inSphere(point, field.radius));
+    nearby.sort((a, b) => a.dist - b.dist);
+
+    // Starting on the surface can miss the wall or hit the ground at t=0.
+    const start = normal ? point.clone().addScaledVector(normal, 0.02) : point;
+    const toward = new THREE.Vector3();
+    const seen = new Set<number>();
+    if (primaryId !== undefined) seen.add(primaryId);
+    for (const hit of nearby) {
+      const { targetId, fieldPoint } = hit;
+      if (targetId === undefined || !fieldPoint || seen.has(targetId)) continue;
+      toward.copy(fieldPoint).sub(start);
+      const distance = toward.length();
+      if (distance && this.ctx.scenes.active.physics.raycast(start, toward.normalize(), distance)) continue;
+      seen.add(targetId);
+      targets.push({ hit, factor: field.factors[targets.length]! });
+      if (targets.length === field.factors.length) break;
+    }
+    return targets;
   }
 
   strike(
@@ -272,7 +309,7 @@ export class CombatSystem implements System, CombatApi {
     if (currentLevel < oldLevel) losses.push(`等级 ${oldLevel} → ${currentLevel}`);
     else if (!infectedAt && growth.xp < oldXp) losses.push(`经验 −${oldXp - growth.xp}`);
     const lostStacks = infectedAt ? inkStrength(infectedAt) - inkStrength(this.ctx.state.infectedAt) : 0;
-    if (lostStacks > 0) losses.push(`感染强化 −${lostStacks} 层`);
+    if (lostStacks > 0) losses.push(`同化加成 −${lostStacks} 层`);
     const attr = ATTRIBUTES.find(a => growth.attrs[a.key] < oldAttrs[a.key]);
     if (attr) losses.push(`${attr.name}加点 −1`);
     if (growth.points < oldPoints) losses.push('可用属性点 −1');

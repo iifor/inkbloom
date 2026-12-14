@@ -17,6 +17,7 @@ import { AudioSystem } from '@/systems/audio/audio-system';
 import { EffectsSystem } from '@/systems/effects/effects';
 import { loadCourier } from '@/systems/figures/quaternius-courier';
 import { loadResident, residentModelForCharacter } from '@/systems/figures/resident-models';
+import type { GLTF } from '@/engine/render/gltf-loader';
 import { modelLoading, prepareModelFrame } from '@/engine/render/model-loading';
 import { preloadAnimal } from '@/systems/combat/ink-animal';
 import { type WildModelKey } from '@/content/wild-models';
@@ -32,7 +33,6 @@ import { PlayerSystem } from '@/systems/player/player';
 import { PlayerFollowView } from '@/systems/player/spectator';
 import { SaveSystem } from '@/systems/save/save-system';
 import { SceneManager } from '@/systems/scenes/scene-manager';
-import { Brush } from '@/systems/tools/brush';
 import { WeaponSlot } from '@/systems/tools/weapons';
 import { Marker } from '@/systems/tools/marker';
 import { InfectionSystem } from '@/systems/combat/infection';
@@ -100,19 +100,27 @@ export async function startOpenWorld(opts: {
   aiPlayer?: boolean;
   onError: (e: unknown) => void;
   loading: LoadingProgress;
+  onHeroReady: (source: GLTF | undefined) => void;
   look: Look;
   quality: 'high' | 'low';
 }): Promise<OpenWorld> {
   const loading = opts.loading;
-  // Start the selected character request before synchronous world construction.
+  // Resolve the saved form before starting any world assets. Both loaders cache the
+  // template for gameplay, while the loading portrait owns a separate skeleton.
+  loading.focus('character');
   const nativeCharacter = residentModelForCharacter(opts.look.character);
-  const characterReady = Promise.all([
-    characterModel(opts.look.character)
-      ? loadCourier(opts.look.character, (fraction) => loading.report('character', fraction))
-      : Promise.resolve(),
-    nativeCharacter ? loadResident(nativeCharacter) : Promise.resolve(),
-  ])
-    .then(() => loading.report('character', 1));
+  const ink = pairedInk(opts.look.character);
+  const loadHuman = async () => {
+    if (characterModel(opts.look.character)) {
+      await loadCourier(opts.look.character, (fraction) => loading.report('character', fraction));
+    }
+    return nativeCharacter ? loadResident(nativeCharacter) : undefined;
+  };
+  const source = opts.state.infectedAt ? await preloadAnimal(ink) : await loadHuman();
+  opts.onHeroReady(source);
+  loading.report('character', 1);
+  loading.focus('world');
+  await loadingFrame();
   const lifetime = new AbortController();
   const ctx = {} as Mutable<GameContext>;
   ctx.state = opts.state;
@@ -171,8 +179,8 @@ export async function startOpenWorld(opts: {
 
   // the held rifle hangs off the camera, so the camera has to be in the scene graph
   ctx.renderer.scene.add(ctx.renderer.camera);
-  let inkModel: WildModelKey = pairedInk(opts.look.character);
-  const combat = new CombatSystem(ctx, () => inkModel, () => ctx.player?.currentLook?.character ?? opts.look.character);
+  let inkModel: WildModelKey = ink;
+  const combat = new CombatSystem(ctx, () => inkModel, () => ctx.player?.currentLook ?? opts.look);
   ctx.combat = combat;
   const interactions = new InteractionSystem(ctx);
   ctx.interactions = interactions;
@@ -189,11 +197,11 @@ export async function startOpenWorld(opts: {
   const weapons = new WeaponSlot(ctx);
   weapons.setLook(opts.look);
   player.setLook(opts.look);
-  const belt = new ToolBelt(ctx, [new RoleAttackTool(ctx, () => player.currentLook.character), weapons, new Marker(ctx)], new Brush(ctx));
+  const belt = new ToolBelt(ctx, [new RoleAttackTool(ctx, () => player.currentLook), weapons, new Marker(ctx)]);
   const inkDrop = new InkDropSystem(ctx);
   const save = new SaveSystem(ctx, opts.store);
   const clock = new ClockSystem(ctx);
-  const objectives = new ObjectiveSystem(ctx, scenes, belt);
+  const objectives = new ObjectiveSystem(ctx, scenes);
   const panel = new CharacterPanel(ctx, opts.hudRoot.parentElement ?? opts.hudRoot);
   const audio = new AudioSystem(ctx);
   const effects = new EffectsSystem(ctx);
@@ -219,12 +227,8 @@ export async function startOpenWorld(opts: {
       const c = applyFix(ctx.state, fix);
       if (!c.city) return;
       const city = c.city;
-      const states = ctx.state.cities.get(city)!.states;
-      const tell = (patch: Patch): void => ctx.events.emit('patch:applied', { patch, remote: true });
-      for (const surface of c.surfaces)
-        tell({ kind: states[surface] === 0 ? 'drain' : 'restore', city, surface });
-      for (const stain of c.stains) tell({ kind: 'collect', city, stain });
-      for (const monster of c.defeated) tell({ kind: 'defeat', city, monster });
+      for (const monster of c.defeated)
+        ctx.events.emit('patch:applied', { patch: { kind: 'defeat', city, monster }, remote: true });
     };
     const run = (patch: Patch, fix: Fix | null): void => {
       // the patch creates the town's save if this client has none yet; the fix then sets its values
@@ -300,7 +304,7 @@ export async function startOpenWorld(opts: {
   // Every asset reports immediately, including while terrain is being generated.
   const assets = Promise.all([
     ctx.renderer.texturesReady,
-    characterReady,
+    opts.state.infectedAt ? loadHuman() : undefined,
     audio.preloadEffects(loading.track('sounds')).catch((e) => {
       console.warn('使用备用音效：', e);
       loading.report('sounds', 1);
@@ -324,7 +328,7 @@ export async function startOpenWorld(opts: {
     if (stage !== 'landscape' || terrainReady) loading.focus(stage);
     loading.report(stage, done, total);
   });
-  loading.waitingFor(['textures', 'character', 'sounds']);
+  loading.waitingFor(['textures', 'sounds']);
   await assets;
   loading.focus('shaders');
   await nextFrame();

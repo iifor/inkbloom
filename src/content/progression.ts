@@ -3,9 +3,6 @@
 
 /** Experience per action. */
 export const XP = {
-  surface: 1,
-  blockColored: 60,
-  tideHeld: 40,
   cityRestored: 150,
   ruinFound: 25,
   monster: 4,
@@ -32,17 +29,11 @@ export interface AttributeDef {
 export const ATTRIBUTES: readonly AttributeDef[] = [
   { key: 'health', name: '体魄', per: 8, help: '生命上限' },
   { key: 'weapon', name: '锋芒', per: 5, help: '器物伤害（%）' },
-  { key: 'skill', name: '墨韵', per: 5, help: '点染速度、平息墨潮、灵技强度（%）' },
+  { key: 'skill', name: '墨韵', per: 5, help: '灵技强度（%）' },
   { key: 'armor', name: '护心', per: 6, help: '减伤：护心 /（体魄 + 护心）' },
 ];
 
 /** Attribute points for milestones. design: section 9 */
 export const MILESTONES = {
-  firstBlockColored: 1,
-  /** Per city, at this many blocks coloured (the 5th, 10th, ...). */
-  cityBlocks: [5, 10, 15, 20],
-  cityBlocksPoint: 1,
-  firstTideHeld: 1,
-  allColors: 2,
   cityRestored: 3,
 } as const;

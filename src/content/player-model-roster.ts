@@ -28,8 +28,43 @@ export const PLAYER_MODEL_ROSTER = {
   ],
 } as const;
 
-export function humanCombatModel(look: string) {
-  return humanPlayerModel(look) ?? NPC_MODEL_ROSTER.human.find(model => model.look === look);
+/** A hero keeps the same rig, wardrobe and paired ink form across all loadouts. */
+export const HERO_CLASSES = ['swordsman', 'assassin', 'archer', 'mage'] as const;
+export type HeroClass = typeof HERO_CLASSES[number];
+export type HeroSelection = { readonly character: string; readonly profession?: HeroClass };
+
+// Keep the original two combat keys for saved profiles and older peers.
+const combatKeys = {
+  swordsman: 'inkbloom/Yanzhou',
+  assassin: 'assassin',
+  archer: 'archer',
+  mage: 'inkbloom/Zhutang',
+} as const satisfies Record<HeroClass, string>;
+export type HeroCombatKey = typeof combatKeys[HeroClass];
+
+export function isHeroClass(value: unknown): value is HeroClass {
+  return typeof value === 'string' && HERO_CLASSES.some(id => id === value);
+}
+
+export function heroClass(look: HeroSelection): HeroClass {
+  return isHeroClass(look.profession) ? look.profession : look.character === 'zhutang' ? 'mage' : 'swordsman';
+}
+
+export function combatKeyForClass(id: HeroClass): HeroCombatKey {
+  return combatKeys[id];
+}
+
+export function heroCombatKey(look: HeroSelection): HeroCombatKey {
+  return combatKeyForClass(heroClass(look));
+}
+
+export function humanCombatModel(look: string | HeroSelection) {
+  const character = typeof look === 'string' ? look : look.character;
+  const hero = humanPlayerModel(character);
+  if (!hero) return NPC_MODEL_ROSTER.human.find(model => model.look === character);
+  if (typeof look === 'string') return hero;
+  const key = heroCombatKey(look);
+  return key === hero.key ? hero : { ...hero, key };
 }
 
 export function pairedInk(look: string) {

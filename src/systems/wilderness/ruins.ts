@@ -1,11 +1,10 @@
-// Ruins in loaded chunks: stones in the chunk mesh and colliders, plus a tall crayon in the
-// colour the ruin holds, standing until the player walks up to it (a `discover` patch).
+// Ruins are landmarks embedded in the chunk mesh. Visiting the site records its discovery.
 import * as THREE from 'three';
-import { color, PALETTE } from '@/content/palette';
+import { color } from '@/content/palette';
 import { RUINS } from '@/content/templates';
 import { TUNING } from '@/content/tuning';
 import type { PhysicsWorld } from '@/engine/physics/world';
-import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
+import type { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { GameContext } from '@/game/types';
 import { hashAt, unit } from '@/world/math/hash';
 import { Rng } from '@/world/math/rng';
@@ -64,7 +63,7 @@ export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, gr
     }
   } else if (tpl.shape === 'bridge') {
     // The two old abutments now carry a bridge keeper's cottage and storehouse.
-    // Their foundations follow the hillside; the crayon stands in the open lane.
+    // Their foundations follow the hillside.
     for (const barn of [false, true]) {
       const x = r.x + (barn ? 7.1 : -6.6),
         z = r.z + (barn ? -1.1 : 0.7);
@@ -101,7 +100,7 @@ export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, gr
       );
     }
   } else if (tpl.shape === 'shrine') {
-    // a stepped platform behind the crayon's open court, pillars at its corners (one or two
+    // a stepped platform behind the open court, pillars at its corners (one or two
     // toppled to stumps), and a broken wall arc around the court
     const back = -6;
     const floor = (a: number, b: number) => physics.ground?.(a, b) ?? r.y;
@@ -135,8 +134,7 @@ export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, gr
       stone(Math.cos(t) * 8, Math.sin(t) * 8, 1.6, 0.5, rng.range(0.8, 1.6));
     }
   } else if (tpl.shape === 'waystation') {
-    // the stubs of an old waystation's four walls, all turned one way, the doorway towards the
-    // crayon; beside it a ring of well stones
+    // The remains of an old waystation beside a ring of well stones.
     const yaw = rng.range(0, Math.PI);
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
@@ -165,46 +163,17 @@ export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, gr
 }
 
 export class WildRuins {
-  private readonly shown = new Map<string, { ruin: Ruin; mesh: THREE.Mesh }>();
+  private readonly unvisited = new Map<string, Ruin>();
   private checkT = 0;
 
-  constructor(
-    private readonly ctx: GameContext,
-    private readonly material: THREE.Material,
-    private readonly root: THREE.Object3D,
-  ) {}
+  constructor(private readonly ctx: GameContext) {}
 
-  /** Show crayons for a chunk's ruins. Returns a function that removes them. */
   add(ruins: readonly Ruin[]): () => void {
-    const ids = ruins.map((r) => {
-      const g = new GeometryBuilder();
-      const m = new THREE.Matrix4();
-      g.mesh(
-        new THREE.CylinderGeometry(0.35, 0.35, 3, 6),
-        m.makeTranslation(r.x, r.y + 1.5, r.z),
-        r.color,
-        ALWAYS_COLOR,
-      );
-      g.mesh(
-        new THREE.ConeGeometry(0.35, 0.8, 6),
-        m.makeTranslation(r.x, r.y + 3.4, r.z),
-        r.color,
-        ALWAYS_COLOR,
-      );
-      const mesh = new THREE.Mesh(g.build({ x: r.x, z: r.z }), this.material);
-      mesh.position.set(r.x, 0, r.z);
-      mesh.visible = !this.ctx.state.discovered.includes(r.id);
-      this.root.add(mesh);
-      this.shown.set(r.id, { ruin: r, mesh });
-      return r.id;
-    });
+    for (const ruin of ruins) {
+      if (!this.ctx.state.discovered.includes(ruin.id)) this.unvisited.set(ruin.id, ruin);
+    }
     return () => {
-      for (const id of ids) {
-        const s = this.shown.get(id);
-        s?.mesh.geometry.dispose();
-        s?.mesh.removeFromParent();
-        this.shown.delete(id);
-      }
+      for (const ruin of ruins) this.unvisited.delete(ruin.id);
     };
   }
 
@@ -214,23 +183,11 @@ export class WildRuins {
     if (this.checkT > 0) return;
     this.checkT = 0.2;
     const p = this.ctx.player.position;
-    for (const { ruin, mesh } of this.shown.values()) {
-      if (!mesh.visible) continue;
+    for (const ruin of this.unvisited.values()) {
       if (Math.hypot(p.x - ruin.x, p.z - ruin.z) > TUNING.structures.ruinRadius) continue;
-      const knew = this.ctx.state.unlocked.includes(ruin.color);
       if (!this.ctx.apply({ kind: 'discover', ruin: ruin.id }).ok) continue;
-      mesh.visible = false;
-      for (let k = 0; k < 3; k++)
-        this.ctx.events.emit('paint:bloom', {
-          at: { x: ruin.x, y: ruin.y + 1 + k, z: ruin.z },
-          color: ruin.color,
-        });
-      const name = PALETTE[ruin.color]!.name;
-      const tpl = RUINS[ruin.template]!.name;
-      this.ctx.events.emit('toast', {
-        text: knew ? `颜料 +${TUNING.structures.ruinPigment}` : `在${tpl}找到新颜色：${name}`,
-        seconds: 5,
-      });
+      this.unvisited.delete(ruin.id);
+      this.ctx.events.emit('toast', { text: `发现遗迹 · ${RUINS[ruin.template]!.name}`, seconds: 5 });
     }
   }
 }

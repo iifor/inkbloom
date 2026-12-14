@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { WorldHost } from '@/world/net/host';
 import { applyFix } from '@/world/net/fix';
-import { GROUNDED } from '@/world/net/protocol';
+import { GROUNDED, parseClientMessage } from '@/world/net/protocol';
 import { createWorldState, savedProgress, deserializeWorld } from '@/world/state';
 import { createWilderness } from '@/world/wilderness/generator';
 import { occupationAmount } from '@/world/wilderness/occupation';
@@ -70,12 +70,9 @@ it('shares a fallen monster but neither player can convert its pool into a resid
   expect(peer.inkPools).toEqual(state.inkPools);
   host.tick(4);
   const paint = { kind: 'paintInkPool' as const, pool: person };
-  const rescue = host.patch(b.id, paint);
-  expect(rescue).toMatchObject({ ok: false, shared: false });
-  applyFix(peer, rescue.fix);
+  expect(parseClientMessage(JSON.stringify({ t: 'patch', seq: 1, patch: paint }))).toBeNull();
   expect(peer.inkPools.size).toBe(1);
   expect(peer.rescueHomes).toEqual(state.rescueHomes);
-  expect(host.patch(a.id, paint).ok).toBe(false);
   expect(WorldHost.load(host.save()).state.rescueHomes.size).toBe(0);
 });
 

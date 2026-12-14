@@ -6,7 +6,6 @@ import { AudioSystem } from '@/systems/audio/audio-system';
 vi.mock('@/systems/audio/music', () => ({
   Music: class {
     update() {}
-    setTide() {}
     dispose() {}
   },
 }));
@@ -133,7 +132,7 @@ describe('recorded weather ambience', () => {
     const h = scene();
     h.audio.start();
     h.audio.start();
-    expect(h.fake.streams.size).toBe(4);
+    expect(h.fake.streams.size).toBe(3);
     h.audio.update(0.3);
     const noise = h.fake.loops.get(700)!;
     expect(noise.level).toBeCloseTo(0.8);
@@ -168,21 +167,11 @@ describe('recorded weather ambience', () => {
     h.audio.dispose();
   });
 
-  it('remembers a tide started before audio unlock and stops both versions at tide end', () => {
+  it('starts only the wind and rain noise loops on audio unlock', () => {
     const h = scene();
-    h.emit('tide:start');
     h.audio.start();
     h.audio.update(0.3);
-    expect(h.fake.loops.get(160)!.level).toBe(1);
-    h.bed(BEDS.inkRumble).playing = true;
-    h.audio.update(0.3);
-    expect(h.fake.loops.get(160)!.level).toBe(0);
-    expect(h.bed(BEDS.inkRumble).level).toBe(1);
-    h.emit('tide:end', { held: true });
-    expect(h.bed(BEDS.inkRumble).level).toBe(0);
-    h.bed(BEDS.inkRumble).playing = false;
-    h.audio.update(0.3);
-    expect(h.fake.loops.get(160)!.level).toBe(0);
+    expect([...h.fake.loops.keys()].sort((a, b) => a - b)).toEqual([700, 2200]);
     h.audio.dispose();
   });
 });

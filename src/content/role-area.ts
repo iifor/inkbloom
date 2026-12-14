@@ -3,6 +3,15 @@ import { isAlternate, isHeavy, ROLE_ATTACKS, type ModelKey, type MoveVariant } f
 export function roleArea(model: ModelKey, variant?: MoveVariant) {
   const heavy = isHeavy(variant);
   switch (model) {
+    case 'inkbloom/Yanzhou':
+      return { kind: 'sweep', radius: ROLE_ATTACKS[model].range,
+        factors: heavy ? [0.8, 0.8, 0.8, 0.8] : variant === 'follow' ? [0.65] : [0.7, 0.7] } as const;
+    case 'inkbloom/Zhutang':
+      if (variant === 'follow') return { kind: 'field', radius: 1.7, factors: [0.55, 0.55] } as const;
+      if (variant === 'heavy') return { kind: 'field', radius: 3.2, factors: [0.75, 0.75, 0.75, 0.75] } as const;
+      return undefined;
+    case 'archer': return variant === 'heavy' ?
+      { kind: 'field', radius: 1.6, factors: [0.55, 0.55] } as const : undefined;
     case 'feiling':
     case 'mage': return { kind: 'chain', radius: 4, factors: heavy ? [0.65, 0.5, 0.35, 0.25] : [0.55, 0.35] } as const;
     case 'rpg/Wizard': return isAlternate(variant) ? undefined :

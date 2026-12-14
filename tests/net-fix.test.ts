@@ -6,16 +6,11 @@ function save(n = 4): CitySave {
   return {
     fingerprint: null,
     states: new Uint8Array(n),
-    stainFingerprint: null,
-    stains: new Uint8Array(n),
     completed: false,
     restoredAt: null,
     peaceful: false,
     monsterFingerprint: null,
     defeated: new Uint8Array(n),
-    coloredOnce: new Uint8Array(n),
-    stockFrom: Array.from({ length: n }, () => -1),
-    tide: { nextIn: 60, wave: null },
   };
 }
 
@@ -25,12 +20,12 @@ describe('the server’s fix values', () => {
     const after = structuredClone(before);
     expect(cityFix('c', before, after)).toBeUndefined();
     after.states[2] = 1;
-    after.stains[0] = 1;
+    after.defeated[0] = 1;
     after.completed = true;
     expect(cityFix('c', before, after)).toEqual({
       id: 'c',
       states: [[2, 1]],
-      stains: [[0, 1]],
+      defeated: [[0, 1]],
       completed: true,
     });
     // with no `before`, everything: the whole town as the server has it
@@ -48,14 +43,15 @@ describe('the server’s fix values', () => {
           [0, 1],
           [1, 1],
         ],
-        stains: [[3, 1]],
+        altarGuards: 3,
         defeated: [[2, 1]],
       },
-      harvested: [['src', 12]],
+      hunted: [['0,-3:100', 12]],
     });
-    expect(c).toEqual({ city: 'c', surfaces: [0], stains: [3], defeated: [2] });
+    expect(c).toEqual({ city: 'c', surfaces: [0], defeated: [2] });
     expect(Array.from(s.cities.get('c')!.states)).toEqual([1, 1, 0, 0]);
-    expect(s.harvested.get('src')).toBe(12);
+    expect(s.cities.get('c')!.altarGuards).toBe(3);
+    expect(s.hunted.get('0,-3:100')).toBe(12);
   });
 
   it('skips what does not fit, and a town this client has no save for', () => {

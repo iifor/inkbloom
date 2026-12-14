@@ -94,7 +94,6 @@ export function playerControls(
       observing: state.observing,
       hp: combat.hp,
       ink: state.inventory.ink,
-      pigment: state.inventory.generic,
       maxHp: combat.maxHp,
       position: player.position.toArray(),
       yaw: player.yaw,

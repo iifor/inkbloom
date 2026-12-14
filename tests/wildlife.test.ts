@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
 import * as wildlife from '@/world/wilderness/wildlife';
-import * as monsters from '@/world/wilderness/wild-monsters';
 import { WildDeer } from '@/systems/wilderness/deer';
 import { headless } from './support/headless';
 import { pathsOf } from '@/world/wilderness/paths';
@@ -48,7 +47,6 @@ describe('deer herds', () => {
       return [{ id: 'gait', x: 0, z: 0, count: 1, seed: 42 }];
     });
     finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
-    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
     try {
       ctx.player.position.set(25, floor, 0);
       scene.update(0);
@@ -59,7 +57,7 @@ describe('deer herds', () => {
         lower.getMatrixAt(index, transform);
         return new THREE.Vector3(0, -0.44, 0).applyMatrix4(transform);
       };
-      for (let i = 0; i < 4; i++) {
+      const clearanceAt = (i: number) => {
         const transform = new THREE.Matrix4();
         lower.getMatrixAt(i, transform);
         const vertices = lower.geometry.getAttribute('position');
@@ -68,19 +66,29 @@ describe('deer herds', () => {
           const v = lower.localToWorld(new THREE.Vector3().fromBufferAttribute(vertices, j).applyMatrix4(transform));
           clearance = Math.min(clearance, v.y - heightAt(v.x, v.z));
         }
-        expect(Math.abs(clearance)).toBeLessThan(0.025);
-      }
+        return clearance;
+      };
+      for (let i = 0; i < 4; i++) expect(Math.abs(clearanceAt(i))).toBeLessThan(0.025);
       ctx.player.position.copy(deer.position);
       let foreAhead = false, hindAhead = false, lifted = false;
-      for (let frame = 0; frame < 45; frame++) {
+      const landed = [false, false, false, false];
+      let airborne = false;
+      for (let frame = 0; frame < 60; frame++) {
         scene.update(1 / 60);
         const front = hoof(0), hind = hoof(2);
         const spacing = front.z - hind.z;
         foreAhead ||= spacing > 1;
         hindAhead ||= spacing < 0.45;
         lifted ||= Math.abs(front.y - hind.y) > 0.12;
+        if (frame > 21) {
+          const heights = landed.map((_, i) => clearanceAt(i));
+          airborne ||= heights.every(h => h > 0.08);
+          for (let i = 0; i < 4; i++) landed[i] ||= Math.abs(heights[i]!) < 0.026;
+        }
       }
       expect(foreAhead && hindAhead && lifted).toBe(true);
+      expect(airborne).toBe(true);
+      expect(landed).toEqual([true, true, true, true]);
     } finally {
       vi.restoreAllMocks();
       scene.dispose();
@@ -100,7 +108,6 @@ describe('deer herds', () => {
       return [{ id: 'bank', x: -6, z: 0, count: 6, seed: 42 }];
     });
     finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
-    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     try {
       ctx.player.position.set(-14, WATER_LEVEL + 1, -6);
@@ -135,7 +142,9 @@ describe('deer herds', () => {
       return [{ id: 'crowded', x: 0, z: 0, count: 6, seed: 3 }];
     });
     finishSteps(pathsOf(ctx.wilderness).prepareGround(-32, -32, 32, 32));
-    vi.spyOn(monsters, 'chunkSaturation').mockReturnValue(1);
+    // Simulate an occupied home range. Herd visibility is independent of ownership.
+    Object.assign(ctx, { cities: { progress: () => 0 } });
+    Object.assign(ctx.wilderness, { entrancesNear: () => [{ cityId: 'ink', x: 0, z: 0, size: 500 }] });
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     try {
       ctx.player.position.set(35, floor, 0);

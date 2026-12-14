@@ -1,4 +1,6 @@
 import type { GameContext } from '@/game/types';
+import { footContact } from '@/systems/player/footfall';
+import { springSurfaceAt } from '@/systems/player/surface-contact';
 import { TUNING } from '@/content/tuning';
 import { pathsOf } from '@/world/wilderness/paths';
 import { hashAt, unit } from '@/world/math/hash';
@@ -171,6 +173,32 @@ export class RiverSpray {
     }
   }
 
+  /** A single moving foot sends out one ring and a short fan of droplets. */
+  footstep(side: number): void {
+    const { player, renderer, wilderness } = this.ctx;
+    if (player.waterMode === 'swimming' || player.flying || player.pilotBoat) return;
+    const p = player.position;
+    const yaw = player.walkYaw;
+    const point = footContact(p, yaw, side);
+    const pool = player.waterMode === 'dry' ? springSurfaceAt(this.ctx, p.x, p.y, p.z) : undefined;
+    if (player.waterMode !== 'wading' && pool === undefined) return;
+    // At the rim a foot may fall outside the pool. Keep the ring on the wet side.
+    const outside = pool === undefined
+      ? wilderness.heightAt(point.x, point.z) >= WATER_LEVEL
+      : springSurfaceAt(this.ctx, point.x, p.y, point.z) === undefined;
+    const { x, z } = outside ? p : point;
+    const flow = pool === undefined ? waterCurrentsOf(wilderness).at(x, z) : undefined;
+    const speed = Math.min(1, player.speed / 4.5);
+    const sideKick = (side ? 1 : -1) * 0.36;
+    const kick = 0.24 + 0.36 * speed;
+    const vx = (flow?.x ?? 0) + Math.sin(yaw) * kick + Math.cos(yaw) * sideKick;
+    const vz = (flow?.z ?? 0) + Math.cos(yaw) * kick - Math.sin(yaw) * sideKick;
+    renderer.ripple(x, z, true, 0.49 + speed * 0.34, pool);
+    const splash = pool === undefined ? 0.31 + speed * 0.36 : 0.20 + speed * 0.34;
+    renderer.waterSplash(x, z, splash, vx, vz, undefined, pool);
+    this.ringIn = 1.1;
+  }
+
   /** Continuous displacement is independent of hand splashes and model loading. */
   playerWake(dt: number, dx: number, dz: number): void {
     const { player, renderer, wilderness } = this.ctx;
@@ -181,10 +209,15 @@ export class RiverSpray {
     }
     const swim = player.waterMode === 'swimming';
     const moving = player.speed > 0.25;
+    // Walking rings are emitted by footstep(), never by a second timer.
+    if (!swim && moving) {
+      this.ringIn = 1.1;
+      return;
+    }
     this.ringIn -= dt;
     if (this.ringIn <= 0) {
-      renderer.ripple(x, z, true, moving ? (swim ? 0.32 : 0.75) : 0.49);
-      this.ringIn = moving ? (swim ? 0.72 : 0.41) : 1.1;
+      renderer.ripple(x, z, true, moving ? 0.32 : 0.36);
+      this.ringIn = moving ? 0.72 : 1.1;
     }
     if (!swim) return;
     const flow = waterCurrentsOf(wilderness).at(x, z);
@@ -203,6 +236,13 @@ export class RiverSpray {
         renderer.waterSplash(px, pz, 0.19 + power * 0.22, flow.x - fx * 0.65, flow.z - fz * 0.65);
       this.kickIn = 0.48 - 0.23 * power;
     }
+  }
+
+  land(x: number, z: number, strength: number, surfaceY?: number): void {
+    this.ringIn = 1.1;
+    if (surfaceY === undefined) return this.impact(x, z, strength);
+    this.ctx.renderer.ripple(x, z, true, strength, surfaceY);
+    this.ctx.renderer.waterSplash(x, z, strength, 0, 0, undefined, surfaceY);
   }
 
   impact(x: number, z: number, strength: number): void {

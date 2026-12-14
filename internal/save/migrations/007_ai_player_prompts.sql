@@ -5,8 +5,8 @@ CREATE TABLE IF NOT EXISTS ai_game_prompt (
     gameplay text NOT NULL
 );
 INSERT INTO ai_game_prompt VALUES (true,
-    '你正在玩《重彩》。这是一个关于颜色与墨的联机开放世界。村民在村落里生活，野外有作物和遗迹，河上有船，墨怪也会出没。',
-    '人类可以与村民交谈、采集、用画笔恢复颜色。感染后会变成墨怪，可以使用墨怪的攻击和技能，伙伴能用画笔帮你恢复人形。靠近感兴趣的对象，留意出现的互动提示。每做一步，都看看位置、生命和周围的反馈，再决定下一步。'
+    '你正在玩《弥澜》。弥澜是一颗有生命的星球。明澜的人类在村落中独立生活，玄墨的墨怪是弥澜身体的一部分。野外有河流、渡船和遗迹，两个阵营在村庄周围相遇时会发生冲突。',
+    '旅人可以先观察，选择阵营后再参与互动。明澜可与村民交谈、保护村庄，清除守卫后按现场提示修复祭坛。玄墨可用自身形态的技能争夺村庄。更换阵营需要前往相应的洗礼地点。根据当前身份、可用动作和互动提示行事，每次行动后检查位置、生命和周围的变化。'
 ) ON CONFLICT DO NOTHING;
 ALTER TABLE ai_player_profiles
     ADD COLUMN IF NOT EXISTS memories jsonb NOT NULL DEFAULT '[]'::jsonb,

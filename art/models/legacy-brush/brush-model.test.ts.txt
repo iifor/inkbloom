@@ -1,0 +1,85 @@
+import { readFile } from 'node:fs/promises';
+import * as THREE from 'three';
+import { expect, it, vi } from 'vitest';
+import { characterModelPath, defaultLook } from '@/content/characters';
+import { color } from '@/content/palette';
+import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
+import { sharedGltfLoader } from '@/engine/render/gltf-loader';
+import { NativeModelActors } from '@/systems/figures/native-model-actors';
+import * as residents from '@/systems/figures/resident-models';
+import { GeometryBuilder } from '@/engine/render/geometry-builder';
+import { appendBrush } from '@/systems/figures/brush-model';
+
+it('keeps the standalone model geometry and palette boundaries intact', () => {
+  const builder = new GeometryBuilder();
+  appendBrush(builder, color('blue'), new THREE.Matrix4());
+  const geometry = builder.build();
+  const p = geometry.getAttribute('position');
+  const paint = geometry.getAttribute('aColor');
+  const n = geometry.getAttribute('normal');
+  const index = geometry.index!;
+  const v = new THREE.Vector3();
+  try {
+    expect(index.count / 3).toBeLessThan(2000);
+    expect(geometry.boundingBox!.min.z).toBeCloseTo(-0.505, 6);
+    expect(geometry.boundingBox!.max.z).toBeCloseTo(0.1, 6);
+    const dyes = new Set<number>();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(n, i);
+      if (Math.abs(v.length() - 1) > 1e-4) throw Error('invalid brush normal');
+      v.fromBufferAttribute(p, i);
+      if (v.z < -0.504) expect(v.distanceTo(new THREE.Vector3(0, 0, -0.505))).toBeLessThan(1e-6);
+      if (v.z < -0.422) expect(paint.getX(i)).toBe(color('blue'));
+      dyes.add(paint.getX(i));
+    }
+    expect(dyes.size).toBeGreaterThan(5);
+    for (let i = 0; i < index.count; i += 3) {
+      const base = paint.getX(index.getX(i));
+      if (paint.getX(index.getX(i + 1)) !== base || paint.getX(index.getX(i + 2)) !== base)
+        throw Error('palette interpolation across brush triangle');
+    }
+  } finally {
+    geometry.dispose();
+  }
+});
+
+it.each(PLAYER_MODEL_ROSTER.human)('$name never equips the retired prop during idle, movement or gliding', async hero => {
+  const bytes = await readFile(new URL('../public/' + characterModelPath(hero.look), import.meta.url));
+  const source = await sharedGltfLoader.parseAsync(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '',
+  );
+  const group = new THREE.Group();
+  const actors = new NativeModelActors(group);
+  const look = defaultLook(hero.look);
+  const pose = {
+    x: 0, y: 0, z: 0, yaw: Math.PI, pitch: 0, walk: 0, stride: 0, air: false, glide: false,
+    hurt: 0, dying: -1, t: 0, held: null,
+  };
+  const loaded = vi.spyOn(residents, 'loadResident').mockResolvedValue(source);
+  vi.stubGlobal('window', {});
+  try {
+    actors.draw(look, pose);
+    await Promise.resolve();
+    const draw = () => {
+      actors.begin();
+      actors.draw(look, pose);
+      actors.end();
+      group.updateMatrixWorld(true);
+    };
+    draw();
+    const hand = group.getObjectByName('Fist_R');
+    expect(hand).toBeDefined();
+    for (let i = 0; i < 100; i++) {
+      pose.t += 1 / 60;
+      if (i === 35) pose.stride = 1;
+      if (i === 70) pose.glide = true;
+      draw();
+      expect(group.getObjectByName('inkbloom-brush')).toBeUndefined();
+      expect(group.getObjectByName('Fist_R')).toBe(hand);
+    }
+  } finally {
+    actors.dispose();
+    loaded.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

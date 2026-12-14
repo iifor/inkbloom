@@ -1,38 +1,21 @@
 import * as THREE from 'three';
 import type { ActivitySite } from '@/world/city/resident-routine';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
-import { color, type ColorKey } from '@/content/palette';
+import { FLOAT_EYE, HOE_LENGTH, ROD_EYE, ROD_LENGTH, workGeometry } from './work-geometry';
 import { makeInkMaterial } from '@/engine/render/ink-material';
-
-function painted(shape: THREE.BufferGeometry, pigment: ColorKey): THREE.BufferGeometry {
-  const count = shape.getAttribute('position').count;
-  shape.setAttribute(
-    'aColor',
-    new THREE.Float32BufferAttribute(new Float32Array(count).fill(color(pigment)), 1),
-  );
-  shape.setAttribute(
-    'aSurface',
-    new THREE.Float32BufferAttribute(new Float32Array(count).fill(-2), 1),
-  );
-  shape.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
-  return shape;
-}
 
 // Work props go through the same G-buffer as the village. Standard/basic RGB materials
 // both encode the wrong channels here and introduce new programs on the first working NPC.
 const material = makeInkMaterial();
-const shaft = painted(new THREE.CylinderGeometry(1, 1, 1, 7), 'brown');
-const blade = painted(new THREE.BoxGeometry(1, 1, 1), 'charcoal');
-const float = painted(new THREE.SphereGeometry(1, 8, 6), 'clayTile');
-const thread = painted(new THREE.CylinderGeometry(1, 1, 1, 7), 'cream');
 const up = new THREE.Vector3(0, 1, 0);
 
 export class ResidentWork {
   readonly root = new THREE.Group();
-  private handle = new THREE.Mesh(shaft, material);
-  private head = new THREE.Mesh(blade, material);
-  private line = new THREE.Mesh(thread, material);
-  private bobber = new THREE.Mesh(float, material);
+  private handle = new THREE.Mesh(workGeometry.farm.handle, material);
+  private head = new THREE.Mesh(workGeometry.farm.head, material);
+  private line = new THREE.Mesh(workGeometry.fish.line, material);
+  private bobber = new THREE.Mesh(workGeometry.fish.bobber, material);
+  private readonly basis = new THREE.Matrix4();
   private grip = new THREE.Vector3();
   private tip = new THREE.Vector3();
   private delta = new THREE.Vector3();
@@ -57,14 +40,12 @@ export class ResidentWork {
     if (this.torso) this.base.set(this.torso, new THREE.Quaternion());
     for (const side of ['r', 'l']) {
       const hand = bones.get('handslot' + side) ?? bones.get('fist' + side) ?? bones.get('hand' + side);
+      if (side === 'r') this.hand = hand ?? bones.get('righthand');
       const elbow = bones.get('lowerarm' + side), shoulder = bones.get('upperarm' + side);
       if (!hand || !elbow || !shoulder) continue;
       this.arms.push({ hand, joints: [elbow, shoulder], front: side === 'l' });
       for (const joint of [elbow, shoulder]) this.base.set(joint, new THREE.Quaternion());
     }
-    model.traverse(node => {
-      if (!this.hand && /^(handslot[.]r|fist[_.]r|hand[_.]r|righthand)$/i.test(node.name)) this.hand = node;
-    });
     this.root.add(this.handle, this.head, this.line, this.bobber);
   }
 
@@ -81,37 +62,41 @@ export class ResidentWork {
   }
 
   private hoe(clock: number, actor: THREE.Group, ground?: (x: number, z: number) => number) {
-    this.resetPose();
-    for (const [joint, rotation] of this.base) rotation.copy(joint.quaternion);
-    this.posed = true;
     const phase = (clock % 2.65) / 2.65;
     const ease = THREE.MathUtils.smoothstep;
     const lift = ease(phase, 0, 0.40) * (1 - ease(phase, 0.44, 0.61));
     const pull = ease(phase, 0.62, 0.84) * (1 - ease(phase, 0.84, 1));
-    const reach = 0.91 - 0.16 * pull;
-    this.target.set(0.39, 0, reach);
-    actor.localToWorld(this.target);
-    const height = ground?.(this.target.x, this.target.z);
-    const floor = Number.isFinite(height) ? height! - actor.getWorldPosition(this.pivot).y : 0;
-    const pitch = -0.70 + 1.12 * lift;
-    this.delta.set(0.42 * Math.cos(pitch), Math.sin(pitch), Math.sqrt(1 - 0.42 ** 2) * Math.cos(pitch));
-    this.tip.set(0.39, floor + 0.20 + 1.09 * lift, reach);
-    this.handle.position.copy(this.tip).addScaledVector(this.delta, -0.67);
+    // Anchor the rear binding in front of the ribs. A fixed tip would carry the
+    // hand through the torso as the shaft passes through horizontal.
+    const height = this.shoulderHeight(actor) - 0.112 + 0.064 * lift;
+    const rise = 0.20 + 1.09 * lift;
+    const pitch = Math.asin(THREE.MathUtils.clamp((rise - height) / 1.18, -0.95, 0.95));
+    const yaw = 1.10;
+    this.delta.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    this.tip.set(-0.23, height, 0.215 - 0.065 * pull).addScaledVector(this.delta, 1.18);
+    actor.localToWorld(this.target.copy(this.tip));
+    const floor = ground?.(this.target.x, this.target.z);
+    if (Number.isFinite(floor)) this.tip.y += (floor! - actor.getWorldPosition(this.pivot).y) * (1 - lift);
+    this.handle.position.copy(this.tip).addScaledVector(this.delta, -HOE_LENGTH / 2);
     this.handle.quaternion.setFromUnitVectors(up, this.delta);
-    this.handle.scale.set(0.026, 1.34, 0.026);
-    this.head.visible = true;
-    this.head.rotation.x = 0.22 - lift * 1.15;
-    this.head.scale.set(0.235, 0.20, 0.047);
+    this.handle.scale.set(1, HOE_LENGTH, 1);
+    this.head.rotation.set(0.22 - lift * 1.15, yaw, 0, 'YXZ');
+    this.head.scale.set(1, 0.20, 1);
     this.head.position.set(0, -0.09, 0).applyQuaternion(this.head.quaternion).add(this.tip);
-    this.line.visible = this.bobber.visible = false;
 
     if (this.torso) {
       this.from.set(1, 0, 0).transformDirection(actor.matrixWorld);
-      this.rotation.setFromAxisAngle(this.from, 0.13 + 0.30 * (1 - lift));
+      this.rotation.setFromAxisAngle(this.from, 0.32 + 0.08 * (1 - lift));
       this.rotateWorld(this.torso);
     }
+    this.hold(actor, this.tip, -1.18, -0.76);
+  }
+
+  private hold(actor: THREE.Group, point: THREE.Vector3, back: number, front?: number) {
     for (const arm of this.arms) {
-      this.target.copy(this.tip).addScaledVector(this.delta, arm.front ? -0.76 : -1.18);
+      const offset = arm.front ? front : back;
+      if (offset === undefined) continue;
+      this.target.copy(point).addScaledVector(this.delta, offset);
       actor.localToWorld(this.target);
       for (let pass = 0; pass < 7; pass++) for (const joint of arm.joints) {
         joint.getWorldPosition(this.pivot);
@@ -123,34 +108,63 @@ export class ResidentWork {
     }
   }
 
+  private shoulderHeight(actor: THREE.Group) {
+    const shoulder = this.arms[0]?.joints[1];
+    return shoulder ? actor.worldToLocal(shoulder.getWorldPosition(this.pivot)).y : 1.073;
+  }
+
+  private fish(clock: number, actor: THREE.Group) {
+    const tide = Math.sin(clock * 0.85);
+    const pitch = 0.30 + 0.072 * tide;
+    // Measure the rear hand below the shoulder so shorter villagers can reach the fore grip.
+    const height = this.shoulderHeight(actor) - 0.138;
+    this.grip.set(-0.085, height + 0.018 * tide, 0.20);
+    if (!this.arms.length && this.hand) actor.worldToLocal(this.hand.getWorldPosition(this.grip));
+    this.handle.position.copy(this.grip);
+    this.handle.rotation.set(Math.PI / 2 - pitch, 0.53, 0, 'YXZ');
+    this.handle.scale.setScalar(1);
+    this.delta.copy(up).applyQuaternion(this.handle.quaternion);
+    this.hold(actor, this.grip, 0, 0.22);
+    this.tip.set(0, ROD_LENGTH, ROD_EYE).applyQuaternion(this.handle.quaternion).add(this.grip);
+
+    // Measure in the actor's local frame, including a parent translation at the riverbank.
+    const level = WATER_LEVEL - actor.getWorldPosition(this.pivot).y;
+    this.bobber.position.set(1.13 + 0.026 * Math.sin(clock * 1.25), level + 0.015 * Math.sin(clock * 2), 2.84);
+    this.delta.copy(this.bobber.position).addScaledVector(up, FLOAT_EYE).sub(this.tip);
+    this.line.position.copy(this.tip);
+    this.line.scale.set(1, this.delta.length(), 1);
+    this.delta.normalize();
+    // The line's bowed middle hangs below the chord between the two eyes.
+    this.from.crossVectors(this.delta, up).normalize();
+    this.towards.crossVectors(this.from, this.delta);
+    this.line.quaternion.setFromRotationMatrix(this.basis.makeBasis(this.from, this.delta, this.towards));
+  }
+
   update(task: NonNullable<ActivitySite['task']>, clock: number, actor: THREE.Group, ground?: (x: number, z: number) => number) {
     this.root.visible = true;
-    if (task === 'farm') return this.hoe(clock, actor, ground);
     this.resetPose();
-    const fishing = task === 'fish';
+    this.handle.geometry = workGeometry[task].handle;
+    this.head.visible = task !== 'fish';
+    this.line.visible = this.bobber.visible = task === 'fish';
+    if (task !== 'fish') this.head.geometry = workGeometry[task].head;
+    for (const [joint, rotation] of this.base) rotation.copy(joint.quaternion);
+    this.posed = true;
+    if (task === 'farm') return this.hoe(clock, actor, ground);
+    if (task === 'fish') return this.fish(clock, actor);
+
+    const swing = Math.sin(clock * 3.8);
+    const pitch = 0.15 + 0.81 * swing;
+    this.grip.set(-0.28, this.shoulderHeight(actor) - 0.09 + 0.09 * swing, 0.265 - 0.045 * swing);
+    this.hold(actor, this.grip, 0);
+    // Use the solved hand even if a short arm cannot reach the exact target.
     if (this.hand) actor.worldToLocal(this.hand.getWorldPosition(this.grip));
-    else this.grip.set(-0.31, 0.92, 0.18);
-    const swing = Math.sin(clock * (fishing ? 0.85 : 3.8));
-    const pitch = fishing ? 0.32 + 0.12 * swing : 0.1 + 0.95 * swing;
-    const length = fishing ? 2.2 : 1.18;
+    const length = 1.18;
     this.delta.set(0, Math.sin(pitch), Math.cos(pitch));
-    this.tip.copy(this.grip).addScaledVector(this.delta, length);
-    this.handle.position.copy(this.grip).lerp(this.tip, 0.5);
-    this.handle.scale.set(fishing ? 0.016 : 0.028, length, fishing ? 0.016 : 0.028);
+    this.handle.position.copy(this.grip).addScaledVector(this.delta, length / 2 - 0.15);
+    this.handle.scale.set(1, length, 1);
     this.handle.quaternion.setFromUnitVectors(up, this.delta);
-    this.head.visible = !fishing;
-    this.line.visible = this.bobber.visible = fishing;
-    if (!fishing) {
-      this.head.position.copy(this.tip);
-      this.head.rotation.x = -pitch;
-      this.head.scale.set(0.09, 0.27, 0.24);
-      return;
-    }
-    this.bobber.position.set(0, WATER_LEVEL - actor.position.y + 0.035 * Math.sin(clock * 2), 2.8);
-    this.bobber.scale.set(0.045, 0.075, 0.045);
-    this.delta.subVectors(this.bobber.position, this.tip);
-    this.line.position.copy(this.tip).addScaledVector(this.delta, 0.5);
-    this.line.scale.set(0.005, this.delta.length(), 0.005);
-    this.line.quaternion.setFromUnitVectors(up, this.delta.normalize());
+    this.head.position.copy(this.grip).addScaledVector(this.delta, length - 0.15);
+    this.head.quaternion.copy(this.handle.quaternion);
+    this.head.scale.setScalar(1);
   }
 }

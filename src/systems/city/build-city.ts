@@ -135,7 +135,7 @@ export function* buildCitySteps(
       2 * cell,
       corner(kx, Math.max(0, kz - 1)) - corner(kx, Math.min(n, kz + 1)),
     ).normalize();
-  const pigmentAt = (ix: number, iz: number): number => {
+  const groundColorAt = (ix: number, iz: number): number => {
     if (ix < 0 || iz < 0 || ix >= n || iz >= n) return -1;
     const surface = groundOf[iz * n + ix]!;
     return surface < 0 ? -1 : city.surfaces[surface]!.color;
@@ -165,12 +165,12 @@ export function* buildCitySteps(
         c,
         surface,
       );
-      // Adjacent cells using the same pigment stay joined, even across paintable patches.
+      // Join adjacent cells of the same material across surface boundaries.
       const sides =
-        Number(pigmentAt(ix - 1, iz) !== c) +
-        2 * Number(pigmentAt(ix + 1, iz) !== c) +
-        4 * Number(pigmentAt(ix, iz - 1) !== c) +
-        8 * Number(pigmentAt(ix, iz + 1) !== c);
+        Number(groundColorAt(ix - 1, iz) !== c) +
+        2 * Number(groundColorAt(ix + 1, iz) !== c) +
+        4 * Number(groundColorAt(ix, iz - 1) !== c) +
+        8 * Number(groundColorAt(ix, iz + 1) !== c);
       base.pathEdge(
         [
           villageGroundEdge(city, surface, ox + (ix + 1) * cell, oz + iz * cell),
@@ -405,24 +405,18 @@ function buildHouse(
   const c = Math.cos(b.angle);
   const s = Math.sin(b.angle);
   for (const box of boxes) {
-    // the box's own middle, carried into the town; its decals keep their place on it, as
-    // surfaceAt reads them before the turn
+    // Move each collider's centre from the house's local frame to the town.
     const mx = (box.min.x + box.max.x) / 2;
     const mz = (box.min.z + box.max.z) / 2;
     const x = b.x + c * mx + s * mz;
     const z = b.z - s * mx + c * mz;
-    const decals = box.data.decals?.map((d) => ({
-      ...d,
-      min: { x: d.min.x - mx + x, y: d.min.y + b.base, z: d.min.z - mz + z },
-      max: { x: d.max.x - mx + x, y: d.max.y + b.base, z: d.max.z - mz + z },
-    }));
     turnedCollider(
       physics,
       group,
       { x, z, angle: b.angle, hx: (box.max.x - box.min.x) / 2, hz: (box.max.z - box.min.z) / 2 },
       b.base + box.min.y,
       b.base + box.max.y,
-      { ...box.data, ...(decals ? { decals } : {}) },
+      box.data,
     );
   }
 }

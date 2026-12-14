@@ -1,13 +1,12 @@
-// Where pigment sources sit in the wilderness. Pure function of (seed, chunk), so a source id
-// alone is enough to look it up again (the host validating a guest's harvest does exactly that).
+// Decorative wilderness landmarks. Their positions depend only on the seed and chunk.
 import { BIOMES } from '@/content/biomes';
-import { PIGMENT_SOURCES, type Placement } from '@/content/pigment-sources';
+import { SCENERY_TYPES, type Placement } from '@/content/scenery';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
 import { isDesert, rareException, treelineAt, waterKindAt } from './ecology-rules';
 
-export interface PigmentSource {
+export interface ScenerySite {
   /** `<cx>,<cz>:<kind index>`; stable across sessions. */
   readonly id: string;
   readonly kind: number;
@@ -15,8 +14,6 @@ export interface PigmentSource {
   readonly y: number;
   readonly z: number;
   readonly color: number;
-  readonly amount: number;
-  readonly ink: number;
 }
 
 const ATTEMPTS = 16;
@@ -34,12 +31,13 @@ function fits(placement: Placement, h: number): boolean {
   }
 }
 
-export function sourcesInChunk(w: Wilderness, cx: number, cz: number): PigmentSource[] {
+export function sourcesInChunk(w: Wilderness, cx: number, cz: number): ScenerySite[] {
   const size = TUNING.world.chunkSize;
   const cell = TUNING.world.cellSize;
   const n = size / cell;
-  const out: PigmentSource[] = [];
-  PIGMENT_SOURCES.forEach((def, kind) => {
+  const out: ScenerySite[] = [];
+  // Existing worlds depend on the original hash keys and kind order below.
+  SCENERY_TYPES.forEach((def, kind) => {
     const roll = hashAt(w.seed, 'source', cx, cz, kind);
     const starterShells = def.key === 'shells' && cx === 0 && cz === 0;
     if (!starterShells && unit(roll) >= def.perChunk) return;
@@ -60,9 +58,10 @@ export function sourcesInChunk(w: Wilderness, cx: number, cz: number): PigmentSo
       if (!fits(def.placement, y)) continue;
       if (Math.hypot(x, z) < 12) continue;
       if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
-      // Keep lush botanical sources out of arid deserts & snowy peaks (<=0.8% oasis/alpine exception);
+      // Keep lush vegetation out of arid deserts & snowy peaks (<=0.8% oasis/alpine exception);
       // reeds belong on inland freshwater banks, not open ocean.
       if (def.key === 'flowers' || def.key === 'berries' || def.key === 'reeds') {
+        if ((w.planet?.beachCover(x, z) ?? 0) >= 0.5) continue;
         const harsh =
           isDesert(w, x, z, 0.45) ||
           y > treelineAt(w, x, z) - 4 ||
@@ -76,18 +75,9 @@ export function sourcesInChunk(w: Wilderness, cx: number, cz: number): PigmentSo
         y,
         z,
         color: def.colors[(h >>> 16) % def.colors.length]!,
-        amount: def.amount,
-        ink: def.ink,
       });
       return;
     }
   });
   return out;
-}
-
-/** Look a source up by id, or null if the id does not name one. */
-export function sourceById(w: Wilderness, id: string): PigmentSource | null {
-  const m = /^(-?\d+),(-?\d+):(\d+)$/.exec(id);
-  if (!m) return null;
-  return sourcesInChunk(w, Number(m[1]), Number(m[2])).find((s) => s.id === id) ?? null;
 }

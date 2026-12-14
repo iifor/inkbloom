@@ -7,7 +7,6 @@ export type WeaponKind = 'gun' | 'melee' | 'launcher';
 
 export type Unlock =
   | { readonly kind: 'start' }
-  | { readonly kind: 'milestone'; readonly id: string; readonly text: string }
   | { readonly kind: 'level'; readonly level: number; readonly text: string }
   | { readonly kind: 'restored'; readonly count: number; readonly text: string };
 
@@ -63,7 +62,7 @@ export interface WeaponDef {
 export const WEAPONS = [
   {
     key: 'rifle',
-    name: '流彩连弩',
+    name: '逐浪连弩',
     kind: 'gun',
     damage: 34,
     interval: 0.22,
@@ -85,7 +84,7 @@ export const WEAPONS = [
   },
   {
     key: 'katana',
-    name: '青锋笔刃',
+    name: '青锋刃',
     kind: 'melee',
     damage: 38,
     interval: 0.42,
@@ -95,7 +94,7 @@ export const WEAPONS = [
     spread: 0,
     area: 0.9,
     skill: { name: '破墨斩', cooldown: 6, help: '向前疾掠 9 米，斩破沿途墨怪' },
-    unlock: { kind: 'milestone', id: 'first-block', text: '第一次让街区重现色彩' },
+    unlock: { kind: 'level', level: 2, text: '升到 2 级' },
     pvp: { damage: 28, head: 1 },
     look: [color('cream'), color('red')],
   },
@@ -123,7 +122,7 @@ export const WEAPONS = [
   },
   {
     key: 'launcher',
-    name: '泼彩葫',
+    name: '沧澜葫',
     kind: 'launcher',
     damage: 58,
     interval: 1,
@@ -132,8 +131,8 @@ export const WEAPONS = [
     range: 60,
     spread: 0,
     area: 4.5,
-    skill: { name: '惊澜泼墨', cooldown: 10, help: '掷出蓄力彩墨球，泼溅范围与伤害翻倍' },
-    unlock: { kind: 'milestone', id: 'first-tide', text: '第一次平息墨潮' },
+    skill: { name: '惊澜迸发', cooldown: 10, help: '掷出蓄力墨珠，溅射半径和伤害翻倍' },
+    unlock: { kind: 'restored', count: 1, text: '解放第一座村庄' },
     pvp: { damage: 40, head: 1 },
     look: [color('orange'), color('charcoal')],
     shot: { muzzle: [0, 0.02, -0.5], flash: 0, recoil: 1.1 },
@@ -149,8 +148,8 @@ export const WEAPONS = [
     range: 80,
     spread: 0.004,
     area: 0,
-    skill: { name: '澜韵法阵', cooldown: 8, help: '在凝望处展开 4 秒色韵法阵，持续净化墨怪' },
-    unlock: { kind: 'restored', count: 1, text: '唤醒第一座城' },
+    skill: { name: '澜韵法阵', cooldown: 8, help: '在凝望处展开 4 秒澜韵法阵，持续净化墨怪' },
+    unlock: { kind: 'restored', count: 1, text: '解放第一座村庄' },
     pvp: { damage: 18, head: 1.5 },
     look: [color('purple'), color('yellow')],
     shot: {

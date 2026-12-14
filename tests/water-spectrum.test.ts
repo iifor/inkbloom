@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { seaWaves, windWaves } from '@/engine/render/water-spectrum';
+import { pondWaves, seaWaves, windWaves } from '@/engine/render/water-spectrum';
 
 it('keeps the broad swells faster than the ripples and normalises each wave band', () => {
-  for (const waves of [windWaves, seaWaves]) {
+  for (const waves of [pondWaves, windWaves, seaWaves]) {
     expect(waves.reduce((sum, wave) => sum + wave.weight, 0)).toBeCloseTo(1);
     let previousSpeed = Infinity;
     for (const wave of waves) {
@@ -15,8 +15,19 @@ it('keeps the broad swells faster than the ripples and normalises each wave band
   }
 });
 
+it('limits pond fetch and keeps the slope response similar for all wind bearings', () => {
+  expect(pondWaves.every(wave => wave.wavelength < 3)).toBe(true);
+  for (let i = 0; i < 24; i++) {
+    const angle = i * Math.PI / 12;
+    const response = pondWaves.reduce((sum, { dx, dz, weight }) =>
+      sum + weight * (dx * Math.cos(angle) + dz * Math.sin(angle)) ** 2, 0);
+    expect(response).toBeGreaterThan(0.4);
+    expect(response).toBeLessThan(0.6);
+  }
+});
+
 it('preserves wave height and reflected slope across a floating-origin shift', () => {
-  for (const wave of [...seaWaves, ...windWaves]) {
+  for (const wave of [...pondWaves, ...seaWaves, ...windWaves]) {
     // The GLSL coefficients are packed to nine decimal places on the CPU.
     const phase = (x: number, z: number) =>
       x * +wave.kx.toFixed(9) + z * +wave.kz.toFixed(9) - 47.5 * wave.omega;

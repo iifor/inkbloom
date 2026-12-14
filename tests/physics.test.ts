@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { PhysicsWorld, makeBody, surfaceAt } from '@/engine/physics/world';
+import { PhysicsWorld, makeBody } from '@/engine/physics/world';
 
 describe('physics', () => {
   it('keeps the chase camera clear when only the edge of the view grazes a wall', () => {
@@ -25,13 +25,13 @@ describe('physics', () => {
   });
   it('raycasts across grid cells and reports the nearest face', () => {
     const w = new PhysicsWorld(8);
-    w.addBox('a', { x: 40, y: 0, z: -1 }, { x: 42, y: 4, z: 1 }, { faces: { nx: 7 } });
-    w.addBox('a', { x: 20, y: 0, z: -1 }, { x: 22, y: 4, z: 1 }, { faces: { nx: 3 } });
+    w.addBox('a', { x: 40, y: 0, z: -1 }, { x: 42, y: 4, z: 1 });
+    const nearest = w.addBox('a', { x: 20, y: 0, z: -1 }, { x: 22, y: 4, z: 1 });
     const hit = w.raycast({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 100);
     expect(hit).not.toBeNull();
     expect(hit!.dist).toBeCloseTo(20);
     expect(hit!.normal.x).toBe(-1);
-    expect(surfaceAt(hit!)).toBe(3);
+    expect(hit!.box).toBe(nearest);
   });
 
   it('finds a box spanning many cells from far away', () => {
@@ -40,21 +40,19 @@ describe('physics', () => {
     expect(w.groundBelow(150, 10, -120)).toBeCloseTo(0);
   });
 
-  it('maps door decals to their own surface', () => {
+  it('keeps the door and adjacent wall on the same solid facade', () => {
     const w = new PhysicsWorld(8);
-    w.addBox(
-      'house',
-      { x: 0, y: 0, z: 0 },
-      { x: 8, y: 6, z: 8 },
-      {
-        faces: { pz: 1 },
-        decals: [{ face: 'pz', min: { x: 3, y: 0, z: 8 }, max: { x: 5, y: 2.4, z: 8 }, surface: 9 }],
-      },
-    );
-    const door = w.raycast({ x: 4, y: 1, z: 20 }, { x: 0, y: 0, z: -1 }, 30)!;
-    const wall = w.raycast({ x: 1, y: 4, z: 20 }, { x: 0, y: 0, z: -1 }, 30)!;
-    expect(surfaceAt(door)).toBe(9);
-    expect(surfaceAt(wall)).toBe(1);
+    const house = w.addBox('house', { x: 0, y: 0, z: 0 }, { x: 8, y: 6, z: 8 });
+    for (const [x, y] of [
+      [4, 1],
+      [1, 4],
+    ] as const) {
+      const hit = w.raycast({ x, y, z: 20 }, { x: 0, y: 0, z: -1 }, 30)!;
+      expect(hit.box).toBe(house);
+      expect(hit.point.toArray()).toEqual([x, y, 8]);
+      expect(hit.dist).toBe(12);
+      expect(hit.normal.toArray()).toEqual([0, 0, 1]);
+    }
   });
 
   it('removes a group without disturbing others', () => {
@@ -150,40 +148,30 @@ describe('smooth ground', () => {
     expect(b.pos.y).toBeLessThan(1);
   });
 
-  it('stops rays at the ground, with an upward normal and no surface', () => {
+  it('reports a terrain hit with an upward normal unless a closer box blocks it', () => {
     const w = world(0.5);
     const hit = w.raycast({ x: -10, y: 5, z: 0 }, { x: 1, y: 0, z: 0 }, 100)!;
     expect(hit.point.x).toBeCloseTo(10, 1);
     expect(hit.normal.y).toBeGreaterThan(0.8);
     expect(hit.normal.x).toBeLessThan(0);
-    expect(surfaceAt(hit)).toBeNull();
+    expect(hit.box.group).toBe('ground');
     // a box in front of the hill still wins
-    w.addBox('a', { x: 2, y: 0, z: -1 }, { x: 3, y: 8, z: 1 }, { faces: { nx: 4 } });
+    const obstacle = w.addBox('a', { x: 2, y: 0, z: -1 }, { x: 3, y: 8, z: 1 });
     const box = w.raycast({ x: -10, y: 5, z: 0 }, { x: 1, y: 0, z: 0 }, 100)!;
-    expect(surfaceAt(box)).toBe(4);
+    expect(box.box).toBe(obstacle);
+    expect(box.dist).toBe(12);
+    expect(box.normal.x).toBe(-1);
     expect(w.groundBelow(20, 50, 0)).toBeCloseTo(10, 1);
   });
 });
 
-describe('paintable boxes with a yaw', () => {
-  /** A house turned 0.6 about (10, -4), 8 by 6 across, from y 2 to 6, a door in its front. */
+describe('ray hits on rotated houses', () => {
+  /** A house centred on (10, -4), 8 by 6 across, from y 2 to 6. */
   const house = { x: 10, z: -4, angle: 0.6, hx: 4, hz: 3, y0: 2, y1: 6 };
-  const data = {
-    faces: { px: 1, nx: 2, pz: 3, nz: 4, py: 5 },
-    // placed on the box as it stood before it turned
-    decals: [
-      {
-        face: 'pz' as const,
-        min: { x: house.x - 0.8, y: 2, z: house.z + 2.9 },
-        max: { x: house.x + 0.8, y: 4.4, z: house.z + 3.1 },
-        surface: 9,
-      },
-    ],
-  };
   const build = (angle: number) => {
     const w = new PhysicsWorld(8);
     const { x, z, hx, hz, y0, y1 } = house;
-    w.addBox('house', { x: x - hx, y: y0, z: z - hz }, { x: x + hx, y: y1, z: z + hz }, data, angle);
+    w.addBox('house', { x: x - hx, y: y0, z: z - hz }, { x: x + hx, y: y1, z: z + hz }, {}, angle);
     return w;
   };
   /** A point in the house's own frame (y from its floor), in the world. */
@@ -192,32 +180,36 @@ describe('paintable boxes with a yaw', () => {
     const s = Math.sin(angle);
     return new THREE.Vector3(house.x + c * u + s * v, house.y0 + y, house.z - s * u + c * v);
   };
-  const shoot = (w: PhysicsWorld, from: THREE.Vector3, to: THREE.Vector3) => {
-    const d = to.clone().sub(from).normalize();
-    const hit = w.raycast(from, d, 50)!;
-    return surfaceAt(hit);
-  };
 
   for (const angle of [house.angle, Math.PI / 2, -Math.PI])
-    it(`paint the face a ray meets, door included, turned ${angle.toFixed(2)}`, () => {
+    it(`returns the correct contact point and outward normal at yaw ${angle.toFixed(2)}`, () => {
       const w = build(angle);
       const at = (u: number, y: number, v: number) => world(angle, u, y, v);
-      // straight at the front, beside the door and at the door; then the side, the back and the top
-      expect(shoot(w, at(2.5, 1.5, 12), at(2.5, 1.5, 0))).toBe(3);
-      expect(shoot(w, at(0, 1.2, 12), at(0, 1.2, 0))).toBe(9);
-      expect(shoot(w, at(12, 1.5, 0.5), at(0, 1.5, 0.5))).toBe(1);
-      expect(shoot(w, at(-12, 1.5, 0.5), at(0, 1.5, 0.5))).toBe(2);
-      expect(shoot(w, at(-1, 1.5, -12), at(-1, 1.5, 0))).toBe(4);
-      expect(shoot(w, at(0.5, 20, 0.3), at(0.5, 0, 0.3))).toBe(5);
-      // close to a corner, on the front at a slant: still the front
-      expect(shoot(w, at(3.9, 1.5, 12), at(3.7, 1.5, 0))).toBe(3);
+      const front = at(0, 0, 1).sub(at(0, 0, 0));
+      const right = at(1, 0, 0).sub(at(0, 0, 0));
+      const check = (from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3) => {
+        const direction = point.clone().sub(from).normalize();
+        const hit = w.raycast(from, direction, 50)!;
+        expect(hit.box.group).toBe('house');
+        expect(hit.dist).toBeCloseTo(from.distanceTo(point), 8);
+        expect(hit.point.distanceTo(point)).toBeLessThan(1e-8);
+        expect(hit.normal.distanceTo(normal)).toBeLessThan(1e-8);
+      };
+      check(at(2.5, 1.5, 12), at(2.5, 1.5, 3), front);
+      check(at(0, 1.2, 12), at(0, 1.2, 3), front);
+      check(at(12, 1.5, 0.5), at(4, 1.5, 0.5), right);
+      check(at(-12, 1.5, 0.5), at(-4, 1.5, 0.5), right.clone().negate());
+      check(at(-1, 1.5, -12), at(-1, 1.5, -3), front.clone().negate());
+      check(at(0.5, 20, 0.3), at(0.5, 4, 0.3), new THREE.Vector3(0, 1, 0));
+      // A slanted ray near the front corner still hits the front wall.
+      check(at(3.9, 1.5, 12), at(3.75, 1.5, 3), front);
     });
 
   it('collides a box turned by a whole quarter as its AABB', () => {
     const w = build(Math.PI / 2);
     const [box] = w.query({ x: 9, y: 3, z: -5 }, { x: 11, y: 4, z: -3 });
     expect(box!.turn).toBeUndefined();
-    expect(box!.frame).toBeDefined();
+    expect(box).not.toHaveProperty('frame');
     // 8 along x turned a quarter is 8 along z
     expect(box!.max.z - box!.min.z).toBeCloseTo(8, 9);
     expect(box!.max.x - box!.min.x).toBeCloseTo(6, 9);
@@ -229,8 +221,8 @@ describe('boxes with a yaw', () => {
     w.addBox('g', { x: -50, y: -1, z: -50 }, { x: 50, y: 0, z: 50 });
   };
   /** A 20 m wall, 1 m thick, turned 45°: it runs along (1, -1) and faces (1, 1) / √2. */
-  const wall = (w: PhysicsWorld, data = {}) =>
-    w.addBox('w', { x: -10, y: 0, z: -0.5 }, { x: 10, y: 4, z: 0.5 }, data, Math.PI / 4);
+  const wall = (w: PhysicsWorld) =>
+    w.addBox('w', { x: -10, y: 0, z: -0.5 }, { x: 10, y: 4, z: 0.5 }, {}, Math.PI / 4);
 
   it('slides a body walking into a 45° wall along it', () => {
     const w = new PhysicsWorld(8);
@@ -289,9 +281,9 @@ describe('boxes with a yaw', () => {
     expect(b.onGround).toBe(true);
   });
 
-  it('raycasts onto a turned face with its turned normal and surface', () => {
+  it('raycasts onto a turned face with its world-space normal', () => {
     const w = new PhysicsWorld(8);
-    wall(w, { faces: { nz: 5 } });
+    const collider = wall(w);
     const d = { x: Math.SQRT1_2, y: 0, z: Math.SQRT1_2 };
     const hit = w.raycast({ x: -5, y: 1, z: -5 }, d, 50)!;
     expect(hit).not.toBeNull();
@@ -299,7 +291,7 @@ describe('boxes with a yaw', () => {
     expect(hit.normal.x).toBeCloseTo(-Math.SQRT1_2, 6);
     expect(hit.normal.y).toBeCloseTo(0, 6);
     expect(hit.normal.z).toBeCloseTo(-Math.SQRT1_2, 6);
-    expect(surfaceAt(hit)).toBe(5);
+    expect(hit.box).toBe(collider);
   });
 
   it('lets a ray pass a corner that only the AABB covers', () => {

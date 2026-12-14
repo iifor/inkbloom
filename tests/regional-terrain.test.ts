@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { color } from '@/content/palette';
-import { surfaceFingerprint } from '@/world/paint/surfaces';
+import { surfaceFingerprint } from '@/world/city/surfaces';
 import { createWilderness, riverbedMeadow, WATER_LEVEL } from '@/world/wilderness/generator';
 import { CHARTS } from '@/world/planet/surface';
 import { meanTemperature, snowCover } from '@/world/climate/temperature';
@@ -12,7 +12,7 @@ import { townLayout } from '@/world/city/layout';
 import { findArenaSite } from '@/world/arena/site';
 
 describe('regional terrain and saved worlds', () => {
-  it('keeps desert town greenery beside water and preserves the saved paint layout', () => {
+  it('keeps desert town greenery beside water and preserves the saved surface layout', () => {
     const land = createWilderness(4242, [], 7);
     const town = land.townAt(-1696, 1310940)!;
     const today = townLayout(town, land);
@@ -124,7 +124,6 @@ describe('regional terrain and saved worlds', () => {
   it('preserves older terrain versions and round-trips new worlds with the connected river network', () => {
     const state = createWorldState('terrain-qa', 4242);
     state.clock = 1234;
-    state.harvested.set('test-source', 1230);
     state.discovered.push('c2_1');
     expect(deserializeWorld(serializeWorld(state)).terrainVersion).toBe(8);
     const json = JSON.parse(serializeWorld(state));
@@ -136,12 +135,42 @@ describe('regional terrain and saved worlds', () => {
       const old = deserializeWorld(JSON.stringify({ ...json, version, terrainVersion: undefined }));
       expect(old.terrainVersion).toBe(1);
       expect(old.clock).toBe(1234);
-      expect(old.harvested.get('test-source')).toBe(1230);
       expect(old.discovered.includes('c2_1')).toBe(true);
       expect(deserializeWorld(serializeWorld(old)).terrainVersion).toBe(1);
     }
     for (const terrainVersion of [undefined, 0, 9, '2'])
       expect(() => deserializeWorld(JSON.stringify({ ...json, terrainVersion }))).toThrow('地形版本');
+  });
+
+  it('discards obsolete pickup timers while retaining saved player and village progress', () => {
+    const state = createWorldState('legacy', 4242);
+    state.clock = 1234;
+    state.inventory.ink = 37;
+    state.growth.xp = 320;
+    state.player = { scene: { kind: 'wild' }, x: 140, y: 8, z: -22, yaw: 0.4 };
+    state.rescueHomes.set('c2_1:guard:0', { city: 'c2_1', since: 321 });
+    const json = JSON.parse(serializeWorld(state));
+    expect(json).not.toHaveProperty('harvested');
+    for (let version = 1; version <= 20; version++) {
+      const legacy = {
+        ...json,
+        version,
+        terrainVersion: version < 6 ? undefined : 1,
+        harvested: { '1,2:0': 1230 },
+        cities: { c2_1: version === 1 ? 'AA==' : { f: 42, s: 'AA==', c: 1, restoredAt: 321 } },
+      };
+      const loaded = deserializeWorld(JSON.stringify(legacy));
+      expect(loaded).not.toHaveProperty('harvested');
+      const saved = serializeWorld(loaded);
+      expect(JSON.parse(saved)).not.toHaveProperty('harvested');
+      const again = deserializeWorld(saved);
+      expect(again.clock).toBe(state.clock);
+      expect(again.inventory).toEqual(state.inventory);
+      expect(again.growth).toEqual(state.growth);
+      expect(again.player).toEqual(state.player);
+      expect(again.rescueHomes).toEqual(state.rescueHomes);
+      if (version > 1) expect(again.cities.get('c2_1')).toMatchObject({ completed: true, restoredAt: 321 });
+    }
   });
 
   it('separates broad plains and ridges without a jump at the starter transition', () => {

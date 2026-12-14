@@ -1,12 +1,15 @@
-import { snowAtFeet } from '@/systems/player/footfall';
+import { footContact } from '@/systems/player/footfall';
+import { groundUnder, type Ground } from '@/systems/audio/footsteps';
 import { windups } from '@/systems/tools/role-trigger';
 import { rolePoseSocket, roleReleasePoint } from '@/systems/player/aim-point';
 import { roleMove } from '@/content/role-combat';
+import { localInk } from '@/systems/figures/ink-transition';
+import { InkPatternFx } from './ink-pattern-fx';
 import { RoleStrokes } from './role-stroke';
 // Visual feedback: ink and colour flecks, and camera shake. Listens to game events only, like
 // the audio system, so effects can be removed or restyled without touching gameplay.
 import * as THREE from 'three';
-import { PAINTABLE, color } from '@/content/palette';
+import { ACCENT_COLORS, color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { dropGeometry } from '@/engine/render/soft-shapes';
@@ -69,11 +72,13 @@ export class EffectsSystem implements System {
   private readonly c = new THREE.Color();
   private dirty = false;
   private readonly strokes: RoleStrokes;
+  private readonly pictures: InkPatternFx;
   private pendingRelease?: GameEvents['role:stroke'];
   private readonly npc: NpcBattleFx;
 
   constructor(private readonly ctx: GameContext) {
     this.strokes = new RoleStrokes(ctx.renderer.scene);
+    this.pictures = new InkPatternFx(ctx.renderer.scene);
     this.npc = new NpcBattleFx(ctx);
     const g = new GeometryBuilder();
     g.meshSmooth(dropGeometry(), new THREE.Matrix4(), 0, ALWAYS_COLOR);
@@ -94,7 +99,7 @@ export class EffectsSystem implements System {
     this.rippleMat = makeInkMaterial();
 
     const ink = color('charcoal');
-    // monsters and the tide are made of solid ink; drained paint and dust stay graphite
+    // Monsters use solid ink while dust and chips use graphite.
     const blot = color('ink');
     const on = ctx.events.on.bind(ctx.events);
     const shakeNear = (at: Point3, reach: number, amount: number): void => {
@@ -102,6 +107,7 @@ export class EffectsSystem implements System {
       if (d < reach) ctx.player.shake(amount * (1 - d / reach));
     };
     this.release.push(
+      on('ink:pattern', event => this.pictures.add(event)),
       on('role:stroke', event => {
         // Held attacks already have a continuously updated, hand-bound effect.
         if (event.local && (event.stage === 'ready' || event.stage === 'charged') &&
@@ -123,7 +129,7 @@ export class EffectsSystem implements System {
         const direction = new THREE.Vector3().subVectors(target, origin).normalize();
         this.strokes.add({ model: model ?? npcStrokeModel[job], stage, at, end: target, direction }, 0.82, true);
       }),
-      on('scene:entered', () => { this.pendingRelease = undefined; this.strokes.clear(); ctx.renderer.snowTrail.clear(); }),
+      on('scene:entered', () => { this.pendingRelease = undefined; this.strokes.clear(); this.pictures.clear(); ctx.renderer.footprints.clear(); ctx.renderer.puddles.clear(); }),
       on('ink:attack', ({ at, yaw, color: tint, size, stage, modelAttack }) => {
         if (stage !== 'swing' || modelAttack) return;
         // A short crescent of wet ink follows the hands across the front of the body.
@@ -160,14 +166,8 @@ export class EffectsSystem implements System {
           color: color(kind === 'heal' ? 'green' : kind === 'block' ? 'yellow' : kind === 'food' ? 'orange' : 'blue'),
           speed: 1, up: 0.6, size: 0.055, lift: 1, life: 0.5 });
       }),
-      on('paint:bloom', ({ at, color: c }) =>
+      on('well:bloom', ({ at, color: c }) =>
         this.burst(at, { count: 14, color: c, speed: 2.5, up: 1.5, size: 0.1, lift: 2 }),
-      ),
-      on('paint:dab', ({ at, color: c }) =>
-        this.burst(at, { count: 3, color: c, speed: 1.4, up: 0.8, size: 0.05, lift: -6, life: 0.35 }),
-      ),
-      on('paint:drained', ({ at }) =>
-        this.burst(at, { count: 8, color: ink, speed: 1.5, size: 0.08, lift: -6 }),
       ),
       on('shot:impact', ({ at }) => {
         // a puff of paper dust and a few ink chips off the wall
@@ -196,13 +196,10 @@ export class EffectsSystem implements System {
         this.burst(at, { count: big ? 12 : 7, color: blot, speed: big ? 5.2 : 4.2, up: 0.8, size: big ? 0.11 : 0.085, lift: -9 });
         this.burst(at, { count: big ? 8 : 4, color: big ? color('yellow') : color('sky'), speed: big ? 4.4 : 3.0, up: 1.2, size: 0.065, lift: -4, life: 0.42 });
       }),
-      on('monster:died', ({ at, colors }) => {
+      on('monster:died', ({ at }) => {
         this.burst(at, { count: 22, color: blot, speed: 6.5, up: 2.2, size: 0.14, lift: -9, life: 0.9 });
         this.burst(at, { count: 6, color: blot, speed: 2.2, size: 0.3, lift: -9, life: 0.7 });
         this.ripple(at, 3.2, 0.48);
-        // the colours it stole float free and drift up
-        for (const c of colors)
-          this.burst(at, { count: 16, color: c, speed: 3.4, up: 2.6, size: 0.11, lift: 1.5, life: 1.4 });
       }),
       on('blast', ({ at, radius }) => {
         this.burst(at, { count: 26, color: color('sky'), speed: radius * 2.1, up: 3.2, size: 0.16, lift: -7, life: 0.9 });
@@ -236,14 +233,20 @@ export class EffectsSystem implements System {
           color: color('cream'), count: 7, speed: 1.25, up: -0.3, lift: -4, size: 0.038, life: 0.27,
         });
       }),
-      on('player:step', ({ side }) => { this.pressSnow(side, 0); }),
+      on('player:step', ({ side }) => {
+        if (ctx.scenes.active.ref.kind === 'wild' && ctx.player.waterMode === 'dry')
+          this.pressGround(side, 0, groundUnder(ctx, side));
+      }),
       on('player:land', ({ impact, water }) => {
         if (impact > 0.5) ctx.player.shake(impact * 0.5);
         // Water contacts already have their own spray and wave emitters.
         if (water || impact < 0.22) return;
-        if (this.pressSnow(0, impact)) {
-          this.pressSnow(1, impact);
-          return;
+        if (ctx.scenes.active.ref.kind === 'wild' && ctx.player.waterMode === 'dry') {
+          const ground = groundUnder(ctx);
+          if (ground.footing === 'shallows') return;
+          const left = this.pressGround(0, impact, ground);
+          const right = this.pressGround(1, impact, ground);
+          if (left || right) return;
         }
         const { x, y, z } = ctx.player.position;
         this.burst({ x, y: y + 0.04, z }, {
@@ -251,32 +254,43 @@ export class EffectsSystem implements System {
           speed: 0.7 + impact, up: 0.64, size: 0.025 + 0.035 * impact, life: 0.28, lift: -6,
         });
       }),
-      on('patch:applied', ({ patch, remote }) => {
-        if (patch.kind === 'collect' && !remote) {
-          // the stain splashes up from the ground in front of the player, below the camera
-          const p = ctx.player.position;
-          const f = ctx.player.forward;
-          this.burst(
-            { x: p.x + f.x * 1.5, y: p.y + 0.1, z: p.z + f.z * 1.5 },
-            { count: 10, color: ink, speed: 1.5, up: 2, size: 0.07, lift: -6 },
-          );
-        }
-      }),
       on('growth:level', () => this.rainbow(ctx.player.position, 30, 1.2)),
-      on('city:completed', () => this.rainbow(ctx.player.position, 90, 3)),
-      on('tide:start', ({ at }) => shakeNear(at, 200, 0.3)),
-      on('tide:drip', ({ at }) =>
-        this.burst(at, { count: 1, color: blot, speed: 0.3, size: 0.16, lift: -12, life: 1.4 }),
-      ),
+      on('city:completed', (event) => this.altarChange(event)),
     );
   }
 
-  /** Flecks of every colour bursting around a point. */
+  /** Use the existing fleck pool once per altar, independent of village size. */
+  private altarChange({ owner, outcome, at }: GameEvents['city:completed']): void {
+    if (outcome === 'observed') return;
+    const ink = owner === 'ink';
+    const main = color(ink ? 'ink' : 'cream');
+    if (outcome === 'loss') {
+      this.burst({ ...at, y: at.y + 0.8 }, {
+        count: 6, color: main, speed: 0.7, lift: -3, size: 0.07, life: 0.55,
+      });
+      return;
+    }
+    // Minglan light opens out from the altar. Xuanmo drops spiral into the pool.
+    const accent = color(ink ? 'purple' : 'yellow');
+    const radius = ink ? 1.9 : 1.2;
+    const count = 20;
+    for (let i = 0; i < count; i++) {
+      const angle = (i * Math.PI * 2) / count;
+      const x = Math.cos(angle);
+      const z = Math.sin(angle);
+      this.burst({ x: at.x + radius * x, y: at.y + (ink ? 1 : 0.3), z: at.z + radius * z }, {
+        count: 1, color: i % 2 ? main : accent, speed: 0.36, size: 0.1, life: 1.1,
+        drift: ink ? { x: -1.4 * x - z, y: 0.7, z: x - 1.4 * z } : { x, y: 1.6, z },
+        lift: ink ? -2.7 : 0.6,
+      });
+    }
+  }
+
   /** Flecks of every colour rising from a ring around the player's feet. They start a couple of
    * metres out so none passes through the camera. */
   private rainbow(at: Point3, count: number, speed: number): void {
     for (let i = 0; i < count; i++) {
-      const c = PAINTABLE[i % PAINTABLE.length]!;
+      const c = ACCENT_COLORS[i % ACCENT_COLORS.length]!;
       const a = (i / count) * Math.PI * 2;
       const r = 2 + Math.random();
       this.burst(
@@ -286,22 +300,45 @@ export class EffectsSystem implements System {
     }
   }
 
-  private pressSnow(side: number, impact: number): boolean {
-    const { player, scenes, renderer, wilderness } = this.ctx;
-    if (scenes.active.ref.kind !== 'wild' || player.waterMode !== 'dry' || player.flying || player.pilotBoat) return false;
-    const snow = snowAtFeet(this.ctx);
-    if (snow < 0.48) return false;
+  private pressGround(side: number, impact: number, ground: Ground): boolean {
+    const { player, renderer, wilderness } = this.ctx;
+    const snow = ground.snow;
+    if (player.flying || player.pilotBoat || (snow < 0.48 && !ground.sandKind && (ground.puddle ?? 0) <= 0.12)) return false;
     const p = player.position;
     const yaw = player.walkYaw, sign = side ? 1 : -1;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
-    const reach = impact ? 0.015 : 0.11;
-    const x = p.x + sign * 0.099 * cos - sin * reach;
-    const z = p.z - sign * 0.099 * sin - cos * reach;
+    const sole = footContact(p, yaw, side, impact > 0);
+    const { x, z } = sole;
     const y = wilderness.heightAt(x, z);
     // No ghost trail on terrain underneath a bridge, boat or high ledge.
     if (Math.abs(p.y - y) > 0.28) return false;
     const force = Math.min(1, impact * 1.8 + player.speed * 0.07);
-    renderer.snowTrail.press(x, y, z, yaw - sign * 0.10, snow * (0.85 + 0.15 * force), performance.now() / 1000);
+    if (ground.puddle && ground.puddle > 0.12 && snow < 0.18) {
+      const kick = impact > 0 ? 0.9 : 0.44;
+      renderer.puddleSplash(x, y, z, ground.puddle * (0.64 + 0.36 * force),
+        sin * 0.46 + sign * cos * kick, cos * 0.46 - sign * sin * kick);
+      return true;
+    }
+    const now = performance.now() / 1000;
+    if (snow < 0.48) {
+      const damp = Math.min(1, Math.max(ground.dampSand ?? 0, ground.wet));
+      renderer.footprints.press(x, y, z, sole.yaw, 0.76 + 0.24 * force, now, damp);
+      // Wet grains bind together. Dry grains fan back from the lifting heel.
+      const loose = 1 - damp;
+      if (loose > 0.18) {
+        const wind = renderer.atmosphere.weather;
+        const kick = 0.24 + 0.35 * force;
+        this.burst({ x: x + sin * 0.075, y: y + 0.025, z: z + cos * 0.075 }, {
+          color: color('sand'), count: Math.ceil((4 + 8 * force) * loose),
+          size: 0.020 + 0.017 * force, up: 0.62 + 0.60 * force,
+          speed: 0.45 + 0.35 * force, lift: -7.2, life: 0.26 + 0.15 * force,
+          drift: { x: sin * kick + cos * sign * 0.16 + wind.windX * 0.09, y: 0,
+            z: cos * kick - sin * sign * 0.16 + wind.windZ * 0.09 },
+        });
+      }
+      return true;
+    }
+    renderer.footprints.press(x, y, z, sole.yaw, snow * (0.85 + 0.15 * force), now);
     this.burst({ x, y: y + 0.05, z }, {
       color: color('snow'), count: 6 + Math.round(8 * force),
       size: 0.027 + 0.018 * force, up: 0.84 + 0.58 * force,
@@ -353,6 +390,9 @@ export class EffectsSystem implements System {
 
   update(dt: number): void {
     this.npc.update();
+    const morph = localInk.get(this.ctx);
+    this.pictures.update(dt, morph?.pattern, morph?.model, this.ctx.state.clock, this.ctx.player.position,
+      this.ctx.scenes.active.physics.ground);
     if (this.pendingRelease) {
       const event = this.pendingRelease;
       this.pendingRelease = undefined;
@@ -413,6 +453,7 @@ export class EffectsSystem implements System {
   dispose(): void {
     this.npc.dispose();
     this.strokes.dispose();
+    this.pictures.dispose();
     for (const r of this.release) r();
     for (const r of this.ripples) r.mesh.removeFromParent();
     this.ripples.length = 0;

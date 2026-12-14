@@ -3,7 +3,7 @@ import type { SceneRef } from './state';
 import { WORLD_COORD_LIMIT } from './planet/surface';
 
 export const INK_POOL_SECONDS = 10;
-export const INK_BRUSH_SECONDS = 3;
+
 export interface InkPool extends InkSite {
   since: number;
   type: number;

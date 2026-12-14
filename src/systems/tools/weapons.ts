@@ -280,8 +280,8 @@ export class WeaponSlot implements Tool {
     const { input, combat } = this.ctx;
     const owned = this.owned.length;
     const wheel = input.takeWheel();
-    if (owned > 1 && (input.pressed('nextColor') || wheel > 0)) this.switch(1);
-    if (owned > 1 && (input.pressed('prevColor') || wheel < 0)) this.switch(-1);
+    if (owned > 1 && (input.pressed('nextWeapon') || wheel > 0)) this.switch(1);
+    if (owned > 1 && (input.pressed('prevWeapon') || wheel < 0)) this.switch(-1);
     const h = this.current;
     if (!h) return;
     if (this.stopT <= 0) this.pose(h);
@@ -649,24 +649,23 @@ export class WeaponSlot implements Tool {
 
   inHand(): InHand {
     const key = this.current?.def.key as WeaponKey | undefined;
-    if (!key) return { item: null, aiming: false, painting: false };
+    if (!key) return { item: null, aiming: false };
     // the sniper's scope, or 专注射击's steadied aim
     const aiming = key === 'sniper' && (this.ctx.input.held('alt') || this.focusT > 0);
-    return { item: key, aiming, painting: false };
+    return { item: key, aiming };
   }
 
   hud(): ToolHud {
     const h = this.current;
-    if (!h) return { lines: ['还没有武器'], progress: null, swatch: null };
+    if (!h) return { lines: ['还没有武器'], progress: null };
     const def = h.def;
     const ammo = def.magazine ? ` ${h.mag} / ${def.magazine}` : '';
     // what it is and what is left; how to use it is a lesson on first equip (see onEquip)
     const cooling = h.skillT > 0 ? `${def.skill.name} ${Math.ceil(h.skillT)} 秒` : '';
-    const reloadWord = def.key === 'launcher' ? ' 蓄彩中…' : ' 上箭中…';
+    const reloadWord = def.key === 'launcher' ? ' 装填中…' : ' 上箭中…';
     return {
       lines: [`${def.name}${ammo}${h.reloading > 0 ? reloadWord : ''}`, cooling].filter(Boolean),
       progress: h.reloading > 0 && def.reload ? 1 - h.reloading / def.reload : null,
-      swatch: null,
     };
   }
 

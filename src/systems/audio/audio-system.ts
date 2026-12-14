@@ -1,4 +1,3 @@
-import { snowAtFeet } from '@/systems/player/footfall';
 import { isHeavy } from '@/content/role-combat';
 import { strokeMotion } from '@/content/attack-motion';
 // All the game's sound. Listens to game events and plays procedural recipes; the rest of the
@@ -10,12 +9,12 @@ import type { GameContext, System } from '@/game/types';
 import { BEDS, SOUNDS, type SoundKey } from '@/content/sounds';
 import { WEAPONS } from '@/content/weapons';
 import { Ambience } from './ambience';
-import { groundUnder, stepLayers, stepRecording } from './footsteps';
+import { groundUnder, sandScuff, stepLayers, stepRecording, surfaceNoise } from './footsteps';
 import { Music } from './music';
 import { NpcVoices } from './npc-voices';
 import { AlarmCues } from './alarm-cues';
 
-/** Major pentatonic steps; colours map onto it so every bloom is in key. */
+/** Major pentatonic steps for short musical cues. */
 const PENTA = [0, 2, 4, 7, 9];
 const WEAPON_KEYS = new Set<string>(WEAPONS.map((w) => w.key));
 const note = (degree: number, base = 72): number =>
@@ -27,21 +26,15 @@ export class AudioSystem implements System {
   private readonly music: Music;
   private readonly ambience: Ambience;
   private readonly release: (() => void)[] = [];
-  private brush: Loop | null = null;
   private wind: Loop | null = null;
-  private rumble: Loop | null = null;
   private rain: Loop | null = null;
   private rainBed: Stream | null = null;
   private windBed: Stream | null = null;
   private glideBed: Stream | null = null;
-  private tideBed: Stream | null = null;
-  private tideActive = false;
   private coverT = 0;
   private weatherExposure = 1;
   /** The weapon last fired or taken in hand (blade hits and switching sound by it). */
   private weapon = 'rifle';
-  private dabAt = -1;
-  private dripAt = -1;
   private rejectAt = -1;
   private voices?: NpcVoices;
   private growlAt = -10;
@@ -87,12 +80,6 @@ export class AudioSystem implements System {
           freqEnd: kind === 'block' ? 220 : 880, dur: 0.15, gain: 0.065, type: 'triangle', pos: at });
       }),
       on('npc:alarm', event => alarmCues.play(event, performance.now() / 1000)),
-      on('brush:stroke', ({ stroking }) => this.loops().brush?.set(stroking ? 1 : 0)),
-      on('paint:bloom', ({ at, color }) => this.bloom(at, color)),
-      on('paint:drained', ({ at }) => {
-        s.tone({ freq: 220, freqEnd: 110, dur: 0.35, gain: 0.08, type: 'triangle', pos: at });
-        s.noise({ dur: 0.25, gain: 0.08, freq: 500, freqEnd: 150, pos: at });
-      }),
       on('weapon:fired', ({ key }) => {
         this.weapon = key;
         this.fire(key);
@@ -100,7 +87,7 @@ export class AudioSystem implements System {
       on('weapon:skill', ({ key }) => this.skill(key)),
       on('weapon:reload', ({ key }) => {
         if (key === 'launcher') {
-          // Refilling the pigment gourd: a wet swirl and cork seat.
+          // Refilling the gourd: a wet swirl and cork seat.
           s.noise({ dur: 0.16, gain: 0.14, type: 'bandpass', freq: 900, freqEnd: 1800, q: 1.5 });
           s.tone({ freq: 240, freqEnd: 360, dur: 0.12, gain: 0.08, type: 'sine', delay: 0.18 });
           return;
@@ -141,6 +128,24 @@ export class AudioSystem implements System {
           });
         }
       }),
+      on('ink:pattern', event => {
+        if (event.stage === 'cancel') return;
+        const [x, y, z] = event.stage === 'mark' ? event.at : event.field.origin;
+        const pos = { x, y, z };
+        if (event.stage === 'mark') {
+          const tone = [392, 494, 587][event.count - 1] ?? 392;
+          const freq = event.model === 'yongchao' ? tone : tone * 1.5;
+          s.tone({ freq: freq * 0.8, freqEnd: freq, dur: 0.19, gain: 0.06, type: 'sine', pos });
+        } else if (event.stage === 'cast') {
+          s.noise({ dur: 0.55, gain: 0.10, type: 'bandpass', freq: 340, freqEnd: 1580, pos });
+        } else if (event.field.model === 'yongchao') {
+          s.noise({ dur: 0.52, gain: 0.21, type: 'lowpass', freq: 1600, freqEnd: 175, pos });
+          s.tone({ freq: 174, freqEnd: 72, dur: 0.31, gain: 0.13, type: 'triangle', pos });
+        } else {
+          [587, 880, 1175].forEach((freq, i) =>
+            s.tone({ freq, dur: 0.32, delay: i * 0.065, gain: 0.065, type: 'sine', pos }));
+        }
+      }),
       on('ink:attack', ({ at, stage, size }) => {
         if (stage === 'windup') {
           s.noise({ dur: 0.13, gain: 0.07, type: 'lowpass', freq: 260, freqEnd: 650, pos: at });
@@ -161,19 +166,6 @@ export class AudioSystem implements System {
         s.tone({ freq: down ? 100 : 180, freqEnd: down ? 38 : 75,
           dur: down ? 0.26 : 0.12, gain: down ? 0.28 : 0.15, type: 'sine', pos: at });
       }),
-      // a fleck off the brush: a soft wet pat (a brush throws many; a few are heard)
-      on('paint:dab', ({ at }) => {
-        if (performance.now() / 1000 - this.dabAt < 0.15) return;
-        this.dabAt = performance.now() / 1000;
-        s.noise({ dur: 0.05, gain: 0.04, type: 'bandpass', freq: 1400, q: 1, pos: at });
-      }),
-      // a drop of ink off the tide curtain: a small plip
-      on('tide:drip', ({ at }) => {
-        if (performance.now() / 1000 - this.dripAt < 0.1) return;
-        this.dripAt = performance.now() / 1000;
-        s.tone({ freq: 1200, freqEnd: 1800, dur: 0.06, gain: 0.04, delay: Math.random() * 0.05, pos: at });
-      }),
-      // something could not be done (not enough paint, nothing there): a soft "uh-uh"
       on('patch:rejected', () => {
         if (performance.now() / 1000 - this.rejectAt < 0.4) return;
         this.rejectAt = performance.now() / 1000;
@@ -226,7 +218,7 @@ export class AudioSystem implements System {
       ),
       on('player:step', ({ side }) => {
         if (!s.ctx) return;
-        const ground = groundUnder(ctx);
+        const ground = groundUnder(ctx, side);
         const rec = stepRecording(ground, side);
         if (rec && s.sample(rec.key, { gain: rec.gain, rate: rec.rate, vary: 0.04 })) {
           for (const layer of rec.extra) s.noise(layer);
@@ -236,21 +228,39 @@ export class AudioSystem implements System {
           }
         } else for (const layer of stepLayers(ground, side)) s.noise(layer);
       }),
-      on('player:land', ({ impact, water }) => {
+      on('player:land', ({ impact, water, surfaceY }) => {
         if (water) {
-          this.play('waterEntry', { gain: 0.2 + 0.42 * impact, rate: 1.08 - 0.2 * impact }, () => s.noise({
+          const pool = surfaceY !== undefined;
+          const gain = (0.2 + 0.42 * impact) * (pool ? 0.78 : 1);
+          const rate = (pool ? 0.98 : 1.08) - 0.2 * impact;
+          this.play('waterEntry', { gain, rate }, () => s.noise({
             dur: 0.24 + impact * 0.22,
-            gain: 0.15 + impact * 0.35,
+            gain: (0.15 + impact * 0.35) * (pool ? 0.78 : 1),
             type: 'bandpass',
             freq: 2400,
             freqEnd: 380,
           }));
           return;
         }
-        if (snowAtFeet(ctx) > 0.5) {
+        if (!s.ctx) return;
+        const ground = groundUnder(ctx);
+        if (ground.snow > 0.5) {
           this.play('stepSnow', { gain: 0.5 + impact * 0.28, rate: 0.92 - impact * 0.16 }, () =>
             s.noise({ dur: 0.21, gain: 0.18, type: 'bandpass', freq: 2600, freqEnd: 620 }));
           s.noise({ dur: 0.14, gain: 0.09 + impact * 0.08, type: 'lowpass', freq: 300, freqEnd: 110 });
+          return;
+        }
+        if ((ground.puddle ?? 0) > 0.12 || ground.leaves > 0.2) {
+          for (const layer of surfaceNoise(ground, 0, impact)) s.noise(layer);
+          if ((ground.puddle ?? 0) > 0.12) {
+            s.sample('waterEntry', { gain: (0.07 + 0.28 * impact) * (ground.puddle ?? 0), rate: 1.44 - 0.24 * impact });
+            return;
+          }
+        }
+        if (ground.sandKind) {
+          this.play('stepSoft', { gain: 0.34 + 0.28 * impact, rate: 0.86 - 0.12 * impact }, () =>
+            s.noise({ dur: 0.13, gain: 0.08 + 0.1 * impact, type: 'lowpass', freq: 420, freqEnd: 160 }));
+          s.noise(sandScuff(ground, 0, impact));
           return;
         }
         this.play('thudHeavy', { gain: 0.15 + impact * 0.4, rate: 1.1 - impact * 0.2 }, () =>
@@ -273,41 +283,9 @@ export class AudioSystem implements System {
           s.noise({ dur: 0.3, gain: 0.02 + 0.035 * power, type: 'lowpass', freq: 540, freqEnd: 180, delay: 0.12, pos });
         });
       }),
-      on('tide:warning', ({ at }) => {
-        for (const d of [0, 0.9])
-          for (const f of [110, 116.5])
-            s.tone({ freq: f, dur: 0.8, gain: 0.16, type: 'triangle', delay: d, pos: at });
-      }),
-      on('tide:start', () => {
-        this.tideActive = true;
-        this.loops().rumble?.set(this.tideBed?.playing ? 0 : 1);
-        this.music.setTide(true);
-      }),
-      on('tide:end', ({ held }) => {
-        this.tideActive = false;
-        this.loops().rumble?.set(0);
-        this.tideBed?.set(0, 1);
-        this.music.setTide(false);
-        this.arpeggio(held ? [0, 2, 4, 7] : [4, 2, 1, -1], held ? 72 : 60, 0.12);
-      }),
       on('patch:applied', ({ patch, remote }) => {
-        // another player's pickup is not this player's to hear
         if (remote) return;
         switch (patch.kind) {
-          case 'collect':
-            this.play('pickUp', { gain: 0.3 }, () => {
-              s.tone({ freq: 300, freqEnd: 760, dur: 0.12, gain: 0.12 });
-              s.noise({ dur: 0.1, gain: 0.08, freq: 600 });
-            });
-            break;
-          case 'refine':
-          case 'collectStock':
-            this.arpeggio([0, 2, 4], 79, 0.07);
-            break;
-          case 'harvest':
-            s.noise({ dur: 0.25, gain: 0.15, type: 'bandpass', freq: 3200 });
-            this.arpeggio([2, 4], 79, 0.08);
-            break;
           case 'discover':
             this.arpeggio([0, 2, 4, 5, 7], 79, 0.1, 0.12);
             break;
@@ -316,7 +294,6 @@ export class AudioSystem implements System {
             s.noise({ dur: 1.2, gain: 0.16, type: 'bandpass', freq: 500, freqEnd: 2600 });
             this.arpeggio([0, 4, 7, 9, 12], 72, 0.14, 0.12);
             break;
-          case 'upgrade':
           case 'assign':
             this.arpeggio([0, 4], 79, 0.1);
             break;
@@ -325,7 +302,15 @@ export class AudioSystem implements System {
             break;
         }
       }),
-      on('city:completed', () => this.arpeggio([0, 2, 4, 5, 7, 9, 10], 67, 0.14, 0.13)),
+      on('city:completed', ({ owner, outcome, at }) => {
+        if (outcome === 'observed') return;
+        if (outcome === 'loss') {
+          s.tone({ pos: at, freq: midi(55), freqEnd: midi(50), dur: 0.42, gain: 0.065, type: 'sine' });
+          return;
+        }
+        if (owner === 'ink') this.arpeggio([0, 1, 3, 5], 48, 0.13, 0.14, at);
+        else this.arpeggio([0, 2, 3, 5], 67, 0.12, 0.11, at);
+      }),
       on('growth:level', () => this.arpeggio([0, 2, 4, 7, 9], 72, 0.12, 0.1)),
       on('weapon:unlocked', () => this.arpeggio([0, 4, 7], 60, 0.16, 0.12)),
       on('scene:entered', () =>
@@ -425,7 +410,6 @@ export class AudioSystem implements System {
         this.synth.stream(import.meta.env.BASE_URL + url, { loop: true, gain, bus: 'ambience', spatial });
       this.windBed = bed(BEDS.wind, 0.42, true);
       this.glideBed = bed(BEDS.glideWind, 0.5, true);
-      this.tideBed = bed(BEDS.inkRumble, 0.4);
     }
     if (first && this.synth.ctx) void this.loadEffects(this.synth.ctx);
   }
@@ -436,22 +420,13 @@ export class AudioSystem implements System {
   }
 
   /** Loops are created once audio exists. */
-  private loops(): { brush: Loop | null; wind: Loop | null; rumble: Loop | null; rain: Loop | null } {
-    if (this.synth.ctx && !this.brush) {
-      this.brush = this.synth.noiseLoop({ type: 'bandpass', freq: 2300, q: 0.9, gain: 0.18, bus: 'sfx' });
+  private loops(): { wind: Loop | null; rain: Loop | null } {
+    if (this.synth.ctx && !this.wind) {
       this.wind = this.synth.noiseLoop({ type: 'bandpass', freq: 700, q: 0.6, gain: 0.35, spatial: true });
-      this.rumble = this.synth.noiseLoop({ type: 'lowpass', freq: 160, gain: 0.5 });
       // a soft hiss of rain on leaves and ground
       this.rain = this.synth.noiseLoop({ type: 'bandpass', freq: 2200, q: 0.4, gain: 0.24 });
     }
-    return { brush: this.brush, wind: this.wind, rumble: this.rumble, rain: this.rain };
-  }
-
-  private bloom(at: Point3, color: number): void {
-    const s = this.synth;
-    s.tone({ freq: note(color % 10, 72), dur: 0.5, gain: 0.12, pos: at });
-    s.tone({ freq: note((color % 10) + 2, 72), dur: 0.4, gain: 0.06, pos: at, delay: 0.05 });
-    s.noise({ dur: 0.15, gain: 0.05, type: 'highpass', freq: 6000, pos: at });
+    return { wind: this.wind, rain: this.rain };
   }
 
   private fire(key: string): void {
@@ -467,7 +442,7 @@ export class AudioSystem implements System {
         s.noise({ dur: 0.12, gain: 0.08, type: 'highpass', freq: 5000 });
         break;
       case 'launcher':
-        // Hollow pigment gourd pop + liquid whoosh.
+        // Hollow gourd pop + liquid whoosh.
         s.tone({ freq: 210, freqEnd: 105, dur: 0.18, gain: 0.26, type: 'sine' });
         s.noise({ dur: 0.2, gain: 0.26, type: 'bandpass', freq: 1100, freqEnd: 360, q: 1.2 });
         break;
@@ -511,7 +486,7 @@ export class AudioSystem implements System {
     }
   }
 
-  /** Taking something in hand: a gun's click-clack, a blade's ring, a staff's hum, a brush's rustle. */
+  /** Taking something in hand: a gun's click-clack, a blade's ring, a staff's hum. */
   private equip(key: string): void {
     const s = this.synth;
     const weapon = key === 'weapons' ? this.weapon : key;
@@ -534,9 +509,9 @@ export class AudioSystem implements System {
     }
   }
 
-  private arpeggio(degrees: number[], base: number, gain: number, step = 0.09): void {
+  private arpeggio(degrees: number[], base: number, gain: number, step = 0.09, pos?: Point3): void {
     degrees.forEach((d, i) =>
-      this.synth.tone({ freq: note(d, base), dur: 0.45, gain, type: 'triangle', delay: i * step }),
+      this.synth.tone({ pos, freq: note(d, base), dur: 0.45, gain, type: 'triangle', delay: i * step }),
     );
   }
 
@@ -563,8 +538,6 @@ export class AudioSystem implements System {
     this.windBed?.set(wind * (player.gliding ? 0.35 : 1), 0.6, upwind);
     this.glideBed?.set(glide, 0.3, upwind);
     loops.wind?.set(Math.max(this.windBed?.playing ? 0 : wind, this.glideBed?.playing ? 0 : glide), upwind);
-    this.tideBed?.set(this.tideActive ? 1 : 0, 1);
-    loops.rumble?.set(this.tideActive && !this.tideBed?.playing ? 1 : 0);
     // the recorded rain once it has loaded, the synthesised hiss until then (or if it cannot)
     const rain = w.rain * this.weatherExposure;
     this.rainBed?.set(rain, 1);

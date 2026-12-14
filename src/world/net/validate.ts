@@ -4,7 +4,6 @@
 // it. Every patch from the network is rebuilt here from known fields only (so nothing extra is
 // stored or passed on), or refused.
 import { ATTRIBUTES } from '@/content/progression';
-import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import type { Patch } from '../patch';
 import { WORLD_COORD_LIMIT as MAX_COORD } from '../planet/surface';
@@ -12,13 +11,11 @@ import { validInkSite } from '../infection';
 import { wildId } from '../wilderness/occupation';
 import type { SceneRef } from '../state';
 
-/** Largest index into any per-town list (surfaces, stains, monsters, studios). */
+/** Largest index into a per-town list. */
 const MAX_INDEX = 100_000;
-/** Largest amount a `spend` may name. */
-const MAX_AMOUNT = 100_000;
 
 const CITY = /^c-?\d{1,6}_-?\d{1,6}$/;
-/** A pigment source or wilderness monster: its chunk, then its number there ("cx,cz:k"). */
+/** Wilderness monster id. */
 const WILD_ID = /^-?\d{1,6},-?\d{1,6}:\d{1,4}$/;
 /** A ruin: its cell on the ruin grid ("r<gx>_<gz>"). */
 const RUIN_ID = /^r-?\d{1,5}_-?\d{1,5}$/;
@@ -31,8 +28,6 @@ const isIndex = (v: unknown, max = MAX_INDEX): v is number =>
   Number.isInteger(v) && (v as number) >= 0 && (v as number) < max;
 const isCoord = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
-const isAmount = (v: unknown): v is number =>
-  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_AMOUNT;
 
 export function validScene(v: unknown): SceneRef | null {
   const s = v as { kind?: unknown; id?: unknown } | null;
@@ -61,7 +56,7 @@ export function placeOf(patch: Patch): { x: number; z: number } | null {
     const m = /^c(-?\d+)_(-?\d+)$/.exec(patch.city);
     return m ? chunk(m[1]!, m[2]!) : null;
   }
-  const wild = patch.kind === 'harvest' ? patch.source : patch.kind === 'hunt' ? patch.monster : null;
+  const wild = patch.kind === 'hunt' ? patch.monster : null;
   if (wild) {
     const m = /^(-?\d+),(-?\d+):/.exec(wild);
     return m ? chunk(m[1]!, m[2]!) : null;
@@ -95,30 +90,15 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return (p.faction === 'villager' || p.faction === 'ink') && (p.altar === undefined || validCity(p.altar))
         ? { kind: 'chooseFaction', faction: p.faction, ...(p.altar === undefined ? {} : { altar: p.altar }) }
         : null;
-    case 'defeatReborn': case 'paintInkPool':
-      return typeof p.pool === 'string' && /^[\w,:.-]{1,120}$/.test(p.pool) ? { kind: p.kind, pool: p.pool, ...(p.kind === 'defeatReborn' && p.npc === true ? { npc: true as const } : {}) } : null;
+    case 'defeatReborn':
+      return typeof p.pool === 'string' && /^[\w,:.-]{1,120}$/.test(p.pool)
+        ? { kind: p.kind, pool: p.pool, ...(p.npc === true ? { npc: true as const } : {}) }
+        : null;
     case 'occupyWild':
       return wildId(p.area) && isCoord(p.x) && isCoord(p.z) && Array.isArray(p.members) &&
         p.members.length > 0 && p.members.length <= 64 && p.members.every(wildId) &&
         new Set(p.members).size === p.members.length
         ? { kind: 'occupyWild', area: p.area, x: p.x, z: p.z, members: [...p.members] } : null;
-    case 'restore':
-    case 'drain':
-      return validCity(p.city) && isIndex(p.surface)
-        ? { kind: p.kind, city: p.city, surface: p.surface }
-        : null;
-    case 'paint':
-      return validCity(p.city) &&
-        isIndex(p.surface) &&
-        isIndex(p.color, PALETTE.length) &&
-        PALETTE[p.color]!.paintable
-        ? { kind: 'paint', city: p.city, surface: p.surface, color: p.color }
-        : null;
-    case 'collect':
-      return validCity(p.city) && isIndex(p.stain) ? { kind: 'collect', city: p.city, stain: p.stain } : null;
-    case 'refine':
-    case 'collectStock':
-      return validCity(p.city) && isIndex(p.studio) ? { kind: p.kind, city: p.city, studio: p.studio } : null;
     case 'defeat':
       return validCity(p.city) && isIndex(p.monster)
         ? {
@@ -146,12 +126,7 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
     case 'baptize':
     case 'restoreAltar':
     case 'complete':
-    case 'tideHeld':
       return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
-    case 'harvest':
-      return typeof p.source === 'string' && WILD_ID.test(p.source)
-        ? { kind: 'harvest', source: p.source }
-        : null;
     case 'hunt':
       return typeof p.monster === 'string' && WILD_ID.test(p.monster)
         ? { kind: 'hunt', monster: p.monster, ...(p.npc === true ? { npc: true as const } : {}) }
@@ -200,14 +175,6 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return ATTRIBUTES.some((a) => a.key === p.attr)
         ? { kind: 'assign', attr: p.attr as (typeof ATTRIBUTES)[number]['key'] }
         : null;
-    case 'upgrade':
-      return p.tool === 'brush' ? { kind: 'upgrade', tool: 'brush' } : null;
-    case 'spend': {
-      const generic = p.generic === undefined ? 0 : p.generic;
-      const ink = p.ink === undefined ? 0 : p.ink;
-      return isAmount(generic) && isAmount(ink) ? { kind: 'spend', generic, ink } : null;
-    }
-    // 'grant' hands things out without earning them: never from a client
     default:
       return null;
   }

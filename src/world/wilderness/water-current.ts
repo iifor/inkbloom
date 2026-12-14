@@ -115,8 +115,10 @@ export class WaterCurrents {
           : 0;
         const direction = Math.sign(surface && reachFall !== 0 ? reachFall : head) || (surface ? 1 : 0);
         const grade = 0.7 * Math.abs(head) + 0.3 * Math.max(0, direction * slope);
+        // The valley grade stops driving rapids as the channel opens out.
+        // Retain only the slow, directional through-flow at the basin centre.
         const reachSpeed = channelSpeed(depth, grade) * (1.38 - 0.99 * riverPool(lane, centerZ)) *
-          (surface ? 1 - basin * 0.8 : 1);
+          (surface ? 1 - basin : 1);
         const minimum = surface ? (0.48 - basin * 0.12) * smoothstep(0.035, 0.38, depth) : 0;
         speed = direction * Math.min(3.6, Math.max(minimum, reachSpeed)) * weight * smoothstep(-60, 0, shore);
         if (center.outlet) {

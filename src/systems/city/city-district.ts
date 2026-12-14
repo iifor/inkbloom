@@ -36,6 +36,10 @@ export class CityDistrict {
     this.root.add(this.near, this.shell);
   }
 
+  addDetail(object: THREE.Object3D): void {
+    this.near.add(object);
+  }
+
   /** Return the priority distance for work that remains, or Infinity if none. */
   select(position: THREE.Vector3, zoom: number): number {
     const distance = this.center.distanceTo(position) / zoom;

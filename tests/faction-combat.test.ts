@@ -18,7 +18,7 @@ import { factionCombatScale, inInkTurf } from '@/world/faction-combat';
 import { WorldHost } from '@/world/net/host';
 import { DASHING, GROUNDED, type Motion } from '@/world/net/protocol';
 import { newSlice } from '@/world/net/slices';
-import { createWorldState, newTide } from '@/world/state';
+import { createWorldState } from '@/world/state';
 import { headless } from './support/headless';
 
 const scene = { kind: 'wild' } as const;
@@ -119,9 +119,8 @@ describe('outdoor faction combat', () => {
     expect(inInkTurf(state, undefined, scene, { x: 10, z: 0 })).toBe(true);
     expect(inInkTurf(state, undefined, scene, { x: 100, z: 0 })).toBe(false);
     const cityBase = {
-      fingerprint: null, states: new Uint8Array(), stainFingerprint: null, stains: new Uint8Array(),
+      fingerprint: null, states: new Uint8Array(),
       completed: false, restoredAt: null, monsterFingerprint: null, defeated: new Uint8Array(),
-      coloredOnce: new Uint8Array(), stockFrom: [], tide: newTide(),
     };
     state.cities.set('c0_0', { ...cityBase, peaceful: false });
     expect(inInkTurf(state, undefined, { kind: 'city', id: 'c0_0' }, { x: 0, z: 0 })).toBe(true);

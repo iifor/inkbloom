@@ -8,7 +8,7 @@ import { startsPeaceful } from '@/world/city/origin';
 import { applyFix, cityFix } from '@/world/net/fix';
 import { worldPatchContext } from '@/world/net/patch-context';
 import { applyPatch } from '@/world/patch';
-import { ORIGINAL } from '@/world/paint/surfaces';
+import { ALTAR_CAPTURED } from '@/world/city/liberation';
 import { cityStates, deserializeWorld, serializeWorld } from '@/world/state';
 import { generateWildChunk } from '@/world/wilderness/chunk';
 import { createWilderness } from '@/world/wilderness/generator';
@@ -40,15 +40,16 @@ it('returns the same people one household at a time, including farms never visit
   const ctx = { state, wilderness: w, cities: { entranceOf: () => town } } as unknown as GameContext;
   const moves = new Homecomings(w, state);
   const inside = villagePopulation(ctx, layout, town, moves);
-  cityStates(state, town.cityId, layout).states.fill(ORIGINAL);
+  cityStates(state, town.cityId, layout).defeated.fill(1);
+  state.cities.get(town.cityId)!.altarGuards = ALTAR_CAPTURED;
   expect(inside()).toEqual([]);
   const before = structuredClone(state.cities.get(town.cityId)!);
   state.clock = 100;
-  const patch = { kind: 'complete', city: town.cityId } as const;
+  const patch = { kind: 'restoreAltar', city: town.cityId } as const;
   const patchCtx = worldPatchContext(
     w,
     () => layout,
-    () => 1,
+    () => 0,
   );
   expect(applyPatch(state, patch, patchCtx).ok).toBe(true);
   const city = state.cities.get(town.cityId)!;

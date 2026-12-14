@@ -2,7 +2,7 @@ import { TUNING } from '@/content/tuning';
 import { inInfectionArea, inkStrength, type PlayerInfection } from './infection';
 import { levelOf, type Growth } from './progression';
 import { peacefulVillage, savedProgress, type SceneRef, type WorldState } from './state';
-import { influenceOf, saturationAt } from './wilderness/drain';
+import { influenceOf, minglanInfluenceAt } from './wilderness/influence';
 import type { Wilderness } from './wilderness/generator';
 import { cleansedNear } from './wilderness/ink-wells';
 import { occupationAmount } from './wilderness/occupation';
@@ -17,7 +17,7 @@ export function factionCombatScale(growth: Growth, infection: PlayerInfection | 
   return level >= 6 ? 1.10 : level >= 3 ? 1.05 : 1;
 }
 
-/** Whether a position counts as Xuanmo home turf (fallen town, ink area, occupation, or grey land). */
+/** Whether a position counts as Xuanmo home turf (village, ink area, occupation, or wilderness frontier). */
 export function inInkTurf(
   state: WorldState,
   wilderness: Wilderness | undefined,
@@ -39,6 +39,6 @@ export function inInkTurf(
   }
   if (!wilderness) return false;
   const near = wilderness.entrancesNear(pos.x, pos.z, 1).map((t) => influenceOf(t, savedProgress(state, t.cityId)));
-  const sat = saturationAt(pos.x, pos.z, near, cleansedNear(wilderness, pos.x, pos.z, state.cleansed));
-  return sat < TUNING.combat.wild.greyBelow;
+  const minglan = minglanInfluenceAt(pos.x, pos.z, near, cleansedNear(wilderness, pos.x, pos.z, state.cleansed));
+  return minglan < TUNING.combat.wild.frontierBelow;
 }

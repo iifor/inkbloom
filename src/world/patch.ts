@@ -1,20 +1,14 @@
 // The only way saved world state changes. Systems build a Patch and call applyPatch; the
 // result says whether it happened and why not. Patches carry ids, never amounts: the rules
 // here look the amounts up, so a guest in multiplayer cannot claim more than the rules give.
-import { PALETTE } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import { BRUSH_TIERS } from '@/content/brush-tiers';
-import { type CitySkeleton, standingMonsters, studioOpen } from './city/features';
-import { blockStates, studioStockSince } from './city/blocks';
-import { DRAINED, ORIGINAL, coloredRatio, graffiti, surfaceCost, type SurfaceInfo } from './paint/surfaces';
-import { releaseAround } from './paint/release';
-import { type SceneRef, type WorldState, cityStates, sourceReady, wildMonsterBack } from './state';
+import type { CitySkeleton } from './city/features';
+import { XUANMO_SURFACE, MINGLAN_SURFACE } from './city/surfaces';
+import { type SceneRef, type WorldState, cityStates, wildMonsterBack } from './state';
 import { ENEMIES } from '@/content/enemies';
 import { ATTRIBUTES, MILESTONES, XP, type Attribute } from '@/content/progression';
-import { PAINTABLE } from '@/content/palette';
 import { levelOf, loseHumanGrowth, milestone } from './progression';
 import { WEAPONS } from '@/content/weapons';
-import type { PigmentSource } from './wilderness/sources';
 import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
 import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
@@ -31,7 +25,6 @@ export type FactionPatch = { readonly kind: 'chooseFaction'; readonly faction: F
 export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'startCounterattack'; readonly city: string; readonly mode: 'raid' | 'expedition'; readonly gate: number }
   | { readonly kind: 'finishCounterattack'; readonly city: string }
-  | { readonly kind: 'paintInkPool'; readonly pool: string }
   | { readonly kind: 'defeatReborn'; readonly pool: string; readonly npc?: true }
   | {
       readonly kind: 'occupyWild';
@@ -50,15 +43,6 @@ export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'residentArrived'; readonly person: string; readonly returnedAt: number }
   | { readonly kind: 'overrun'; readonly person: string; readonly site: InkSite }
   | { readonly kind: 'defeatInfected'; readonly npc?: true; readonly person: string; readonly site?: InkSite }
-  | { readonly kind: 'restore'; readonly city: string; readonly surface: number }
-  | { readonly kind: 'paint'; readonly city: string; readonly surface: number; readonly color: number }
-  | { readonly kind: 'drain'; readonly city: string; readonly surface: number }
-  /** Soak up an ink stain in a city. */
-  | { readonly kind: 'collect'; readonly city: string; readonly stain: number }
-  /** Refine all held ink into generic pigment at a studio (index into skeleton.studios). */
-  | { readonly kind: 'refine'; readonly city: string; readonly studio: number }
-  /** Harvest a wilderness pigment source. */
-  | { readonly kind: 'harvest'; readonly source: string }
   /** A stronghold monster was defeated: mark it and pay its ink. */
   | { readonly kind: 'defeat'; readonly city: string; readonly monster: number; readonly npc?: true }
   | { readonly kind: 'defeatAltarGuard'; readonly city: string; readonly guard: number; readonly npc?: true }
@@ -80,30 +64,16 @@ export type Patch = { readonly fall?: InkSite } & (
     }
   /** Pick the dropped ink back up. */
   | { readonly kind: 'recover' }
-  /** Reach a ruin: unlock its crayon (or take pigment if already known). */
+  /** Record the first visit to a ruin. */
   | { readonly kind: 'discover'; readonly ruin: string }
-  /** Hand a resident their wish (a recolored house, or the pigment they asked for). */
-  /** Take the generic pigment a thriving block's studio has made. */
-  | { readonly kind: 'collectStock'; readonly city: string; readonly studio: number }
   /** Plant an ink mark in the wilderness to travel back to. */
   | { readonly kind: 'mark'; readonly x: number; readonly y: number; readonly z: number }
   | { readonly kind: 'unmark'; readonly id: string }
   /** Spend an attribute point. */
   | { readonly kind: 'assign'; readonly attr: Attribute }
-  /** An ink tide was held: pay the reward. */
-  | { readonly kind: 'tideHeld'; readonly city: string }
-  /** Buy the next brush tier. */
-  | { readonly kind: 'upgrade'; readonly tool: 'brush' }
-  /** Mark a city restored once every block has colour, and pay the reward. */
+  /** Claim a personal reward after the village altar has been restored. */
   | { readonly kind: 'complete'; readonly city: string }
-  /** Pay pigment or ink for an action (pushing back an ink tide). Fails if short. */
-  | { readonly kind: 'spend'; readonly generic?: number; readonly ink?: number }
-  | {
-      readonly kind: 'grant';
-      readonly generic?: number;
-      readonly ink?: number;
-      readonly unlock?: readonly number[];
-    });
+);
 
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
@@ -116,8 +86,6 @@ export interface PatchContext {
   cityOf(city: string): CitySkeleton | null;
   /** A real, reachable altar; absent in rule fixtures that have no altar. */
   altarOf?(city: string): AltarSite | null;
-  /** A wilderness pigment source by id, or null. */
-  sourceOf(id: string): PigmentSource | null;
   /** A wilderness monster by id as the land is now, or null. */
   wildMonsterOf(id: string): WildMonster | null;
   /** A ruin by id, or null. */
@@ -132,74 +100,10 @@ export interface PatchContext {
 const fail = (reason: string): PatchResult => ({ ok: false, reason });
 const OK: PatchResult = { ok: true };
 
-/** Start the studio clock when the last drained surface regains colour. */
-function markThriving(
-  state: WorldState,
-  city: string,
-  skel: CitySkeleton,
-  states: Uint8Array,
-  chunk: number,
-): void {
-  const saved = state.cities.get(city)!;
-  if ((saved.stockFrom[chunk] ?? -1) >= 0) return;
-  if (coloredRatio(states, skel.surfaces, chunk) < TUNING.blocks.thrivingAt) return;
-  saved.stockFrom[chunk] = state.clock;
-}
-
-/** After a surface gains colour: the first time its block reaches 有色, pay experience and
- * the block milestones (first block ever; the city's 5th, 10th, ... block). */
-function blockMilestones(
-  state: WorldState,
-  city: string,
-  surfaces: readonly SurfaceInfo[],
-  states: Uint8Array,
-  coloredOnce: Uint8Array,
-  chunk: number,
-  reward = true,
-): void {
-  if (state.cities.get(city)?.peaceful) return;
-  if (coloredOnce[chunk] || coloredRatio(states, surfaces, chunk) < TUNING.blocks.coloredAt) return;
-  coloredOnce[chunk] = 1;
-  if (!reward) return;
-  const g = state.growth;
-  g.xp += XP.blockColored;
-  milestone(g, 'first-block', MILESTONES.firstBlockColored);
-  const count = coloredOnce.reduce((a, b) => a + b, 0);
-  if ((MILESTONES.cityBlocks as readonly number[]).includes(count))
-    milestone(g, `city:${city}:blocks:${count}`, MILESTONES.cityBlocksPoint);
-}
-
-/** Free colour around a fallen monster's post: the nearest
- * drained surfaces go back to their original colour, with the same experience and block
- * rewards as restoring them by brush. */
-function release(
-  state: WorldState,
-  city: string,
-  skel: CitySkeleton,
-  states: Uint8Array,
-  coloredOnce: Uint8Array,
-  x: number,
-  z: number,
-  rule: { readonly radius: number; readonly max: number },
-  reward = true,
-): void {
-  const freed = releaseAround(skel.surfaces, states, x, z, rule);
-  const chunks = new Set<number>();
-  for (const i of freed) {
-    states[i] = ORIGINAL;
-    if (reward) state.growth.xp += XP.surface;
-    chunks.add(skel.surfaces[i]!.chunk);
-  }
-  for (const c of chunks) {
-    blockMilestones(state, city, skel.surfaces, states, coloredOnce, c, reward);
-    markThriving(state, city, skel, states, c);
-  }
-}
-
 function observerAction(patch: Patch): boolean {
   switch (patch.kind) {
     case 'baptize': case 'enterInkWell': case 'chooseFaction':
-    case 'occupyWild': case 'drain': case 'overrun': case 'residentArrived':
+    case 'occupyWild': case 'overrun': case 'residentArrived':
     case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
     case 'startCounterattack': case 'finishCounterattack':
       return true;
@@ -216,7 +120,7 @@ export function fallenId(p: Patch): string | undefined {
     case 'defeatAltarGuard': return p.city + ':altar:' + p.guard;
     case 'rescueInvader': return p.city + ':' + p.wave + ':' + p.slot + ':' + (p.waveStart ?? 0);
     case 'defeatInfected': return p.person;
-    case 'defeatReborn': case 'paintInkPool': return p.pool;
+    case 'defeatReborn': return p.pool;
     default: return undefined;
   }
 }
@@ -225,7 +129,7 @@ export function applyPatch(state: WorldState, patch: Patch, ctx: PatchContext): 
   const r = applyRules(state, patch, ctx);
   if (r.ok) {
     const id = fallenId(patch);
-    if (id && patch.fall && patch.kind !== 'paintInkPool') {
+    if (id && patch.fall) {
       const old = state.inkPools.get(id);
       const type = patch.kind === 'hunt' ? ctx.wildMonsterOf(patch.monster)?.type :
         patch.kind === 'defeat' ? ctx.cityOf(patch.city)?.monsters[patch.monster]?.type :
@@ -249,7 +153,6 @@ export function unlockWeapons(state: WorldState): string[] {
     const u = w.unlock;
     const met =
       u.kind === 'start' ||
-      (u.kind === 'milestone' && state.growth.milestones.includes(u.id)) ||
       (u.kind === 'level' && level >= u.level) ||
       (u.kind === 'restored' && restored >= u.count);
     if (met) fresh.push(w.key);
@@ -275,7 +178,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
         const village = state.cities.get(patch.altar)!;
         const faction = village.peaceful || village.completed ? 'villager' : 'ink';
         if (patch.faction !== faction)
-          return fail(faction === 'ink' ? '这里是墨池，只能洗礼为墨怪' : '这里是祭坛，只能洗礼为村民');
+          return fail(faction === 'ink' ? '在墨池洗礼只能加入玄墨' : '在祭坛洗礼只能加入明澜');
       }
       state.observing = false;
       state.infectedAt = patch.faction === 'ink' ? (state.infectedAt ?? {
@@ -285,11 +188,11 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     }
     case 'occupyWild': {
       const rule = TUNING.occupation;
-      if (!rule.enabled) return fail('野外抽色已关闭');
+      if (!rule.enabled) return fail('野外占领已关闭');
       const old = state.wildOccupations.get(patch.area);
       const existing = old?.clearedAt === undefined ? old : undefined;
       if (old?.clearedAt !== undefined && occupationAmount(old, state.clock) > 0)
-        return fail('这里正在恢复颜色');
+        return fail('这片区域的墨域尚未消退');
       const radius = existing?.radius ?? rule.radius;
       if (
         !Number.isFinite(patch.x) || !Number.isFinite(patch.z) ||
@@ -322,28 +225,8 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
           : { x: patch.x, z: patch.z, radius, startedAt: state.clock, members: combined });
       return OK;
     }
-    case 'grant': {
-      for (const c of patch.unlock ?? []) if (!PALETTE[c]?.paintable) return fail(`未知颜色 ${c}`);
-      if (patch.generic) inv.generic = Math.max(0, inv.generic + patch.generic);
-      if (patch.ink) inv.ink = Math.max(0, inv.ink + patch.ink);
-      for (const c of patch.unlock ?? []) if (!state.unlocked.includes(c)) state.unlocked.push(c);
-      return OK;
-    }
-    case 'upgrade': {
-      const next = BRUSH_TIERS[inv.brushTier + 1];
-      if (!next?.cost) return fail('笔刷已经是最好的了');
-      if (inv.generic < next.cost.generic) return fail(`颜料不够（需要 ${next.cost.generic}）`);
-      if (inv.ink < next.cost.ink) return fail(`墨不够（需要 ${next.cost.ink}）`);
-      inv.generic -= next.cost.generic;
-      inv.ink -= next.cost.ink;
-      inv.brushTier += 1;
-      return OK;
-    }
     case 'defeatReborn': {
       return fail('墨迹不再生成怪物，请刷新游戏');
-    }
-    case 'paintInkPool': {
-      return fail('战斗墨迹无法转换为村民');
     }
     case 'hunt': {
       const m = ctx.wildMonsterOf(patch.monster);
@@ -390,7 +273,6 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const W = TUNING.combat.wells;
       state.cleansed.set(found.well.id, state.clock);
       inv.ink += W.ink;
-      inv.generic += W.pigment;
       state.growth.xp += XP.wellCleansed;
       return OK;
     }
@@ -453,7 +335,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (layout) cityStates(state, patch.city, layout);
       const village = state.cities.get(patch.city);
       if ((!state.observing && !state.infectedAt) || !(village?.peaceful || village?.completed))
-        return fail('只有正常村庄的祭坛可以洗礼');
+        return fail('请前往明澜村庄的祭坛接受洗礼');
       state.observing = false;
       state.infectedAt = null;
       return OK;
@@ -472,32 +354,17 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       state.drop = null;
       return OK;
     }
-    case 'spend': {
-      const g = Math.max(0, patch.generic ?? 0);
-      const k = Math.max(0, patch.ink ?? 0);
-      if (inv.generic < g) return fail('颜料不足');
-      if (inv.ink < k) return fail('墨不足');
-      inv.generic -= g;
-      inv.ink -= k;
-      return OK;
-    }
     case 'discover': {
       const r = ctx.ruinOf(patch.ruin);
       if (!r) return fail('这里没有遗迹');
       if (state.discovered.includes(r.id)) return fail('已经找到过了');
       state.discovered.push(r.id);
       state.growth.xp += XP.ruinFound;
-      if (!state.unlocked.includes(r.color)) state.unlocked.push(r.color);
-      else inv.generic += TUNING.structures.ruinPigment;
-      if (PAINTABLE.every((c) => state.unlocked.includes(c)))
-        milestone(state.growth, 'all-colors', MILESTONES.allColors);
       return OK;
     }
     case 'mark': {
       if (state.marks.length >= TUNING.marks.max)
         return fail(`最多 ${TUNING.marks.max} 个墨迹标记（右键收回一个）`);
-      if (inv.generic < TUNING.marks.cost) return fail(`颜料不够（要 ${TUNING.marks.cost}）`);
-      inv.generic -= TUNING.marks.cost;
       state.marks.push({ id: `m${state.nextMark++}`, x: patch.x, y: patch.y, z: patch.z });
       return OK;
     }
@@ -514,32 +381,18 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       state.growth.attrs[patch.attr] += 1;
       return OK;
     }
-    case 'harvest': {
-      if (state.infectedAt) return fail('墨怪无法采集颜料');
-      const src = ctx.sourceOf(patch.source);
-      if (!src) return fail('这里没有颜料');
-      if (!sourceReady(state, src.id)) return fail('还没长回来');
-      state.harvested.set(src.id, state.clock);
-      inv.generic += src.amount;
-      inv.ink += src.ink;
-      if (PALETTE[src.color]?.paintable && !state.unlocked.includes(src.color))
-        state.unlocked.push(src.color);
-      if (PAINTABLE.every((c) => state.unlocked.includes(c)))
-        milestone(state.growth, 'all-colors', MILESTONES.allColors);
-      return OK;
-    }
     default:
       break;
   }
 
   const skel = ctx.cityOf(patch.city);
   if (!skel) return fail('城市不存在');
-  const { states, stains, defeated, coloredOnce } = cityStates(state, patch.city, skel);
+  const { states, defeated } = cityStates(state, patch.city, skel);
   if (
     state.cities.get(patch.city)!.peaceful &&
-    (patch.kind === 'complete' || patch.kind === 'drain' || patch.kind === 'tideHeld' || patch.kind === 'restoreAltar' || patch.kind === 'defeatAltarGuard')
+    (patch.kind === 'complete' || patch.kind === 'restoreAltar' || patch.kind === 'defeatAltarGuard')
   )
-    return fail('这座村庄未受污染，无需修复或抵御墨潮');
+    return fail('这座村庄处于和平状态，无需修复');
 
   switch (patch.kind) {
     case 'rescueInvader': {
@@ -572,8 +425,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       saved.completed = false;
       // Keep settlement history: surviving residents do not change faction on capture.
       saved.altarGuards = 0;
-      saved.stockFrom.fill(-1);
-      states.fill(DRAINED);
+      states.fill(XUANMO_SURFACE);
       defeated.fill(0);
       return OK;
     }
@@ -600,40 +452,27 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const saved = state.cities.get(patch.city)!;
       const restored = `city:${patch.city}:restored`;
       const previouslyRewarded = state.growth.milestones.includes(restored);
-      if (saved.completed && previouslyRewarded) return fail('这座城已经恢复了');
+      if (state.infectedAt) return fail('仅明澜阵营可以修复祭坛或领取奖励');
+      if (saved.completed && previouslyRewarded) return fail('已经领取过解放奖励');
       if (patch.kind === 'restoreAltar') {
         if (saved.completed) return fail('祭坛已经恢复');
         if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛大本营');
         const progress = liberation(skel, saved);
         if (!progress.unlocked) return fail('先清除至少 50% 的村庄墨怪');
         if (!progress.captured) return fail('先击败祭坛大本营的全部驻守墨怪');
-        // The seal releases the whole village. Keep the player's graffiti, and do not
-        // pay hundreds of individual surface/monster rewards for this single action.
-        for (let i = 0; i < states.length; i++) if (states[i] === DRAINED) states[i] = ORIGINAL;
+        // Ownership changes only here. Surface appearance follows that decision.
+        saved.completed = true;
+        saved.restoredAt ??= state.clock;
+        states.fill(MINGLAN_SURFACE);
         defeated.fill(1);
-        stains.fill(1);
-        coloredOnce.fill(1);
-        for (let i = 0; i < saved.stockFrom.length; i++) if (saved.stockFrom[i]! < 0) saved.stockFrom[i] = state.clock;
-        saved.tide.wave = null;
       } else if (!saved.completed) {
-        const blocks = blockStates(states, skel.surfaces, skel.chunks);
-        if (!blocks.every((b) => b === 'colored' || b === 'thriving')) return fail('还有街区没有颜色');
+        return fail('请先修复祭坛');
       }
-      saved.restoredAt ??= state.clock;
-      saved.completed = true;
       if (previouslyRewarded) return OK;
-      inv.generic += TUNING.city.completeReward.generic;
       inv.ink += TUNING.city.completeReward.ink;
       state.growth.xp += XP.cityRestored;
       milestone(state.growth, restored, MILESTONES.cityRestored);
       inv.glider = true;
-      return OK;
-    }
-    case 'tideHeld': {
-      inv.generic += TUNING.tide.reward.generic;
-      inv.ink += TUNING.tide.reward.ink;
-      state.growth.xp += XP.tideHeld;
-      milestone(state.growth, 'first-tide', MILESTONES.firstTideHeld);
       return OK;
     }
     case 'defeat': {
@@ -643,76 +482,9 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       defeated[patch.monster] = 1;
       if (!patch.npc) inv.ink += ENEMIES[m.type]?.ink ?? 0;
       if (!patch.npc) state.growth.xp += XP.monster;
-      release(state, patch.city, skel, states, coloredOnce, m.x, m.z, TUNING.release.monster, !patch.npc);
-      return OK;
-    }
-    case 'collectStock': {
-      const s = skel.studios[patch.studio];
-      if (!s) return fail('画室不存在');
-      const saved = state.cities.get(patch.city)!;
-      const from = studioStockSince(coloredRatio(states, skel.surfaces, s.chunk), saved.stockFrom[s.chunk]);
-      if (from < 0) return fail('这个街区还没有繁荣');
-      const period = TUNING.economy.studioStockSeconds;
-      const made = Math.min(TUNING.economy.studioStockCap, Math.floor((state.clock - from) / period));
-      if (made < 1) return fail('还没有新的颜料');
-      inv.generic += made;
-      saved.stockFrom[s.chunk] = made >= TUNING.economy.studioStockCap ? state.clock : from + made * period;
-      return OK;
-    }
-    case 'collect': {
-      if (!skel.stains[patch.stain]) return fail('墨渍不存在');
-      if (stains[patch.stain]) return fail('已经擦掉了');
-      stains[patch.stain] = 1;
-      inv.ink += TUNING.economy.inkPerStain;
-      return OK;
-    }
-    case 'refine': {
-      if (!skel.studios[patch.studio]) return fail('画室不存在');
-      if (!studioOpen(skel, states, patch.studio)) return fail('画室还没开门');
-      const made = Math.floor(inv.ink / TUNING.economy.inkPerGeneric);
-      if (made === 0) return fail(`墨不够（需要 ${TUNING.economy.inkPerGeneric}）`);
-      inv.ink -= made * TUNING.economy.inkPerGeneric;
-      inv.generic += made;
       return OK;
     }
     default:
-      break;
-  }
-
-  const info = skel.surfaces[patch.surface];
-  if (!info) return fail('表面不存在');
-  if (patch.kind !== 'drain' && standingMonsters(skel, defeated, info.chunk).length)
-    return fail('这个街区还有墨怪，先赶走它们');
-  const current = states[patch.surface]!;
-  switch (patch.kind) {
-    case 'drain':
-      if (state.cities.get(patch.city)!.completed) return fail('村庄已经恢复，不再失色');
-      states[patch.surface] = DRAINED;
-      return OK;
-    case 'restore': {
-      if (current === ORIGINAL) return fail('已经是原色');
-      const cost = surfaceCost(info);
-      if (inv.generic < cost) return fail('颜料不足');
-      inv.generic -= cost;
-      states[patch.surface] = ORIGINAL;
-      if (current === DRAINED) state.growth.xp += XP.surface;
-      blockMilestones(state, patch.city, skel.surfaces, states, coloredOnce, info.chunk);
-      if (current === DRAINED) markThriving(state, patch.city, skel, states, info.chunk);
-      return OK;
-    }
-    case 'paint': {
-      const def = PALETTE[patch.color];
-      if (!def?.paintable) return fail('这种颜色不能涂鸦');
-      if (!state.unlocked.includes(patch.color)) return fail('还没有这支蜡笔');
-      if (current === graffiti(patch.color)) return fail('已经是这个颜色');
-      const cost = surfaceCost(info);
-      if (inv.generic < cost) return fail('颜料不足');
-      inv.generic -= cost;
-      states[patch.surface] = graffiti(patch.color);
-      if (current === DRAINED) state.growth.xp += XP.surface;
-      blockMilestones(state, patch.city, skel.surfaces, states, coloredOnce, info.chunk);
-      if (current === DRAINED) markThriving(state, patch.city, skel, states, info.chunk);
-      return OK;
-    }
+      return fail('无法识别的操作');
   }
 }

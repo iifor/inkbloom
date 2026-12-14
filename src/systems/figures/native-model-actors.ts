@@ -1,9 +1,11 @@
-import { attackClipPhase, releasePhase, DRAW_PHASE, strokeMotion } from '@/content/attack-motion';
-import { humanPlayerModel } from '@/content/player-model-roster';
+import { releasePhase, DRAW_PHASE, strokeMotion } from '@/content/attack-motion';
+import { heroCombatKey, humanPlayerModel } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
 import * as THREE from 'three';
 import type { Look } from '@/content/characters';
 import type { PlayerPose } from './player-pose';
+import { DuoAttackPose, duoAttackClips, duoAttackPhase } from './duo-attack-pose';
+import { HeroGear } from './hero-gear';
 import { ResidentFigure } from './kaykit-villager';
 import { loadResident, residentModelForCharacter, residentMotions, type ResidentModel } from './resident-models';
 
@@ -11,11 +13,10 @@ function clipsForPose(p: PlayerPose): string[] {
   if (p.dying >= 0) return ['Death', 'Defeat', 'Idle'];
   if (p.hurt > 0) return ['RecieveHit', 'Hit_React', 'Idle'];
   if (p.action) {
-    const ranged = p.held && !['katana', 'staff', 'brush'].includes(p.held);
+    const ranged = p.held && !['katana', 'staff'].includes(p.held);
     const melee = ['Staff_Attack', 'Sword_Attack', 'Dagger_Attack', 'Sword_Slash', '1H_Melee_Attack_Chop', 'Punch'];
     return ranged ? ['Bow_Shoot', '1H_Ranged_Shoot', 'Shoot_1_Hand', ...melee, 'Idle'] : [...melee, 'Idle'];
   }
-  if (p.paint) return ['Interact', 'PickUp', 'Pickup', 'Idle'];
   if (p.rest?.sitting) return ['Sit_Down', 'Idle'];
   if (p.rest?.lying || p.rowing) return ['Idle'];
   if (p.glide || p.flight?.blend) return [p.stride > 0.05 ? 'Flying' : 'Hover'];
@@ -27,9 +28,19 @@ function clipsForPose(p: PlayerPose): string[] {
 
 type Source = Awaited<ReturnType<typeof loadResident>>;
 export class NativeModelActors {
+  private readonly gear = new WeakMap<ResidentFigure, HeroGear>();
+  private readonly attacks = new WeakMap<ResidentFigure, DuoAttackPose>();
   private readonly back = new THREE.Vector3();
   private pools = new Map<ResidentModel, { source?: Source; actors: ResidentFigure[]; used: number }>();
-  constructor(private parent: THREE.Object3D, private armsOnly = false) {}
+  constructor(private parent: THREE.Object3D, private armsOnly = false, private readonly portrait = false) {}
+  /** Reuse the studio's dressed actor and its existing lighting and materials. */
+  bindPortrait(key: ResidentModel, source: Source, actor: ResidentFigure): void {
+    this.pools.set(key, { source, actors: [actor], used: 0 });
+  }
+  resetGear(actor: ResidentFigure): void {
+    this.gear.get(actor)?.reset();
+    this.attacks.get(actor)?.reset();
+  }
   begin(): void { for (const pool of this.pools.values()) pool.used = 0; }
   draw(look: Look, p: PlayerPose, head?: THREE.Vector3, anchor?: THREE.Vector3): boolean {
     const character = look.character;
@@ -44,13 +55,18 @@ export class NativeModelActors {
         .catch(() => { if (this.pools.get(key) === target) this.pools.delete(key); });
     }
     if (!pool.source) return !this.armsOnly;
+    const role = humanPlayerModel(character);
+    const profession = role && heroCombatKey(look);
     let actor = pool.actors[pool.used++];
     if (!actor) {
-      actor = new ResidentFigure(pool.source, 0, residentMotions(key));
+      const source = role && !this.armsOnly
+        ? { scene: pool.source.scene, animations: duoAttackClips(pool.source.animations) } : pool.source;
+      actor = new ResidentFigure(source, 0, residentMotions(key));
       if (this.armsOnly) actor.keepArms();
       this.parent.add(actor.root);
       pool.actors.push(actor);
     }
+    this.resetGear(actor);
     actor.root.visible = true;
     actor.applyPlayerLook(look);
     if (this.armsOnly && this.parent instanceof THREE.Camera) {
@@ -59,17 +75,31 @@ export class NativeModelActors {
       actor.root.position.set(p.x, p.y, p.z);
       actor.root.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
     }
-    const role = humanPlayerModel(character);
-    const attack = role && roleMove(role.key, p.action?.variant);
+    const attack = profession && roleMove(profession, p.action?.variant);
     const steps = !this.armsOnly && !p.air && !p.swim && !p.glide && !p.flight?.blend && !p.rest ? p.groundSteps : undefined;
     const canAim = !this.armsOnly && p.dying < 0 && p.hurt <= 0;
     const steer = (ranged: boolean, phase: number, drawing = false, clip?: THREE.AnimationClip) => {
       if (!canAim) return;
       const aim = actor.attackAim;
-      const beat = role && strokeMotion(role.key, p.prep?.variant ?? p.action?.variant).beat;
-      aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.pitch), ranged, phase, drawing,
+      const variant = p.prep?.variant ?? p.action?.variant;
+      const beat = profession && strokeMotion(profession, variant).beat;
+      const target = p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.pitch);
+      aim.apply(target, ranged, phase, drawing,
         clip, beat, steps?.moving ? steps.turn : undefined);
-      if (aim.releaseSocket) p.releaseSocket?.(aim.releaseSocket, aim.drawHand);
+      let socket = aim.releaseSocket, offHand = aim.drawHand;
+      if (profession && clip && !p.held) {
+        let pose = this.attacks.get(actor);
+        if (!pose) {
+          pose = new DuoAttackPose(actor.model);
+          this.attacks.set(actor, pose);
+        }
+        pose.apply(actor.root, profession, variant, drawing ? DRAW_PHASE * phase : phase, target);
+        if (profession === 'archer' && pose.left) {
+          socket = pose.left.hand;
+          offHand = pose.right?.hand;
+        }
+      }
+      if (socket) p.releaseSocket?.(socket, offHand);
     };
     const swimRig = actor.swimming(!!p.swim);
     if (p.swim && p.dying < 0) {
@@ -80,16 +110,16 @@ export class NativeModelActors {
       const weight = p.rest.sitting + p.rest.lying;
       actor.root.rotation.set(-p.rest.groundPitch * weight, p.yaw + Math.PI, -p.rest.groundRoll * weight, 'YXZ');
       actor.poseAt(['Sit_Down'], p.t, p);
-    } else if (role && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
-      const move = roleMove(role.key, p.prep.variant);
+    } else if (profession && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
+      const move = roleMove(profession, p.prep.variant);
       if (move) {
         const clip = actor.poseAttack(move.clip,
-          attackClipPhase(role.key, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps, p.t);
+          duoAttackPhase(profession, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps, p.t);
         steer(move.kind === 'ranged', p.prep.fraction, true, clip);
       }
-    } else if (role && !p.held && p.dying < 0 && p.hurt <= 0 && p.action?.kind === 'attack' && attack) {
-      const phase = releasePhase(role.key, p.action.variant, p.action.t);
-      const clip = actor.poseAttack(attack.clip, attackClipPhase(role.key, phase, p.action.variant), steps, p.t);
+    } else if (profession && !p.held && p.dying < 0 && p.hurt <= 0 && p.action?.kind === 'attack' && attack) {
+      const phase = releasePhase(profession, p.action.variant, p.action.t);
+      const clip = actor.poseAttack(attack.clip, duoAttackPhase(profession, phase, p.action.variant), steps, p.t);
       steer(attack.kind === 'ranged', phase, false, clip);
     } else if (role && p.action && p.dying < 0 && p.hurt <= 0) {
       const clips = pool.source.animations;
@@ -101,7 +131,7 @@ export class NativeModelActors {
     }
     else {
       const free = !this.armsOnly && !p.air && !p.glide && !p.flight?.blend && !p.rest &&
-        !p.rowing && !p.action && !p.prep && !p.paint && !p.swim && p.hurt <= 0 && p.dying < 0;
+        !p.rowing && !p.action && !p.prep && !p.swim && p.hurt <= 0 && p.dying < 0;
       actor.poseAt(clipsForPose(p), p.t, free ? p : undefined, p.verticalSpeed, p.groundSpeed);
     }
     if (anchor && p.flight && !this.armsOnly) {
@@ -119,6 +149,14 @@ export class NativeModelActors {
         anchor.add(this.back.set(0, -0.135, -0.105).applyQuaternion(actor.root.quaternion));
       }
     }
+    if (role && !this.armsOnly) {
+      let gear = this.gear.get(actor);
+      if (!gear) {
+        gear = new HeroGear(actor.model, this.portrait);
+        this.gear.set(actor, gear);
+      }
+      gear.update(look, p);
+    }
     if (head && (p.rest || p.swim)) actor.headPosition(head);
     return true;
   }
@@ -127,7 +165,10 @@ export class NativeModelActors {
       for (let i = pool.used; i < pool.actors.length; i++) pool.actors[i]!.root.visible = false;
   }
   dispose(): void {
-    for (const pool of this.pools.values()) for (const actor of pool.actors) actor.dispose();
+    for (const pool of this.pools.values()) for (const actor of pool.actors) {
+      this.gear.get(actor)?.dispose();
+      actor.dispose();
+    }
     this.pools.clear();
   }
 }

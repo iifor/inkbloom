@@ -1,18 +1,14 @@
-// A city's monsters: the strongholds guarding drained blocks (saved when defeated) and the
-// monsters an ink tide brings (gone when the tide ends).
+// Street guards, the altar garrison and counterattacks on defended settlements.
 import * as THREE from 'three';
 import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE } from '@/world/infection';
 import { enemyIndex, ENEMIES } from '@/content/enemies';
-import { TUNING } from '@/content/tuning';
 import { makeBody, type PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
 import { MonsterGroup } from '@/systems/combat/monsters';
-import { blockBounds, depthFrom } from '@/world/city/blocks';
-import { standingMonsters } from '@/world/city/features';
-import { ROAD_NONE, type CityLayout, groundAt } from '@/world/city/layout';
+import { type CityLayout, groundAt } from '@/world/city/layout';
 import { hashInts } from '@/world/math/hash';
 import { cityNav } from '@/world/nav/grids';
-import { stolenColors } from '@/world/paint/stolen';
+import { monsterAccents } from '@/world/monster-accents';
 import { ALTAR_GUARDS, liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
 import { COUNTERATTACK, type Counterattack } from '@/world/counterattack';
@@ -23,7 +19,7 @@ export class CityMonsters {
   private reinforceIn = 0;
   readonly group: MonsterGroup;
   private readonly release: () => void;
-  private readonly palettes = new Map<number, number[]>();
+  private readonly blockAccents = new Map<number, number[]>();
 
   private readonly trial: CounterattackTrial;
   private raid?: Counterattack;
@@ -69,84 +65,33 @@ export class CityMonsters {
         tag: 'stronghold',
         key: `stronghold:${i}`,
         onDefeat: (byNpc, at) => this.defeat(i, byNpc, at),
-        colors: this.colorsOf(m.chunk),
+        accents: this.accentsOf(m.chunk),
       });
     });
   }
 
-  /** A block's own colours (what its walls and roofs were before the ink), which its
-   * monsters wear: they stole them. */
-  private colorsOf(chunk: number): number[] {
-    let c = this.palettes.get(chunk);
+  /** Match each guard's accents to the local buildings. */
+  private accentsOf(chunk: number): number[] {
+    let c = this.blockAccents.get(chunk);
     if (!c) {
-      c = stolenColors(
+      c = monsterAccents(
         this.layout.surfaces.filter((s) => s.chunk === chunk && s.kind !== 'ground').map((s) => s.color),
       );
-      this.palettes.set(chunk, c);
+      this.blockAccents.set(chunk, c);
     }
     return c;
   }
 
   private defeat(i: number, byNpc: boolean, at: { x: number; y: number; z: number }): void {
-    const m = this.layout.monsters[i]!;
-    if (
-      !this.ctx.apply({ kind: 'defeat', fall: { ...at, scene: this.ctx.scenes.active.ref }, city: this.layout.id, monster: i, ...(byNpc ? { npc: true } : {}) })
-        .ok
-    )
-      return;
-    // the kill shows itself (colour bursts back, the ink count ticks up): no message
-    if (!this.ctx.state.infectedAt && standingMonsters(this.layout, this.defeated, m.chunk).length === 0)
-      this.ctx.events.emit('toast', { text: '墨怪赶走了，可以上色了', seconds: 3 });
-  }
-
-  /** Stronghold monsters still standing in a block. */
-  standing(chunk: number): number {
-    return standingMonsters(this.layout, this.defeated, chunk).length;
-  }
-
-  /** Monsters that come in with a tide, on road cells near the edge it enters through. */
-  spawnTide(chunk: number, from: number, onDefeat: () => void): void {
-    const waveStart = Math.floor(this.ctx.state.clock);
-    const { n, cell, roads, ox, oz } = this.layout;
-    const bounds = blockBounds(chunk, this.layout);
-    const spots: THREE.Vector3[] = [];
-    for (let iz = 0; iz < n; iz++)
-      for (let ix = 0; ix < n; ix++) {
-        if (roads[iz * n + ix] === ROAD_NONE || this.layout.water[iz * n + ix]) continue;
-        const x = ox + (ix + 0.5) * cell;
-        const z = oz + (iz + 0.5) * cell;
-        if (x < bounds.x0 || x >= bounds.x1 || z < bounds.z0 || z >= bounds.z1) continue;
-        const depth = depthFrom({ kind: 'ground', chunk, color: 0, area: 0, x, z }, from, bounds);
-        if (depth < 18) spots.push(new THREE.Vector3(x, groundAt(this.layout, x, z) + 0.05, z));
-      }
-    const [lo, hi] = TUNING.combat.tideMonsters;
-    const count = lo + Math.floor(Math.random() * (hi - lo + 1));
-    const giant = Math.random() < TUNING.combat.giantChance.tide;
-    for (let k = 0; k < count && spots.length; k++) {
-      const spot = spots.splice(Math.floor(Math.random() * spots.length), 1)[0]!;
-      const type =
-        giant && k === 0
-          ? 'giant'
-          : Math.random() < TUNING.combat.spitterChance
-            ? 'spitter'
-            : Math.random() < TUNING.combat.weaselChance
-              ? 'weasel'
-              : 'blot';
-      // tide monsters come for this block's colour, and already wear it
-      this.group.spawn(enemyIndex(type), spot, {
-        tag: 'tide',
-        key: `tide:${chunk * 16 + k}`,
-        onDefeat: (_, at) => {
-          this.ctx.apply({ kind: 'rescueInvader', fall: { ...at, scene: this.ctx.scenes.active.ref }, city: this.layout.id, wave: 'tide', waveStart, slot: chunk * 16 + k });
-          onDefeat();
-        },
-        colors: this.colorsOf(chunk),
-      });
-    }
-  }
-
-  clearTide(): void {
-    this.group.clear('tide');
+    const city = this.layout.id;
+    const saved = this.ctx.state.cities.get(city);
+    const wasLocked = saved && !liberation(this.layout, saved).unlocked;
+    const result = this.ctx.apply({
+      kind: 'defeat', fall: { ...at, scene: this.ctx.scenes.active.ref }, city, monster: i,
+      ...(byNpc ? { npc: true } : {}),
+    });
+    if (result.ok && wasLocked && !this.ctx.state.infectedAt && liberation(this.layout, saved).unlocked)
+      this.ctx.events.emit('toast', { text: '已清剿半数墨怪，前往祭坛击败驻守墨怪', seconds: 5 });
   }
 
   private raidSpots(gateIndex: number): THREE.Vector3[] {
@@ -225,7 +170,6 @@ export class CityMonsters {
       this.advanceRaid(dt);
       this.group.clear('stronghold');
       this.group.clear('altar');
-      this.group.clear('tide');
       this.group.update(dt);
       return;
     }
@@ -248,7 +192,7 @@ export class CityMonsters {
         this.group.spawn(type, new THREE.Vector3(altar.x + dx, altar.y + 0.24, altar.z + (i ? -1 : 0)), {
           tag: 'altar',
           key: `altar:${i}`,
-          colors: [0, 1, 3, 4, 7],
+          accents: [0, 1, 3, 4, 7],
           onDefeat: (npc, at) => {
             const result = this.ctx.apply({
               kind: 'defeatAltarGuard', fall: { ...at, scene: this.ctx.scenes.active.ref },
@@ -258,7 +202,7 @@ export class CityMonsters {
             });
             if (result.ok && !this.ctx.state.infectedAt && liberation(this.layout, saved).captured)
               this.ctx.events.emit('toast', {
-                text: '大本营已攻下！回到祭坛，长按 E 修复，全村就能恢复颜色',
+                text: '驻守墨怪已清除，回到祭坛长按 E 修复，夺回村庄',
                 seconds: 6,
               });
           },

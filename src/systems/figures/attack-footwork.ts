@@ -12,6 +12,8 @@ const plantedWalkMetres: Partial<Record<ModelKey, number>> = {
 // Net travel of the supporting ankle in one planted walk cycle, in character heights.
 // Sprinting during a strike uses faster planted steps, including the recovery.
 const strideByModel: Record<ModelKey, number> = {
+  assassin: 0.69178,
+  archer: 0.69178,
   'inkbloom/Yanzhou': 0.69178,
   'inkbloom/Zhutang': 0.69178,
   yongchao: 0.69,

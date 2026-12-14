@@ -82,6 +82,20 @@ function screenFixture(reduced = false) {
   return { screen, root, nodes, frame, frames };
 }
 
+it('connects the village lights and ink currents in step with loading, even without animation', async () => {
+  const { screen, root } = screenFixture(true);
+  screen.update(0, 'world');
+  expect(root.dataset.phase).toBe('ink');
+  screen.update(0.15, 'landscape');
+  expect(root.dataset.phase).toBe('waves');
+  screen.update(0.45, 'terrain');
+  expect(root.dataset.phase).toBe('confluence');
+  screen.update(1, 'frame');
+  expect(root.dataset.phase).toBe('confluence');
+  await screen.finish();
+  expect(root.dataset.phase).toBe('ready');
+});
+
 it('smooths large jumps without getting ahead of completed work or reaching 100 early', () => {
   const h = screenFixture();
   h.screen.update(0.8, 'work');

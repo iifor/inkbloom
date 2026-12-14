@@ -103,7 +103,7 @@ it('sends the actual rest blend, then clears it when standing', () => {
     connection,
     {} as RemotePlayers,
     { apply: () => {}, flush: () => {}, correct: () => {} },
-    () => ({ item: 'rifle', painting: false, aiming: false }),
+    () => ({ item: 'rifle', aiming: false }),
   );
   Object.assign(h.ctx.player, { restMotion: lying });
   net.update(0.1);

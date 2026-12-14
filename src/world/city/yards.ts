@@ -1,6 +1,5 @@
-// Step 5 of a town's layout: the land left over between the streets becomes yards, paintable
-// ground cut into patches per district, with trees spread over them and, near the square, the
-// town's great old tree.
+// Step 5: form yard patches between streets in each district, place the trees
+// and reserve a spot for the great old tree near the square.
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { hashInts } from '../math/hash';
@@ -16,7 +15,7 @@ const TREE_SPACING = 9;
 const TOWN_GREAT = { height: 14, crown: 7 } as const;
 
 /** Open land between the streets, one region per district so no yard spans two of them.
- * `blockOf` is the yard region id + 1 per cell (0 = street or wall), `groundOf` its paintable
+ * `blockOf` is the yard region id + 1 per cell (0 = street or wall), `groundOf` its rendered
  * ground surface or -1. */
 export function fillYards(
   site: Site,

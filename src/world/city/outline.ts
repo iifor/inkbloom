@@ -66,7 +66,7 @@ export function villageOutline(city: CityLayout): Outline {
     radii[i] = Math.min(r, (half - city.cell / 2) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))));
     return { x: cx + Math.cos(a) * radii[i]!, z: cz + Math.sin(a) * radii[i]! };
   });
-  // Peripheral yards retain real paintable patches outside the enclosure. Their centres
+  // Peripheral yards retain real ground patches outside the enclosure. Their centres
   // must be cells of that yard (a geometric centroid can be inside a house or river).
   const patches = new Map<number, Point>(),
     best = new Map<number, number>();

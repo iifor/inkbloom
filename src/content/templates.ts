@@ -10,8 +10,8 @@ export type HouseStyle = 'cottage' | 'shop' | 'barn';
 export interface BuildingTemplate {
   readonly key: HouseStyle;
   readonly name: string;
-  /** Historical storeys used to calculate paint cost and the saved surface fingerprint. */
-  readonly paintFloors: Range;
+  /** Seeded storeys determine eaves height and the saved surface fingerprint. */
+  readonly floorRange: Range;
   readonly eaves: number;
   /** Wall colours in seed order. */
   readonly walls: readonly number[];
@@ -24,7 +24,7 @@ export const BUILDINGS = [
   {
     key: 'cottage',
     name: '农舍',
-    paintFloors: { min: 1, max: 3 },
+    floorRange: { min: 1, max: 3 },
     eaves: 3.3,
     walls: [color('cream'), color('yellow'), color('pink'), color('sky')],
     roofs: [color('clayTile'), color('slateTile')],
@@ -34,7 +34,7 @@ export const BUILDINGS = [
   {
     key: 'shop',
     name: '村中小铺',
-    paintFloors: { min: 2, max: 4 },
+    floorRange: { min: 2, max: 4 },
     eaves: 3.6,
     walls: [color('orange'), color('cream'), color('green')],
     roofs: [color('slateTile'), color('clayTile')],
@@ -44,7 +44,7 @@ export const BUILDINGS = [
   {
     key: 'barn',
     name: '谷仓',
-    paintFloors: { min: 4, max: 6 },
+    floorRange: { min: 4, max: 6 },
     eaves: 4.1,
     walls: [color('cream'), color('sky'), color('purple')],
     roofs: [color('clayTile'), color('slateTile')],
@@ -53,7 +53,7 @@ export const BUILDINGS = [
   },
 ] as const satisfies readonly BuildingTemplate[];
 
-/** Wilderness ruins. Each guards a crayon: reaching it unlocks a colour. */
+/** Wilderness landmarks for exploration. */
 export interface RuinTemplate {
   readonly key: string;
   readonly name: string;
@@ -66,7 +66,7 @@ export const RUINS = [
   { key: 'broken-bridge', name: '旧桥人家', shape: 'bridge', stone: color('stone') },
   { key: 'stele-grove', name: '碑林', shape: 'steles', stone: color('charcoal') },
   // which ruin a cell holds is picked by hash modulo this list's length: appending moves
-  // existing ruins to other templates (looks only; ids, places and crayons stay)
+  // existing ruins to other templates without moving them or changing their ids.
   { key: 'hill-shrine', name: '山神小祠', shape: 'shrine', stone: color('stone') },
   { key: 'old-waystation', name: '古井驿站', shape: 'waystation', stone: color('rock') },
 ] as const satisfies readonly RuinTemplate[];

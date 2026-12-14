@@ -10,6 +10,8 @@ function stroke(shape: Stroke, pigment: ColorKey, tilt: number, width: number, b
 export const ATTACK_MOTION = {
   'inkbloom/Yanzhou': stroke('cut', 'teal', -0.54, 0.044, 0.49),
   'inkbloom/Zhutang': stroke('bolt', 'red', 0, 0.047, 0.42),
+  assassin: stroke('jab', 'purple', -0.22, 0.038, 0.43),
+  archer: stroke('arrow', 'teal', 0, 0.034, 0.42),
   yongchao: stroke('sweep', 'teal', 0.2, 0.065, 0.46),
   feiling: stroke('bolt', 'pink', 0, 0.047, 0.46),
   rogue: stroke('cut', 'teal', -0.54, 0.044, 0.49),
@@ -25,7 +27,32 @@ export const ATTACK_MOTION = {
   'rpg/Wizard': stroke('spell', 'purple', 0, 0.072, 0.60),
 } satisfies Record<ModelKey, ReturnType<typeof stroke>>;
 
+const cross = stroke('daggers', 'purple', 0.62, 0.045, 0.49);
+const shadow = stroke('daggers', 'blue', -0.48, 0.062, 0.43);
+const volley = stroke('arrow', 'sprout', 0, 0.04, 0.42);
+const cloud = stroke('arrow', 'yellow', 0, 0.064, 0.42);
+const inkPalm = stroke('jab', 'teal', 0.16, 0.058, 0.43);
+const landscape = stroke('sweep', 'teal', -0.16, 0.084, 0.49);
+const petals = stroke('spell', 'pink', 0, 0.051, 0.42);
+const blossom = stroke('spell', 'red', 0, 0.086, 0.42);
+
 export function strokeMotion(model: ModelKey, variant?: MoveVariant) {
+  if (model === 'inkbloom/Yanzhou') {
+    if (variant === 'follow') return inkPalm;
+    if (variant === 'heavy') return landscape;
+  }
+  if (model === 'inkbloom/Zhutang') {
+    if (variant === 'follow') return petals;
+    if (variant === 'heavy') return blossom;
+  }
+  if (model === 'assassin') {
+    if (variant === 'follow') return cross;
+    if (variant === 'heavy') return shadow;
+  }
+  if (model === 'archer') {
+    if (variant === 'follow') return volley;
+    if (variant === 'heavy') return cloud;
+  }
   let motion = ATTACK_MOTION[model];
   if (isAlternate(variant)) {
     const other = model === 'rpg/Cleric' ? ATTACK_MOTION['rpg/Wizard'] : ATTACK_MOTION['rpg/Cleric'];

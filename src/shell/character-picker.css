@@ -70,6 +70,21 @@
 .sheets {display:flex;gap:8px;border-bottom:1px solid var(--rule);margin-bottom:12px}
 #overlay .picker [data-sheet] {flex:1;border-radius:0;font:600 20px var(--serif);padding:6px 0 13px;color:#786e5f;letter-spacing:.14em}
 #overlay .picker [data-sheet][aria-pressed=true] {color:var(--jade);border-bottom:3px solid var(--jade)}
+.professions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#overlay .picker [data-profession] {border:1px solid var(--rule);background-color:#fffaf1;padding:10px 0;gap:6px}
+#overlay .picker [data-profession]:hover {border-color:var(--gold);background-color:#f3ead8}
+#overlay .picker [data-profession][aria-pressed=true] {box-shadow:inset 0 0 0 3px var(--jade),inset 0 0 0 4px #debc7073}
+#overlay .picker [data-profession]:focus-visible {outline-offset:-3px}
+.professions b {font:bold 17px var(--serif)}
+.professions small {font-size:12px;opacity:.86}
+.profession-intro {display:flex;align-items:baseline;gap:10px;margin:16px 0 9px;font-size:13px;color:#755439}
+.profession-intro b {font:bold 21px var(--serif);color:var(--jade)}
+.profession-moves {margin:0}
+.profession-moves dt {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.profession-moves dt span {font-size:13px;color:var(--jade)}
+.profession-moves dd {font-size:13px;color:#505e57;margin:3px 0 12px;line-height:1.6}
+.profession .skill dl {padding:10px 0 0;margin:0;border-bottom:none;font-size:13px}
+.profession .skill dd {font-size:16px}
 .picker-colors-head {display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 #overlay .picker [data-random-look] {color:var(--jade);font-size:13px;padding:4px 9px;border:1px solid #62847b73;border-radius:16px}
 #overlay .picker .swatches {width:auto;display:flex;align-items:center;flex-wrap:wrap;gap:clamp(6px,.74vw,13px);padding:clamp(8px,1.48vh,20px) 5px 1.45vh;position:relative;margin:0 0 0 50px;border-bottom:1px solid #a69c7d2e}
@@ -91,9 +106,12 @@
 #overlay .picker [data-turn] {font-size:14px;display:flex;margin:10px 0 0}
 #overlay .picker [data-turn] input {accent-color:var(--jade);flex:1;width:0}
 #overlay .picker .beast-info {line-height:1.9}
+#overlay .picker .pattern-note {border-top:1px solid var(--rule);padding:12px 0 4px;margin-top:12px;font-size:14px;line-height:1.68;color:var(--ink)}
+#overlay .picker .pattern-note b {font:700 19px var(--serif);color:var(--jade)}
+#overlay .picker .pattern-note p {font-size:13px;color:#6d6151;margin:6px 0}
 #overlay .picker .beast-info h3,#overlay .picker .inspector h3 {margin:10px 0;font:700 26px var(--serif);color:var(--ink)}
 .skill {font-size:14px;line-height:1.85}
-.picker details {border-top:1px solid var(--rule);padding-top:10px}
+.picker details {border-bottom:1px solid var(--rule);padding:7px 0 12px;margin-bottom:12px}
 .picker summary {font-size:14px;color:var(--jade);cursor:pointer}
 .picker details[open] summary {margin-bottom:12px}
 .skill span {padding:4px;margin-left:10px;background:#6b628622}
@@ -109,6 +127,7 @@
 @media(max-width:980px) {
  #overlay .picker {--edge:2.6vw;grid-template-columns:21vw minmax(0,1fr) 30vw}
  #overlay .picker .hero-title h3 {font-size:40px}
+ #overlay .picker [data-sheet] {font-size:17px;letter-spacing:.06em}
  #overlay .picker .hero b {font-size:19px}
  #overlay .picker .chars button.hero small {font-size:11px}
  #overlay .picker .inspector {padding:14px}
@@ -126,23 +145,45 @@
  #overlay .picker footer .primary {padding:10px}
 }
 @media(max-width:720px) {
- #overlay .picker {grid-template-columns:34% 66%;grid-template-rows:60px minmax(0,1fr) minmax(140px,30%) 62px}
+ #overlay .picker {grid-template-columns:34% 66%;grid-template-rows:60px minmax(0,1fr) minmax(140px,max(30%,min(260px,100% - 400px))) 62px}
  #overlay .picker h2 {font-size:16px;gap:9px}
- #overlay .picker .picker-tabs button {font-size:14px;padding:7px 12px}
+ .picker-tabs {left:52%}
+ #overlay .picker .picker-tabs button {font-size:14px;padding:7px 10px}
  #overlay .picker .index-link {font-size:12px;padding:7px}
  #overlay .picker .index-link svg {display:none}
- #overlay .picker .picker-list {gap:10px}
+ #overlay .picker .picker-list {gap:7px}
  #overlay .picker .hero-title h3 {font-size:29px}
  #overlay .picker .hero-title em {font-size:12px}
  #overlay .picker .hero b {font-size:16px}
  #overlay .picker .char.hero {height:62px;gap:3px}
  #overlay .picker .hero i {display:none}
- #overlay .picker .inspector {grid-column:1/-1;height:100%}
+ #overlay .picker .inspector {grid-column:1/-1;height:100%;padding-block:10px}
  #overlay .picker .picker-name {margin:0}
- #overlay .picker .kin,.picker figcaption {display:none}
+ #overlay .picker p.kin,.picker figcaption {display:none}
+ .professions {grid-template-columns:repeat(4,minmax(0,1fr))}
+ #overlay .picker [data-profession] {flex-direction:column;gap:0;padding:4px 0}
+ .professions b {font-size:15px}
+ .picker .sheets {margin-bottom:7px}
+ .profession-intro {margin:6px 0 4px}
+ .profession-intro b {font-size:17px}
+ .profession-moves {display:grid;grid-template-columns:1fr 1fr;gap:2px 14px}
+ .profession-moves dt {grid-row:1;font-size:14px}
+ .profession-moves dt span {font-size:11px}
+ .profession-moves dd {font-size:12px;line-height:1.5;margin:0 0 5px}
+ .profession .skill dl {font-size:12px;line-height:1.4;padding-top:2px}
+ .profession .skill dl>div {display:flex;align-items:baseline;gap:5px}
+ .profession .skill dd {font-size:13px}
  #overlay .picker .leave {min-width:90px}
  #overlay .picker [data-sheet] {padding:2px;font-size:17px}
  #overlay .picker footer .primary {width:55%;padding:10px;font-size:17px}
+}
+
+@media(max-width:720px) and (max-height:635px) {
+ #overlay .picker {grid-template-rows:52px minmax(0,1fr) clamp(140px,100% - 330px,240px) 52px}
+ #overlay .picker .char.hero {height:48px}
+ #overlay .picker .hero-title em {font-size:11px;padding-block:2px}
+ #overlay .picker .picker-name {gap:3px;font-size:12px}
+ #overlay .picker input[data-name] {padding:4px 10px}
 }
 
 /* Baptism hold-to-confirm ritual buttons */

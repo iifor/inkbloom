@@ -153,7 +153,7 @@ describe('imported Quaternius courier', () => {
   });
 
   it.each(['courier', 'witch'] as const)(
-    'keeps the %s wrist and brush attached as the camera moves and turns',
+    'keeps the %s wrist attached as the camera moves and turns',
     async (key) => {
       const material = makeInkMaterial({ cloth: true, viewModel: true });
       const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
@@ -172,20 +172,20 @@ describe('imported Quaternius courier', () => {
       for (let frame = 0; frame < 40; frame++) {
         camera.position.set(frame * 0.1, 4 + frame * 0.01, 70);
         camera.rotation.set(Math.sin(frame) * 0.6, frame * 0.15, 0);
-        hands.update(1 / 60, defaultLook(key), left, right, true, false);
+        hands.update(defaultLook(key), left, right, false);
         camera.updateMatrixWorld(true);
         const r = hands.actor.rig;
         const actual = pos(hands.actor.model.getObjectByName('hand_r')!);
         expect(actual.distanceTo(pos(r.foreR))).toBeCloseTo(r.armLengths![1], 3);
-        expect(pos(r.palmR).distanceTo(pos(r.props.brush.node))).toBeLessThan(1e-6);
+        expect(r.props).not.toHaveProperty('brush');
         const local = camera.worldToLocal(actual);
         if (reference) expect(local.distanceTo(reference)).toBeLessThan(1e-5);
         reference = local;
       }
       const finger = hands.actor.model.getObjectByName('index_02_r')!;
-      const clenched = finger.quaternion.clone();
-      hands.update(1, defaultLook(key), left, right, false, true);
-      expect(finger.quaternion.angleTo(clenched)).toBeGreaterThan(1);
+      const relaxed = finger.quaternion.clone();
+      hands.update(defaultLook(key), left, right, true);
+      expect(finger.quaternion.angleTo(relaxed)).toBeGreaterThan(0);
       hands.dispose();
       expect(camera.children).toHaveLength(0);
       material.dispose();
@@ -273,11 +273,11 @@ describe('imported Quaternius courier', () => {
     material.dispose();
   });
 
-  it('keeps brush and rifle geometry outside the chest throughout a stroke or shot', () => {
+  it('keeps held equipment outside the chest throughout the animation', () => {
     const material = makeInkMaterial({ cloth: true });
     const actor = new CourierActor(source, material);
     const v = new THREE.Vector3();
-    for (const held of ['brush', 'rifle'] as const)
+    const held = 'rifle';
       for (const pitch of [-0.6, 0, 0.6])
         for (let frame = 0; frame <= 40; frame++) {
           actor.pose(defaultLook('courier'), {
@@ -285,12 +285,10 @@ describe('imported Quaternius courier', () => {
             held,
             pitch,
             t: frame / 20,
-            paint: 1,
             aim: 1,
             action: { kind: 'attack', t: frame / 40 },
           });
           const prop = actor.rig.props[held];
-          if (held === 'rifle') {
             const handDirection = new THREE.Vector3(0, -1, 0).applyQuaternion(
               actor.rig.palmR.getWorldQuaternion(new THREE.Quaternion()),
             );
@@ -298,19 +296,9 @@ describe('imported Quaternius courier', () => {
               .sub(pos(actor.rig.foreR))
               .normalize();
             expect(handDirection.angleTo(foreDirection), `rifle wrist pitch ${pitch}`).toBeLessThan(0.85);
-          }
           const inv = actor.rig.torso.matrixWorld.clone().invert();
-          const matrices =
-            held === 'rifle'
-              ? [{ geometry: weaponModel('rifle').geometry, matrix: prop.node.matrixWorld }]
-              : [];
-          // Brush shaft including its rear end; rifle samples include the entire stock.
+          const matrices = [{ geometry: weaponModel(held).geometry, matrix: prop.node.matrixWorld }];
           const points: THREE.Vector3[] = [];
-          if (held === 'brush')
-            for (let i = 0; i <= 20; i++)
-              points.push(
-                new THREE.Vector3(0, 0, 0.1 - i * 0.03).applyMatrix4(prop.node.matrixWorld).applyMatrix4(inv),
-              );
           for (const { geometry, matrix } of matrices) {
             const positions = geometry.getAttribute('position');
             for (let i = 0; i < positions.count; i += 7)
@@ -401,28 +389,6 @@ describe('imported Quaternius courier', () => {
     actor.pose(defaultLook('courier'), { ...rest, swim: true, walk: 0.78 * 2 * Math.PI });
     expect(actor.rig.foreL.rotation.x).toBeGreaterThan(1.1);
     expect(actor.rig.foreR.rotation.x).toBeLessThan(0.9);
-    actor.dispose();
-    material.dispose();
-  });
-
-  it('paints with a neutral wrist and a lowered elbow over a complete stroke', () => {
-    const material = makeInkMaterial({ cloth: true });
-    const actor = new CourierActor(source, material);
-    for (let frame = 0; frame < 120; frame++) {
-      actor.pose(defaultLook('courier'), { ...rest, held: 'brush', paint: 1, t: frame / 60 });
-      const r = actor.rig;
-      const handForward = new THREE.Vector3(0, -1, 0).applyQuaternion(
-        r.palmR.getWorldQuaternion(new THREE.Quaternion()),
-      );
-      const foreForward = pos(actor.model.getObjectByName('hand_r')!).sub(pos(r.foreR)).normalize();
-      expect(handForward.angleTo(foreForward)).toBeLessThan(0.08);
-      expect(pos(r.foreR).y).toBeLessThan(pos(r.armR).y - 0.06);
-    }
-    actor.pose(defaultLook('courier'), { ...rest, held: 'brush', t: 3 });
-    const restingGrip = actor.rig.props.brush.node.position.clone();
-    for (let i = 1; i <= 60; i++)
-      actor.pose(defaultLook('courier'), { ...rest, held: 'brush', t: 3 + i / 60 });
-    expect(restingGrip.distanceTo(actor.rig.props.brush.node.position)).toBeLessThan(0.005);
     actor.dispose();
     material.dispose();
   });

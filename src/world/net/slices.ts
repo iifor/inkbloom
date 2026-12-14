@@ -1,10 +1,9 @@
-// One world, many players. A WorldState holds both the shared world (cities, harvested sources,
-// hunted monsters, the clock) and one player's own things (inventory, growth, colours, drop,
+// One world, many players. A WorldState holds both the shared world (villages, hunted
+// monsters, the clock) and one player's own things (inventory, growth, drop,
 // marks, ruins found, position). In multiplayer every player has their own slice of the second
 // kind; the world server keeps them all, a client keeps its own. To run a patch for a player,
 // their slice is swapped into the state, applyPatch runs as it always has, and it is swapped
 // back out. So the rules in patch.ts never need to know there is more than one player.
-import { PALETTE } from '@/content/palette';
 import { type WorldState, createWorldState, deserializeWorld, serializeWorld } from '../state';
 
 /** Everything in a WorldState that belongs to one player. */
@@ -12,7 +11,6 @@ export interface PlayerSlice {
   observing: boolean;
   infectedAt: WorldState['infectedAt'];
   inventory: WorldState['inventory'];
-  unlocked: WorldState['unlocked'];
   growth: WorldState['growth'];
   drop: WorldState['drop'];
   marks: WorldState['marks'];
@@ -26,7 +24,6 @@ const KEYS = [
   'observing',
   'infectedAt',
   'inventory',
-  'unlocked',
   'growth',
   'drop',
   'marks',
@@ -42,7 +39,6 @@ export function takeSlice(state: WorldState): PlayerSlice {
     observing: state.observing,
     infectedAt: state.infectedAt,
     inventory: state.inventory,
-    unlocked: state.unlocked,
     growth: state.growth,
     drop: state.drop,
     marks: state.marks,
@@ -82,10 +78,7 @@ export function newSlice(): PlayerSlice {
 export function standInSlice(): PlayerSlice {
   const s = newSlice();
   s.observing = false;
-  const lots = 1e9;
-  s.inventory.generic = lots;
-  s.inventory.ink = lots;
-  s.unlocked = PALETTE.flatMap((c, i) => (c.paintable ? [i] : []));
+  s.inventory.ink = 1e9;
   return s;
 }
 

@@ -14,7 +14,7 @@ import { ActionFeedbackLog } from './ai-feedback';
 export function instinctAttack(game: OpenWorld) {
   const { combat, player } = game.ctx;
   if (!combat.infected) {
-    const attack = humanAttack(player.currentLook?.character);
+    const attack = humanAttack(player.currentLook);
     return (
       attack && {
         range: attack.range,

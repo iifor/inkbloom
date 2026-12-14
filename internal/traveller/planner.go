@@ -128,7 +128,7 @@ func (p *Planner) run(ctx context.Context, f facts, mode, world, trail, parent, 
 	defer func() { p.mu.Lock(); p.busy = false; p.mu.Unlock() }()
 
 	if prompt == "" {
-		prompt = `你是一名步行旅行者。options 是从当前位置可到达的候选站点，metres 是沿路距离，onward 表示继续向前。memory 是最近在前的亲身见闻，at 是世界时间，place 可与候选地点匹配。结合去过的村子、当时的村况、桥与遗迹、当前距离和风险，决定探索还是重访。只返回 {"stop":整数}，从 0 开始索引 options。`
+		prompt = `你是一名步行旅行者。options 是从当前位置可到达的候选站点，metres 是沿路距离，onward 表示继续向前。memory 是最近在前的亲身见闻，at 是世界时间，place 可与候选地点匹配。村落的 kind 中，peaceful 表示明澜家园，infected 表示玄墨聚落，restored 表示明澜已修复祭坛。recovering 仅见于旧版记录，不能据此推断当前归属。见闻只反映途经当时的情况。结合去过的村子、桥与遗迹、当前距离和风险，决定探索还是重访。只返回 {"stop":整数}，从 0 开始索引 options。`
 	}
 	tr.Prompt = prompt
 	body, _ := json.Marshal(map[string]any{"model": p.model, "max_tokens": 80, "messages": []map[string]string{

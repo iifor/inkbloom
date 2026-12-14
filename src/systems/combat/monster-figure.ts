@@ -1,4 +1,4 @@
-// Ink creatures share two instanced shapes. The pigment in each throat or chest
+// Ink creatures share two instanced shapes. The luminous throat or chest marking
 // swells before a strike so the tell stays readable against the dark silhouette.
 //
 // The drawing stretches and squashes, but the monster's collision box (content/enemies.ts) does
@@ -44,9 +44,9 @@ export interface Pose {
   readonly dying: number;
   /** Seconds, for idle breathing. */
   readonly t: number;
-  /** Stolen colours, palette indices (one or two). */
+  /** Primary and secondary marking colours as palette indices. */
   readonly colors: readonly number[];
-  /** Just hit: for a blink the whole body shows the colour it stole. */
+  /** The primary marking briefly lights the silhouette on a hit. */
   readonly flash?: boolean;
   readonly emergence?: number;
   readonly height?: number;
@@ -58,7 +58,7 @@ export interface Pose {
   readonly rangedAttack?: boolean;
 }
 
-/** ink = the body; a = first stolen colour; b = second (or the first again). */
+/** The ink body carries a primary marking (a) and an optional secondary one (b). */
 const trim = { slate: color('teal'), gold: color('yellow'), light: color('cream') };
 type Paint = 'ink' | 'a' | 'b' | keyof typeof trim;
 
@@ -80,7 +80,7 @@ interface Rig {
   readonly shinR: THREE.Object3D;
   readonly footL: THREE.Object3D;
   readonly footR: THREE.Object3D;
-  /** Where the colour glows; swells during the wind-up. */
+  /** A luminous marking that swells during the wind-up. */
   readonly glow: THREE.Object3D;
   readonly eyes: readonly THREE.Object3D[];
   readonly drips: readonly THREE.Object3D[];
@@ -205,7 +205,7 @@ function buildBrute(key: string): Rig {
   };
 }
 
-/** 墨吐. A crested ink bird with tucked flight feathers and a pouch of stolen pigment. */
+/** 墨吐. A crested ink bird with tucked flight feathers and a luminous throat. */
 function buildSpitter(): Rig {
   const b = new RigBuilder();
   const root = new THREE.Object3D();
@@ -400,7 +400,7 @@ function pose(r: Rig, p: Pose, fit = r.fit): void {
   // what rides on top follows the body's height and roll without being squashed
   r.top.position.set(0, r.topY * sy, brute ? 0 : -0.064 * sxz).applyQuaternion(r.body.quaternion);
   r.top.rotation.copy(r.body.rotation);
-  // Scale the pigment and both pupils around their local sockets.
+  // Scale the marking and both pupils around their local sockets.
   r.glow.userData.base ??= r.glow.scale.clone();
   r.glow.scale.copy(r.glow.userData.base as THREE.Vector3).multiplyScalar(glow);
   for (const e of r.eyes) {

@@ -4,6 +4,7 @@ import type { Patch } from '@/world/patch';
 import type { SceneRef } from '@/world/state';
 
 export interface GameEvents {
+  'ink:pattern': import('@/content/ink-pattern').InkSignal;
   'interaction:activated': { readonly key: 'interact' | 'secondary' | 'talk' };
   'traveller:reply': { readonly words: string };
   'role:arc': { from: Point3; to: Point3 };
@@ -28,7 +29,14 @@ export interface GameEvents {
   'patch:applied': { readonly patch: Patch; readonly remote?: boolean };
   'patch:rejected': { readonly patch: Patch; readonly reason: string };
   'scene:entered': { readonly ref: SceneRef; readonly name: string };
-  'city:completed': { readonly city: string; readonly name: string };
+  /** Emitted once for a local change of control, with the outcome from the player's perspective. */
+  'city:completed': {
+    readonly city: string;
+    readonly name: string;
+    readonly owner: 'villager' | 'ink';
+    readonly outcome: 'victory' | 'loss' | 'observed';
+    readonly at: Point3;
+  };
   /** Damage the player actually took (after armour), what a shield absorbed, and where from. */
   'player:hurt': {
     readonly amount: number;
@@ -47,7 +55,7 @@ export interface GameEvents {
   'weapon:reload': { readonly key: string };
   /** The trigger was pulled with nothing to fire (still reloading). */
   'weapon:dry': { readonly key: string };
-  /** Something new taken in hand: a tool's id ('brush', 'marker', 'weapons'), or a weapon's
+  /** Something new taken in hand: a tool's id ('marker', 'weapons'), or a weapon's
    * key when switching weapons. */
   equip: { readonly key: string };
   blast: { readonly at: Point3; readonly radius: number };
@@ -66,28 +74,16 @@ export interface GameEvents {
     readonly at: Point3;
     readonly id: number;
     readonly amount: number;
-    /** The colours it had stolen, set free as it melts. */
-    readonly colors: readonly number[];
   };
   /** A hit broke a monster's wind-up (破招): its attack is cancelled and it reels. */
   'monster:interrupted': { readonly at: Point3; readonly id: number };
   'monster:spit': { readonly at: Point3 };
   'monster:bite': { readonly at: Point3 };
-  /** A fleck of paint off the brush while it works on a surface (effects only). */
-  'paint:dab': { readonly at: Point3; readonly color: number };
-  /** A surface the brush just coloured (bloom of its colour). */
-  'paint:bloom': { readonly at: Point3; readonly color: number };
-  /** A surface the ink took (tide or erosion). */
-  'paint:drained': { readonly at: Point3 };
-  'brush:stroke': { readonly stroking: boolean };
-  'tide:warning': { readonly at: Point3 };
-  'tide:start': { readonly at: Point3 };
-  'tide:end': { readonly held: boolean };
-  /** A drop of ink falling off the tide curtain (effects only). */
-  'tide:drip': { readonly at: Point3 };
+  /** A flower at a cleansed wilderness well. */
+  'well:bloom': { readonly at: Point3; readonly color: number };
   'player:step': { readonly side: number };
   'player:jump': { readonly air: boolean };
-  'player:land': { readonly impact: number; readonly water?: boolean };
+  'player:land': { readonly impact: number; readonly water?: boolean; readonly surfaceY?: number };
   /** A swimming stroke kicked: the hands shot forward through the water (where they broke it). */
   'player:stroke': { readonly hands: readonly Point3[]; readonly power: number };
   'boat:oar-entry': { readonly at: Point3; readonly power: number };

@@ -51,7 +51,7 @@ it('reloads surviving occupation guards even when a restored town stops ordinary
 });
 
 it.each([false, true])(
-  'roaming monsters really drain land and restore it after combat (NPC=%s)',
+  'roaming monsters establish and release territorial control after combat (NPC=%s)',
   (npc) => {
     const h = headless();
     const w = createWilderness(h.ctx.state.seed, [], h.ctx.state.terrainVersion);

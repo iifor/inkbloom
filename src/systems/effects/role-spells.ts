@@ -57,3 +57,53 @@ export function blessing(add: Draw, end: Vector3, right: Vector3, up: Vector3, h
   for (const sign of [-1,1]) add(t => end.clone().addScaledVector(right, r*Math.cos(Math.PI*t))
     .addScaledVector(up, sign*r*Math.sin(Math.PI*t)), color('yellow'), 0.043, 0.42);
 }
+
+/** The mage's field opens once at the resolved location, including when several targets are hit. */
+export function flowerRelease({ from, add }: StrokePen, start: Vector3, end: Vector3,
+  beside: Vector3, above: Vector3, variant: MoveVariant | undefined, simulated: boolean, missed: boolean) {
+  const red = color('red'), pink = color('pink'), gold = color('yellow');
+  const heavy = isHeavy(variant);
+  const size = heavy ? 0.24 : 0.14;
+  for (const sign of [-1, 1]) {
+    add(t => from(sign * size * Math.sin(Math.PI * t), size * Math.sin(t * tau), 0.07 + t * 0.42),
+      sign === 1 ? red : gold, 0.021, 0.21, 0, 12);
+  }
+  if (simulated) return;
+  const lift = Math.min(heavy ? 0.29 : 0.13, start.distanceTo(end) * 0.028);
+  add(t => start.clone().lerp(end, t).addScaledVector(above, lift * Math.sin(Math.PI * t))
+    .addScaledVector(beside, lift * 0.45 * Math.sin(tau * t)), red, heavy ? 0.032 : 0.022, 0.18, 0, 16);
+  const radius = roleArea('inkbloom/Zhutang', variant)?.radius;
+  if (missed || !radius) return;
+  // Twin half circles indicate the exact game radius. Each petal curls up from its centre.
+  for (const side of [-1, 1]) {
+    add(t => new Vector3(end.x + radius * Math.cos(Math.PI * t), end.y + 0.09,
+      end.z + side * radius * Math.sin(Math.PI * t)), side > 0 ? red : pink, heavy ? 0.041 : 0.031, 0.41, 0.018, 18);
+  }
+  const count = heavy ? 8 : 5;
+  for (let i = 0; i < count; i++) {
+    const a = tau * i / count + 0.23, c = Math.cos(a), s = Math.sin(a);
+    add(t => {
+      const arch = Math.sin(Math.PI * t);
+      const length = radius * (0.08 + 0.81 * arch), width = radius * 0.16 * Math.sin(tau * t);
+      return new Vector3(end.x + c * length - s * width, end.y + 0.11 + (heavy ? 0.42 : 0.26) * arch * arch,
+        end.z + s * length + c * width);
+    }, i % 2 ? red : pink, heavy ? 0.049 : 0.036, 0.39, 0.025 + 0.009 * i, 14);
+  }
+  add(t => new Vector3(end.x + radius * 0.2 * t * Math.cos(tau * t), end.y + 0.12 + t * 0.21,
+    end.z + radius * 0.2 * t * Math.sin(tau * t)), gold, 0.046, 0.32, 0.045, 15);
+}
+
+/** A compact, broken ring follows the arrowhead to its destination. */
+export function arrowBurst(add: Draw, end: Vector3, flightTime: number) {
+  const radius = roleArea('archer', 'heavy')?.radius;
+  if (!radius) return;
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI * 0.5;
+    add(t => {
+      const a = angle + 1.44 * t;
+      return new Vector3(end.x + radius * Math.cos(a), end.y + 0.08, end.z + radius * Math.sin(a));
+    }, i % 2 ? color('teal') : color('yellow'), 0.044, 0.16, flightTime, 10);
+    add(t => new Vector3(end.x + radius * t * Math.cos(angle), end.y + 0.09 + 0.23 * t,
+      end.z + radius * t * Math.sin(angle)), color('yellow'), 0.025, 0.12, flightTime, 4);
+  }
+}

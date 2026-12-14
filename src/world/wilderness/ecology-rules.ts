@@ -2,8 +2,7 @@
 // Keeps 99%+ of structures, plants, landmarks, fish and wildlife grounded in world common sense
 // (climate, snowline, marine vs. freshwater, human proximity) while allowing deterministic <=1%
 // rare exceptions (desert oases, lone alpine pines, forgotten valley ruins/mills).
-import { TUNING } from '@/content/tuning';
-import { DRY_SNOWLINE_RISE } from '../climate/temperature';
+import { alpineLine, coastalWarmth, DRY_SNOWLINE_RISE } from '../climate/temperature';
 import { hashAt, unit } from '../math/hash';
 import { smoothstep } from '../math/noise';
 import { townDistance, type Wilderness } from './generator';
@@ -34,7 +33,7 @@ export function isDesert(w: Wilderness, x: number, z: number, threshold = 0.45):
 /** Persistent snow-peak treeline elevation (metres), matching the temperature/snowline model. */
 export function treelineAt(w: Wilderness, x: number, z: number): number {
   const dry = w.planet?.dryClimate(x, z) ?? 0;
-  return TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * dry;
+  return alpineLine(coastalWarmth(w.planet, x, z)) + 6 + DRY_SNOWLINE_RISE * dry;
 }
 
 /**

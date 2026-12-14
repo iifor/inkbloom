@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import { DuoStudio } from './duo-studio';
-import { PLAYER_MODEL_ROSTER, inkPlayerModel } from '@/content/player-model-roster';
+import { DuoPreviewActor, heroPreviewEntries, type HeroPreview } from './duo-preview';
+import { PLAYER_MODEL_ROSTER, heroClass, inkPlayerModel } from '@/content/player-model-roster';
 import '@/shell/character-motion-preview.css';
 import { characterDef, characterModel, defaultLook, type Look } from '@/content/characters';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
@@ -42,6 +43,7 @@ const ACTS = {
 } as const;
 type PreviewAct =
   | keyof typeof ACTS
+  | HeroPreview
   | VillagerMotion
   | `clip:${string}`
   | `hclip:${string}`
@@ -58,6 +60,7 @@ type Perspective = 'first' | 'third';
 
 export class CharacterPreview {
   private studio?: DuoStudio;
+  private heroHands?: DuoPreviewActor;
   private readonly group = new THREE.Group();
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly figures = new PlayerFigures(this.group, this.material);
@@ -200,9 +203,13 @@ export class CharacterPreview {
   }
 
   showVillager(key: ResidentModel, look?: Look): void {
+    const hero = PLAYER_MODEL_ROSTER.human.find(model => model.key === key);
+    if (!look && hero) look = defaultLook(hero.look);
     if (this.villagerKey === key && look && this.villagerLook) {
+      const changed = hero && heroClass(look) !== heroClass(this.villagerLook);
       this.villagerLook = look;
       this.villager?.applyPlayerLook(look);
+      if (changed) this.resetHeroPreview();
       return;
     }
     this.show(defaultLook('courier'), true);
@@ -228,8 +235,9 @@ export class CharacterPreview {
     void loadResident(key)
       .then((source) => {
         if (generation !== this.villagerGeneration || this.villagerKey !== key) return;
-        if (key.startsWith('inkbloom/')) (this.studio ??= new DuoStudio()).show(source, false);
-        this.villager = new ResidentFigure(source, 0, residentMotions(key));
+        if (hero) (this.studio ??= new DuoStudio()).show(source, key);
+        if (hero) this.heroHands = new DuoPreviewActor(this.ctx.renderer.scene, source, hero.key, false);
+        this.villager = this.heroHands?.actor ?? new ResidentFigure(source, 0, residentMotions(key));
         if (this.villagerLook) this.villager.applyPlayerLook(this.villagerLook);
         this.ctx.renderer.scene.add(this.villager.root);
         this.residentClips = new Set(source.animations.map(clip => clip.name));
@@ -267,7 +275,7 @@ export class CharacterPreview {
     if (key && inkPlayerModel(key)) {
       this.studio ??= new DuoStudio();
       void preloadAnimal(key).then(source => {
-        if (source && generation === this.inkGeneration && this.inkMode) this.studio?.show(source,true);
+        if (source && generation === this.inkGeneration && this.inkMode) this.studio?.show(source);
       });
     }
     const status = this.controls!.querySelector<HTMLElement>('[data-status]')!;
@@ -313,6 +321,15 @@ export class CharacterPreview {
     this.controls = null;
   }
 
+  private resetHeroPreview(): void {
+    this.act = 'idle';
+    this.actionT = 0;
+    this.automatic = false;
+    this.perspective = 'third';
+    this.applyPerspective();
+    this.rebuildControls();
+  }
+
   private rebuildControls(): void {
     this.controls?.remove();
     this.controls = null;
@@ -323,7 +340,9 @@ export class CharacterPreview {
   private clearVillager(): void {
     if (!this.villagerKey) return;
     this.villagerGeneration++;
-    this.villager?.dispose();
+    if (this.heroHands) this.heroHands.dispose();
+    else this.villager?.dispose();
+    this.heroHands = undefined;
     this.villager = null;
     this.villagerKey = null;
     this.villagerLook = undefined;
@@ -342,6 +361,9 @@ export class CharacterPreview {
       : this.inkMode
         ? this.inkNativeClips.map((clip): [string, string] => [`clip:${clip.raw}`, clip.label])
         : this.humanNativeClips.map((clip): [string, string] => [`hclip:${clip.raw}`, clip.label]);
+    if (this.villagerKey?.startsWith('inkbloom/') && this.villagerLook) {
+      entries.splice(1, 0, ...heroPreviewEntries(this.villagerLook));
+    }
     panel.innerHTML = `<div class="preview-heading">
       <span data-status>动作预览</span>
       <div class="preview-views" role="group" aria-label="预览视角">
@@ -463,6 +485,9 @@ export class CharacterPreview {
       renderer.previewOccluders = this.occluders;
     }
     if (this.villagerKey && !this.villager) return;
+    // Leaving the motion sheet restores a dressed full-body view, even from swimming or first person.
+    if (this.heroHands && this.controlsHost?.hidden && (this.act !== 'idle' || this.perspective === 'first' || this.automatic))
+      this.resetHeroPreview();
     this.actionT += dt;
     if (this.automatic) {
       if (this.perspective === 'third') {
@@ -480,7 +505,7 @@ export class CharacterPreview {
       if (!first) {
         if (this.villager) this.villager.root.visible = false;
         const name = this.villagerKey ? residentMotions(this.villagerKey)[this.act as VillagerMotion]?.clip : this.act.slice(5);
-        this.studio.draw(dt, name ?? 'Idle', this.turn, this.villagerLook);
+        this.studio.draw(dt, name ?? 'Idle', this.turn, this.villagerLook, this.act, this.actionT);
         return;
       }
       if (this.villager) this.villager.root.visible = true;
@@ -517,7 +542,10 @@ export class CharacterPreview {
       if (!this.villager) return;
       const first = this.perspective === 'first',
         root = this.villager.root;
-      this.villager.previewMotion(this.act as VillagerMotion, first, dt);
+      if (first && this.heroHands && this.villagerLook) {
+        this.heroHands.draw(this.villagerLook, this.act, dt, this.actionT, 0, this.ctx.renderer.camera);
+        return;
+      } else this.villager.previewMotion(this.act as VillagerMotion, first, dt);
       if (first) {
         const camera = this.ctx.renderer.camera;
         this.villager.frameHands(camera);
@@ -608,7 +636,6 @@ export class CharacterPreview {
       glide: this.act === 'fly',
       swim: this.act === 'swim',
       held: null,
-      paint: 0,
       aim: 0,
       action: null,
       hurt: 0,

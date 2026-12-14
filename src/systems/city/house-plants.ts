@@ -137,13 +137,10 @@ export function appendWindowBox(
       { x: Math.max(a.x, b.x), y: b.y, z: Math.max(a.z, b.z) },
     ] as const;
   };
-  const surfaceFaces = { px: surface, nx: surface, py: surface, ny: surface, pz: surface, nz: surface };
-  // One solid envelope for the trough; the stems and leaves stay out of the way.
-  collide(...bounds(-half, half, bottomY, rimY, 0, frontDepth), {
-    noAutoStep: true,
-    faces: surface >= 0 ? surfaceFaces : undefined,
-  });
+  // Only the trough blocks movement.
+  collide(...bounds(-half, half, bottomY, rimY, 0, frontDepth), { noAutoStep: true });
   if (!g) return;
+  const surfaceFaces = { px: surface, nx: surface, py: surface, ny: surface, pz: surface, nz: surface };
   const plank = (
     left: number,
     right: number,

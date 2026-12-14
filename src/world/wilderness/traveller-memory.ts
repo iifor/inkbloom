@@ -1,4 +1,4 @@
-import { peacefulVillage, savedProgress, type WorldState } from '../state';
+import { peacefulVillage, type WorldState } from '../state';
 import type { Entrance, Wilderness } from './generator';
 import { activeTravelLeg, journeyTiming, travellerPose, type Journey } from './travellers';
 import { MEMORY_LIMIT, type Sighting, type StopKind } from './traveller-options';
@@ -13,7 +13,7 @@ export interface Stop {
 export function townKind(state: WorldState, town: Entrance): StopKind {
   if (peacefulVillage(state, town.cityId)) return 'peaceful';
   if (state.cities.get(town.cityId)?.completed) return 'restored';
-  return savedProgress(state, town.cityId) > 0 ? 'recovering' : 'infected';
+  return 'infected';
 }
 
 export function landmarks(w: Wilderness, state: WorldState, j: Journey): Stop[] {
@@ -67,8 +67,7 @@ export function rememberedSightings(
         if (t >= since) latest = Math.max(latest, t);
       }
       if (!Number.isFinite(latest)) return;
-      // Only a restoration has a historical timestamp. An old, partially restored
-      // village can truthfully be recalled as still affected by ink on that visit.
+      // Historic visits before the altar was repaired reflect the previous occupation.
       const kind =
         stop.town && stop.kind !== 'peaceful'
           ? restored != null && latest >= restored
@@ -108,10 +107,10 @@ export function recallTravels(w: Wilderness, state: WorldState, j: Journey, name
     if (!visits.length) continue;
     const name = nameOf(s.town);
     if (visits[0]!.kind === 'restored' && visits.some((v) => v.kind === 'infected'))
-      lines.push('头一回记下' + name + '时，那里还受墨染；后来再看，村口已经恢复了颜色。');
-    else if (visits[0]!.kind === 'restored') lines.push('我到过' + name + '村口，那时那里已经恢复了颜色。');
-    else if (visits[0]!.kind === 'peaceful') lines.push('我到过' + name + '，经过村口时一切太平。');
-    else lines.push('我到过' + name + '，那次经过时村子还受墨染。');
+      lines.push('我先前路过' + name + '时，那儿是玄墨的聚落。后来再去，明澜人已经修好了祭坛。');
+    else if (visits[0]!.kind === 'restored') lines.push('我到过' + name + '，那时明澜人已经修好了祭坛。');
+    else if (visits[0]!.kind === 'peaceful') lines.push('我经过' + name + '的村口，那里住着明澜人。');
+    else lines.push('我经过' + name + '时，那儿是玄墨的聚落，村口能听到墨脉的回响。');
   }
   const landmarksSeen = [...new Set(sightings.filter((s) => !s.place.startsWith('c')).map((s) => s.kind))];
   const details = landmarksSeen.map(

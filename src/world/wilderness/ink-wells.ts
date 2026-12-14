@@ -1,9 +1,6 @@
-// Ink wells (墨泉): ink seeping up out of the ground in the grey land round a town that has not
-// been restored. Where they are is a pure function of (seed, chunk), like the pigment sources;
-// whether one is seeping depends on how drained the land is, like the wild monsters, and once
-// the town's colour comes back it dries up by itself. While it seeps a few monsters guard it.
-// With its guards down a player can cleanse it (a `cleanse` patch): it runs clear for good and
-// the colour comes back round it, even while the town is still grey.
+// Well locations depend only on seed and chunk. Xuanmo influence makes a well seep
+// and calls its guards. A cleansed well shelters the surrounding ground even if
+// the village changes hands. The server and renderer use the same radius.
 import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
@@ -44,7 +41,7 @@ function near9<T>(cx: number, cz: number, of: (cx: number, cz: number) => readon
   return out;
 }
 
-/** The ink well in a chunk, if it has one: in the drained ring round a town, on open ground. */
+/** Find a well on open ground outside a town, if this chunk has one. */
 export function inkWellInChunk(w: Wilderness, cx: number, cz: number): InkWell | null {
   return finishSteps(inkWellInChunkSteps(w, cx, cz));
 }
@@ -65,7 +62,7 @@ function* findWell(w: Wilderness, cx: number, cz: number): Generator<void, InkWe
     const h = hashAt(w.seed, 'ink-well-spot', cx, cz, a);
     const x = cx * size + 16 + unit(h) * (size - 32);
     const z = cz * size + 16 + unit(hashInts(h, 1)) * (size - 32);
-    // close enough to a town to lie in its grey, not in or right by it
+    // close enough to a town to fall within its influence, not in or right by it
     const wall = Math.min(
       ...w
         .entrancesNear(x, z, 1)
@@ -76,16 +73,16 @@ function* findWell(w: Wilderness, cx: number, cz: number): Generator<void, InkWe
           ),
         ),
     );
-    if (!(wall > 30 && wall < TUNING.drain.innerRadius + 50)) continue;
+    if (!(wall > 30 && wall < TUNING.influence.innerRadius + 50)) continue;
     const y = w.terrainHeightAt(x, z);
     if (y < WATER_LEVEL + 1) continue;
     if (Math.hypot(w.terrainHeightAt(x + 4, z) - y, w.terrainHeightAt(x, z + 4) - y) > 1.5) continue;
-    // Pigment sources below can sample anywhere in the chunk, so prepare their
+    // Scenery sites below can sample anywhere in the chunk, so prepare their
     // terrain corners as well as this candidate before making synchronous queries.
     const pad = TUNING.world.cellSize;
     yield* pathsOf(w).prepareGround(cx * size - pad, cz * size - pad, (cx + 1) * size + pad, (cz + 1) * size + pad);
     if (pathsOf(w).edgeDistance(x, z) < 6) continue;
-    // clear of the chunk's ruins and pigment sources, and of hot springs
+    // clear of the chunk's ruins and scenery sites, and of hot springs
     if (near9(cx, cz, (ax, az) => ruinsInChunk(w, ax, az)).some((r) => Math.hypot(r.x - x, r.z - z) < 25))
       continue;
     if (sourcesInChunk(w, cx, cz).some((s) => Math.hypot(s.x - x, s.z - z) < 10)) continue;
@@ -109,17 +106,17 @@ export function wellOfGuard(monster: string): string | null {
   return m && Number(m[3]) >= GUARD_BASE && Number(m[3]) < 100 ? `w${m[1]}_${m[2]}` : null;
 }
 
-/** Whether ink still seeps from a well where the land is this saturated (0 grey .. 1 colour). */
-export const wellSeeping = (saturation: number): boolean => saturation < TUNING.combat.wild.greyBelow;
+/** A well seeps within Xuanmo territory, including the frontier. */
+export const wellSeeping = (minglanInfluence: number): boolean => minglanInfluence < TUNING.combat.wild.frontierBelow;
 
 /** The monsters guarding a seeping well, in a ring round it; none once it is dry or cleansed. */
 export function wellGuards(
   w: Wilderness,
   well: InkWell,
-  saturation: number,
+  minglanInfluence: number,
   cleansed = false,
 ): WildMonster[] {
-  if (cleansed || !wellSeeping(saturation)) return [];
+  if (cleansed || !wellSeeping(minglanInfluence)) return [];
   const [lo, hi] = TUNING.combat.wells.guards;
   const count = lo + Math.floor(unit(hashInts(well.seed, 7)) * (hi - lo + 1));
   const out: WildMonster[] = [];
@@ -192,7 +189,7 @@ export function cachedInkWellsNear(w: Wilderness, x: number, z: number, reach: n
   return out;
 }
 
-/** The cleansed wells whose colour reaches (x, z), as `saturationAt` takes them. */
+/** The cleansed wells whose influence reaches (x, z), as `minglanInfluenceAt` takes them. */
 export function cleansedNear(
   w: Wilderness,
   x: number,

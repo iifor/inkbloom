@@ -1,9 +1,5 @@
-// Ink wells (world/wilderness/ink-wells.ts) in loaded chunks. A seeping well is a pool of
-// glossy black ink in a ring of dark stones, its stain creeping out over the grass; its guards
-// are among the chunk's monsters (WildMonsterCamps). With them down, "E 净化墨泉" cleanses it: it
-// runs clear, flowers come up round the rim, and the colour comes back round it (the drain
-// shader's uWells, set here for the cleansed wells near the player). A well whose town has its
-// colour back is dry: a ring of stones round cracked ground.
+// Ink wells in loaded chunks. Guards belong to WildMonsterCamps. Defeating them opens
+// the well to purification from the bank. A player in the pool can join 玄墨 instead.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
@@ -22,7 +18,7 @@ import {
   WELL_POOL_RADIUS,
   wellSeeping,
 } from '@/world/wilderness/ink-wells';
-import { chunkSaturation } from '@/world/wilderness/wild-monsters';
+import { chunkMinglanInfluence } from '@/world/wilderness/wild-monsters';
 import { WellGarrison } from './well-garrison';
 import { BOULDER } from './stone-shape';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
@@ -143,18 +139,18 @@ export class WildInkWells {
   }
 
   /** How the land around a well is now. */
-  private saturation(well: InkWell): number {
-    return chunkSaturation(this.ctx.wilderness, well.cx, well.cz, (c) => this.ctx.cities.progress(c));
+  private minglanInfluence(well: InkWell): number {
+    return chunkMinglanInfluence(this.ctx.wilderness, well.cx, well.cz, (c) => this.ctx.cities.progress(c));
   }
 
   private lookOf(well: InkWell): Look {
     if (this.ctx.state.cleansed.has(well.id)) return 'clear';
-    return wellSeeping(this.saturation(well)) ? 'seeping' : 'dry';
+    return wellSeeping(this.minglanInfluence(well)) ? 'seeping' : 'dry';
   }
 
   /** Guards still standing over a well. */
   private standing(well: InkWell): number {
-    return wellGuards(this.ctx.wilderness, well, this.saturation(well)).filter((g) =>
+    return wellGuards(this.ctx.wilderness, well, this.minglanInfluence(well)).filter((g) =>
       wildMonsterBack(this.ctx.state, g.id),
     ).length;
   }
@@ -217,14 +213,14 @@ export class WildInkWells {
     const look = this.lookOf(well);
     if (this.ctx.state.heldWells.has(well.id)) return this.ctx.state.infectedAt ? '墨泉已被明澜封锁' : '明澜驻防 · 墨泉已封锁';
     if (look === 'seeping' && this.ctx.state.infectedAt) return this.guardLabel(well);
-    if (look === 'clear') return '清泉：颜色回来了';
+    if (look === 'clear') return '清泉 · 已净化';
     if (look === 'dry') return '干涸的墨泉';
     const p = this.ctx.player.position;
     if (inWellPool(well, p.x, p.y, p.z)) return this.ctx.state.infectedAt ? '你已化为墨怪' : 'E 接受泉墨，化为墨怪';
     if (this.ctx.state.observing) return '进入泉心按 E，归入玄墨阵营';
     const n = this.standing(well);
     const W = TUNING.combat.wells;
-    return n ? `墨泉：还有 ${n} 只墨怪守着` : `E 净化墨泉（墨 +${W.ink}，颜料 +${W.pigment}）`;
+    return n ? `墨泉：还有 ${n} 只墨怪守着` : `E 净化墨泉（墨 +${W.ink}）`;
   }
 
   private cleanse(well: InkWell): void {
@@ -245,15 +241,15 @@ export class WildInkWells {
     }
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI * 2;
-      this.ctx.events.emit('paint:bloom', {
+      this.ctx.events.emit('well:bloom', {
         at: { x: well.x + Math.cos(a) * 2.5, y: well.y + 0.6, z: well.z + Math.sin(a) * 2.5 },
         color: BLOOMS[k % BLOOMS.length]!,
       });
     }
-    this.ctx.events.emit('toast', { text: '墨泉净化了，颜色回到了这片土地', seconds: 5 });
+    this.ctx.events.emit('toast', { text: '墨泉已净化', seconds: 5 });
   }
 
-  /** Rebuild any well whose look has changed (cleansed, or dried up as its town got colour). */
+  /** Rebuild wells after purification or a change of village control. */
   private refresh(): void {
     for (const s of this.shown.values()) {
       const look = this.lookOf(s.well);
@@ -333,7 +329,7 @@ export class WildInkWells {
     for (const s of this.shown.values())
       if (!this.ctx.state.heldWells.has(s.well.id) && s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
         this.ctx.events.emit('toast', {
-          text: this.ctx.state.infectedAt ? this.guardLabel(s.well) : '进入泉心按 E 可化为墨怪。想让土地恢复颜色，可以击败守泉墨怪后在岸边按 E 净化。',
+          text: this.ctx.state.infectedAt ? this.guardLabel(s.well) : '进入泉心按 E 可加入玄墨。明澜可击败守泉墨怪，在岸边按 E 净化墨泉。',
           seconds: 7,
           once: this.ctx.state.infectedAt ? 'ink-well:defend' : 'ink-well:visitor',
         });

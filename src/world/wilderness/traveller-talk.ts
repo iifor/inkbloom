@@ -73,13 +73,11 @@ export function askTraveller(
       const name = nameOf(e);
       switch (townKind(state, e)) {
         case 'peaceful':
-          return name + '一直太平，村里人照常过日子。';
+          return name + '是明澜人安家的地方，村里照常生火做饭。';
         case 'restored':
-          return name + '已经恢复了颜色，外头的人可以返乡了。';
-        case 'recovering':
-          return name + '已经有些地方恢复了颜色，进村还是得留神。';
+          return name + '的祭坛已经修好了，明澜人可以回家了。';
         default:
-          return name + '还受墨染，去那边要当心。';
+          return name + '是玄墨的聚落，几支墨脉在那儿交汇。我走到村口会放轻脚步。';
       }
     });
     return news.join('') || '这一带离村落远，附近的消息我也说不准。';

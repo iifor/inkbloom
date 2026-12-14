@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { generateCity, placeCity, townLayout } from '@/world/city/layout';
 import { createWilderness } from '@/world/wilderness/generator';
-import { hasTravelAltar, travelAltar } from '@/world/city/travel-altar';
+import { color } from '@/content/palette';
+import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
+import { ALTAR_SURFACE, hasTravelAltar, travelAltar } from '@/world/city/travel-altar';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import type { WildScene } from '@/systems/wilderness/wild-scene';
@@ -187,7 +189,7 @@ it('shows faction-specific defence, attack and baptism prompts', () => {
   expect(primary.alt!.label()).toBeNull();
   expect(primary.canHold!()).toBe(false);
   village.completed = true;
-  expect(baptism.label()).toContain('人类祭坛');
+  expect(baptism.label()).toContain('明澜祭坛 · 长按 E 接受洗礼');
   h.ctx.state.infectedAt = null;
   expect(primary.label()).toContain('祭坛暂时安全');
   expect(primary.alt!.label()).toBeNull();
@@ -199,24 +201,88 @@ it('builds a walkable altar and releases its interaction and effects', () => {
   const h = headless();
   const interactions = new InteractionSystem(h.ctx);
   Object.assign(h.ctx, { interactions });
+  cityStates(h.ctx.state, city.id, city);
+  const village = h.ctx.state.cities.get(city.id)!;
+  village.peaceful = false;
+  village.completed = false;
   const root = new THREE.Group();
   const altar = new TravelAltar(h.ctx, city, h.physics, root);
   const a = travelAltar(city)!;
-  expect(h.physics.groundBelow(a.x, a.y + 2, a.z, 3)).toBeCloseTo(a.y + 0.21);
-  h.ctx.events.emit('travel:charge', { from: city.id, progress: 0.5 });
-  altar.update(0.1);
-  expect(root.getObjectByName('altar:charging-motes')!.visible).toBe(true);
-    h.ctx.state.cities.set(city.id, { completed: false, peaceful: false } as never);
-    altar.update(0);
-    expect(root.getObjectByName('altar:ink-pool')!.visible).toBe(true);
-    expect(root.getObjectByName('altar:ink-stronghold')!.visible).toBe(true);
-    h.ctx.state.cities.get(city.id)!.completed = true;
-    altar.update(0);
-    expect(root.getObjectByName('altar:ink-pool')!.visible).toBe(false);
-    expect(root.getObjectByName('altar:ink-stronghold')!.visible).toBe(false);
-  altar.dispose();
+  const colliders = h.physics.boxCount;
+  const mesh = (name: string) => root.getObjectByName('altar:' + name) as THREE.Mesh;
+  const sun = mesh('sun-wheel'), lotus = mesh('ink-stronghold'), waves = mesh('ripples');
+  const sunReleased = vi.spyOn(sun.geometry, 'dispose');
+  const lotusReleased = vi.spyOn(lotus.geometry, 'dispose');
+  const lightReleased = vi.spyOn(sun.material as THREE.Material, 'dispose');
+  try {
+    expect(h.physics.groundBelow(a.x, a.y + 2, a.z, 3)).toBeCloseTo(a.y + ALTAR_SURFACE);
+    expect(mesh('ink-pool').visible && lotus.visible && waves.visible).toBe(true);
+    expect(mesh('seal').visible || sun.visible).toBe(false);
+    altar.update(0.5);
+    expect(lotus.rotation.y).not.toBe(0);
+    expect(waves.rotation.y).not.toBe(0);
+    h.ctx.events.emit('travel:charge', { from: city.id, progress: 0.5 });
+    altar.update(0.1);
+    expect(mesh('charging-motes').visible).toBe(true);
+    h.ctx.events.emit('travel:charge', { from: city.id, progress: 0 });
+    village.completed = true;
+    altar.syncControl(); // Also refreshes a streamed village outside the active scene.
+    expect(mesh('ink-pool').visible || lotus.visible || waves.visible).toBe(false);
+    expect(mesh('seal').visible && sun.visible).toBe(true);
+    altar.update(0.5);
+    expect(sun.rotation.z).not.toBe(0);
+    expect(mesh('charging-motes').visible).toBe(false);
+    village.completed = false;
+    altar.syncControl();
+    expect(lotus.visible).toBe(true);
+    village.peaceful = true;
+    altar.syncControl();
+    expect(sun.visible).toBe(true);
+    expect(lotus.visible).toBe(false);
+    expect(h.physics.boxCount).toBe(colliders);
+  } finally {
+    altar.dispose();
+    interactions.dispose();
+  }
   expect(root.children).toHaveLength(0);
-  interactions.dispose();
+  expect(sunReleased).toHaveBeenCalledOnce();
+  expect(lotusReleased).toHaveBeenCalledOnce();
+  expect(lightReleased).toHaveBeenCalledOnce();
+});
+
+it('uses faction accents without placing tall geometry in the central combat area', () => {
+  const h = headless();
+  const interactions = new InteractionSystem(h.ctx);
+  Object.assign(h.ctx, { interactions });
+  const altar = new TravelAltar(h.ctx, city, h.physics, new THREE.Group());
+  try {
+    const accents = (names: string[]) => {
+      const colors = new Set<number>();
+      for (const name of names) {
+        const mesh = altar.root.getObjectByName('altar:' + name) as THREE.Mesh;
+        mesh.updateMatrix();
+        const points = mesh.geometry.getAttribute('position');
+        const tint = mesh.geometry.getAttribute('aColor');
+        const surface = mesh.geometry.getAttribute('aSurface');
+        const v = new THREE.Vector3();
+        let top = -Infinity;
+        for (let i = 0; i < points.count; i++) {
+          v.fromBufferAttribute(points, i).applyMatrix4(mesh.matrix);
+          if (Math.hypot(v.x, v.z) < 1.8) top = Math.max(top, v.y);
+          if (surface.getX(i) === ALWAYS_COLOR) colors.add(tint.getX(i));
+        }
+        expect(top).toBeLessThan(ALTAR_SURFACE + 0.1);
+      }
+      return colors;
+    };
+    const warm = accents(['seal', 'sun-wheel']);
+    expect(warm.has(color('red')) && warm.has(color('yellow'))).toBe(true);
+    const cool = accents(['ink-pool', 'ink-stronghold', 'ripples']);
+    expect(cool.has(color('teal')) && cool.has(color('purple')) && cool.has(color('sky'))).toBe(true);
+  } finally {
+    altar.dispose();
+    interactions.dispose();
+  }
 });
 
 it('filters villages without altars and arrives on the altar after the dissolve', () => {

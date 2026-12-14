@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { color } from '@/content/palette';
-import { makeBody, PhysicsWorld, surfaceAt } from '@/engine/physics/world';
+import { makeBody, PhysicsWorld } from '@/engine/physics/world';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { buildCountryHouse } from '@/systems/city/country-house';
 import { buildCity } from '@/systems/city/build-city';
@@ -14,7 +14,7 @@ it('retains flower box collision flags when the city rotates houses into place',
       if (!data?.noAutoStep) return;
       planters++;
       expect(max.y - min.y).toBeCloseTo(1.105 - 0.83);
-      expect(data.faces?.pz).toBeGreaterThanOrEqual(0);
+      expect(data).toEqual({ noAutoStep: true });
     },
   });
   expect(planters).toBeGreaterThan(0);
@@ -62,5 +62,7 @@ it.each([1, -1] as const)('keeps the player and camera outside flower boxes faci
   const from = { x: 2, y: 1.05, z: front * 5 };
   const hit = physics.raycast(from, { x: 0, y: 0, z: -front })!;
   expect(hit.point.z * front).toBeCloseTo(3.43);
-  expect(surfaceAt(hit)).toBe(front === 1 ? 12 : 13);
+  expect(hit.normal.z).toBe(front);
+  expect(hit.box.data.noAutoStep).toBe(true);
+  expect(hit.dist).toBeCloseTo(5 - 3.43);
 });

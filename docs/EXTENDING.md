@@ -1,22 +1,29 @@
-# 怎么改
+# 《弥澜》开发指南
 
-## PvE 阵营目标与有限反攻（存档 v20，联机协议 v25）
+## 存档 v21 与联机协议 v26
+
+- `SAVE_VERSION = 21`。游戏仍能读取 v1–v20 存档。迁移保留已解放村庄、玩家阵营归属、装备、经验和墨。旧颜料库存、笔刷、蜡笔、画室生产、涂鸦与墨潮抽色计时等状态不再写入新存档。
+- `peaceful` 或 `completed` 为真时，村庄由明澜控制。`captureVillage` 使两项都变为假，村庄归入玄墨。`restoreAltar` 将 `completed` 设为真。旧档的归属与已有解放奖励记录保留，建筑材质和周围环境不参与判定。
+- `PROTOCOL = 26`。客户端和 Go 服务需一起升级。修改共享规则后用 `go run ./cmd/build-rules` 更新服务端嵌入规则，核对 `internal/multiplayer/server.go` 的握手版本与 `internal/save/import.go` 的导入范围。Go 联机 JSON 导入从 v10 起支持，与游戏读档的版本范围分开。
+- 验证时分别覆盖天然和平、尚未解放和已解放的村庄，比较升级前后的归属、装备、经验与墨，重复保存和读取后结果应一致。联机测试在独立测试库里运行 `TestLivePostgres`。
+
+## PvE 阵营目标与有限反攻
 
 `world/objectives.ts` 按玩家阵营和据点当前归属选择目标。`systems/combat/stronghold-threats.ts` 只统计同一物理场景、据点 40 米内仍存活的对立 NPC，排除玩家、投掷物与避难中的村民；没有敌人时提示继续探索。野外只查询已加载的墨泉，不在 HUD 更新中生成地形。
 
 反攻试验复用袭村墨怪和村民出征。每座村庄仅允许一次试验（两个方向共用名额），入场准备 180 秒，全世界出动间隔至少 900 秒，最多 3 人，最长 360 秒。村民使用现有人口并留下至少两人，不补员；来袭墨怪必须有可通行路径、无实体碰撞、距离所有玩家至少 60 米，且避开视野，不满足则等待。有限队伍结束不会开启下一波，不另发奖励。`CitySave.counterattack`（JSON `ca`）记录触发时间、方向、入口与结束状态，旧档缺省；卸载或读档不重建已触发队伍。联机仍沿用现有客户端 NPC 模拟，服务端串行裁定出动、保存记录并复核所有玩家位置和朝向；不涉及 PvP 数值。
 
-修改共享规则后运行 `go run ./cmd/build-rules`；客户端与服务端需一起重启到协议 v25。Go 存档导入接受 v10–v20。
+## 旧存档中的返乡记录（存档 v15，联机协议 v17）
 
-## 墨怪返乡（存档 v15，联机协议 v17）
+`rescueHomes` 保留旧档中的身份、归属村庄和获救时间。住房位置由村庄布局和身份生成。原有 NPC 沿用感染记录，`returnedAt` 表示恢复日程的起点。读取这些记录是为了还原已有居民。当前击败普通墨怪按战斗规则结算，不能据此推断它原来是某个村民。
 
-`rescueHomes` 保存墨怪身份、归属村庄和获救时间。住房位置由村庄布局和身份生成。原有 NPC 沿用感染记录，`returnedAt` 表示恢复日程的起点。读取旧档时，已击败的感染者从读档时刻重新开始活动。
+## 村庄易主与奖励
 
-## 村庄祭坛解救（存档 v12 / 联机协议 v12）
+明澜玩家先清除原有驻街墨怪的至少一半（向上取整），击败祭坛的墨巨、墨团和墨吐，再站稳并长按 E 三秒修复祭坛。玄墨进攻时，`systems/combat/infection.ts` 检查附近是否还有明澜人员。形成墨域后，`captureVillage` 还要验证涉事居民、事发时间、祭坛位置和归属。仅凭目标提示中的敌人数降至零无法判定易主。
 
-村庄新增祭坛路线：清除原有驻街墨怪的至少一半（向上取整），击败祭坛的墨巨与两名护卫，再在祭坛长按 E 三秒修复。修复后补回所有失色表面、保留涂鸦、驱散剩余墨怪及墨潮，沿用原有村庄完成奖励与传送功能。每个有安全干燥位置的村庄都放置祭坛；手动将每个街区补色到 70% 的旧路线仍可使用。
+规则在 `world/city/liberation.ts` 和 `world/patch.ts`，表现与交互在 `systems/city/travel-altar.ts`，驻军在 `city-monsters.ts`。`CitySave.altarGuards` 用三位掩码保存祭坛守卫进度（JSON 的 `ag`），旧档默认 0。
 
-规则在 `world/city/liberation.ts` 和 `world/patch.ts`，表现与交互在 `systems/city/travel-altar.ts`，驻军在 `city-monsters.ts`。新增 `CitySave.altarGuards` 三位掩码（JSON 的 `ag`），旧档默认 0；原有表面、街区墨怪编号不变，已恢复村庄不会重新被占领。改共享规则后执行 `go run ./cmd/build-rules` 更新 Go 服务的嵌入规则包，并让联机客户端与服务端一同更新。升级协议时同时检查 `internal/multiplayer/server.go` 的握手版本；升级存档时同时检查 `internal/save/import.go` 的世界与个人存档验证（现支持 v10–v12），并使用独立测试数据库执行 `TestLivePostgres`，验证真实连接、保存及重启读档。
+`hunt`、`defeat` 和 `defeatAltarGuard` 分别结算野外、驻街和祭坛战斗。玩家击败墨怪时，直接增加 `ENEMIES[type].ink` 和 `XP.monster`。带 `npc` 标记的击败只更新世界记录。玄墨玩家亲自击败村民时更新墨身成长。`death` 按 `combat.deathInkShare` 向下取整生成个人掉落，`recover` 取回同一场景的墨并清空记录。泉心洗礼和岸边净化是两种交互，见[墨泉规则](world-generation.md#111-墨泉)。
 
 按常见需求列出要动的文件。每一步之后跑 `npm run check`。
 
@@ -24,21 +31,20 @@
 
 只改 [src/content/tuning.ts](../src/content/tuning.ts)。比如：
 
-- 涂一个表面要多久：`brush.secondsPerSurface`
-- 城市多大：`city.chunks`
+- `city.firstCityChunks` 设置首村规模，新村庄按 `city.settlements` 抽取规模。旧档中标为沿用旧布局的村庄取 `city.chunks`。
 - 城市入口多密：`structures.cityGrid`
-- 未恢复城市周围多大范围变灰：`drain.innerRadius` / `drain.outerRadius`（城市间距约 900 米，外半径要远小于一半，否则野外永远是灰的）
+- `TUNING.influence.innerRadius` 和 `outerRadius` 控制玄墨村庄对周边的影响范围，从村庄边界起算。默认 40 米内影响最强，至 170 米衰减为零。计算见 [influence.ts](../src/world/wilderness/influence.ts) 的 `minglanInfluenceAt()`。
 - 跳多高、跑多快：`player.*`
 
-调之前先看试玩报告：暂停菜单"导出试玩报告"会下载一份 Markdown，里面有每个街区从进城到清理中 / 有色 / 繁荣用了多久、颜料从哪来花到哪、被拒绝的操作（卡在哪）、战斗和墨潮、每 5 分钟的资源曲线，末尾附原始数据。记录只存在这个浏览器里，按世界分开，不会上传。
+暂停菜单的“导出试玩报告”会下载一份 Markdown，可用于分析战斗和被拒绝的操作。记录按世界保存在当前浏览器里。
 
 ## 让试玩报告多记一样东西
 
-记录在 [src/systems/playtest/playtest-system.ts](../src/systems/playtest/playtest-system.ts)：在构造函数里 `on('事件名', …)` 往日志里写。数据结构和报告格式在 [src/world/playtest.ts](../src/world/playtest.ts)（纯函数，有测试）：加字段时同时加到 `newLog` 的默认值里，旧日志读入时会自动补上；结构大改就升 `PLAYTEST_VERSION`，旧日志会重新开始。颜料收支不用单独记：任何补丁前后的库存差都会自动记在那个补丁的种类下
+记录在 [src/systems/playtest/playtest-system.ts](../src/systems/playtest/playtest-system.ts)：在构造函数里 `on('事件名', …)` 往日志里写。数据结构和报告格式在 [src/world/playtest.ts](../src/world/playtest.ts)（纯函数，有测试）：加字段时同时加到 `newLog` 的默认值里，旧日志读入时会自动补上；结构大改就升 `PLAYTEST_VERSION`，旧日志会重新开始。
 
-## 加一种颜色
+## 添加调色板条目
 
-在 [src/content/palette.ts](../src/content/palette.ts) 的 `PALETTE` **末尾**追加一项。不要插在中间或重排：存档和几何里存的是下标。`paintable: true` 才会出现在涂鸦笔刷里。`solid: true` 的颜色画成实心的湿墨（不透出纸，受光面有一点反光），目前只有墨潮用的 `ink`。上限 32 色。
+在 [src/content/palette.ts](../src/content/palette.ts) 的 `PALETTE` 末尾追加一项。几何里存的是下标，已有项应保持原顺序。`solid: true` 表现为有少许反光的湿墨。
 
 ## 换一张手绘贴图
 
@@ -50,42 +56,28 @@
 2. 同文件 `RULES`：在兜底规则（草原）**之前**加一条 `{ biome, when }`。`when` 拿到的是 `relief / moisture / water / wildness`
 3. 如果新群系要新的地形起伏，在 [src/world/wilderness/generator.ts](../src/world/wilderness/generator.ts) 的 `rawHeightAt` 里加一项。改了这里，所有已有世界的地形都会变（种子相同，函数变了）
 
-## 加一种野外颜料点
+野外花田、浆果丛、矿脉和芦苇丛是景物，靠近时无采集操作，也没有物品掉落。[scenery.ts](../src/content/scenery.ts) 的 `SCENERY_TYPES` 定义分布和外观。[WildScenery](../src/systems/wilderness/wild-scenery.ts) 按 `TUNING.world.sceneryView` 控制可见距离，默认 140 米。几何入口是 [buildScenery](../src/systems/wilderness/build-scenery.ts)，对应的生成器分别为 `scenery-flowers.ts`、`scenery-berries.ts`、`scenery-ore.ts` 和 `scenery-reeds.ts`。
 
-[src/content/pigment-sources.ts](../src/content/pigment-sources.ts) 的 `PIGMENT_SOURCES` **末尾**追加一项：出现在哪些群系、放在哪（`land` 平地 / `shore` 水边 / `high` 高处）、给哪些颜色、给多少颜料和墨、每区块出现的概率。下标是颜料点 ID 的一部分，所以只能追加。外形在 [src/systems/wilderness/build-source.ts](../src/systems/wilderness/build-source.ts) 按 `key` 加一个分支，不加就用默认外形。
+## 调整村庄与目标提示
 
-## 调颜料经济
-
-都在 `tuning.ts` 的 `economy`：每个墨渍给多少墨、每街区多少墨渍、几墨换一份颜料、颜料点多久长回来。改墨渍数量或位置只会重置城里的墨渍，不会重置涂色进度。
-
-## 调街区状态和墨潮
-
-`tuning.ts` 的 `blocks`：清理中 / 有色 / 繁荣的比例门槛、侵蚀速度。有色门槛同时是画室开门的条件。`tide`：间隔、首次延迟、预警和持续时间、墨帘推进多深（`reach`）、推回速度和花费、守住的门槛、奖励。规则本身在 [src/world/city/blocks.ts](../src/world/city/blocks.ts)（纯函数，有测试），表现和计时在 [src/systems/city/ink-tide.ts](../src/systems/city/ink-tide.ts)、[erosion.ts](../src/systems/city/erosion.ts)。开发时可在控制台用 `inkbloom.tide()` 立刻触发一次墨潮。
-
-墨潮的计时存在每座城的存档里（`CitySave.tide`），记的是"还剩多少秒"，只在玩家待在这座城时倒数：刷新页面会接着上次的进度，离开城市墨潮暂停，回来继续（不能靠出城躲墨潮）。墨帘的样子在 [src/systems/city/ink-curtain.ts](../src/systems/city/ink-curtain.ts)：柱子高度、浪头、底部翻滚、滴墨和身后的墨面都在那里调，它只管画面。墨帘不是碰撞体，但笔刷会被它挡住：场景可以实现 `GameScene.brushStop`，返回射线上挡住笔刷的距离
-
-## 调第一座城、通关奖励、笔刷升级
-
-- 第一座城的大小：`tuning.ts` 的 `city.firstCityChunks`；其他城：`city.chunks`。改了会重置那座城的进度（布局变了）
-- 通关奖励：`city.completeReward`
-- 笔刷档位：[src/content/brush-tiers.ts](../src/content/brush-tiers.ts)，**末尾**追加；`cost` 是从上一档升到这一档的花费
+- 调整布局后，核对旧存档的驻军记录与村庄归属。建筑表面列表变化时，[surfaces.ts](../src/world/city/surfaces.ts) 的 `surfaceFingerprint()` 用于识别布局变化，外观按村庄归属重建。
+- 解放奖励分别取 `TUNING.city.completeReward.ink`、`XP.cityRestored` 和 `MILESTONES.cityRestored`。同一玩家按村庄 ID 记录里程碑，村庄再次易主不会重发。
 - 目标提示的文字和顺序：[src/world/objectives.ts](../src/world/objectives.ts) 的 `objective()`，有测试
 
 ## 给"按 E"的东西加第二个动作
 
-`Interactable` 可以带 `alt: { label, activate }`，玩家按 F 触发，提示显示在主提示下面；`label()` 返回 `null` 时隐藏。画室的"升级笔刷"就是这样做的。
+`Interactable` 可以带 `alt: { label, activate }`，玩家按 F 触发，提示显示在主提示下面；`label()` 返回 `null` 时隐藏。
 
 ## 加一种墨怪 / 调战斗
 
-- 墨怪种类：[src/content/enemies.ts](../src/content/enemies.ts) 的 `ENEMIES` **末尾**追加（生命、速度、体型、发现距离、掉墨、攻击方式）。攻击方式 `melee`（近身咬）或 `spit`（远程吐墨）决定 AI 走哪一支；要新的行为，在 [src/systems/combat/monsters.ts](../src/systems/combat/monsters.ts) 的 `update` 里按 `attack.kind` 加一支
-- 据点规模、墨潮带几只、玩家生命和回血、死亡掉墨比例：`tuning.ts` 的 `combat`
-- 墨怪的样子：[src/systems/combat/monster-figure.ts](../src/systems/combat/monster-figure.ts)。每种墨怪是一套关节（髋、躯干、头、上臂、前臂、大腿、小腿），零件只有"圆块"和"肢体"两种，颜色是墨或抢来的两种颜色之一。新墨怪加一个 `buildXxx()`，在 `rig()` 里按种类选；动作（走、攻击、受击、跳、融化）都在 `pose()`。同一组的墨怪合成两次绘制。攻击的出手时机：`monsters.ts` 顶部的 `MELEE_LANDS` / `SPIT_LEAVES`
-- 墨怪带什么颜色：生成时传 `colors`（`SpawnOptions`）。城里用街区表面原本的颜色、野外用颜料点和地形的颜色，挑法在 [src/world/paint/stolen.ts](../src/world/paint/stolen.ts)（越鲜艳越优先）
+- 墨怪种类：[src/content/enemies.ts](../src/content/enemies.ts) 的 `ENEMIES` **末尾**追加（生命、速度、体型、发现距离、击败后直接入账的墨、攻击方式）。攻击方式 `melee`（近身咬）或 `spit`（远程吐墨）决定 AI 走哪一支；要新的行为，在 [src/systems/combat/monsters.ts](../src/systems/combat/monsters.ts) 的 `update` 里按 `attack.kind` 加一支
+- 玩家生命、回血和倒下时的掉墨比例在 `tuning.ts` 的 `combat` 中调整。
+- 墨怪的样子：[src/systems/combat/monster-figure.ts](../src/systems/combat/monster-figure.ts)。每种墨怪是一套关节（髋、躯干、头、上臂、前臂、大腿、小腿），零件只有"圆块"和"肢体"两种。新墨怪加一个 `buildXxx()`，在 `rig()` 里按种类选；动作（走、攻击、受击、跳、融化）都在 `pose()`。同一组的墨怪合成两次绘制。攻击的出手时机：`monsters.ts` 顶部的 `MELEE_LANDS` / `SPIT_LEAVES`
 - 墨怪跳跃：`combat.monsterJump`（能跳上的最高台阶，比玩家的跳跃高一点）和 `combat.monsterDrop`（寻路时最多往下跳多高）。撞到台阶时先探测前方有没有能站上去的平台，太高的墙不会跳
 - 武器数值在 [src/content/weapons.ts](../src/content/weapons.ts)（见下一节）。攻击都走 `ctx.combat.shoot()` / `strike()` / `blast()`，武器自己不需要知道有哪些墨怪
 - 让新的东西能被打：实现 `TargetSource`，用 `ctx.combat.addTargets()` 注册（`MonsterGroup` 就是这样做的）
-- 改据点数量或位置只会重置"已打败"标记，不会重置涂色进度
-- 野外墨怪多少：`tuning.ts` 的 `combat.wild`（按地面饱和度分档）和 `combat.wildRespawnSeconds`
+- 改据点数量或位置只会重置"已打败"标记
+- `world/wilderness/wild-monsters.ts` 的 `chunkMinglanInfluence()` 计算区块中心的明澜影响值。`combat.wild` 按这个值分配常规野怪数量。`combat.wildRespawnSeconds` 只控制守泉墨怪的返回时间，普通野怪的击败记录不会因此到期。
 - 寻路：通用 A* 在 [src/world/nav/path.ts](../src/world/nav/path.ts)，城市 / 野外的可走格子在 [src/world/nav/grids.ts](../src/world/nav/grids.ts)。新场景要让墨怪寻路，给它的 `MonsterGroup` 设一个 `nav`
 
 ## 加一种武器
@@ -107,7 +99,6 @@
 
 - 遗迹：`tuning.ts` 的 `structures.ruin*`，模板在 `content/templates.ts` 的 `RUINS`
 - 墨迹标记：`tuning.ts` 的 `marks`；纸飞机：`player.glideFall` / `glideSpeed`
-- 繁荣画室产出：`economy.studioStockSeconds` / `studioStockCap`
 
 ## 给某件事加声音或特效
 
@@ -121,17 +112,17 @@
 
 ## 加一种建筑 / 地标模板
 
-[src/content/templates.ts](../src/content/templates.ts) 的 `BUILDINGS` 或 `LANDMARKS` 加一项。参数都是范围或可选列表；生成器从里面挑。`weight` 越大越常见。
+[src/content/templates.ts](../src/content/templates.ts) 的 `BUILDINGS` 或 `RUINS` 加一项。模板参数和选择方式见对应的生成器。
 
-要新的**形状**（不只是参数），改构建器：建筑在 [src/systems/city/build-city.ts](../src/systems/city/build-city.ts)，地标在 [src/systems/wilderness/build-landmark.ts](../src/systems/wilderness/build-landmark.ts)。可涂的面要分配表面编号（见城市生成器里的 `addSurface`）。
+要新的**形状**（不只是参数），改构建器：建筑在 [src/systems/city/build-city.ts](../src/systems/city/build-city.ts)，地标在 [src/systems/wilderness/build-landmarks.ts](../src/systems/wilderness/build-landmarks.ts)。
 
-## 加一个工具（武器、纸飞机、标记…）
+## 扩展工具栏
 
 1. 新建 `src/systems/tools/<名字>.ts`，实现 [`Tool`](../src/systems/tools/tool.ts) 接口：`update(dt)` 每帧在手里时运行，`hud()` 返回 HUD 文字
-2. 在 [src/modes/open-world.ts](../src/modes/open-world.ts) 的 `new ToolBelt(ctx, [...])` 里加上它。数字键 1–4 自动对应
-3. 要新按键就在 [src/content/bindings.ts](../src/content/bindings.ts) 加动作和按键
+2. 在 [src/modes/open-world.ts](../src/modes/open-world.ts) 的 `new ToolBelt(ctx, [...])` 里注册。现有栏位包括角色攻击、武器和墨迹标记。滑翔由移动系统处理。
+3. 工具通过 `shortcut` 和可选的 `secondShortcut` 指定动作。需要新按键时，在 [src/content/bindings.ts](../src/content/bindings.ts) 中配置绑定。
 
-## 加一个"按 E"的东西（NPC、宝箱、画室门）
+## 加一个"按 E"的东西（NPC、宝箱）
 
 在创建它的场景里：
 
@@ -175,11 +166,11 @@ const release = ctx.interactions.add({
 - 改动影响存档：改 `SAVE_VERSION`，在这份文档末尾记一笔
 - 改动影响生成：同一种子会生成不同的世界，新开一个 `?world=` 测试
 
-## 野外墨怪占领抽色
+## 野外墨怪占领
 
-`src/content/tuning.ts` 的 `occupation` 集中配置开关、数量（默认 3）、连续停留时间（60 秒）、区域半径（24 米）、抽色时间（20 秒）和恢复时间（8 秒）。人数必须持续达标，且至少同一只墨怪在整段时间内留在固定区域；数量不足或所有原驻留者离开都会重新计时。支持换班，但不能靠所有墨怪轮流路过凑时间。
+`src/content/tuning.ts` 的 `occupation` 集中配置开关、数量（默认 3）、连续停留时间（60 秒）、区域半径（24 米）、过渡时间（20 秒）和恢复时间（8 秒）。人数必须持续达标，且至少同一只墨怪在整段时间内留在固定区域；数量不足或所有原驻留者离开都会重新计时。支持换班，但不能靠所有墨怪轮流路过凑时间。
 
-达标后逐渐抽色，后来进入区域的野外墨怪也加入清除目标。只有这些占领墨怪全部被玩家或 NPC 击败才恢复；离开视野、地块卸载和追击出圈不当作击杀。抽色只叠加在原有场景颜色上，恢复不会自动完成村庄上色或清除旧感染区。城镇边界和竞技场周围不建立占领区。
+达标后进入区域的野外墨怪也加入清除目标。只有这些墨怪全部被玩家或 NPC 击败才解除野外占领。离开视野、地块卸载和追击出圈不算击杀。该状态与村庄归属独立，城镇边界和竞技场周围不建立野外占领区。
 
 已触发区域和清除后的恢复过程进入存档；尚未触发的连续驻留计时在卸载/重进后重新开始。联机沿用现有客户端墨怪模拟：客户端观测驻留，服务端验证区域、真实墨怪身份和存活状态，并同步占领名单与击杀后的恢复时间。服务端不独立模拟怪物行走。
 
@@ -225,9 +216,11 @@ const release = ctx.interactions.add({
 
 ## 开发者工具
 
-开发模式下浏览器控制台有 `window.inkbloom`：`teleport(x, z)`、`look(yaw, pitch)`、`fly()`、`enterNearestCity()`、`exitCity()`、`brush(秒数, 'restore' | 'graffiti')`、`step(帧数)`、`info()`、`tide()`、`save()`、`report()`（试玩报告的 Markdown）。不需要鼠标锁定，适合自动检查。
+开发模式下浏览器控制台有 `window.inkbloom`：`teleport(x, z)`、`look(yaw, pitch)`、`fly()`、`enterNearestCity()`、`exitCity()`、`step(帧数)`、`info()`、`save()`、`report()`（试玩报告的 Markdown）。不需要鼠标锁定，适合自动检查。
 
-## 存档版本记录
+## 旧版存档记录
+
+- v20（联机协议 25）记录有限反攻，见上文。
 
 - v19（联机协议 22）保存各世界的天然和平村庄概率。新世界从种子随机取 40%～60%，固定首村始终和平。v18 及以前的世界继续按 20% 生成未访问的村庄。
 
@@ -235,22 +228,18 @@ const release = ctx.interactions.add({
 - v17（联机协议 20）在个人存档的 `explored` 中保存已到访的球面区域编号。联机服务端按各玩家在世界中的位置记录足迹。v16 星球存档会用该玩家的上次位置和墨迹标记补回已知地点。
 - v16（地形 7，联机协议 19）为新世界保存以米为单位的赤道周长 `circumference: 4000000`。地图、地面和联机定位共用球面坐标与海岸生成器。玩家位置仍保存为局部投影的米制坐标和海拔。地形 1 至 6 沿用原来的生成器。改变已经发布的星球形状或周长时，应增加地形版本。
 
-- v13（2026-11-27）在感染居民记录中保存 `defeated`，防止击杀后的墨怪在重载或跨镇界时重生；保留感染身份和已有感染区。旧档缺省为未击败，原有城镇复色进度不变。联机协议升至 13，客户端与服务端需一起更新以同步击杀记录。
-- v11（2026-11-25）保存玩家感染位置、已转化的居民和局部失色范围。旧档载入后所有人默认健康，已有城镇复色进度保留。
+- v13（2026-11-27）在感染居民记录中保存 `defeated`，防止击杀后的墨怪在重载或跨镇界时重生；保留感染身份和已有感染区。旧档缺省为未击败。联机协议升至 13，客户端与服务端需一起更新以同步击杀记录。
+- v11（2026-11-25）保存玩家感染位置、已转化的居民和局部感染范围。旧存档载入后所有人默认健康。
 - v10（2026-11-24）旅行者改道时保存旧路段的见闻，当前路段按世界时钟还原。旧档从升级时的世界时间开始记事。
 - v9（2026-11-24）记录旅行者当前路段的出发时间、起点与目标里程。旧档继续沿原有路线行走，获得新决定后保存。
 - v8（2026-11-24）记录村庄首次修复时的世界时钟 `restoredAt`。返乡家庭取自该村周边实际生成的民居。旧档中已修复的村庄从存档记录的世界时钟开始安排返乡。
-- v7（2026-11-23）移除村民门牌和心愿交付。读取 v1–v6 时忽略旧的 `rf`、`rd`，保留既得奖励、表面颜色和画室计时 `sk`。新修复的街区在最后一个表面恢复颜色时开始生产。天然正常村庄和旧档中已经全彩但没有生产记录的街区按世界时钟计算首批存货，仍受库存上限约束。
+- v7（2026-11-23）移除村民门牌和心愿交付。读取 v1–v6 时忽略旧的 `rf`、`rd`，保留既得奖励。
 
-- v5（2026-11-18，时间流速）：新增 `calendarOffset` 保存单人环境时间的累计加速量，旧 v1–v4 存档默认取 0。设置提供 1×、10×、60×、240×、720×，只加快昼夜、天气和四季；战斗、资源刷新及墨潮仍读取原有 `clock`。联机忽略本地倍率和偏移，跟随服务器日期。
+- v5（2026-11-18，时间流速）：新增 `calendarOffset` 保存单人环境时间的累计加速量，旧 v1–v4 存档默认取 0。设置提供 1×、10×、60×、240×、720×，只加快昼夜、天气和四季；战斗和资源刷新仍读取原有 `clock`。联机忽略本地倍率和偏移，跟随服务器日期。
 - v6（2026-11-19，区域地貌）：独立保存 `terrainVersion`。旧 v1–v5 存档固定使用地形 1；新世界使用地形 2，加载不自动换地形，未知地形版本拒绝加载。主线程、城市 worker 和联机服务器必须传入同一个地形版本。地形 2 保留出生地附近的旧地形，700–1100 米逐渐接入 Simplex/fBm 域扭曲区域、连续山脊、低地河谷和湖盆；村庄在自身网格内寻找较平缓、少淹水的位置，道路沿既有坡度寻路与挖填逻辑适应新地形。当前仍使用统一水位与南北河道走廊，支谷高处为干沟，不是水文侵蚀或完整流域模拟。修改这套生成规则时须新增地形版本，不能重解释已保存的版本。
 
 - v4（2026-11-18，聚落差异）：新聚落按独立种子生成小村（1–2 区）、中村（3 区）或村镇（4–5 区），这里区数指每边；外围分别有 85% 概率为木篱笆、灰泥围墙、砌石墙，其余在另外两种与无围挡间等概率选取。新增 `legacyTowns` 保存旧版已记录村庄编号，保留其原有占地和布局。主线程、城市 worker 和联机服务端共用该列表。
 - v3（2026-11-18，正常村庄）：城市新增 `p`（天然正常）。出生点首村固定正常，其他村庄用独立种子以 20% 概率正常；不改变村庄位置或布局。v1/v2 已记录村庄保持原状态，新探索的村庄使用新规则。天然正常不计作玩家修复，不发修复奖励。
 - v1（2026-11-02）：初版
 - v2（2026-11-02）：每座城的状态附带布局指纹（`surfaceFingerprint`）。v1 存档读入时，表面数量一致就沿用，否则该城重置
-- v2 补充（2026-11-02，首版）：新增 `growth`、`discovered`、`marks`、`nextMark`、`hunted`，`inventory.glider` / `weapons`；城市存档新增 `co`（街区首次有色）、`rf`/`rd`（心愿指纹与完成标记）、`sk`（繁荣画室计时）。都是可选字段
-- v2 补充（2026-11-02，战斗）：新增 `drop`（死亡掉落）、`inventory.brushTier`，城市存档新增 `c`（已恢复）、`mf`/`d`（据点指纹与已打败标记）。均为可选字段，旧存档取默认值
-- v2 补充（2026-11-02）：新增可选字段 `inventory.ink`、`clock`、`harvested`，城市存档新增 `sf`/`st`（墨渍指纹与已吸走标记）。旧 v2 存档读入时取默认值，不需要升版本
-- v2 补充（2026-11-02，墨潮存档）：城市存档新增可选字段 `td`（`n` 距下一次墨潮的秒数，`w` 进行中的墨潮 `[街区, 方向, 距开始秒数, 距结束秒数, 推进米数]`）。旧存档读入时取默认值（首次墨潮延迟、没有进行中的墨潮）
-- v2 补充（2026-11-17，颜料合一）：去掉 `inventory.colored`（按颜色分开的彩色颜料），只剩 `generic` 一种颜料；旧存档读入时各色彩色颜料加进颜料里。不需要升版本
+- v2 补充（2026-11-02）保存成长、探索、标记、装备、墨、世界时钟、死亡掉落，以及村庄的解放与据点记录。

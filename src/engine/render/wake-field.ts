@@ -15,6 +15,9 @@ export class WakeField {
   });
   readonly texture = this.target.texture;
   readonly bounds = new THREE.Vector3(0, 0, RANGE);
+  // GPU coordinates match the local water-plane reconstruction in the paint pass.
+  // Keep the absolute treading source separate: it is rebased by InkRenderer.
+  private readonly origin = new THREE.Vector2();
   private readonly wakes = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector4());
   private readonly drift = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector2());
   private readonly trail = Array.from({ length: TRAIL_COUNT }, () => new THREE.Vector4());
@@ -128,7 +131,7 @@ export class WakeField {
 
   add(x: number, z: number, time: number, fromPlayer: boolean, strength: number, dx = 0, dz = 0): void {
     const i = fromPlayer ? this.player++ % 6 : 6 + (this.fish++ % (WAKE_COUNT - 6));
-    this.wakes[i]!.set(x, z, time, strength);
+    this.wakes[i]!.set(x - this.origin.x, z - this.origin.y, time, strength);
     this.drift[i]!.set(dx, dz);
     this.latest = time;
   }
@@ -144,13 +147,13 @@ export class WakeField {
     if (speed < 0.18) return;
     const strength = Math.min(1, speed / 3.5);
     const upstream = Math.max(0, -(vx * flowX + vz * flowZ) / Math.max(0.01, 1.8 * Math.hypot(vx, vz)));
-    this.bow.set(x, z, time, strength);
+    this.bow.set(x - this.origin.x, z - this.origin.y, time, strength);
     this.heading.set(dx / speed, dz / speed, Math.min(1, upstream));
     this.latest = time;
     if (time - this.stampTime < TRAIL_LIFE / TRAIL_COUNT) return;
     const i = this.trailIndex++ % TRAIL_COUNT;
     this.stampTime = time;
-    this.trail[i]!.set(x, z, time, strength);
+    this.trail[i]!.set(x - this.origin.x, z - this.origin.y, time, strength);
     this.flow[i]!.set(dx / speed, dz / speed, flowX, flowZ);
   }
 
@@ -175,12 +178,23 @@ export class WakeField {
     }
   }
 
-  render(renderer: THREE.WebGLRenderer, eye: THREE.Vector3, time: number): boolean {
+  render(renderer: THREE.WebGLRenderer, eye: THREE.Vector3, time: number, origin = this.origin): boolean {
     if (time - this.latest > 2.4) return false;
+    if (!this.origin.equals(origin)) {
+      const dx = this.origin.x - origin.x, dz = this.origin.y - origin.y;
+      const shift = (stamp: THREE.Vector4) => {
+        stamp.x += dx;
+        stamp.y += dz;
+      };
+      this.wakes.forEach(shift);
+      this.trail.forEach(shift);
+      shift(this.bow);
+      this.origin.copy(origin);
+    }
     const cell = RANGE / RESOLUTION;
     this.bounds.set(
-      Math.floor((eye.x - RANGE / 2) / cell) * cell,
-      Math.floor((eye.z - RANGE / 2) / cell) * cell,
+      Math.floor((eye.x - origin.x - RANGE / 2) / cell) * cell,
+      Math.floor((eye.z - origin.y - RANGE / 2) / cell) * cell,
       RANGE,
     );
     this.material.uniforms.uTime!.value = time;

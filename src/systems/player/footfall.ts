@@ -1,5 +1,5 @@
 import type { GameContext } from '@/game/types';
-import { surfaceSnow } from '@/world/climate/temperature';
+import { coastalWarmth, surfaceSnow } from '@/world/climate/temperature';
 import { smoothstep } from '@/world/math/noise';
 
 /** The same spring melt and permanent cover as the visible ground. */
@@ -8,11 +8,24 @@ export function snowAtFeet(ctx: GameContext): number {
   if (player.waterMode !== 'dry') return 0;
   const { x, y, z } = player.position;
   const a = renderer.atmosphere;
-  const cover = surfaceSnow(y, a.seaTemp, wilderness.planet?.dryClimate(x, z) ?? 0, a.weather.freshSnow);
+  const warmth = coastalWarmth(wilderness.planet, x, z);
+  const cover = surfaceSnow(y, a.seaTemp, wilderness.planet?.dryClimate(x, z) ?? 0, a.weather.freshSnow, warmth);
   const spring = renderer.warmSpot;
   return spring?.z > 0
     ? cover * smoothstep(spring.z + 0.5, spring.z + 14, Math.hypot(x - spring.x, z - spring.y))
     : cover;
+}
+
+/** Plant each foot just ahead of the body. Keep the pair centred on landing. */
+export function footContact(p: { x: number; z: number }, yaw: number, side: number, landing = false) {
+  const sign = side ? 1 : -1;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const reach = landing ? 0.015 : 0.11;
+  return {
+    x: p.x + sign * 0.099 * cos - sin * reach,
+    z: p.z - sign * 0.099 * sin - cos * reach,
+    yaw: yaw - sign * 0.10,
+  };
 }
 
 /** Advance only by distance actually covered on the ground. An audio

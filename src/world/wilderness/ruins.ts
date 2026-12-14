@@ -1,6 +1,4 @@
 // Wilderness ruins, one chance per `ruinGrid`×`ruinGrid` chunks (like Minecraft structures).
-// Each holds a crayon of one paintable colour. Pure function of (seed, cell).
-import { PAINTABLE } from '@/content/palette';
 import { RUINS } from '@/content/templates';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
@@ -14,8 +12,6 @@ export interface Ruin {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  /** Palette index of the crayon it holds. */
-  readonly color: number;
   readonly seed: number;
 }
 
@@ -58,7 +54,6 @@ export function ruinInCell(w: Wilderness, gx: number, gz: number): Ruin | null {
       x,
       y,
       z,
-      color: PAINTABLE[(h0 >>> 8) % PAINTABLE.length]!,
       seed: h,
     };
   }

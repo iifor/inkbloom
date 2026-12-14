@@ -14,71 +14,95 @@ const FLOW_CYCLE = 3.2;
 
 /** Same surface on the streamed seabed and on the horizon beyond it. */
 export const oceanGLSL = /* glsl */ `
-// Use the same travelling front for the wet sand, waterline and breaking foam.
+// Distance increases toward land. The fronts slow down in the shallows,
+// bunch up on points and arrive at different times along each bay.
+const float surfRate = 1.41;
 float breakerPhase(vec2 q, float shore) {
-  float fold = vnoise(q * 0.125 + vec2(11.7, -0.055 * uTime));
+  float fold = vnoise(q * 0.09375 + vec2(11.7, -0.052 * uTime));
   float sets = vnoise(q * 0.03125 - vec2(0.036, 0.072) * uTime);
-  return shore * 0.58 - uTime * 1.67 + 2.1 * fold + 3.7 * sets;
+  float shoaling = 0.17 * clamp(shore, -10.0, 5.0);
+  return shore * 0.235 + shoaling - uTime * surfRate + 1.53 * fold + 4.1 * sets;
 }
 
 vec3 oceanPaint(vec3 water, vec2 p, vec3 view, float footprint, float shore) {
-  if (footprint > 27.0) return water;
+  if (footprint > 25.0) return water;
   vec2 q = waterCoord(p);
-  float wind = smoothstep(0.5, 7.0, length(uWind));
+  float wind = smoothstep(0.25, 7.8, length(uWind));
+  float offshore = smoothstep(0.0, 55.0, -shore);
+  float farFade = 1.0 - smoothstep(2.5, 22.0, footprint);
+  float chopFade = 1.0 - smoothstep(0.29, 2.35, footprint);
   float groups = vnoise(q * 0.03125 - vec2(0.036, 0.072) * uTime);
-  float spread = vnoise(q * 0.0625 + vec2(11.7, -0.055 * uTime));
-  vec2 warp = vec2(groups, spread) - 0.5;
-  vec4 swell = oceanField(p + warp * 9.0, uTime, footprint);
+  float spread = vnoise(q * 0.03125 + vec2(34.7, 6.9 - 0.048 * uTime));
+  vec2 bend = vec2(groups, spread) - 0.5;
+  // Broad sets propagate independently of the local wind. Vary their
+  // energy over tens of metres so troughs separate groups of crests.
+  vec4 swell = oceanField(p + bend * 14.0, uTime, footprint);
+  float setStrength = mix(0.52, 1.12, smoothstep(0.18, 0.82, spread * 0.62 + groups * 0.38));
   vec4 chop = vec4(0.0);
-  float flecks = 0.5;
-  float ripple = 0.0;
-  if (footprint < 3.7) {
-    flecks = vnoise(q * vec2(0.375, 0.625) - vec2(0.43, 0.68) * uTime);
-    float detail = 1.0 - smoothstep(0.045, 0.24, footprint);
+  float flecks = 0.5, froth = 0.5, spray = 0.5;
+  vec2 ripple = vec2(0.0);
+  if (chopFade > 0.0) {
+    vec2 eddy = vec2(vnoise(q * 0.15625 - vec2(0.17, 0.12) * uTime),
+                      vnoise(q * 0.09375 + vec2(5.2, -0.15 * uTime))) - 0.5;
+    chop = windField(p + bend * 6.0 + eddy * 2.25, uTime, footprint) * chopFade;
+    float detail = 1.0 - smoothstep(0.07, 0.60, footprint);
     if (detail > 0.0) {
-      vec2 curls = vec2(q.x * 0.8125 - q.y * 0.25, q.x * 0.6875 + q.y * 2.3125);
-      ripple = (vnoise(curls + vec2(flecks, flecks * 1.8 - 1.04 * uTime)) - 0.5) * detail;
+      flecks = vnoise(q * vec2(0.375, 0.625) - vec2(0.43, 0.68) * uTime);
+      vec2 windDir = uWind / max(length(uWind), 0.25);
+      // Short crosswind curls break up the leading lip of a whitecap.
+      // Never multiply the changing wind direction by elapsed game time.
+      vec2 curls = mat2(1.125, 0.6875, -0.4375, 2.3125) * q + eddy * 2.4
+                 + vec2(flecks, 1.5 * flecks) - vec2(0.45, 1.80) * uTime;
+      froth = mix(0.5, vnoise(curls), 1.0 - smoothstep(0.055, 0.22, footprint));
+      float nearDetail = 1.0 - smoothstep(0.025, 0.105, footprint);
+      if (nearDetail > 0.0)
+        spray = mix(0.5, vnoise(curls * 2.0 + 1.6 * froth), nearDetail);
+      ripple = pondField(p + eddy + windDir * (flecks - 0.5) * 0.66, uTime, windDir, footprint)
+             * (detail * wind);
     }
-    chop = windField(p + warp * 4.6 + (flecks - 0.5) * 0.95, uTime * 0.88, footprint);
   }
-  float calm = 1.0 - smoothstep(7.0, 27.0, footprint);
-  float offshore = smoothstep(0.0, 48.0, -shore);
-  float strength = mix(0.54, 1.0, offshore) * (0.72 + 0.42 * wind);
-  vec2 slope = (0.27 * swell.xy + 0.14 * chop.xy + vec2(0.06, 0.11) * ripple) * strength;
-  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
-  vec3 refl = reflect(view, n);
-  float face = dot(slope, vec2(0.52, 0.86));
-  float height = 0.72 * swell.z + 0.38 * chop.z;
-  float shade = clamp(face * 0.94 + 0.11 * height + (groups - 0.5) * 0.13 * calm, -0.25, 0.29);
+  float strength = mix(0.44, 1.0, offshore) * farFade * setStrength;
+  vec2 slope = (0.23 * swell.xy + (0.044 + 0.117 * wind) * chop.xy + 0.18 * ripple
+             + vec2(froth - 0.5, spray - 0.5) * (0.09 * wind)) * strength;
+  vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+  vec3 refl = reflect(view, normal);
+  float face = dot(slope, view.xz);
+  float height = (swell.z + chop.z * wind * 0.42) * strength;
+  float shade = clamp(0.86 * face + 0.105 * height + (groups - 0.5) * 0.115 * farFade, -0.17, 0.19);
   vec3 col = water * (1.0 + shade);
   vec3 sky = mix(uHorizon, uZenith, smoothstep(0.04, 0.76, refl.y));
-  float gleam = smoothstep(0.06, 0.32, face + 0.085 * height);
-  col = mix(col, sky, gleam * 0.29 * calm);
-  vec3 light = mix(vec3(0.78, 0.98, 1.0), vec3(0.32, 0.57, 0.78), uNight);
-  float silver = smoothstep(0.24, 0.55, chop.w + 0.16 * chop.z) *
-                 smoothstep(0.43, 0.77, flecks + 0.22 * swell.z + 0.58 * ripple);
-  silver += smoothstep(0.20, 0.43, ripple) * smoothstep(0.34, 0.72, chop.z + 0.16 * swell.z);
-  col = mix(col, light, (silver * 0.56 + gleam * 0.10) * strength);
-  float glint = pow(max(0.0, dot(refl, uSun)), 82.0) * calm;
-  col += uSunColor * glint * 0.55 * (1.0 - uNight) * (1.0 - uOvercast * 0.8);
+  float gleam = smoothstep(0.027, 0.16, face + 0.055 * height);
+  col = mix(col, sky, gleam * 0.21 * farFade);
+  float sun = max(0.0, dot(refl, uSun));
+  float glint = pow(sun, 88.0) * 0.18 + pow(sun, 410.0) * 0.55;
+  col += uSunColor * glint * farFade * (1.0 - uNight) * (1.0 - uOvercast * 0.85);
 
-  // Compressed crests break in patches. A rolling front follows the signed
-  // coast distance towards land and leaves a thinner wash behind it.
-  float compressed = 0.88 * swell.w + 0.33 * chop.w + 0.31 * height;
-  float caps = smoothstep(0.40, 0.72, compressed) * smoothstep(0.27, 0.67, flecks + 0.21 * chop.z + 0.61 * ripple);
-  float foam = caps * strength * mix(0.46, 0.98, wind);
-  float surf = (1.0 - smoothstep(15.0, 65.0, -shore)) * (1.0 - smoothstep(0.20, 1.6, footprint));
+  // A whitecap needs a steep crest and wind. A lone long wave only
+  // changes the sky reflection. Filter small caps out before aliasing.
+  // Break the combined crest. Thresholding each train separately leaves
+  // a bright cross at every intersection, even where the waves cancel.
+  float steep = 0.66 * chop.z + 0.70 * swell.z + 0.10 * length(chop.xy)
+              + 0.22 * (flecks - 0.5);
+  float lace = smoothstep(0.32, 0.78, 0.43 * flecks + 0.22 * groups + 0.35 * froth
+                         + dot(ripple, vec2(0.57, 0.76)));
+  float edge = 0.28 * (froth - 0.5) + 0.21 * (spray - 0.5);
+  float fringe = smoothstep(0.28, 0.64, spray + 0.5 * (froth - 0.5));
+  float foam = smoothstep(0.51, 0.66, steep + edge) * lace * strength * wind * chopFade;
+  foam *= 0.16 + 0.84 * fringe;
+  float surf = (1.0 - smoothstep(9.0, 38.0, -shore)) * (1.0 - smoothstep(0.12, 1.2, footprint));
   if (surf > 0.0) {
-    float phase = breakerPhase(q, shore) + 0.98 * (flecks - 0.5) + 0.53 * ripple;
-    float edge = cos(phase);
-    float lace = smoothstep(0.28, 0.71, flecks * 0.72 + 0.28 * groups + 0.82 * ripple);
-    float wash = smoothstep(0.65, 0.98, cos(phase + 1.0)) * lace;
-    float breaker = smoothstep(0.81, 0.995, edge) * (0.12 + 0.74 * lace);
-    col = mix(col, light * vec3(0.51, 0.89, 0.87), surf * (0.28 + 0.13 * edge));
-    foam = max(foam, surf * (breaker + 0.36 * wash));
+    float phase = breakerPhase(q, shore) + 0.63 * (flecks - 0.5) + 0.24 * chop.z;
+    float crest = cos(phase);
+    float shoal = smoothstep(0.25, 0.72, spread * 0.6 + 0.4 * groups + 0.12 * swell.z);
+    float roll = smoothstep(0.78, 0.995, crest + 0.19 * (froth - 0.5)) * (0.09 + 0.78 * lace);
+    float wash = smoothstep(0.50, 0.97, cos(phase + 0.93)) * lace * 0.3;
+    float front = surf * mix(0.16, 1.0, shoal) * (0.64 + 0.36 * wind);
+    vec3 turquoise = mix(vec3(0.30, 0.81, 0.78), vec3(0.08, 0.30, 0.41), uNight);
+    col = mix(col, turquoise, surf * (0.12 + 0.075 * crest));
+    foam = max(foam, front * (roll + wash) * (0.48 + 0.52 * fringe));
   }
   vec3 whitecap = mix(vec3(0.95, 0.99, 0.98), vec3(0.39, 0.59, 0.74), uNight);
-  return mix(col, whitecap, min(0.94, foam) * (1.0 - uOvercast * 0.22));
+  return mix(col, whitecap, min(0.91, foam) * (1.0 - uOvercast * 0.32));
 }`;
 
 // Compute each origin step in double precision. Reducing after a float32
@@ -173,7 +197,7 @@ vec3 bankPaint(vec4 sampleData, vec3 at) {
   vec3 pigment = seasonal(authored ? authoredAlbedo(sampleData) : paletteColor(code), seasonKindOf(code), at.xz);
   float inSun = smoothstep(0.0, 0.15, g.r * 2.0 - 1.0);
   vec3 c = pigment * mix(uShade * vec3(0.8, 0.8, 0.95), uSunColor, inSun);
-  return mix(drainedAt(c), c, prop || g.g < 0.0 ? derivedSat(at) * uSceneSat : satOf(code));
+  return mix(domainWash(c), c, prop || g.g < 0.0 ? domainInfluence(at) * uDomainMix : domainOf(code));
 }
 /** The sun's light gathered by the ripples into a moving web on what lies under shallow water:
  * two webs sliding across each other, brightest where their threads cross. */
@@ -265,18 +289,22 @@ export const waterGLSL = /* glsl */ `
     float bankStrength = 0.0;
     float lapPhase = 0.0;
     float runup = 0.0;
-    if (uWildWater && (ground || boulder) && !figure && !fish && abs(meanDepth) < 0.58 &&
+    float washReach = 0.0, sinceCrest = 0.0;
+    // Sample the same swash under a boot as on the adjacent sand.
+    bool tidalFigure = figure && uOpenSea > 0.0 && d < 42.0 && abs(meanDepth) < 0.58 &&
+                       localShore(wpos.xz, distantShore) < 4.0;
+    if (uWildWater && ((ground || boulder) && !figure || tidalFigure) && !fish && abs(meanDepth) < 0.58 &&
         d < 110.0 && eye.y > ${WATER_LEVEL}) {
       float bankSpeed = length(riverFlow(wpos.xz).xy);
       // The last shallow pixels can fall between current samples. Look just downslope.
       float bankSlope = length(wn.xz);
-      if (bankSpeed < 0.24 && bankSlope > 0.04) {
+      if (!figure && bankSpeed < 0.24 && bankSlope > 0.04) {
         vec2 downslope = wn.xz / bankSlope;
         float nearbySpeed = length(riverFlow(wpos.xz + downslope * 2.3).xy);
         bankSpeed = max(bankSpeed, nearbySpeed * smoothstep(0.04, 0.18, bankSlope) * 0.64);
       }
       float coast = uOpenSea > 0.0 ? localShore(wpos.xz, distantShore) : 100.0;
-      tide = (1.0 - smoothstep(-1.0, 2.0, coast)) * (1.0 - smoothstep(0.05, 0.35, bankSpeed));
+      tide = (1.0 - smoothstep(1.8, 4.0, coast)) * (1.0 - smoothstep(0.05, 0.35, bankSpeed));
       float windLap = 0.23 + 0.22 * smoothstep(0.0, 6.0, length(uWind));
       bankStrength = max(smoothstep(0.025, 0.24, bankSpeed), mix(windLap, 0.55, tide));
       bankRange = (1.0 - smoothstep(72.0, 110.0, d)) * smoothstep(0.0, 0.5, eye.y - ${WATER_LEVEL});
@@ -286,29 +314,34 @@ export const waterGLSL = /* glsl */ `
       float angle = (lapPhase - ${BANK_CREST_PHASE}) * 6.2831853;
       float tideAge = 0.0;
       float crest = (cos(angle) + 0.25 * cos(2.0 * angle) + 0.20 * shortWave * bankStrength) / 1.45;
+      sinceCrest = fract(lapPhase - ${BANK_CREST_PHASE}) / ${BANK_LAP_RATE};
       if (tide > 0.0) {
         float surfAngle = breakerPhase(waterCoord(lpos.xz), coast);
+        // Seconds since this part of the travelling breaker crossed the sand.
+        if (tide > 0.5) sinceCrest = fract(-surfAngle / 6.2831853) * (6.2831853 / surfRate);
         tideAge = fract(-surfAngle / 6.2831853 + ${BANK_CREST_PHASE} - 0.61);
-        // Ocean shelves can be only millimetres deep for several metres.
-        // Keep a film of backwash behind the front rather than uncovering
-        // parallel strips of dry seabed with every trough.
+        // A steep advancing face and a longer retreat, with a residual film.
         float swash = 0.78 * cos(surfAngle) + 0.22 * cos(2.0 * surfAngle);
-        float flooded = smoothstep(-0.5, 6.5, -coast);
-        crest = mix(crest, mix(swash, 0.65 + 0.35 * swash, flooded), tide);
+        crest = mix(crest, 0.18 + 0.82 * swash, tide);
       }
       // A few centimetres already carry the water far across a flat tidal shelf.
       float reach = 0.03 + 0.17 * smoothstep(0.025, 0.24, bankSpeed) + 0.13 * smoothstep(0.24, 0.95, bankSpeed);
       reach += (0.018 + 0.028 * windLap) * (1.0 - tide) * (1.0 - smoothstep(0.0, 0.24, bankSpeed));
+      reach = mix(reach, 0.046 + 0.24 * windLap, tide);
       runup = reach * mix(0.65, 1.0, bankNoise) * bankRange;
       // Wetness follows the reach and timing of the last crest, on both sides of the mean level.
       float wetReach = 1.0 - smoothstep(runup * 0.42, runup + 0.001, -meanDepth);
       float age = fract(lapPhase - 0.61);
       float wetness = wetReach * mix(smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.28, 0.98, age)),
         smoothstep(0.0, 0.14, tideAge) * (1.0 - smoothstep(0.28, 0.98, tideAge)), tide);
-      wetness *= bankStrength * bankRange * (1.0 - smoothstep(0.06, 0.35, meanDepth));
+      wetness *= (figure ? 0.0 : bankStrength) * bankRange * (1.0 - smoothstep(0.06, 0.35, meanDepth));
       float sheen = pow(max(0.0, dot(reflect(rd, vec3(0.0, 1.0, 0.0)), uSun)), 36.0);
       col = col * (1.0 - wetness * 0.23) + uSunColor * sheen * wetness * 0.17 * (1.0 - uNight);
+      washReach = 1.0 - smoothstep(runup * 0.85, runup + 0.012, -meanDepth);
       runup *= crest * (1.0 - smoothstep(0.26, 0.58, abs(meanDepth)));
+    }
+    if (ground && uSoleCount > 0 && snowLayer < 0.5 && uWildWater) {
+      col = footPrints(col, lpos.xz, d, true, washReach, sinceCrest);
     }
     // The rendered waterline moves where this wave height intersects the terrain.
     float waterDepth = meanDepth + runup;
@@ -334,17 +367,35 @@ export const waterGLSL = /* glsl */ `
       vec2 wp = waterCoord(lrp);
       // Wind roughens patches of open water independently of the current.
       vec2 airAt = windAtLocal(lrp);
-      float gust = windFront(airAt, uWind) * detailRange;
+      float windBand = windFront(airAt, uWind);
+      float gust = windBand * detailRange;
       float still = vnoise(wp * 0.65625 + vec2(uTime * 0.06, 0.0));
       if (detailRange > 0.0) still = mix(still, vnoise(wp * 2.3125 - uTime * 0.09), 0.4 * detailRange);
-      vec3 flow = riverFlow(rp);
+      // A spring is a raised water mesh with its own level. Constrain the
+      // response to that material so a painted prop never picks up a wake.
+      vec2 fromSpring = lrp - (uWarm.xy - uOrigin);
+      bool springPool = !submerged && uWildWater && uWarm.z > 0.0 &&
+                        length(fromSpring) < uWarm.z + 0.25;
+      vec3 flow = springPool ? vec3(0.0) : riverFlow(rp);
       float speed = length(flow.xy);
+      // Slow inland drift advects rain and wakes without raising whitecaps.
+      // Blend continuously into channel waves at the inlet and leave the sea alone.
+      float atShore = submerged && uOpenSea > 0.0 ? localShore(rp, distantShore) : 100.0;
+      float pond = submerged && eye.y > surfaceY
+        ? smoothstep(0.0, 12.0, atShore) * (1.0 - smoothstep(0.365, 0.76, speed)) : 0.0;
+      // Ocean waves are composited after the seabed. Do not paint river
+      // crests underneath them as well, especially on a shallow shelf.
+      float marine = 1.0 - smoothstep(0.0, 7.0, atShore);
+      float riverWaves = (1.0 - pond) * (1.0 - marine);
+      float breeze = smoothstep(0.12, 4.8, length(uWind));
+      float exposure = smoothstep(0.025, 0.82, waterDepth);
+      float currentDetail = flow.z * (1.0 - pond);
       float rapids = smoothstep(0.68, 2.3, speed);
       float sediment = 0.0;
       if (submerged && speed > 0.07) {
         // Stable in world space, with broad stretches that stay clear between silty reaches.
         float siltReach = smoothstep(0.52, 0.74, vnoise(wp * 0.03125 + vec2(43.4, 17.2)));
-        sediment = siltReach * smoothstep(0.07, 0.31, speed) * mix(1.0, 0.45, rapids);
+        sediment = siltReach * smoothstep(0.07, 0.31, speed) * mix(1.0, 0.45, rapids) * (1.0 - pond);
       }
       vec2 along = speed > 0.001 ? flow.xy / speed : vec2(0.0, 1.0);
       vec2 across = vec2(along.y, -along.x);
@@ -359,7 +410,7 @@ export const waterGLSL = /* glsl */ `
       vec2 flowing = vec2(still, 0.0);
       float streak = 0.0;
       float foamTrail = 0.0;
-      if (flow.z > 0.0 && detailRange > 0.0) {
+      if (currentDetail > 0.0 && detailRange > 0.0) {
         // Both phases share the distortion, so rolling over cannot jump the foam.
         vec2 warp = (vec2(vnoise(wp * 0.90625 - flow.xy * sin(uTime * 0.5) * 0.4),
           vnoise(wp * 0.84375 + across * cos(uTime * 0.61) + 12.6)) - 0.5) * 0.66;
@@ -389,19 +440,20 @@ export const waterGLSL = /* glsl */ `
           flowing.y *= mix(0.52, 1.0, smoothstep(0.28, 0.76, lace));
         }
       }
-      float rip = mix(still, flowing.x, flow.z * detailRange);
+      float rip = mix(still, flowing.x, currentDetail * detailRange);
       // Fine broken highlights: short lateral strokes on the leading edge of
       // longer ripples. The two flow phases carry the strokes downstream.
       float sparkle = 0.0;
-      if (detailRange > 0.0 && !fish && !figure) {
+      if (detailRange > 0.0 && !fish && !figure && riverWaves > 0.0) {
         vec2 scale = mix(vec2(1.5, 6.625), vec2(6.625, 1.5), smoothstep(0.35, 0.88, abs(along.x)));
         vec2 flutter = vec2(0.0, (still - 0.5) * 1.6 - uTime * 0.44);
         float ridge = mix(vnoise(p0 * scale + flutter), vnoise(p1 * scale + flutter), swap);
         float fragment = smoothstep(0.46, 0.73, rip + 0.15 * streak);
         sparkle = smoothstep(0.71, 0.91, ridge) * fragment * detailRange * (1.0 - smoothstep(0.025, 0.11, pixel));
+        sparkle *= riverWaves;
         rip += (ridge - 0.5) * 0.21 * detailRange;
       }
-      vec3 wakes = submerged ? wakeAt(rp) : vec3(0.0);
+      vec3 wakes = (submerged || springPool) ? wakeAt(lrp) : vec3(0.0);
       float treadAge = uTime - uTread.z;
       vec2 offsetTread = lrp - uTread.xy;
       if (submerged && eye.y > surfaceY && treadAge < 0.6 && dot(offsetTread, offsetTread) < 2.25) {
@@ -417,23 +469,36 @@ export const waterGLSL = /* glsl */ `
         }
       }
       vec2 slopeDir = mix(vec2(0.6, 0.48), along + across * 0.23, flow.z);
-      vec2 surfaceSlope = (rip - 0.5) * slopeDir * mix(0.069, 0.19, rapids) * mix(0.32, 1.0, detailRange) + rainRipples.xy * 0.14;
-      surfaceSlope += (wakes.x + wakes.z - wakes.y) * vec2(0.05, -0.08);
+      vec2 surfaceSlope = (rip - 0.5) * slopeDir * mix(0.069, 0.19, rapids) * mix(0.32, 1.0, detailRange);
       float capillary = sin(dot(airAt, vec2(2.0, 5.0)) * (6.2831853 / 3.0) + 3.6 * still);
       surfaceSlope += uWind / (3.0 + length(uWind)) * (capillary * (0.009 + 0.035 * gust) * detailRange);
-      // Wave bands survive a steep camera and long distances after the capillary
-      // texture has faded. Vary their phase slowly so crests curve and disperse.
+      // Shelter affects the background, never an impact at the surface.
+      surfaceSlope *= riverWaves + 0.42 * marine;
+      surfaceSlope += rainRipples.xy * 0.14 + (wakes.x + wakes.z - wakes.y) * vec2(0.05, -0.08);
+      float roughness = 0.0;
+      vec2 pondSlope = vec2(0.0);
       vec4 wave = vec4(0.0);
       float energy = 0.0;
-      if (submerged && eye.y > surfaceY && !fish && !figure && pixel < 3.7) {
+      if (submerged && eye.y > surfaceY && !fish && !figure && pixel < 3.7 && (pond > 0.0 || riverWaves > 0.0)) {
         vec2 packet = vec2(vnoise(wp * 0.09375 - vec2(0.032, 0.075) * uTime),
                            vnoise(wp * 0.15625 + vec2(0.055 * uTime, 8.7))) - 0.5;
         float patchWind = vnoise(wp * 0.03125 - vec2(0.029, 0.016) * uTime);
-        wave = windField(lrp + packet * 3.25 + (rip - 0.5) * 0.44 + (patchWind - 0.5) * 5.0, uTime * 0.72, pixel);
-        energy = (0.72 + 0.27 * gust + 0.42 * packet.x + 0.16 * smoothstep(0.0, 6.0, length(uWind)))
-               * (1.0 - 0.56 * flow.z) * smoothstep(0.0, 0.21, waterDepth)
-               * mix(0.40, 1.16, smoothstep(0.13, 0.72, patchWind));
-        surfaceSlope -= wave.xy * energy * 0.105;
+        if (pond > 0.0 && breeze > 0.0 && pixel < 0.82) {
+          // Alternating wind lanes and sheltered patches, fading into the shallows.
+          float fetch = mix(0.19, 0.78, smoothstep(0.26, 0.78, patchWind + packet.x * 0.33)) + 0.46 * windBand;
+          roughness = pond * breeze * exposure * fetch * (1.0 - smoothstep(0.26, 0.81, pixel));
+          vec2 windDir = normalize(uWind);
+          vec2 phasePoint = lrp + packet * 1.22 + windDir * ((still - 0.5) * 0.38 * detailRange);
+          pondSlope = pondField(phasePoint, uTime, windDir, pixel) * (0.205 * roughness);
+          surfaceSlope -= pondSlope;
+        }
+        if (riverWaves > 0.0) {
+          wave = windField(lrp + packet * 3.25 + (rip - 0.5) * 0.44 + (patchWind - 0.5) * 5.0, uTime * 0.72, pixel);
+          energy = (0.72 + 0.27 * gust + 0.42 * packet.x + 0.16 * smoothstep(0.0, 6.0, length(uWind)))
+                 * (1.0 - 0.56 * flow.z) * smoothstep(0.0, 0.21, waterDepth)
+                 * mix(0.40, 1.16, smoothstep(0.13, 0.72, patchWind)) * riverWaves;
+          surfaceSlope -= wave.xy * energy * 0.105;
+        }
       }
       vec3 surfaceNormal = normalize(vec3(surfaceSlope.x, 1.0, surfaceSlope.y));
       vec3 rdir = reflect(rd, surfaceNormal);
@@ -507,15 +572,18 @@ export const waterGLSL = /* glsl */ `
       } else {
         float incidence = 1.0 - clamp(dot(-rd, surfaceNormal), 0.0, 1.0);
         float fres = 0.17 + 0.78 * incidence * incidence;
-        fres *= 1.0 - 0.13 * gust;
+        fres += 0.055 * pond * exposure * (1.0 - incidence * incidence);
+        fres *= 1.0 - 0.13 * gust * (1.0 - pond);
         vec3 tint = light * (submerged ? naturalTint : waterPigment * mix(vec3(0.47, 0.74, 0.84), vec3(1.0), clear));
         water = mix(tint, reflected, fres * mix(0.77, 0.94, clear));
         // Broken, light strokes follow the existing current. Fade individual
         // crests into the broad reflection before they become subpixel specks.
-        float crestLight = smoothstep(0.63, 0.84, rip) * detailRange;
+        float crestLight = smoothstep(0.63, 0.84, rip) * detailRange * riverWaves;
         water += vec3(0.56, 0.92, 0.94) * crestLight * 0.11 * (0.5 + 0.5 * lit) * (1.0 - uNight) * (1.0 - uOvercast);
-        float glint = pow(max(0.0, dot(rdir, uSun)), 120.0) * smoothstep(0.52, 0.75, rip);
-        float silver = smoothstep(0.84, 0.99, capillary) * smoothstep(0.58, 0.78, rip) * gust;
+        float sunFacing = max(0.0, dot(rdir, uSun));
+        float glint = mix(pow(sunFacing, 120.0) * smoothstep(0.52, 0.75, rip),
+                          pow(sunFacing, 380.0) * 0.75, pond);
+        float silver = smoothstep(0.84, 0.99, capillary) * smoothstep(0.58, 0.78, rip) * gust * riverWaves;
         water += uSunColor * (glint * mix(0.42, 0.86, rapids) + silver * 0.42) * daylight * directSun;
         float rippleShade = clamp(dot(rainRipples.xy, vec2(0.09, -0.07)), -0.1, 0.1);
         water *= 1.0 + rippleShade;
@@ -535,6 +603,14 @@ export const waterGLSL = /* glsl */ `
           vec3 ambientWater = channel * mix(uShade, uSunColor, 0.42 * (1.0 - uNight));
           water = mix(water, mix(ambientWater, reflected, 0.24 + 0.22 * grazing), overlook * 0.78);
           opacity = max(opacity, overlook * smoothstep(0.0, 0.40, waterDepth) * 0.86);
+        }
+        // Unresolved slopes soften the reflection. Only the faces tilted
+        // towards the viewer catch a lighter strip of sky, never a foam mask.
+        if (roughness > 0.0) {
+          float tilt = dot(pondSlope, rd.xz);
+          water *= 1.0 + clamp(1.55 * tilt, -0.1, 0.1);
+          float skyShare = 0.067 * roughness + clamp(2.6 * tilt, 0.0, 0.14);
+          water = mix(water, mix(reflected, uHorizon, 0.64), skyShare);
         }
         // Separate lit shoulders, deeper troughs and narrow, broken ribbons of
         // reflected sky. Keep a cool luminance contrast after direct sun fades.
@@ -556,8 +632,14 @@ export const waterGLSL = /* glsl */ `
         opacity = max(opacity, wash * smoothstep(0.0, 0.055, waterDepth) * mix(0.17, 0.46, bankStrength));
         // the swimmer's own arms lie only just under the surface, yet should read as under it
         if (figure && d < ${OWN_ARMS.toFixed(1)}) opacity = max(opacity, 0.4 * smoothstep(0.0, 0.015, waterDepth));
-        if (figure && eye.y > surfaceY)
-          opacity = max(opacity, 0.74 * smoothstep(0.0, 0.42, waterDepth));
+        if (figure && submerged && eye.y > surfaceY) {
+          // Red and orange fabric lose contrast first as the optical path
+          // through the water grows. Keep the silhouette visible below the knee.
+          float path = waterDepth / max(0.44, -rd.y);
+          col *= exp(-marine * vec3(1.7, 0.56, 0.31) * min(path, 2.0));
+          float coverWater = smoothstep(0.0, 0.038, waterDepth) * (0.30 + 0.58 * smoothstep(0.0, 0.91, path));
+          opacity = max(opacity, mix(0.74 * smoothstep(0.0, 0.42, waterDepth), coverWater, marine));
+        }
       }
       opacity += (1.0 - opacity) * sediment * smoothstep(0.08, 0.85, waterDepth) * 0.19;
       // the sun's web of light on the bed, where the water is shallow enough to see it
@@ -570,17 +652,36 @@ export const waterGLSL = /* glsl */ `
       }
       if (!fish || eye.y > ${WATER_LEVEL})
         water += (vec3(0.45, 0.58, 0.5) * wakes.x - vec3(0.12, 0.16, 0.15) * wakes.y) * mix(0.4, 1.0, lit);
-      col = mix(col, mix(drainedAt(water), water, sat), opacity);
+      col = mix(col, mix(domainWash(water), water, sat), opacity);
+      // At ankle depth the clear water lets almost all of the bed show
+      // through. Keep a broken sunlit crest visible above that transparent layer.
+      if ((springPool || (submerged && ground && !figure && !fish)) && eye.y > surfaceY &&
+          max(wakes.x, wakes.y) > 0.01) {
+        float coverage = springPool ? 1.0 : smoothstep(0.0, 0.055, waterDepth);
+        float shoulder = smoothstep(0.09, 0.48, wakes.x - wakes.y * 0.41);
+        float hollow = smoothstep(0.06, 0.43, wakes.y - 0.60 * wakes.x);
+        float clearBed = springPool ? 0.27 : mix(0.61, 0.22, opacity);
+        contactRing = vec3(shoulder * coverage * clearBed * (0.70 + 0.30 * lit),
+                           hollow * coverage * (springPool ? 0.055 : 0.16), sat);
+      }
       if (submerged && ground && eye.y > surfaceY) {
         // Keep narrow flecks crisp. Water already has its own softened layers.
         paintAlpha = 0.90;
         float rim = (1.0 - smoothstep(0.0, 0.115, waterDepth)) * smoothstep(0.0, 0.028, waterDepth);
         float seam = rim * (1.0 - tide) * smoothstep(0.32, 0.68, rip + 0.15 * streak) * detailRange * 0.44;
+        seam *= mix(1.0, 0.24 * breeze, pond);
+        if (tide > 0.0) {
+          float broken = vnoise(wp * 1.625 + 0.52 * still - uTime * 0.16);
+          float film = vnoise(wp * 5.125 + 1.4 * broken - uTime * 0.63);
+          float lip = smoothstep(0.001, 0.010, waterDepth) * (1.0 - smoothstep(0.015, 0.066, waterDepth));
+          float fleck = smoothstep(0.30, 0.72, mix(broken, film, 0.37));
+          seam += tide * lip * mix(0.13, 0.86, fleck) * bankRange;
+        }
         vec3 sunTip = mix(vec3(0.75, 0.94, 0.98), uSunColor, 0.45);
         float flecks = sparkle * smoothstep(0.015, 0.21, waterDepth) * (0.26 + 0.51 * lit) * (1.0 - uOvercast);
         sunTip = mix(sunTip, vec3(0.41, 0.68, 0.86), uNight);
         float twinkle = mix(flecks * 0.78, sparkle * 0.36 * smoothstep(0.05, 0.32, waterDepth), uNight);
-        col = mix(col, mix(drainedAt(sunTip), sunTip, sat), min(0.90, twinkle + seam));
+        col = mix(col, mix(domainWash(sunTip), sunTip, sat), min(0.90, twinkle + seam));
       }
       if (submerged && eye.y > surfaceY && wakes.z > 0.01) {
         float coverage = smoothstep(0.0, 0.09, waterDepth);
@@ -588,15 +689,15 @@ export const waterGLSL = /* glsl */ `
         float froth = smoothstep(0.06, 0.86, wakes.z + 0.32 * (lace - 0.5)) * coverage;
         froth *= 0.3 + 0.48 * smoothstep(0.27, 0.65, lace);
         vec3 foam = vec3(0.82, 0.94, 0.93) * (0.72 + 0.28 * lit) * (1.0 - uNight * 0.53);
-        col = mix(col, mix(drainedAt(foam), foam, sat), froth);
+        col = mix(col, mix(domainWash(foam), foam, sat), froth);
       }
       // Composite the moving surface detail over the bed, where transparency would hide it.
-      if (!fish && !figure && eye.y > surfaceY && flow.z > 0.0) {
-        float detail = flow.z * smoothstep(0.01, 0.18, waterDepth) * detailRange;
+      if (!fish && !figure && eye.y > surfaceY && currentDetail > 0.0) {
+        float detail = currentDetail * smoothstep(0.01, 0.18, waterDepth) * detailRange;
         vec3 crest = mix(vec3(0.66, 0.74, 0.71), vec3(0.89, 0.97, 0.99), rapids);
         crest *= mix(light, vec3(1.0), 0.38) * (1.0 - 0.47 * uNight);
         col *= 1.0 - detail * (1.0 - smoothstep(0.2, 0.46, flowing.x)) * 0.13;
-        col = mix(col, mix(drainedAt(crest), crest, sat), detail * streak * mix(0.48, 0.79, rapids));
+        col = mix(col, mix(domainWash(crest), crest, sat), detail * streak * mix(0.48, 0.79, rapids));
         float breaker = flowing.y * (0.18 + 0.82 * rapids);
         float foam = foamTrail * rapids;
         if (foam > 0.025 && detail > 0.0 && d < 38.0) {
@@ -604,7 +705,7 @@ export const waterGLSL = /* glsl */ `
           foam *= mix(0.45, 1.0, threads);
         }
         vec3 whiteWater = vec3(0.92, 0.98, 1.0) * mix(light, vec3(1.0), 0.53) * (1.0 - 0.42 * uNight);
-        col = mix(col, mix(drainedAt(whiteWater), whiteWater, sat), detail * min(0.96, breaker * 0.95 + foam * 0.63));
+        col = mix(col, mix(domainWash(whiteWater), whiteWater, sat), detail * min(0.96, breaker * 0.95 + foam * 0.63));
       }
       // Broken foam rides the advancing edge and frays as the water retreats.
       if (submerged && bankRange > 0.0 && bankStrength > 0.0 && eye.y > surfaceY && waterDepth < 0.34) {
@@ -622,12 +723,14 @@ export const waterGLSL = /* glsl */ `
         float foamAmount = min(0.87, crest * wash + backwash * 0.58) * lace * bankRange * bankStrength * (1.0 - tide);
         foamAmount *= 0.55 + 0.45 * smoothstep(0.28, 0.72, laced);
         vec3 foam = vec3(0.95, 0.97, 0.98) * mix(light, vec3(1.0), 0.47);
-        col = mix(col, mix(drainedAt(foam), foam, sat), foamAmount * (1.0 - 0.44 * uNight));
+        col = mix(col, mix(domainWash(foam), foam, sat), foamAmount * (1.0 - 0.44 * uNight));
       }
     }
-    // a thin bright line where each of the swimmer's arms breaks the surface
-    if (uWildWater && figure && d < ${OWN_ARMS.toFixed(1)}) {
-      float meniscus = 1.0 - smoothstep(0.002, 0.007, abs(waterDepth));
+    // Contact line on arms and on the parts of a third-person figure
+    // actually intersected by the moving water surface.
+    if (uWildWater && figure && (d < ${OWN_ARMS.toFixed(1)} || tidalFigure)) {
+      float width = tidalFigure ? clamp(d / uRes.y * 2.1, 0.009, 0.033) : 0.007;
+      float meniscus = 1.0 - smoothstep(0.002, width, abs(waterDepth));
       col = mix(col, vec3(0.94, 0.97, 1.0) * mix(light, vec3(1.0), 0.5), meniscus * 0.45 * (1.0 - 0.6 * uNight));
     }`;
 

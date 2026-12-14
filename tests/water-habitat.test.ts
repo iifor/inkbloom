@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { PIGMENT_SOURCES } from '@/content/pigment-sources';
-import { sourcesInChunk, sourceById } from '@/world/wilderness/sources';
+import { SCENERY_TYPES } from '@/content/scenery';
+import { sourcesInChunk } from '@/world/wilderness/sources';
 import { WildFish, shoalsInChunk } from '@/systems/wilderness/fish';
 import { buildChunkGeometry } from '@/systems/wilderness/build-chunk';
 import { generateWildChunk } from '@/world/wilderness/chunk';
@@ -105,14 +105,15 @@ it('provides a broad lake and a shallow puddle near the wilderness spawn', () =>
   }
 });
 
-it('places harvestable scallops in the starter shallows with a stable source id', () => {
+it('places decorative scallops in the starter shallows with a stable site ID', () => {
   for (const seed of [1, 42, 20261102, -12]) {
     const w = createWilderness(seed);
-    const shell = sourcesInChunk(w, 0, 0).find((s) => PIGMENT_SOURCES[s.kind]?.key === 'shells');
+    const shell = sourcesInChunk(w, 0, 0).find((s) => SCENERY_TYPES[s.kind]?.key === 'shells');
     expect(shell).toBeDefined();
     const depth = WATER_LEVEL - w.heightAt(shell!.x, shell!.z);
     expect(depth).toBeGreaterThanOrEqual(0);
     expect(depth).toBeLessThanOrEqual(0.55);
-    expect(sourceById(w, shell!.id)).toEqual(shell);
+    expect(shell!.id).toBe('0,0:4');
+    expect(sourcesInChunk(createWilderness(seed), 0, 0).find((s) => s.id === shell!.id)).toEqual(shell);
   }
 });

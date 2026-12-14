@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
-import { PhysicsWorld, makeBody, surfaceAt } from '@/engine/physics/world';
+import { PhysicsWorld, makeBody } from '@/engine/physics/world';
 import { buildCity } from '@/systems/city/build-city';
 import { doorFront } from '@/world/city/features';
 import {
@@ -171,16 +171,16 @@ describe('town layout', () => {
     }
   });
 
-  it('produces a town worth painting, with yards to paint as well as houses', () => {
+  it('generates a town with varied houses and yards', () => {
     const city = generateCity('x', 5, 5, 'pz', hills);
     expect(city.buildings.length).toBeGreaterThan(300);
     const yards = city.surfaces.filter((s) => s.kind === 'ground');
     expect(city.surfaces.length).toBe(city.buildings.length * 6 + yards.length);
     expect(yards.length).toBeGreaterThan(100);
-    // every district has houses, a studio and something to paint
+    // Every district has houses and surfaces.
     for (let c = 0; c < city.chunks * city.chunks; c++)
       expect(city.buildings.filter((b) => city.surfaces[b.roof]!.chunk === c).length).toBeGreaterThan(5);
-    expect(city.studios).toHaveLength(city.chunks * city.chunks);
+    expect(city).not.toHaveProperty('studios');
     // a yard is found where it lies
     const y = yards[0]!;
     const cells = [...city.groundOf.keys()].filter((i) => city.groundOf[i] === city.surfaces.indexOf(y));
@@ -214,7 +214,7 @@ describe('a river through a town', () => {
   const cellAt = (x: number, z: number): number =>
     Math.floor(z / city.cell) * city.n + Math.floor(x / city.cell);
 
-  it('keeps houses, yards, stains and guards off the water', () => {
+  it('keeps houses, yards and guards off the water', () => {
     expect(city.water.reduce((a, v) => a + v, 0)).toBeGreaterThan(200);
     for (const b of city.buildings)
       for (const [u, v] of [
@@ -234,7 +234,7 @@ describe('a river through a town', () => {
         expect(city.groundOf[i]).toBe(-1);
         expect(city.blockOf[i]).toBe(0);
       }
-    for (const s of [...city.stains, ...city.monsters]) expect(city.water[cellAt(s.x, s.z)]).toBe(0);
+    for (const guard of city.monsters) expect(city.water[cellAt(guard.x, guard.z)]).toBe(0);
     // gates open onto dry land
     for (const g of city.gates) expect(city.water[g.iz * city.n + g.ix]).toBe(0);
   });
@@ -245,9 +245,9 @@ describe('a river through a town', () => {
     expect(bridged.length).toBeGreaterThan(0);
     expect(bridged.length).toBeLessThan(80);
     const nav = cityNav(city);
-    const east = city.stains.filter((s) => s.x > 320);
-    expect(east.length).toBeGreaterThan(0);
-    expect(findPath(nav, city.spawn, east[0]!, 40000)).not.toBeNull();
+    const east = city.monsters.find((guard) => guard.x > 320);
+    expect(east).toBeDefined();
+    expect(findPath(nav, city.spawn, east!, 40000)).not.toBeNull();
   });
 
   it('turns a waterwheel in the river beside a house', () => {
@@ -348,7 +348,7 @@ describe('a town standing in the world', () => {
     expect([placed.ox, placed.oz]).toEqual([at.x, at.z]);
     expect(placed.spawn.x - local.spawn.x).toBeCloseTo(at.x);
     expect(placed.surfaces[7]!.z - local.surfaces[7]!.z).toBeCloseTo(at.z);
-    expect(placed.stains[0]!.x - local.stains[0]!.x).toBeCloseTo(at.x);
+    expect(placed.monsters[0]!.x - local.monsters[0]!.x).toBeCloseTo(at.x);
     expect(placed.residents).toEqual(local.residents);
     expect(placed.streets[1]!.points[2]!.x - local.streets[1]!.points[2]!.x).toBeCloseTo(at.x);
     for (const b of placed.buildings) {
@@ -366,11 +366,9 @@ describe('a town standing in the world', () => {
     const placed = placeCity(local, at);
     const state = createWorldState('t', 1);
     const before = cityStates(state, 'x', local);
-    before.stains[3] = 1;
     before.defeated[0] = 1;
     const after = cityStates(state, 'x', placed);
     expect(after.reset).toBe(false);
-    expect(after.stains[3]).toBe(1);
     expect(after.defeated[0]).toBe(1);
   });
 
@@ -390,7 +388,7 @@ describe('a town standing in the world', () => {
   it('finds paths through its streets in world coordinates', () => {
     const city = placeCity(generateCity('x', 99, 3, 'pz', hills), at);
     const nav = cityNav(city);
-    const to = city.stains[city.stains.length - 1]!;
+    const to = city.monsters[city.monsters.length - 1]!;
     const path = findPath(nav, city.spawn, to, 20000);
     expect(path).not.toBeNull();
     for (const p of path!) {
@@ -453,8 +451,8 @@ describe('walking into a town', () => {
   });
 });
 
-describe('painting a turned house', () => {
-  it('names the wall or door a brush ray meets, as the town laid them out', () => {
+describe('collision on a turned house', () => {
+  it('keeps wall and door contact points aligned with rotated buildings', () => {
     const w = createWilderness(4242);
     const city = townLayout(w.entranceInCell(0, 0)!, w);
     const physics = new PhysicsWorld(8);
@@ -471,21 +469,25 @@ describe('painting a turned house', () => {
       /** A point in the house's own frame (front +z, floor at 0), in the world. */
       const at = (u: number, y: number, v: number) =>
         new THREE.Vector3(b.x + c * u + s * v, b.base + y, b.z - s * u + c * v);
-      // from just outside each wall, square on, beside the door and above the fence; and at the door
-      const aims: [THREE.Vector3, THREE.Vector3, number][] = [
-        [at(b.hw * 0.4, b.height * 0.7, b.hd + 0.6), at(b.hw * 0.4, b.height * 0.7, 0), b.walls.pz],
-        [at(-b.hw * 0.5, b.height * 0.6, -b.hd - 0.6), at(-b.hw * 0.5, b.height * 0.6, 0), b.walls.nz],
-        [at(b.hw + 0.6, b.height * 0.6, b.hd * 0.3), at(0, b.height * 0.6, b.hd * 0.3), b.walls.px],
-        [at(-b.hw - 0.6, b.height * 0.6, -b.hd * 0.3), at(0, b.height * 0.6, -b.hd * 0.3), b.walls.nx],
-        [at(0, 1, b.hd + 0.6), at(0, 1, 0), b.door],
-      ];
-      for (const [from, to, surface] of aims) {
-        const hit = physics.raycast(from, to.clone().sub(from).normalize(), 3);
+      // Aim at each facade and the centre of the doorway from 60 cm away.
+      const aims = [
+        [at(b.hw * 0.4, b.height * 0.7, b.hd + 0.6), at(b.hw * 0.4, b.height * 0.7, b.hd)],
+        [at(-b.hw * 0.5, b.height * 0.6, -b.hd - 0.6), at(-b.hw * 0.5, b.height * 0.6, -b.hd)],
+        [at(b.hw + 0.6, b.height * 0.6, b.hd * 0.3), at(b.hw, b.height * 0.6, b.hd * 0.3)],
+        [at(-b.hw - 0.6, b.height * 0.6, -b.hd * 0.3), at(-b.hw, b.height * 0.6, -b.hd * 0.3)],
+        [at(0, 1, b.hd + 0.6), at(0, 1, b.hd)],
+      ] as const;
+      for (const [from, point] of aims) {
+        const direction = point.clone().sub(from).normalize();
+        const hit = physics.raycast(from, direction, 3);
         shots++;
         // a neighbour close enough to stand in the way is not this house's wall
         if (!hit || Math.abs(hit.dist - 0.6) > 1e-3) continue;
         clear++;
-        expect(surfaceAt(hit)).toBe(surface);
+        expect(hit.point.distanceTo(point)).toBeLessThan(1e-3);
+        expect(hit.normal.dot(direction)).toBeCloseTo(-1, 6);
+        expect((hit.box.min.x + hit.box.max.x) / 2).toBeCloseTo(b.x, 6);
+        expect((hit.box.min.z + hit.box.max.z) / 2).toBeCloseTo(b.z, 6);
       }
     }
     expect(clear).toBeGreaterThan(shots * 0.9);

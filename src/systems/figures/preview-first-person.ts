@@ -73,7 +73,7 @@ export class FirstPersonPreview {
       air: boolean;
       glide: boolean;
       swim: boolean;
-      held: 'brush' | WeaponKey | null;
+      held: WeaponKey | null;
       phase: number;
     },
   ): void {
@@ -95,7 +95,7 @@ export class FirstPersonPreview {
         speed: TUNING.player.walkSpeed * stride,
         waterMode: swim ? 'swimming' : 'dry',
       },
-      { item: held, painting: held === 'brush', aiming },
+      { item: held, aiming },
       true,
       glide ? 0.85 : air ? 0.34 : 0,
     );

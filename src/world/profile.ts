@@ -1,4 +1,4 @@
-import { humanPlayerModel, pairedInk } from '@/content/player-model-roster';
+import { humanPlayerModel, isHeroClass, pairedInk } from '@/content/player-model-roster';
 // The player's character: a name and a look, kept per browser like the settings, so it carries
 // across worlds. Chosen on the character screen before the first game; null until then.
 // Later the world server keeps it per player (docs/game-design.md section 10).
@@ -59,12 +59,13 @@ export function validLook(v: unknown): Look | null {
   const skin = index(l.skin, SKIN_TONES.length);
   const hair = index(l.hair, HAIR_COLORS.length);
   const accent = index(l.accent, PALETTE.length);
-  if (skin === null || hair === null || accent === null || !PALETTE[accent]!.paintable) return null;
+  if (skin === null || hair === null || accent === null || !PALETTE[accent]!.accent) return null;
   const coat = l.coat === undefined ? undefined : (index(l.coat, PALETTE.length) ?? undefined);
   const pants = l.pants === undefined ? undefined : (index(l.pants, PALETTE.length) ?? undefined);
   const boots = l.boots === undefined ? undefined : (index(l.boots, PALETTE.length) ?? undefined);
   return {
     character: humanPlayerModel(String(l.character))?.look ?? 'yanzhou',
+    ...(isHeroClass(l.profession) && { profession: l.profession }),
     skin,
     hair,
     accent,

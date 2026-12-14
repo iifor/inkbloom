@@ -224,13 +224,13 @@ export function placeHouses(
     }
     const id = buildings.length;
     for (const i of under) buildingOf[i] = id + 1;
-    const floors = rng.int(tpl.paintFloors.min, tpl.paintFloors.max);
-    const paintHeight = floors * H.floorHeight;
+    const floors = rng.int(tpl.floorRange.min, tpl.floorRange.max);
+    const surfaceHeight = floors * H.floorHeight;
     const chunk = site.chunkOf(x, z);
     const wall = rng.pick(tpl.walls);
     const side = (u: number, v: number, len: number): number => {
       const f = at(u, v);
-      return site.addSurface('wall', chunk, wall, len * paintHeight, f.x, f.z);
+      return site.addSurface('wall', chunk, wall, len * surfaceHeight, f.x, f.z);
     };
     const walls = {
       px: side(hw, 0, 2 * hd),
@@ -264,7 +264,7 @@ export function placeHouses(
       base: hi + 0.12,
       foot: lo,
       step: ground(stepAt.x, stepAt.z),
-      height: tpl.eaves + (floors - tpl.paintFloors.min) * 0.35,
+      height: tpl.eaves + (floors - tpl.floorRange.min) * 0.35,
       template: t,
       garden,
       walls,

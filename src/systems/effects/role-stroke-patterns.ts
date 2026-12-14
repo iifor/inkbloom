@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three';
 import type { strokeMotion } from '@/content/attack-motion';
 import { color } from '@/content/palette';
-import { isAlternate, type ModelKey, type MoveVariant } from '@/content/role-combat';
+import { isAlternate, isHeavy, type ModelKey, type MoveVariant } from '@/content/role-combat';
 
 type Point = readonly [number, number, number];
 type Curve = readonly [Point, Point, Point, Point];
@@ -27,11 +27,18 @@ const blades = {
 
 /** Orient the trails with the view, centred on the visible item when the rig is available. */
 export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion>, side: number,
-  t: number, fraction: number, clock: number, anchored = false): Vector3 {
+  t: number, fraction: number, clock: number, anchored = false, model?: ModelKey): Vector3 {
   const size = 0.085 + 0.12 * fraction;
   const wave = Math.sin(Math.PI * t);
   switch (motion.shape) {
     case 'arrow':
+      if (model === 'archer') {
+        // The heroes have a hand socket, independent of the Ranger's animated bow bones.
+        const spread = side * (0.23 + 0.23 * fraction) * wave;
+        out.set(spread * 0.15, spread, 0.055 - t * (0.19 + 0.32 * fraction));
+        if (!anchored) out.set(out.x + 0.26, out.y - 0.17, out.z + 0.95);
+        return out;
+      }
       // The limbs stay out front while the nock moves towards the drawing hand.
       return out.set(0.26 + 0.08*t, -0.17 + side*(1-t)*size, 0.95 - t*(0.09 + fraction*0.34));
     case 'jab':
@@ -44,7 +51,8 @@ export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion
     case 'bolt': {
       const a = clock*4 + (side < 0 ? Math.PI : 0) + t*2.45;
       const electric = motion.shape === 'bolt';
-      const radius = electric ? size*(0.72 + 0.55*t + 0.26*Math.cos(t*8*Math.PI)) : size*1.3;
+      const radius = model === 'inkbloom/Zhutang' ? size * (1 + 0.29 * Math.cos(a * 6))
+        : electric ? size*(0.72 + 0.55*t + 0.26*Math.cos(t*8*Math.PI)) : size*1.3;
       out.set(Math.cos(a)*radius, Math.sin(a)*radius*0.83, size*(t-0.5));
       if (!anchored) out.set(out.x + 0.29, out.y - 0.22, out.z + 0.82);
       return out;
@@ -60,7 +68,64 @@ export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion
 
 export interface StrokePen {
   from(x: number, y: number, z: number): Vector3;
-  add(sample: (t: number) => Vector3, tint: number, width: number, life: number, delay?: number): void;
+  add(sample: (t: number) => Vector3, tint: number, width: number, life: number, delay?: number, segments?: number): void;
+}
+
+/** The brush first cuts diagonally, curls back through the palm, then traces a wide seal. */
+export function brushRelease({ from, add }: StrokePen, variant: MoveVariant | undefined, tint: number, width: number) {
+  const pearl = color('cream');
+  if (isHeavy(variant)) {
+    // A broad sweep with a foreshortened rim, never a filled disc across the target.
+    const sweep = (t: number, inset: number) => {
+      const angle = (0.5 - t) * 2.78;
+      const pressure = Math.sin(t * Math.PI);
+      const r = 1.56 + 0.42 * pressure - inset;
+      return from(Math.sin(angle) * r, -0.43 + 0.18 * Math.cos(Math.PI * t) - 0.17 * pressure + 0.41 * inset,
+        Math.cos(angle) * r);
+    };
+    add(t => sweep(t, 0), tint, width, 0.34);
+    add(t => sweep(0.03 + 0.94 * t, 0.115), pearl, width * 0.24, 0.30, 0.018);
+    add(t => sweep(0.14 + 0.76 * t, 0.35), color('sky'), width * 0.37, 0.31, 0.051);
+    // Rising and falling peaks behind the stroke echo the mountain on the seal.
+    add(t => {
+      const peak = Math.sin(Math.PI * t) * (0.35 + 0.14 * Math.cos(6 * Math.PI * t));
+      return from(1.35 - 2.7 * t, -0.67 + peak, 1.25 + 0.34 * Math.sin(Math.PI * t));
+    }, tint, width * 0.37, 0.31, 0.034);
+  } else if (variant === 'follow') {
+    // Two converging bristle tracks and an open loop just beyond the outstretched hand.
+    for (const side of [-1, 1]) {
+      add(t => from(-0.31 * (1 - t) + side * (0.025 + 0.093 * Math.sin(Math.PI * t)),
+        -0.32 + 0.19 * t + side * 0.047, 0.45 + 1.3 * t),
+        side === 1 ? tint : pearl, width * (side === 1 ? 0.74 : 0.31), 0.19, 0, 12);
+    }
+    add(t => {
+      const angle = -0.85 + 5.42 * t;
+      const r = 0.15 + 0.25 * t;
+      return from(Math.sin(angle) * r, -0.15 + Math.cos(angle) * r, 1.46 + 0.41 * t);
+    }, tint, width * 0.63, 0.23, 0.016);
+  } else {
+    bladeRelease({ from, add }, 'inkbloom/Yanzhou', tint, width, false, false);
+  }
+}
+
+/** Short, staggered echoes follow a thrust, a returning slash or two crossing strokes. */
+export function shadowRelease({ from, add }: StrokePen, variant: MoveVariant | undefined, width: number) {
+  const heavy = isHeavy(variant);
+  const thrust = !heavy && variant !== 'follow';
+  const reach = heavy ? 0.79 : 0.57;
+  const slash = (side: number, t: number, offset: number) => {
+    const arch = Math.sin(Math.PI * t);
+    if (thrust) return from((0.31 + offset) * (1 - t), -0.27 + 0.18 * t - offset * arch, 0.49 + 1.34 * t);
+    return from(side * (2 * t - 1) * reach, -0.48 + 0.66 * t - offset + 0.043 * arch,
+      0.82 + 0.67 * arch - offset);
+  };
+  const draw = (side: number, delay: number) => {
+    add(t => slash(side, t, 0), color('purple'), width, 0.16, delay, 14);
+    add(t => slash(side, 0.04 + 0.91 * t, 0.086), color('sky'), width * 0.46, 0.17, delay + 0.021, 14);
+    add(t => slash(side, 0.14 + 0.72 * t, 0.16), color('blue'), width * 0.26, 0.18, delay + 0.042, 10);
+  };
+  draw(1, 0);
+  if (heavy) draw(-1, 0.046);
 }
 
 export function bladeRelease(pen: StrokePen, model: ModelKey, tint: number, width: number, heavy: boolean, reverse: boolean): void {
@@ -94,6 +159,15 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
       heavy ? 0.045 : 0.031, 0.19 + delay, delay);
   switch (model) {
     case 'inkbloom/Yanzhou':
+      if (heavy) {
+        arc(0.18, 2.65, 0.87, 0.48);
+        arc(3.32, 2.65, 0.87, 0.48, 0.012);
+      } else if (variant === 'follow') {
+        chip(-0.53, 0.39, 0.8); chip(0.42, -0.24, 0.84, 0.12, 0.017);
+      } else {
+        chip(-0.94, -0.45, -0.12); chip(-0.49, -0.72, -0.14, 0.06, 0.019);
+      }
+      break;
     case 'rogue':
       chip(-0.92,-0.41,-0.15); chip(0.55,0.27,-0.25,0,0.015); chip(-0.45,-0.39,-0.18,0,0.032); break;
     case 'barbarian':
@@ -103,11 +177,23 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
       arc(0.1,2.9,0.92,0.55); arc(Math.PI,2.7,0.74,0.55,0.025); chip(-0.9,0.08,-0.24); break;
     case 'animated/BaseCharacter':
       arc(0,2*Math.PI,0.81,0.87); arc(0.6,Math.PI*1.65,1.14,0.87,0.045); break;
+    case 'assassin':
+      for (const side of [-1, 1]) add(t => from(side * 0.17 * t, side * 0.27 * t, 0.32 * t),
+        side > 0 ? color('purple') : color('sky'), 0.029, 0.14, 0, 4);
+      break;
+    case 'archer':
+      for (const side of [-1, 1]) add(t => from(side * 0.16 * t, 0.04 * t, -0.46 * t),
+        side > 0 ? color('teal') : color('yellow'), 0.023, 0.14, 0, 4);
+      break;
     case 'rpg/Ranger':
       for (const side of [-1,1]) { chip(side*0.32,0.22,-1); chip(side*0.19,-0.12,-0.65,0.12,0.03); }
       break;
     case 'inkbloom/Zhutang':
-      for (let i=0; i<5; i++) arc(i*1.257, 0.79, 0.86, 0.98, i*0.009);
+      // A field may report several contacts. Only its single release draws the flower.
+      for (const side of [-1, 1]) {
+        add(t => from(side * t * 0.18, 0.31 * t - 0.14 * t * t, -0.09 * t),
+          side > 0 ? color('yellow') : color('pink'), 0.032, 0.17, 0, 6);
+      }
       break;
     case 'feiling':
     case 'mage':

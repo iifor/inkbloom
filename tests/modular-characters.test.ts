@@ -59,7 +59,7 @@ it('migrates legacy pack identities without losing dyes or nicknames', () => {
   expect(new Set(PACK_CHARACTERS.map((c) => c.key)).size).toBe(58);
   expect(SPACE_CHARACTERS).toHaveLength(4);
   for (const { key } of [...PACK_CHARACTERS, ...SPACE_CHARACTERS, ...CREW_CHARACTERS]) {
-    const profile = { name: '画师', look: { ...defaultLook(key), accent: color('purple') } };
+    const profile = { name: '旅人', look: { ...defaultLook(key), accent: color('purple') } };
     saveProfile(kv, profile);
     expect(loadProfile(kv)).toEqual({ ...profile, look: { ...profile.look, character: 'yanzhou' }, inkModel: 'yongchao' });
   }
@@ -104,7 +104,7 @@ describe.each(outfits)('$key original model', (def) => {
       { air: true },
       { glide: true },
       { swim: true },
-      { held: 'brush' },
+      { held: 'staff' },
       { held: 'katana' },
       { held: 'rifle' },
     ] as Partial<PlayerPose>[]) {
@@ -180,59 +180,6 @@ describe.each(outfits)('$key original model', (def) => {
     arms.dispose();
     mat.dispose();
   });
-  if (def.key.includes('/'))
-    it('keeps the brush shaft on the model’s palm throughout a painting stroke in both views', () => {
-      const look = defaultLook(def.key);
-      const material = makeInkMaterial({ cloth: true });
-      const arms = new CourierViewArms(source, material);
-      const body = new CourierActor(source, material);
-      const left = new THREE.Group(),
-        right = new THREE.Group();
-      const position = new THREE.Vector3(),
-        gripPosition = new THREE.Vector3();
-      const socketError = (actor: CourierActor) =>
-        actor.model
-          .getObjectByName('grip_r')!
-          .getWorldPosition(gripPosition)
-          .distanceTo(actor.rig.props.brush.node.getWorldPosition(position));
-      left.position.set(-0.3, -0.2, -0.39);
-      for (let frame = 0; frame < 30; frame++) {
-        const phase = frame * 0.2;
-        right.position.set(0.24 + 0.08 * Math.sin(phase), -0.2 + 0.06 * Math.cos(phase), -0.36);
-        arms.update(1 / 30, look, left, right, true, false);
-        expect(socketError(arms.actor)).toBeLessThan(0.001);
-        body.pose(look, {
-          x: 3 + frame / 60,
-          y: 1,
-          z: -8,
-          yaw: phase / 10,
-          pitch: 0.22,
-          walk: phase,
-          stride: 1,
-          air: false,
-          glide: false,
-          hurt: 0,
-          dying: -1,
-          held: 'brush',
-          paint: 1,
-          t: frame / 30,
-        });
-        expect(socketError(body)).toBeLessThan(0.002);
-        if (
-          def.key.startsWith('cube/') ||
-          def.key === 'platformer/Character' ||
-          def.key === 'cyber/Character'
-        ) {
-          const shaft = body.rig.props.brush.node;
-          const tip = shaft.localToWorld(new THREE.Vector3(0, 0, -0.42));
-          const grip = shaft.getWorldPosition(new THREE.Vector3());
-          expect(body.rig.torso.worldToLocal(tip).z).toBeLessThan(body.rig.torso.worldToLocal(grip).z - 0.18);
-        }
-      }
-      arms.dispose();
-      body.dispose();
-      material.dispose();
-    });
   if (def.key.startsWith('cube/'))
     it('preserves the five distinct source swatches including the eyes', () => {
       const pigments = new Set<number>();

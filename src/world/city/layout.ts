@@ -1,6 +1,5 @@
 // Town skeleton generator. Runs once per town, fully deterministic from the town's seed and the
-// land under it, so the skeleton is never saved: only per-surface state is. A town grows the
-// way a village does on a hillside:
+// land under it. Saves track village ownership and guard defeats. Generation proceeds in order.
 //   1. a square on the flattest ground near the middle, and gates in the wall round it
 //      (gates.ts)
 //   2. a main street from each gate to the square, along the cheapest way there: climbing
@@ -9,15 +8,13 @@
 //      (running along a street is cheap, so lanes branch off the streets like a tree)
 //   4. houses along both sides of every street, turned to face it, each on a level pad
 //      (houses.ts)
-//   5. the land left over becomes yards: paintable ground, cut into patches per district
-//      (yards.ts)
-// Everything is also kept on a 4 m raster (streets, houses, yards) for walking, stains and
-// patrols; site.ts surveys the land for it.
+//   5. the land left over becomes yards, cut into patches per district (yards.ts)
+// A 4 m raster of streets, houses and yards supports walking and patrols.
 import { CITY_PREFIX, CITY_SUFFIX } from '@/content/names';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { settlementBoundary, type BoundaryKind } from './settlement';
-import type { SurfaceInfo } from '../paint/surfaces';
+import type { SurfaceInfo } from './surfaces';
 import { hashInts, unit } from '../math/hash';
 import { type Entrance, type Wilderness, riverbedMeadow, WATER_LEVEL } from '../wilderness/generator';
 import type { Tree } from '../wilderness/chunk';
@@ -48,7 +45,7 @@ export { type Building, rectsOverlap } from './houses';
 export interface CityLayout extends CitySkeleton {
   readonly boundary: BoundaryKind;
   /** Where the town stands: its north-west corner. Every metre position below (streets,
-   * buildings, surfaces, stains, doors, spawn) is in world space; the rasters are cells counted
+   * buildings, surfaces, doors, spawn) is in world space. The rasters are cells counted
    * from this corner. */
   readonly ox: number;
   readonly oz: number;
@@ -72,7 +69,7 @@ export interface CityLayout extends CitySkeleton {
   readonly blockOf: Uint16Array;
   /** Building id + 1 per cell (0 = none). */
   readonly buildingOf: Uint16Array;
-  /** Paintable ground surface per cell, or -1. */
+  /** Ground surface index per cell, or -1. */
   readonly groundOf: Int32Array;
   readonly gates: readonly Gate[];
   readonly streets: readonly Street[];
@@ -231,8 +228,6 @@ export function placeCity(c: CityLayout, at: Point): CityLayout {
     trees: c.trees.map(move),
     buildings: c.buildings.map(move),
     surfaces: c.surfaces.map(move),
-    stains: c.stains.map(move),
-    studios: c.studios.map((s) => ({ ...s, door: move(s.door) })),
     monsters: c.monsters.map(move),
     spawn: move(c.spawn),
   };
@@ -245,7 +240,7 @@ export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet
   const continent = w.planet?.region(e.x, e.z)?.name;
   if (w.planet?.dryClimate(e.x, e.z)) {
     // Sample the same water and soil as the land outside the settlement. Keep the
-    // surface slots and layout RNG intact so existing paint still belongs to its owner.
+    // surface slots and layout RNG intact so saved village fingerprints stay stable.
     const cover = (p: Point) => riverbedMeadow(w.climate(p.x, p.z));
     const sand = color('sand'), grass = color('grass'), clay = color('clayTile');
     const surfaces = city.surfaces.map((s, index) => {

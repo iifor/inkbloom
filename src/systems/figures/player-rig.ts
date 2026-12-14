@@ -127,7 +127,7 @@ function body(b: RigBuilder, o: BodyOpts) {
   b.blob(head, 0, 0.13, -0.148 - o.faceZ, 0.02, 0.022, 0.022, 'skin');
   for (const sx of [-1, 1]) b.blob(head, sx * 0.138, 0.15, 0.005, 0.022, 0.038, 0.03, 'skin');
   for (const sx of [-1, 1]) {
-    // big enough to survive the brush pass a few metres away
+    // Keep the eyes readable at a distance.
     b.blob(head, sx * 0.052, 0.16, -0.132 - o.faceZ, 0.027, 0.038, 0.018, 'eye');
     b.blob(head, sx * 0.088, 0.105, -0.118 - o.faceZ, 0.032, 0.018, 0.014, 'blush');
   }
@@ -227,7 +227,7 @@ function mason(b: RigBuilder) {
   return { ...j, trails };
 }
 
-/** 学徒: a pointed hood, a knee-length robe with wide sleeves, a big brush on the back. */
+/** 学徒: a pointed hood and a knee-length robe with wide sleeves. */
 function apprentice(b: RigBuilder) {
   const j = body(b, { ...BASE, chest: [0.18, 0.27, 0.12], arm: 0.07, faceZ: 0.025 });
   const trails: Trail[] = [];
@@ -245,12 +245,6 @@ function apprentice(b: RigBuilder) {
   const tip = trail(b, j.head, [0, 0.31, 0.06], [-0.5, 0, 0], 0.35);
   b.blob(tip.node, 0, 0.1, 0, 0.06, 0.14, 0.06, 'accent');
   trails.push(tip);
-  // the big brush across the back
-  const brush = b.joint(j.torso, 0.05, 0.62, 0.16);
-  brush.rotation.z = 0.42;
-  b.limb(brush, 0, 0, 0, 0.95, 0.022, 'brush');
-  b.blob(brush, 0, 0.015, 0, 0.03, 0.03, 0.03, 'ferrule');
-  b.blob(brush, 0, 0.12, 0, 0.05, 0.11, 0.045, 'accent');
   return { ...j, trails };
 }
 

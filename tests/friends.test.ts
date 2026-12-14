@@ -180,7 +180,7 @@ it('correlates visit replies, expires directory data and cancels after a peer le
     conn,
     remote,
     { apply: () => {}, flush: () => {}, correct: () => {} },
-    () => ({ item: null, painting: false, aiming: false }) as never,
+    () => ({ item: null, aiming: false }) as never,
   );
   const location = { id: 2, p: [2000, 2, 0] as const, scene: wild, arena: false, alive: true };
   inbox.push({ t: 'friends', players: [location] });

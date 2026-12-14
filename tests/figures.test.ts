@@ -3,13 +3,15 @@ import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { describe, expect, it } from 'vitest';
-import { CHARACTERS, defaultLook } from '@/content/characters';
+import { CHARACTERS } from '@/content/characters';
 import { ENEMIES, type EnemyDef, enemyIndex } from '@/content/enemies';
 import { color } from '@/content/palette';
 import { MonsterFigures, type Pose, monsterRig, posedTop } from '@/systems/combat/monster-figure';
 import { InkAnimal } from '@/systems/combat/ink-animal';
-import { rigTop } from '@/systems/figures/figure';
-import { PlayerFigures, type PlayerPose, characterRig, posePlayer } from '@/systems/figures/player-figure';
+import { FigureRenderer, rigTop } from '@/systems/figures/figure';
+import { type PlayerPose, characterRig, posePlayer } from '@/systems/figures/player-figure';
+import { heldIn } from '@/systems/figures/player-hold';
+import { weaponModel } from '@/systems/figures/player-props';
 import { HELD_ITEMS } from '@/world/net/protocol';
 
 const rest: Pose = {
@@ -57,14 +59,23 @@ describe('player figures', () => {
 
   it('draws every part of every figure, growing past the first batch', () => {
     const parent = new THREE.Group();
-    const figures = new PlayerFigures(parent, new THREE.MeshBasicMaterial());
-    const parts = CHARACTERS.reduce((n, c) => n + characterRig(c.key).parts.length, 0);
+    // PlayerFigures now streams authored meshes. Exercise instancing with the rig parts directly.
+    const material = new THREE.MeshBasicMaterial();
+    const figures = new FigureRenderer(parent, material);
+    const rigs = CHARACTERS.map((c) => characterRig(c.key));
+    const parts = rigs.reduce((n, r) => n + r.parts.length, 0);
     figures.begin();
     for (let i = 0; i < 10; i++)
-      for (const c of CHARACTERS) figures.draw(defaultLook(c.key), { ...standing, x: i });
+      for (const rig of rigs) {
+        posePlayer(rig, { ...standing, x: i });
+        rig.root.updateMatrixWorld(true);
+        figures.add(rig.parts, () => color('ink'));
+      }
     figures.end();
     const drawn = parent.children.reduce((n, m) => n + (m as THREE.InstancedMesh).count, 0);
     expect(drawn).toBe(parts * 10);
+    figures.dispose();
+    material.dispose();
   });
 });
 
@@ -80,7 +91,7 @@ describe('player figures: what they hold', () => {
       for (const held of HELD_ITEMS)
         for (const kind of ['attack', 'skill'] as const)
           for (const t of [0, 0.2, 0.35, 0.5, 0.8]) {
-            posePlayer(r, { ...standing, stride: 1, walk: t * 4, held, action: { kind, t }, paint: 1 });
+            posePlayer(r, { ...standing, stride: 1, walk: t * 4, held, action: { kind, t } });
             const prop = r.props[held];
             expect(world(r.palmR).distanceTo(world(prop.node))).toBeLessThan(0.01);
             // the other hand may fall a little short at full stretch, never far
@@ -119,21 +130,18 @@ describe('player figures: what they hold', () => {
     expect(kicked.y).toBeGreaterThan(sighted.y);
   });
 
-  it('draws the held weapon with the figure (its model, one instance), and none while gliding', () => {
-    const count = (p: PlayerPose): number => {
-      const parent = new THREE.Group();
-      const figures = new PlayerFigures(parent, new THREE.MeshBasicMaterial());
-      figures.begin();
-      figures.draw(defaultLook('mason'), p);
-      figures.end();
-      return parent.children.reduce((n, m) => n + (m as THREE.InstancedMesh).count, 0);
-    };
-    const bare = count(standing);
-    expect(count({ ...standing, held: 'staff' })).toBe(bare + 1);
-    expect(count({ ...standing, held: 'staff', glide: true })).toBe(bare);
-    // the brush is still soft parts on the figure
-    const r = characterRig('mason');
-    expect(count({ ...standing, held: 'brush' })).toBe(bare + r.props.brush.parts.length);
+  it('provides one model per held item and stows it while gliding or swimming', () => {
+    const { props } = characterRig('mason');
+    expect(Object.keys(props).sort()).toEqual([...HELD_ITEMS].sort());
+    expect(heldIn(standing)).toBeNull();
+    for (const held of HELD_ITEMS) {
+      const equipped = { ...standing, held };
+      expect(heldIn(equipped)).toBe(held);
+      expect(weaponModel(held).geometry.getAttribute('position').count).toBeGreaterThan(0);
+      expect(props[held].node.parent).not.toBeNull();
+      expect(heldIn({ ...equipped, glide: true })).toBeNull();
+      expect(heldIn({ ...equipped, swim: true })).toBeNull();
+    }
   });
 });
 
@@ -272,12 +280,12 @@ describe('monster hit flash', () => {
     }
   });
 
-  it('draws the whole ink body in the stolen colour for a blink', () => {
+  it('briefly flashes the whole silhouette in its primary marking on hit', () => {
     const colours = (flash: boolean): number[] => {
       const parent = new THREE.Group();
       const figures = new MonsterFigures(parent, new THREE.MeshBasicMaterial());
       figures.begin();
-      figures.draw(ENEMIES[0]!, { ...rest, colors: [color('red')], flash });
+      figures.draw(ENEMIES[0]!, { ...rest, colors: [color('red'), color('sky')], flash });
       figures.end();
       return parent.children.flatMap((m) => {
         const mesh = m as THREE.InstancedMesh;

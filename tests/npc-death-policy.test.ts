@@ -27,7 +27,7 @@ it('human combat deaths remain absent after streaming and save reload instead of
 it('refills a vacant human slot only after cooldown in a human settlement away from the player', () => {
   const h = headless();
   const site = { scene: { kind: 'city' as const, id: 'c0_0' }, x: 0, y: 0, z: 0 };
-  cityStates(h.ctx.state, 'c0_0', { chunks: 1, surfaces: [], stains: [], monsters: [], studios: [], homeStudio: 0, residents: [] });
+  cityStates(h.ctx.state, 'c0_0', { chunks: 1, surfaces: [], monsters: [], residents: [] });
   const town = h.ctx.state.cities.get('c0_0')!;
   town.peaceful = true;
   expect(h.ctx.apply({ kind: 'defeatNpc', person: 'resident:10', site }).ok).toBe(true);
@@ -60,7 +60,7 @@ it('validates and broadcasts a death tombstone to peers, including after server 
 
 it('blocks a refill when another online player is near its home', () => {
   const host = new WorldHost(headless().ctx.state);
-  cityStates(host.state, 'c0_0', { chunks: 1, surfaces: [], stains: [], monsters: [], studios: [], homeStudio: 0, residents: [] });
+  cityStates(host.state, 'c0_0', { chunks: 1, surfaces: [], monsters: [], residents: [] });
   host.state.cities.get('c0_0')!.peaceful = true;
   const site = { scene: { kind: 'city' as const, id: 'c0_0' }, x: 0, y: 0, z: 0 };
   host.state.infectedPeople.set('resident:10', { ...site, home: site, since: 0, fallenHuman: true, defeated: true, lost: true });

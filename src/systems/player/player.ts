@@ -26,6 +26,7 @@ import { pathsOf } from '@/world/wilderness/paths';
 import { spawnStoneDistance } from '@/world/wilderness/spawn-circle';
 import { villageLawnKind } from '@/world/city/lawn';
 import { Footfalls } from './footfall';
+import { springSurfaceAt } from './surface-contact';
 import { JumpWindow } from './jump-window';
 import { RestBody } from './rest-body';
 import { backpedaling, walkHeading } from '../figures/walk-heading';
@@ -134,7 +135,7 @@ export class PlayerSystem implements System, PlayerApi {
     this.releaseCheer = ctx.events.on('player:cheer', () => { this.cheerUntil = ctx.state.clock + 1.2; });
     this.body = makeBody(new THREE.Vector3(0, 10, 0), P.halfWidth, P.height, P.stepHeight);
     this.arms = new SwimArms(ctx.renderer.camera);
-    this.walkArms = new WalkArms(ctx.renderer.camera, ctx.renderer.brushSpray);
+    this.walkArms = new WalkArms(ctx.renderer.camera);
   }
 
   get position(): THREE.Vector3 {
@@ -704,7 +705,12 @@ export class PlayerSystem implements System, PlayerApi {
     if (depth > 0) this.waterMode = 'wading';
     const impact = Math.min(1, speed / 20);
     this.dip = Math.max(this.dip, impact * P.landDip);
-    this.ctx.events.emit('player:land', { impact, water: depth > 0 });
+    // Pools are above sea level. Only the landing feedback uses their local
+    // surface, so a shallow spring never starts the swimming controller.
+    const surfaceY = depth === 0 ? springSurfaceAt(this.ctx, x, y, z) : undefined;
+    this.ctx.events.emit('player:land', surfaceY === undefined
+      ? { impact, water: depth > 0 }
+      : { impact, water: true, surfaceY });
     if (speed > P.fallSafeSpeed) {
       // Impact energy grows with speed squared, above the safe landing threshold.
       const fraction = (speed ** 2 - P.fallSafeSpeed ** 2) / (P.fallSevereSpeed ** 2 - P.fallSafeSpeed ** 2);
@@ -825,7 +831,7 @@ export class PlayerSystem implements System, PlayerApi {
     const restHeight = REST_VIEW.sitting.height * sitting + REST_VIEW.lying.height * lying;
     this.restFrame.set(groundPitch * resting, this.restYaw, groundRoll * resting);
     this.restEyeOffset.set(0, restHeight, -ahead).applyEuler(this.restFrame);
-    // The aim origin follows the stair-smoothed view, so a brush or shot still matches
+    // The aim origin follows the stair-smoothed view, so each shot still matches
     // the crosshair. The collision body stays on the real tread throughout.
     this.eye.copy(this.body.pos).add(this.restEyeOffset);
     this.eye.y += P.eyeHeight * standing + this.stepOffset - this.swimBlend * 0.74;
@@ -848,7 +854,7 @@ export class PlayerSystem implements System, PlayerApi {
     // the stroke rocks the head: up to breathe, on with the kick (presentation only, like shake)
     const surge = this.speed > 0.3 ? (head.surge * this.swimBlend) / this.speed : 0;
     // walking: the head rises and falls with each step and sways a little; a landing dips it.
-    // Only the camera moves; the eye that aims and paints stays put.
+    // Only the camera moves. The aim origin stays put.
     const bob = this.bobAmt * P.bob;
     const sway = Math.cos(this.bobPhase) * bob * 0.5;
     // Smooth C∞ cosine wave at 2× step frequency (replaces |sin| which had a sharp V-cusp at footfall).
@@ -926,7 +932,7 @@ export class PlayerSystem implements System, PlayerApi {
       armsReady = this.nativeArms.draw(this.look, { x: 0, y: 0, z: 0, yaw: 0,
         stride: Math.min(1.7, this.speed / P.walkSpeed), groundSpeed: this.speed, hurt: Math.max(0, this.hurtUntil - now), dying: -1, t: now,
         pitch: 0, walk: 0, air: !this.grounded, verticalSpeed: this.body.vel.y, glide: this.gliding || this.flying,
-        swim: this.waterMode === 'swimming', held: held.item, paint: Number(held.painting), aim: Number(held.aiming), prep: windups.get(this.ctx),
+        swim: this.waterMode === 'swimming', held: held.item, aim: Number(held.aiming), prep: windups.get(this.ctx),
         action: this.strikeUntil > now ? { kind: 'attack', variant: this.strikeVariant, t: 1 - (this.strikeUntil - now) / this.strikeDuration } : null });
     }
     this.nativeArms.end();

@@ -3,11 +3,11 @@
 // built this way so a whole chunk or city is a single draw call.
 import * as THREE from 'three';
 
-/** aSurface value for geometry whose colour follows the scene/derived saturation. */
+/** aSurface value for geometry whose colour follows the local domain blend. */
 export const NO_SURFACE = -1;
 /** aSurface value for geometry that is always drawn in full colour (pickups, markers). */
 export const ALWAYS_COLOR = -2;
-/** Scene saturation like NO_SURFACE, but transmits speckled sunlight even
+/** Domain blend like NO_SURFACE, but transmits speckled sunlight even
  * when its pigment also appears on opaque buildings. -3 is tilled ground. */
 export const TREE_FOLIAGE = -4;
 

@@ -46,21 +46,5 @@
     "sourceSha256": "b4a65c8ea6eac25e635447b709d417776051d07002a44869431d0d2986d28b3e",
     "outputSha256": "2232d02637bbbae2d3a4c4f22e7025a753ab46a4bea80ef79fe5d689974742ab",
     "bytes": 108914
-  },
-  {
-    "id": "A09",
-    "input": "dark-drone.wav",
-    "output": "aisha-ink-rumble.ogg",
-    "start": 3,
-    "length": 52,
-    "overlap": 2,
-    "filter": "highpass=f=35,lowpass=f=200",
-    "duration": 50,
-    "inputMeanDb": -22.4,
-    "inputPeakDb": -6.6,
-    "gainDb": -1.6000000000000014,
-    "sourceSha256": "9452548a1c28941b88d736c6bec6915437b343794f22a7fe5d1a2f0d41bd24c9",
-    "outputSha256": "6bf2a9d7e674cab0d4d0544a61aa286de22c3e96093db8538201dfd30e1778d7",
-    "bytes": 149480
   }
 ]

@@ -1,5 +1,5 @@
 // What applyPatch needs to know about the world, worked out from the seed alone: town layouts,
-// pigment sources, ruins, ink wells and wilderness monsters. The client uses the layouts it has already
+// ruins, ink wells and wilderness monsters. The client uses the layouts it has already
 // made; the world server makes them on demand, so it can judge a patch in a town nobody has
 // sent it the layout of.
 import { TUNING } from '@/content/tuning';
@@ -7,9 +7,8 @@ import { type CityLayout, townLayout } from '../city/layout';
 import type { PatchContext } from '../patch';
 import type { Entrance, Wilderness } from '../wilderness/generator';
 import { ruinById } from '../wilderness/ruins';
-import { sourceById } from '../wilderness/sources';
 import { inkWellById, wellGuards, wellSeeping } from '../wilderness/ink-wells';
-import { chunkSaturation, wildMonsterById, occupiedMonsterById } from '../wilderness/wild-monsters';
+import { chunkMinglanInfluence, wildMonsterById, occupiedMonsterById } from '../wilderness/wild-monsters';
 import { travelAltar } from '../city/travel-altar';
 
 /** A town's entrance from its id ("c<cx>_<cz>", the chunk its tower stands in). */
@@ -40,7 +39,7 @@ export function worldPatchContext(
       for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
         const well = inkWellById(wilderness, 'w' + (cx + dx) + '_' + (cz + dz));
         if (!well || state.cleansed.has(well.id) || state.heldWells.has(well.id) ||
-          !wellSeeping(chunkSaturation(wilderness, well.cx, well.cz, progressOf))) continue;
+          !wellSeeping(chunkMinglanInfluence(wilderness, well.cx, well.cz, progressOf))) continue;
         const d = Math.hypot(site.x - well.x, site.z - well.z);
         if (d < distance) { nearest = well; distance = d; }
       }
@@ -61,21 +60,20 @@ export function worldPatchContext(
       const layout = layoutOf(id);
       return layout ? travelAltar(layout) : null;
     },
-    sourceOf: (id) => sourceById(wilderness, id),
     ruinOf: (id) => ruinById(wilderness, id),
     wildMonsterOf: (id) => {
       const m = /^(-?\d+),(-?\d+):/.exec(id);
       if (!m) return null;
-      const sat = chunkSaturation(wilderness, Number(m[1]), Number(m[2]), progressOf);
+      const minglan = chunkMinglanInfluence(wilderness, Number(m[1]), Number(m[2]), progressOf);
       return (
-        wildMonsterById(wilderness, id, sat) ?? (occupied(id) ? occupiedMonsterById(wilderness, id) : null)
+        wildMonsterById(wilderness, id, minglan) ?? (occupied(id) ? occupiedMonsterById(wilderness, id) : null)
       );
     },
     inkWellOf: (id) => {
       const well = inkWellById(wilderness, id);
       if (!well) return null;
-      const sat = chunkSaturation(wilderness, well.cx, well.cz, progressOf);
-      return { well, seeping: wellSeeping(sat), guards: wellGuards(wilderness, well, sat) };
+      const minglan = chunkMinglanInfluence(wilderness, well.cx, well.cz, progressOf);
+      return { well, seeping: wellSeeping(minglan), guards: wellGuards(wilderness, well, minglan) };
     },
   };
 }

@@ -1,8 +1,5 @@
-// Monsters in loaded wilderness chunks. Each chunk's monsters (more where the land is
-// drained) appear when it loads and vanish when it unloads; a defeated one stays away for
-// `wildRespawnSeconds` of play (a `hunt` patch). They path over a terrain NavGrid built from
-// the loaded chunks, with trees and city towers blocked. An ink well's guards come back to it
-// even while their chunk stays loaded, so a well never counts a guard nobody can see.
+// Wilderness camps follow loaded terrain chunks. Trees and towers block their routes.
+// Ordinary defeats persist. Ink well guards can return while their chunk stays loaded.
 import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -12,13 +9,13 @@ import { MonsterGroup } from '@/systems/combat/monsters';
 import { shared } from '@/engine/render/ink-material';
 import { OccupationWatch, occupationAmount } from '@/world/wilderness/occupation';
 import { hashAt } from '@/world/math/hash';
-import { stolenColors } from '@/world/paint/stolen';
+import { monsterAccents } from '@/world/monster-accents';
 import { cachedTerrainNav } from '@/world/nav/terrain-cache';
 import { wildMonsterBack } from '@/world/state';
 import { chunkKey, type WildChunk } from '@/world/wilderness/chunk';
 import { inkWellInChunk, wellGuards, wellOfGuard } from '@/world/wilderness/ink-wells';
 import {
-  chunkSaturation,
+  chunkMinglanInfluence,
   type WildMonster,
   wildMonstersInChunk,
   occupiedMonsterById,
@@ -28,7 +25,7 @@ export class WildMonsterCamps {
   readonly group: MonsterGroup;
   private readonly release: () => void;
   private readonly chunks = new Map<string, WildChunk>();
-  /** The colours each loaded chunk's monsters wear. */
+  /** Marking palettes cached by habitat while each chunk is loaded. */
   private readonly colors = new Map<string, readonly number[]>();
   private guardT = 0;
   private readonly blocked = new Set<string>();
@@ -91,7 +88,7 @@ export class WildMonsterCamps {
     // Loaded heights replace the procedural fallback, and trees/towers change obstacles.
     this.navigation.invalidate();
 
-    // they wear the land's colours: its pigment sources first, then its ground and trees
+    // Local flowers and minerals carry more weight than the common ground and canopy.
     const biome =
       BIOMES[
         this.ctx.wilderness.biomeAt(
@@ -99,15 +96,15 @@ export class WildMonsterCamps {
           (chunk.cz + 0.5) * TUNING.world.chunkSize,
         )
       ]!;
-    const colors = stolenColors([
+    const accents = monsterAccents([
       ...chunk.sources.flatMap((s) => [s.color, s.color, s.color]),
       biome.ground,
       biome.treeColor,
     ]);
-    this.colors.set(key, colors);
-    const sat = chunkSaturation(this.ctx.wilderness, chunk.cx, chunk.cz, (c) => this.ctx.cities.progress(c));
+    this.colors.set(key, accents);
+    const minglan = chunkMinglanInfluence(this.ctx.wilderness, chunk.cx, chunk.cz, (c) => this.ctx.cities.progress(c));
     const cleansed = this.ctx.state.cleansed.has(`w${chunk.cx}_${chunk.cz}`) || this.ctx.state.heldWells.has(`w${chunk.cx}_${chunk.cz}`);
-    for (const m of wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, sat, cleansed))
+    for (const m of wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, minglan, cleansed))
       if (wildMonsterBack(this.ctx.state, m.id)) this.spawn(m, key);
     for (const a of this.ctx.state.wildOccupations.values())
       for (const id of a.members) {
@@ -139,7 +136,7 @@ export class WildMonsterCamps {
       tag: key,
       key: m.id,
       roamRadius: wellOfGuard(m.id) ? 6 : roll % 4 === 0 ? 56 + roll % 33 : 16 + roll % 13,
-      colors: this.colors.get(key) ?? [],
+      accents: this.colors.get(key),
       onDefeat: (byNpc, pos) => {
         // the ink count on the HUD ticks up: no message
         this.ctx.apply({ kind: 'hunt', monster: m.id, fall: { scene: this.ctx.scenes.active.ref, x: pos.x, y: pos.y, z: pos.z }, ...(byNpc ? { npc: true } : {}) });
@@ -152,10 +149,10 @@ export class WildMonsterCamps {
     for (const [key, chunk] of this.chunks) {
       const well = inkWellInChunk(this.ctx.wilderness, chunk.cx, chunk.cz);
       if (!well || this.ctx.state.cleansed.has(well.id) || this.ctx.state.heldWells.has(well.id)) continue;
-      const sat = chunkSaturation(this.ctx.wilderness, chunk.cx, chunk.cz, (c) =>
+      const minglan = chunkMinglanInfluence(this.ctx.wilderness, chunk.cx, chunk.cz, (c) =>
         this.ctx.cities.progress(c),
       );
-      for (const g of wellGuards(this.ctx.wilderness, well, sat))
+      for (const g of wellGuards(this.ctx.wilderness, well, minglan))
         if (wildMonsterBack(this.ctx.state, g.id) && !this.group.has(g.id)) this.spawn(g, key);
     }
   }
@@ -188,7 +185,7 @@ export class WildMonsterCamps {
         fresh &&
         Math.hypot(claim.x - player.position.x, claim.z - player.position.z) < 100
       )
-        this.ctx.events.emit('toast', { text: '墨怪正在抽走这一带的颜色，清除它们就能恢复', seconds: 4 });
+        this.ctx.events.emit('toast', { text: '墨怪正在占领这一带，击退它们可以阻止墨域扩张', seconds: 4 });
     }
     const nearest =
       rule.enabled && !this.ctx.arena?.inside

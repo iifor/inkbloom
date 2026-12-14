@@ -15,7 +15,7 @@ import type { Gesture, HeldItem } from '@/world/net/protocol';
 import type { ToolBelt } from '@/systems/tools/tool';
 import type { PlayerSystem } from './player';
 import { followOffset, playerAimPoint, recordReleaseSocket } from './aim-point';
-import { humanPlayerModel } from '@/content/player-model-roster';
+import { humanCombatModel } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
 
 export class PlayerFollowView implements System {
@@ -108,15 +108,15 @@ export class PlayerFollowView implements System {
       this.lastFeet ??= new THREE.Vector3();
       this.lastFeet.copy(player.position);
       const stride = Math.min(1.7, speed / TUNING.player.walkSpeed);
-      busy = hands.aiming || hands.painting;
+      busy = hands.aiming;
       this.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
       this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
       const action = this.gesture;
-      if (!swim && !player.flying && !player.gliding && !hands.aiming && !hands.painting && !action && combat.alive)
+      if (!swim && !player.flying && !player.gliding && !hands.aiming && !action && combat.alive)
         pace = THREE.MathUtils.smoothstep(speed, 0.6, TUNING.player.walkSpeed * 1.6);
       const prep = windups.get(ctx);
-      const hero = humanPlayerModel(player.currentLook.character);
+      const hero = humanCombatModel(player.currentLook);
       const role = (action || hands.aiming || prep) && hero;
       const backpedal = !!hero && !swim && !player.flying && !player.gliding &&
         dt > 0 && distanceWalked < 2 && backpedaling(yaw, dx / dt, dz / dt);
@@ -125,7 +125,7 @@ export class PlayerFollowView implements System {
         !ctx.input.held('left') && !ctx.input.held('right');
       const move = role && !hands.item ? roleMove(role.key, prep?.variant ?? action?.variant) : undefined;
       if (swim) this.gaitYaw = player.walkYaw;
-      else if (player.flying || player.gliding || hands.aiming || hands.painting || action || prep || backpedal || straight)
+      else if (player.flying || player.gliding || hands.aiming || action || prep || backpedal || straight)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
         this.gaitYaw = Math.atan2(-dx, -dz);
@@ -153,7 +153,6 @@ export class PlayerFollowView implements System {
         t: state.clock,
         held: action?.item ?? hands.item,
         aim: Number(hands.aiming), prep,
-        paint: Number(hands.painting),
         action: action && { kind: action.kind, variant: action.variant, t: action.elapsed / action.duration },
       }, this.head);
       this.head.y += 0.4;

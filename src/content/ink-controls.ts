@@ -1,3 +1,4 @@
+import { INK_ART, isSpirit, inkTiming } from './ink-pattern';
 import { inkPlayerModel } from './player-model-roster';
 import { roleControlEntries, roleControls, type ControlEntry } from './role-combat';
 import clips from '@/content/ink-clips';
@@ -15,6 +16,10 @@ export function inkControlGroups(model: WildModelKey = STARTING_INK_MODEL) {
   if (native.Jump) movement.push(['空格', '跳跃']);
   const role = inkPlayerModel(model);
   const combat: ControlEntry[] = role ? roleControlEntries(role.key) : native.Attack ? [['左键', '攻击']] : [];
+  if (isSpirit(model)) {
+    const art = INK_ART[model];
+    combat.push(['G', art.name, art.place + art.cast + inkTiming]);
+  }
   return { movement, combat };
 }
 

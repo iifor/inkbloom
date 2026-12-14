@@ -9,6 +9,7 @@ import { color, type ColorKey } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { FINE_GRASS_RANGE, NO_SHADOW_LAYER, makeInkMaterial } from '@/engine/render/ink-material';
 import { makeWindMap } from '@/engine/render/wind-map';
+import { MeadowMotion } from '@/engine/render/meadow-motion';
 import { hashInts, unit } from '@/world/math/hash';
 import { createNoise2D, smoothstep, type Noise2D } from '@/world/math/noise';
 import { BANK_HEIGHT, riverbedMeadow, WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
@@ -81,7 +82,10 @@ export class GrassField {
   /** How far each kind of flower sea is in bloom (SEA_FLOWERS order): a sea's flowers are all
    * planted, and the shader shows that share of them, so nothing is rebuilt as the season turns. */
   private readonly seaBloom = { value: new THREE.Vector4() };
+  readonly motion = new MeadowMotion();
   private readonly field = {
+    uMeadowPress: this.motion.presses,
+    uMeadowCount: this.motion.size,
     uField: { value: new THREE.Vector3() },
     uFieldFade: { value: new THREE.Vector2(RADIUS - 8, RADIUS) },
   };
@@ -180,6 +184,7 @@ export class GrassField {
     this.grassDensity.value = grass;
     this.flowerDensity.value = Math.min(flowers, grass);
     this.field.uField.value.copy(at);
+    this.motion.update(at, performance.now() / 1000);
     this.camera.updateMatrixWorld();
     this.eye.setFromMatrixPosition(this.camera.matrixWorld);
     this.frustum.setFromProjectionMatrix(
@@ -415,6 +420,8 @@ export class GrassField {
           if (distance <= 8 && distance < spring.r + 0.3) continue plant;
         }
         const climate = w.climate(x, z);
+        // Dry scrub bypasses the meadow mask. Keep it behind the dunes too.
+        if ((climate.beachCover ?? 0) >= 0.5) continue;
         const biome = climateBiome(climate);
         const cover = COVER[biome === 'water' ? 'grassland' : biome];
         const arid = climate.aridity ?? 0;
@@ -616,6 +623,41 @@ export class GrassField {
     mesh.boundingBox!.expandByScalar(0.65); // Includes the tallest tip at maximum wind bend.
     mesh.updateWorldMatrix(true, false);
     bounds.copy(mesh.boundingBox!).applyMatrix4(mesh.matrixWorld);
+  }
+
+  /** Sample only neighbouring, already planted patches. The seasonal thresholds
+   * mirror FIELD in the plant shader, including unopened flower seas. */
+  blossomAt(x: number, z: number, radius: number) {
+    if (!this.coverRoot.visible) return;
+    let nearest = radius * radius;
+    let found: { x: number; y: number; z: number; tint: number } | undefined;
+    for (const grid of this.grids) {
+      if (grid.kind !== 'flower' && grid.kind !== 'sea') continue;
+      const span = grid.step * grid.cells;
+      const pad = radius + 0.3; // outermost bouquet stem
+      for (let i = Math.floor((x - pad) / span); i <= Math.floor((x + pad) / span); ++i) {
+        for (let k = Math.floor((z - pad) / span); k <= Math.floor((z + pad) / span); ++k) {
+          const mesh = grid.patches.get(`${i},${k}`)?.mesh;
+          if (!mesh?.count || !mesh.instanceColor) continue;
+          const matrix = mesh.instanceMatrix.array, dye = mesh.instanceColor.array;
+          const lx = x - mesh.position.x, lz = z - mesh.position.z;
+          for (let j = 0; j < mesh.count; ++j) {
+            const base = j * 16;
+            const dx = matrix[base + 12]! - lx, dz = matrix[base + 14]! - lz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= nearest) continue;
+            const share = dye[j * 3 + 1]!;
+            if (grid.kind === 'sea') {
+              const kind = Math.floor(share);
+              if ((share - kind) / 0.9 >= this.seaBloom.value.getComponent(kind)) continue;
+            } else if (share >= this.flowerDensity.value) continue;
+            nearest = d2;
+            found = { x: x + dx, z: z + dz, y: matrix[base + 13]! + matrix[base + 5]! * 0.85, tint: dye[j * 3]! };
+          }
+        }
+      }
+    }
+    return found;
   }
 
   private flowerColour(x: number, z: number, roll: number): ColorKey {

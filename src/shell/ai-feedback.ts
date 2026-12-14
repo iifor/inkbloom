@@ -2,7 +2,6 @@
 export interface ActionSnapshot {
   position: readonly number[];
   hp: number;
-  pigment?: number;
   ink?: number;
   scene: string;
   form: string;
@@ -68,12 +67,8 @@ export class ActionFeedbackLog {
     const { command, before, started } = active;
     const sceneChanged = before.scene !== after.scene;
     const events = this.events.slice();
-    for (const key of ['ink', 'pigment'] as const) {
-      const from = before[key],
-        to = after[key];
-      if (from !== undefined && to !== undefined && from !== to) {
-        events.unshift((key === 'ink' ? '墨量' : '颜料') + ' ' + from + ' → ' + to);
-      }
+    if (before.ink !== undefined && after.ink !== undefined && before.ink !== after.ink) {
+      events.unshift(`墨量 ${before.ink} → ${after.ink}`);
     }
     const feedback: ActionFeedback = {
       ...(events.length ? { events: events.slice(0, 6) } : {}),

@@ -1,4 +1,4 @@
-// Country houses in both the wilderness chunk mesh and the paintable village mesh.
+// Country houses in both the wilderness chunk mesh and the village mesh.
 // All details share the surface of the roof, door or wall they grow from.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
@@ -112,13 +112,8 @@ function wallPoint({ x0, x1, z0, z1, base }: House) {
  */
 export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, detail = true): void {
   const { x0, x1, z0, z1, front, base, height, surfaces } = h;
-  const walls = surfaces?.walls,
-    roof = surfaces?.roof ?? NO_SURFACE,
-    door = surfaces?.door ?? NO_SURFACE;
-  const onFace = wallPoint(h),
-    eave = base + height;
-  const doorMin = onFace(front, h.doorAt - DOOR_WIDTH / 2, 0, 0),
-    doorMax = onFace(front, h.doorAt + DOOR_WIDTH / 2, DOOR_HEIGHT, 0);
+  const walls = surfaces?.walls;
+  const eave = base + height;
   if (h.enterable) buildOpenShell(g, h, box);
   else {
     g.box(
@@ -127,16 +122,7 @@ export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, de
       { px: h.plaster, nx: h.plaster, pz: h.plaster, nz: h.plaster },
       walls,
     );
-    box(
-      v(x0, base, z0),
-      v(x1, eave, z1),
-      surfaces
-        ? {
-            faces: { ...walls, py: roof },
-            decals: [{ face: front, min: doorMin, max: doorMax, surface: door }],
-          }
-        : {},
-    );
+    box(v(x0, base, z0), v(x1, eave, z1), {});
   }
   if (detail) addFacade(g, h, box);
   else if (h.style === 'cottage') {
@@ -182,7 +168,7 @@ function buildOpenShell(g: GeometryBuilder, h: House, collide: BoxSink): void {
   );
 }
 
-/** Ivy climbs one front corner of some cottages and takes the wall's paint state. */
+/** Ivy climbs one front corner of some cottages and shares the wall's appearance. */
 function addIvy(g: GeometryBuilder, h: House): void {
   if (h.style !== 'cottage' || roll(h, 1) > 0.45) return;
   const { front, height } = h;
@@ -592,19 +578,8 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
       );
     }
   }
-  const surfaceFaces = allFaces(roof);
-  if (cut === 0 && walls) {
-    if (ridgeX) {
-      surfaceFaces.px = walls.px;
-      surfaceFaces.nx = walls.nx;
-    } else {
-      surfaceFaces.pz = walls.pz;
-      surfaceFaces.nz = walls.nz;
-    }
-  }
-  const data = surfaces ? { faces: surfaceFaces } : {};
   const roofBox = (u0: number, u1: number, y0: number, y1: number, t0: number, t1: number) => {
-    if (u0 < u1 && y0 < y1 && t0 < t1) box(axis(u0, y0, t0), axis(u1, y1, t1), data);
+    if (u0 < u1 && y0 < y1 && t0 < t1) box(axis(u0, y0, t0), axis(u1, y1, t1), {});
   };
   // Cover each height band's widest section, including the eaves and overhanging ends.
   // The rendered sag can only lower the ridge, so a landing stays above the visible pitch.

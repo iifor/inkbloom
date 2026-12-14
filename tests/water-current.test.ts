@@ -68,6 +68,15 @@ describe('water current', () => {
     expect(pool.surfaceAt(RIVER_ORIGIN + 35, 0)).toEqual({ x: 0, z: 0 });
   });
 
+  it('dissipates a steep inlet across a basin without losing the direction of drift', () => {
+    const speed = (basin: number, grade = 0.09) => ratedChannel(grade, basin).surfaceAt(RIVER_ORIGIN, 0).z;
+    expect(speed(0)).toBeGreaterThan(speed(0.55));
+    expect(speed(0.55)).toBeGreaterThan(speed(1));
+    expect(speed(1)).toBeCloseTo(speed(1, 0));
+    expect(speed(1, -0.09)).toBeCloseTo(-speed(1));
+    expect(ratedChannel(0.09, 1).at(RIVER_ORIGIN, 0).z).toBe(0);
+  });
+
   it('keeps the flow parallel to an angled reach, even on the shallow side', () => {
     const field = new WaterCurrents({
       ...createWilderness(7),

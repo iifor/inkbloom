@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 840" font-family="PingFang SC, Microsoft YaHei, sans-serif">
-  <!-- Concept sheet for the ink monsters redone for the painted style (docs/game-design.md 8.6).
+  <!-- Concept sheet for the ink monsters redone for the painted style (docs/game-design.md 11.5, early visual study).
        Ink is a living liquid: slumped at rest, stretched when it moves, arms only when it
-       strikes. The stolen colour glows inside it and is the attack tell. 200 px = 1 m, ground at
+       strikes. Its inner glow intensifies as it readies an attack. 200 px = 1 m, ground at
        y = 600. A faint player outline stands beside the first figure for scale. -->
   <defs>
     <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
@@ -32,9 +32,9 @@
   </defs>
 
   <rect width="1280" height="840" fill="#f3ecdc"/>
-  <text x="40" y="52" font-size="28" font-weight="700" fill="#2b2a33">墨怪 · 手绘画风重做</text>
-  <text x="40" y="80" font-size="15" fill="#3d3d47">墨是活的液体，不是黑色的人：平时塌成一堆，动起来拉长，要出手才长出手臂。抢来的颜色在身体里发亮，蓄力时变大变亮，这就是攻击预警。</text>
-  <text x="40" y="102" font-size="15" fill="#3d3d47">背景是抽色后的灰色街道。墨怪暗、湿、带高光；玩家亮、哑光、全彩，明暗正好相反。</text>
+  <text x="40" y="52" font-size="28" font-weight="700" fill="#2b2a33">墨怪 · 早期造型与动作研究</text>
+  <text x="40" y="80" font-size="15" fill="#3d3d47">墨身像活的液体，静止时伏低，移动时拉长，出手前伸出手臂。蓄力时体内的光逐渐增强，提醒对手留意下一击。</text>
+  <text x="40" y="102" font-size="15" fill="#3d3d47">街道上的墨身湿亮，轮廓边缘带有高光。人类的衣物偏亮，表面哑光，远处也能看清两种身形。</text>
 
   <!-- four panels: drained street, pale wall behind -->
   <g>
@@ -74,7 +74,7 @@
     <!-- wet sheen -->
     <ellipse class="gloss" cx="-34" cy="410" rx="26" ry="40" transform="rotate(24 -34 410)" filter="url(#sheen)"/>
     <ellipse cx="-42" cy="396" rx="6" ry="9" fill="#d8def0" opacity="0.8" transform="rotate(24 -42 396)"/>
-    <!-- stolen colour turning in the belly -->
+    <!-- soft glow turning in the belly -->
     <ellipse cx="6" cy="510" rx="46" ry="40" fill="url(#red)" filter="url(#glow)" opacity="0.85"/>
     <path d="M -20 508 Q 0 480 26 498 Q 40 516 18 530 Q 0 540 -10 524" fill="none" stroke="#ffb3a8" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
     <!-- eyes -->
@@ -86,7 +86,7 @@
   </g>
   <text class="label" x="175" y="664">墨团 · 平时</text>
   <text class="note" x="175" y="688">1.2 米的一袋墨，两只短脚；往下坍，走路左右晃</text>
-  <text class="note" x="175" y="708">抢来的颜色在肚子里慢慢转，眼睛发亮</text>
+  <text class="note" x="175" y="708">腹中的光缓缓转动，眼睛发亮</text>
 
   <!-- ============ 墨团 winding up · cx 485 ============ -->
   <g transform="translate(485 0)">
@@ -94,7 +94,7 @@
     <!-- arms grown out of the sides, raised overhead -->
     <path d="M -50 470 Q -104 400 -92 296 L -62 292 Q -66 386 -24 448 Z" fill="url(#ink)"/>
     <path d="M 50 470 Q 104 400 92 296 L 62 292 Q 66 386 24 448 Z" fill="url(#ink)"/>
-    <!-- fists stained with the stolen colour -->
+    <!-- light gathering around the fists -->
     <circle cx="-78" cy="286" r="26" fill="url(#ink)"/>
     <circle cx="78" cy="286" r="26" fill="url(#ink)"/>
     <circle cx="-78" cy="286" r="22" fill="url(#red)" opacity="0.9"/>
@@ -105,7 +105,7 @@
     <ellipse cx="38" cy="598" rx="22" ry="9" fill="#0c0d16"/>
     <ellipse class="gloss" cx="-26" cy="350" rx="18" ry="44" transform="rotate(14 -26 350)" filter="url(#sheen)"/>
     <ellipse cx="-30" cy="336" rx="5" ry="9" fill="#d8def0" opacity="0.85" transform="rotate(14 -30 336)"/>
-    <!-- colour flares: the tell -->
+    <!-- the glow intensifies before the strike -->
     <ellipse cx="4" cy="470" rx="60" ry="70" fill="url(#redStrong)" filter="url(#glow)"/>
     <ellipse cx="-16" cy="350" rx="12" ry="15" fill="url(#redStrong)"/>
     <ellipse cx="20" cy="350" rx="12" ry="15" fill="url(#redStrong)"/>
@@ -125,7 +125,7 @@
     <path d="M -54 596 Q -70 500 -36 430 Q -10 380 8 360 Q 30 390 46 440 Q 64 520 56 596 Q 0 606 -54 596 Z" fill="url(#ink)"/>
     <!-- long neck reaching forward -->
     <path d="M -6 384 Q -24 330 -44 300 L -22 290 Q 0 324 18 376 Z" fill="url(#ink)"/>
-    <!-- throat sack with a little colour in it -->
+    <!-- a faint glow in the throat sac -->
     <ellipse cx="-14" cy="354" rx="18" ry="22" fill="url(#ink)"/>
     <ellipse cx="-14" cy="356" rx="16" ry="18" fill="url(#yel)" opacity="0.6"/>
     <!-- small round head -->
@@ -142,7 +142,7 @@
   </g>
   <text class="label" x="795" y="664">墨吐 · 平时</text>
   <text class="note" x="795" y="688">1.7 米的细长水滴，长脖子往前伸，弓着背</text>
-  <text class="note" x="795" y="708">抢来的颜色积在喉囊里，眼睛发亮</text>
+  <text class="note" x="795" y="708">喉囊里聚起微光，眼睛发亮</text>
 
   <!-- ============ 墨吐 winding up · cx 1110 ============ -->
   <g transform="translate(1110 0)">
@@ -166,11 +166,11 @@
   </g>
   <text class="label" x="1105" y="664">墨吐 · 蓄力 0.25 秒</text>
   <text class="note" x="1105" y="688">喉囊鼓起来，越来越亮，脖子往后仰</text>
-  <text class="note" x="1105" y="708">然后头往前一甩，吐出一团带颜色的墨</text>
+  <text class="note" x="1105" y="708">头向前一甩，吐出一团墨</text>
 
   <!-- ============ readability strip: about 30 m away ============ -->
   <text x="40" y="752" font-size="16" font-weight="700" fill="#2b2a33">30 米外看剪影</text>
-  <text x="40" y="774" font-size="13" fill="#4a4a52">左：抽色的灰色街道；右：恢复颜色的草地。玩家亮，墨怪暗，蓄力的墨怪多一团亮色。</text>
+  <text x="40" y="774" font-size="13" fill="#4a4a52">左侧是街道，右侧是草地。留意墨身蓄力时的形变和亮光。</text>
   <rect x="560" y="730" width="330" height="96" rx="8" fill="#c9c6bf"/>
   <rect x="900" y="730" width="350" height="96" rx="8" fill="#93b874"/>
   <g transform="translate(0 0)">

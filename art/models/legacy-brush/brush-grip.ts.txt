@@ -1,0 +1,79 @@
+import { Euler, MathUtils, Mesh, Object3D, Quaternion, Vector3 } from 'three';
+import type { PlayerPose } from './player-pose';
+
+// Local Y runs along each limb. In the relaxed right hand, -X is the
+// index-finger side of the palm and -Z is the direction of finger flexion.
+const relaxed = new Quaternion(Math.SQRT1_2, 0, -Math.SQRT1_2, 0);
+
+export class BrushGrip {
+  private readonly fingers: { node: Object3D; curl: Quaternion }[] = [];
+  private readonly saved = new Map<Object3D, Quaternion>();
+  private readonly elbow: Object3D;
+  private readonly arm: Object3D;
+  private readonly frame = new Quaternion();
+  private readonly previous = new Quaternion();
+  private readonly target = new Quaternion();
+  private readonly rotation = new Euler();
+  private time?: number;
+  private stroke = 0;
+  private active = false;
+
+  constructor(readonly mesh: Mesh, private readonly hand: Object3D, palm: number) {
+    this.elbow = hand.parent!;
+    this.arm = this.elbow.parent!;
+    for (const joint of [this.arm, this.elbow, hand]) this.saved.set(joint, new Quaternion());
+    for (const [n, finger] of ['Index', 'Middle', 'Ring', 'Little', 'Thumb'].entries()) {
+      for (let i = 0; i < 3; i++) {
+        const node = hand.getObjectByName(finger + 'Finger' + (i + 1) + '_R');
+        if (!node) continue;
+        const flex = [0.87 + n * 0.017, 1.11, 0.78][i]!;
+        const turn = finger === 'Thumb'
+          ? new Euler(0, [-0.34, -0.85, -0.42][i]!, [0.39, -0.15, -0.1][i]!)
+          : new Euler(0, 0, flex);
+        this.saved.set(node, new Quaternion());
+        this.fingers.push({ node, curl: new Quaternion().setFromEuler(turn) });
+      }
+    }
+    mesh.name = 'inkbloom-brush';
+    mesh.position.set(-0.055 * palm, 0.99 * palm, -0.246 * palm);
+    mesh.scale.setScalar(5.8 * palm);
+    mesh.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), new Vector3(-1, 0.2, -0.035).normalize());
+    hand.add(mesh);
+  }
+
+  // Restore before mixer sampling, even when a player changes tools or starts swimming.
+  reset(): void {
+    if (!this.active) return;
+    for (const [node, rotation] of this.saved) node.quaternion.copy(rotation);
+    this.active = false;
+    this.mesh.visible = false;
+  }
+
+  private point(joint: Object3D, elevation: number, sweep: number): void {
+    this.frame.setFromEuler(this.rotation.set(-elevation, sweep, 0, 'YXZ')).multiply(relaxed);
+    this.target.copy(this.previous).invert().multiply(this.frame);
+    joint.quaternion.slerp(this.target, this.stroke);
+    this.previous.copy(this.frame);
+  }
+
+  apply(root: Object3D, p: PlayerPose & { readonly paint?: number }): void {
+    if (this.time !== undefined && Math.abs(p.t - this.time) > 0.25) this.stroke = 0;
+    const dt = MathUtils.clamp(p.t - (this.time ?? p.t), 0, 0.1);
+    this.time = p.t;
+    this.active = this.mesh.visible = true;
+    for (const [node, rotation] of this.saved) rotation.copy(node.quaternion);
+    for (const { node, curl } of this.fingers) node.quaternion.multiply(curl);
+    const painting = p.air || p.action || p.hurt > 0 ? 0 : p.paint ?? 0;
+    this.stroke = MathUtils.damp(this.stroke, painting, 16, dt);
+    if (this.stroke < 0.001) return;
+    const sweep = 0.19 * Math.sin(5 * p.t);
+    const pitch = MathUtils.clamp(p.pitch, -0.92, 0.9) + 0.085 * Math.sin(10 * p.t);
+    // Each target is in actor space. A moving shoulder can follow the gait
+    // without rotating the pen out of the stroke plane.
+    root.getWorldQuaternion(this.frame).invert();
+    this.arm.parent!.getWorldQuaternion(this.previous).premultiply(this.frame);
+    this.point(this.arm, 1.02 + pitch * 0.79, -0.29 + sweep * 0.61);
+    this.point(this.elbow, 1.66 + pitch, 0.38 + sweep);
+    this.point(this.hand, 0.85 + pitch, 0.25 + sweep * 1.22);
+  }
+}

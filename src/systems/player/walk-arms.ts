@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { characterModel, defaultLook, type Look } from '@/content/characters';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { InHand } from '@/systems/tools/tool';
-import { bracingHand, handsOf, walkingBrushTip, walkingHand } from '@/systems/tools/viewmodels';
-import type { BrushSpray } from '@/engine/render/brush-spray';
+import { bracingHand, handsOf, walkingHand } from '@/systems/tools/viewmodels';
 import { HandGait, type GaitPlayer } from './hand-gait';
 import { CharacterModelSelection } from '@/systems/figures/character-model-selection';
 import { CourierViewArms } from './courier-view-arms';
@@ -17,26 +16,16 @@ export class WalkArms {
   private readonly gait = new HandGait();
   private relaxed!: readonly [THREE.BufferGeometry, THREE.BufferGeometry];
   private braced!: readonly [THREE.BufferGeometry, THREE.BufferGeometry];
-  private brush!: THREE.BufferGeometry;
-  private brushColor = 0;
-  private readonly tip = new THREE.Vector3();
-  private painting = 0;
-  private paintTime = 0;
   private brace = 0;
   private fallTime = 0;
-  /** Seconds remaining before the first-person brush/hands smoothly tuck away when idle. */
+  /** Seconds remaining before the first-person hands smoothly tuck away when idle. */
   private raiseHold = 0;
   private raised = 0;
-  private lastItem: InHand['item'] = 'brush';
   private look = defaultLook('courier');
   private model: CourierViewArms | null = null;
-  private disposed = false;
   private readonly selection = new CharacterModelSelection();
 
-  constructor(
-    private readonly camera: THREE.Camera,
-    private readonly spray?: BrushSpray,
-  ) {
+  constructor(private readonly camera: THREE.Camera) {
     this.root.name = 'walking-hands';
     this.root.visible = false;
     this.left.frustumCulled = this.right.frustumCulled = false;
@@ -63,8 +52,6 @@ export class WalkArms {
     const hands = handsOf(look);
     this.relaxed = [walkingHand(hands, -1), walkingHand(hands, 1)];
     this.braced = [bracingHand(hands, -1), bracingHand(hands, 1)];
-    this.brush = walkingHand(hands, 1, look.accent);
-    this.brushColor = look.accent;
     [this.left.geometry, this.right.geometry] = this.relaxed;
   }
 
@@ -74,47 +61,28 @@ export class WalkArms {
     this.raiseHold = 0;
     this.raised = 0;
     this.root.visible = false;
-    this.spray?.clear();
   }
 
   update(dt: number, player: GaitPlayer, held: InHand, alive: boolean, brace = 0, cheer = 0): void {
-    this.gait.update(dt, player, held.painting);
-    this.painting = THREE.MathUtils.damp(this.painting, held.painting ? 1 : 0, 12, dt);
-    this.paintTime += dt * (held.painting ? Math.PI * 2 * 7 : 0);
+    this.gait.update(dt, player);
     this.brace = THREE.MathUtils.damp(this.brace, brace, brace > this.brace ? 13 : 18, dt);
     this.fallTime = brace > 0 ? this.fallTime + dt : 0;
-    const paintColor = held.paintColor ?? this.look.accent;
-    if (held.painting) this.raiseHold = 2.6;
-    else if (brace > 0.05 || cheer > 0.05) this.raiseHold = Math.max(this.raiseHold, 0.5);
-    else if (held.item === 'brush' && (this.lastItem !== 'brush' || this.brushColor !== paintColor)) {
-      this.raiseHold = Math.max(this.raiseHold, 1.8);
-    } else {
-      this.raiseHold = Math.max(0, this.raiseHold - dt);
-    }
-    this.lastItem = held.item;
+    this.raiseHold = brace > 0.05 || cheer > 0.05 ? 0.5 : Math.max(0, this.raiseHold - dt);
     const active =
       alive &&
       !player.flying &&
       !player.gliding &&
       player.waterMode !== 'swimming' &&
-      (held.item === null || held.item === 'brush');
-    const wantRaised = active && (this.raiseHold > 0 || held.painting || brace > 0.05 || cheer > 0.05) ? 1 : 0;
+      held.item === null;
+    const wantRaised = active && this.raiseHold > 0 ? 1 : 0;
     this.raised = active ? THREE.MathUtils.damp(this.raised, wantRaised, wantRaised ? 12 : 6, dt) : 0;
     this.root.visible = active && (wantRaised > 0 || this.raised > 0.015);
-    if (!this.root.visible) {
-      this.spray?.clear();
-      return;
-    }
+    if (!this.root.visible) return;
     this.root.position.y = -(1 - this.raised) * 0.42;
     this.root.rotation.x = -(1 - this.raised) * 0.35;
-    const open = brace > 0 || (held.item === null && this.brace > 0.08);
-    if (held.item === 'brush' && this.brushColor !== paintColor) {
-      this.brush.dispose();
-      this.brushColor = paintColor;
-      this.brush = walkingHand(handsOf(this.look), 1, paintColor);
-    }
+    const open = brace > 0 || this.brace > 0.08;
     this.left.geometry = open ? this.braced[0] : this.relaxed[0];
-    this.right.geometry = open ? this.braced[1] : held.item === 'brush' ? this.brush : this.relaxed[1];
+    this.right.geometry = open ? this.braced[1] : this.relaxed[1];
     const { amount, run, phase } = this.gait;
     // Keep the reference framing when players widen the world camera's FOV.
     const viewScale =
@@ -146,48 +114,26 @@ export class WalkArms {
       hand.rotation.x -= reach * 0.58;
       hand.rotation.y -= side * reach * 0.17;
       hand.rotation.z -= side * reach * 0.39 + sway * 0.13;
-      if (!held.painting) {
-        hand.position.y += cheer * 0.19;
-        hand.rotation.z -= side * cheer * 0.3;
-      }
+      hand.position.y += cheer * 0.19;
+      hand.rotation.z -= side * cheer * 0.3;
     }
-    // The working hand reaches towards the surface while the other remains low.
-    const pulse = Math.sin(this.paintTime);
-    this.right.position.y += this.painting * (0.055 + pulse * 0.003);
-    this.right.position.z -= this.painting * (0.07 + pulse * 0.014);
-    this.right.rotation.x -= this.painting * (0.08 + pulse * 0.012);
-    this.right.rotation.z += this.painting * pulse * 0.012;
     const useModel = !!characterModel(this.look.character) && this.model !== null;
     this.left.visible = this.right.visible = !useModel;
     if (this.model) {
       this.model.root.visible = useModel;
-      if (useModel)
-        this.model.update(dt, this.look, this.left, this.right, held.item === 'brush', open, paintColor);
+      if (useModel) this.model.update(this.look, this.left, this.right, open);
     }
-    if (this.spray && held.item === 'brush' && held.painting && held.paintTarget && !open) {
-      if (useModel) this.model!.brushTip(this.tip);
-      else this.right.localToWorld(walkingBrushTip(this.tip));
-      // The hand shader fixes its FOV in clip space. Match that projection before
-      // interpolating through world space to the actual wall hit.
-      this.camera.worldToLocal(this.tip);
-      this.tip.x *= viewScale;
-      this.tip.y *= viewScale;
-      this.camera.localToWorld(this.tip);
-      this.spray.update(dt, this.tip, held.paintTarget, paintColor);
-    } else this.spray?.clear();
   }
 
   dispose(): void {
     this.selection.dispose();
-    this.disposed = true;
     this.model?.dispose();
-    this.spray?.clear();
     this.root.removeFromParent();
     this.disposeHands();
     this.material.dispose();
   }
 
   private disposeHands(): void {
-    for (const geometry of [...this.relaxed, ...this.braced, this.brush]) geometry.dispose();
+    for (const geometry of [...this.relaxed, ...this.braced]) geometry.dispose();
   }
 }

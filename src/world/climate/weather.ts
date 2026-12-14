@@ -11,7 +11,7 @@ import { hashAt, unit } from '../math/hash';
 import { createNoise2D, fbm, smoothstep } from '../math/noise';
 import type { Wilderness } from '../wilderness/generator';
 import { calendarAt, seasonBlend } from './calendar';
-import { meanTemperature, snowCover } from './temperature';
+import { coastalWarmth, meanTemperature, snowCover } from './temperature';
 
 export interface Weather {
   /** Cloud cover, 0 clear .. 1 overcast. */
@@ -119,11 +119,11 @@ export function createWeather(land: WeatherLand): WeatherAt {
   const precipOf = (h: number): number => smoothstep(W.rainFrom, W.rainFull, h);
 
   /** Air temperature: the day's mean for the season and height, the day's swing, a slow wander. */
-  const temperature = (clock: number, height: number): number => {
+  const temperature = (clock: number, height: number, warmth: number): number => {
     const cal = calendarAt(clock);
     const days = clock / TUNING.day.length;
     return (
-      meanTemperature(cal.yearPhase, height) +
+      meanTemperature(cal.yearPhase, height, warmth) +
       W.dayNight * Math.sin((2 * Math.PI * (cal.hour - 9)) / 24) +
       W.wander * drift(days / 2.5, 0.5)
     );
@@ -139,7 +139,8 @@ export function createWeather(land: WeatherLand): WeatherAt {
     const h = humidity(clock, x, z, c.moisture);
     const cloud = smoothstep(W.cloudFrom, W.cloudFull, h);
     const precip = precipOf(h) * precipitationShare;
-    const temp = temperature(clock, height);
+    const warmth = coastalWarmth(land.planet, x, z);
+    const temp = temperature(clock, height, warmth);
     const snow = smoothstep(2, -1, temp);
 
     let wetness = 0;
@@ -152,11 +153,11 @@ export function createWeather(land: WeatherLand): WeatherAt {
       // rain in the last few minutes (not now): what a rainbow is made of
       if (k > 0 && k <= RAINBOW_STEPS) shower = Math.max(shower, fell);
       const ts = clock - k * SNOW_STEP;
-      const fall = precipOf(humidity(ts, x, z, c.moisture)) * smoothstep(2, -1, temperature(ts, height));
+      const fall = precipOf(humidity(ts, x, z, c.moisture)) * smoothstep(2, -1, temperature(ts, height, warmth));
       fresh = Math.max(fresh, fall * precipitationShare * 0.9 ** k);
     }
     // a fresh fall melts off once it is above freezing; settled snow follows the day's mean
-    const settled = snowCover(meanTemperature(cal.yearPhase, height), dry);
+    const settled = snowCover(meanTemperature(cal.yearPhase, height, warmth), dry);
     const cover = Math.max(settled, fresh * smoothstep(5, 1, temp));
     // rain on snow is slush, not wet grass
     wetness *= 1 - cover;
@@ -177,7 +178,10 @@ export function createWeather(land: WeatherLand): WeatherAt {
     const damp = Math.min(1, 0.4 * Math.max(0, c.moisture) + 0.6 * wetness + 0.3 * cloud + 0.4 * nearWater);
     const fog = Math.max(smoothstep(0.35, 0.8, damp) * morning * (1 - smoothstep(3, 8, speed)), 0.4 * precip);
 
-    const thunder = smoothstep(0.55, 1, precip) * smoothstep(19, 27, temp);
+    // Convection follows the seasonal air mass above the marine layer.
+    // Mild winter rain on the coast does not turn into a summer storm.
+    const stormTemp = warmth > 0 ? temperature(clock, height, 0) : temp;
+    const thunder = smoothstep(0.55, 1, precip) * smoothstep(19, 27, stormTemp);
     // the shower has moved off and the sun is breaking through behind it
     const rainbow =
       smoothstep(0.5, 0.8, shower) *

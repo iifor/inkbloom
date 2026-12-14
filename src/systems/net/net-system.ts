@@ -1,8 +1,9 @@
+import { leaveInk } from '@/systems/combat/ink-painting';
 import { windups } from '@/systems/tools/role-trigger';
 import { TUNING } from '@/content/tuning';
 import { roleMove, type MoveVariant } from '@/content/role-combat';
 import { roleStroke } from '@/systems/effects/role-stroke';
-import { humanPlayerModel, inkCombatModel } from '@/content/player-model-roster';
+import { humanCombatModel, humanPlayerModel, inkCombatModel } from '@/content/player-model-roster';
 import { localInk } from '@/systems/figures/ink-transition';
 // A client's part of a server world, once a frame: apply what the server sent (others' motion
 // and patches, the clock, corrections), and send this player's motion 20 times a second. This
@@ -31,7 +32,7 @@ import {
   GLIDING,
   GROUNDED,
   type Gesture,
-  PAINTING,
+  HELD_ITEMS,
   type PlayerInfo,
   SEND_HZ,
   type ServerMessage,
@@ -50,7 +51,6 @@ const CLOCK_SNAP = 0.5;
 export class NetSystem implements System, NetApi {
   readonly id = 'net';
   private sendT = 0;
-  private brushRetry = 0;
   private lastFactionHit = -Infinity;
   weaponMobilityBlocked(distance: number): boolean {
     if (this.down || this.ctx.arena?.inside) return false;
@@ -69,13 +69,18 @@ export class NetSystem implements System, NetApi {
   hitInkRole(range: number, ranged: boolean, variant?: MoveVariant): boolean {
     if (this.down || this.ctx.arena?.inside) return false;
     const { player } = this.ctx;
-    const limit = ranged ? this.ctx.combat.aimDistance(player.eye, player.forward, range, false) : range;
-    const role = humanPlayerModel(player.currentLook?.character ?? '');
-    const target = this.remote.inkTarget(true, limit, ranged, role?.key, variant);
+    const look = player.currentLook;
+    const role = look && humanPlayerModel(look.character) && humanCombatModel(look);
+    const move = role && roleMove(role.key, variant);
+    if (!role || !move || ranged !== (move.kind === 'ranged')) return false;
+    const reach = Math.min(range, move.range);
+    const limit = ranged ? this.ctx.combat.aimDistance(player.eye, player.forward, reach, false) : reach;
+    const target = this.remote.inkTarget(true, limit, ranged, role.key, variant);
     if (target === null) return false;
-    if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
+    roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
       ranged ? player.eye.clone().addScaledVector(player.forward, target.dist) : this.strikeTarget(target.id), variant);
-    this.send({ t: 'roleHit', target: target.id, variant });
+    const extras = this.remote.roleExtras(target.id, role.key, variant);
+    this.send({ t: 'roleHit', target: target.id, variant, ...(extras?.length && { extras }) });
     return true;
   }
   touchInkPeer(cure: boolean, range: number, variant?: MoveVariant): boolean {
@@ -85,6 +90,10 @@ export class NetSystem implements System, NetApi {
     const ranged = role && roleMove(role.key, variant)?.kind === 'ranged';
     const target = this.remote.inkTarget(cure, range, ranged, role?.key, variant);
     if (target === null) return false;
+    if (role?.key === 'feiling') {
+      const at = this.remote.anchor(target.id);
+      if (at) leaveInk(this.ctx, 'feiling', at);
+    }
     const { player } = this.ctx;
     if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
       ranged && role.key === 'rpg/Wizard' ? this.remote.anchor(target.id) :
@@ -128,6 +137,12 @@ export class NetSystem implements System, NetApi {
     ctx.events.on('player:attack', ({role, variant}) => { if (role) this.gesture('attack', variant); });
     ctx.events.on('weapon:fired', () => this.gesture('attack'));
     ctx.events.on('weapon:skill', () => this.gesture('skill'));
+    ctx.events.on('ink:pattern', signal => {
+      if (signal.stage === 'mark') this.send({ t: 'inkPlace', at: signal.at });
+      if (signal.stage === 'cast' && signal.remote === undefined) this.send({ t: 'inkCast' });
+      if (signal.stage === 'cancel' && signal.remote === undefined) this.send({ t: 'inkCancel' });
+      if (signal.stage === 'pulse') this.send({ t: 'inkPulse', targets: this.remote.inkTargets(signal.field) });
+    });
     ctx.events.on('ink:attack', ({ stage, remote, variant }) => {
       if (!remote && stage === 'windup') this.gesture('attack', variant);
     });
@@ -339,16 +354,18 @@ export class NetSystem implements System, NetApi {
     }
     this.remotePatches.flush();
     this.sendMotion(dt);
-    this.brushRetry -= dt;
-    if (!this.ctx.state.observing && this.brushRetry <= 0 && this.ctx.combat.alive && !this.ctx.combat.infected &&
-        this.inHand().item === 'brush' && this.ctx.input.held('use')) {
-      this.brushRetry = 0.25;
-      this.touchInkPeer(true, 3);
-    }
   }
 
   private handle(m: ServerMessage): void {
     switch (m.t) {
+      case 'inkWarning':
+        this.remote.inkGesture(m.from, true);
+        this.ctx.events.emit('ink:pattern', { stage: 'cast', field: m.field, remote: m.from });
+        break;
+      case 'inkInterrupted':
+        this.remote.inkGesture(m.from, false);
+        this.ctx.events.emit('ink:pattern', { stage: 'cancel', remote: m.from });
+        break;
       case 'inkBlow': {
         this.lastFactionHit = performance.now();
         const combat = this.ctx.combat;
@@ -382,7 +399,6 @@ export class NetSystem implements System, NetApi {
       case 'inkStatus':
         if (m.kills === null) {
           this.ctx.state.infectedAt = null;
-          this.ctx.events.emit('toast', { text: '伙伴用画笔恢复了你的颜色' });
         } else if (this.ctx.state.infectedAt) {
           const level = inkLevel(m.kills);
           if (level !== inkLevel(this.ctx.state.infectedAt.kills))
@@ -446,8 +462,8 @@ export class NetSystem implements System, NetApi {
           this.factionReply.finish({ ok: false, reason: m.reason });
           break;
         }
-        // the tide and erosion are the game's doing, not the player's: no message for those
-          if (m.kind !== 'drain' && m.kind !== 'tideHeld' && m.kind !== 'startCounterattack' && m.kind !== 'finishCounterattack')
+        // Counterattacks run automatically.
+        if (m.kind !== 'startCounterattack' && m.kind !== 'finishCounterattack')
           this.ctx.events.emit('toast', {
             text: `服务器没有接受：${String(m.reason).slice(0, 60)}`,
             seconds: 3,
@@ -519,7 +535,6 @@ export class NetSystem implements System, NetApi {
       (!this.ctx.combat.alive ? DOWNED : 0) |
       (player.waterMode === 'swimming' ? SWIMMING : 0) |
       (player.dashing ? DASHING : 0) |
-      (hands.painting ? PAINTING : 0) |
       (hands.aiming ? AIMING : 0);
     const ref = scenes.active.ref;
     const rest = player.restMotion;
@@ -529,7 +544,7 @@ export class NetSystem implements System, NetApi {
       ...(windup && { prep: { fraction: windup.fraction, variant: windup.variant } }),
       ...(inkModel ? { inkModel } : {}),
       ...(rest ? { rest } : {}),
-      ...(hands.item ? { h: hands.item } : {}),
+      ...(hands.item && HELD_ITEMS.includes(hands.item) ? { h: hands.item } : {}),
       p: [p.x, p.y, p.z],
       v: [this.vel.x, this.vel.y, this.vel.z],
       yaw: player.yaw,

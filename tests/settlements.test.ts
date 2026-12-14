@@ -57,7 +57,7 @@ describe('varied settlements', () => {
       }
   });
 
-  it('migrates existing towns without moving houses or resetting paint, while new towns vary', () => {
+  it('keeps old house positions and discards obsolete surface overrides while new towns vary', () => {
     const seed = 4242;
     const candidate = createWilderness(seed)
       .entrancesNear(1200, 1200, 2)
@@ -78,7 +78,9 @@ describe('varied settlements', () => {
     const local = townLayout(e, client);
     expect(local.buildings).toEqual(original.buildings);
     expect(cityStates(migrated, candidate.cityId, local).reset).toBe(false);
-    expect(migrated.cities.get(candidate.cityId)!.states[10]).toBe(3);
+    const village = migrated.cities.get(candidate.cityId)!;
+    expect(village.states[10]).toBe(village.peaceful ? 1 : 0);
+    expect(village.completed).toBe(false);
     expect(layoutCache(server)(candidate.cityId)).toEqual(local);
     // A worker reconstructs the land from the same seed + preserved town list.
     expect(townLayout(e, createWilderness(seed, client.legacyTowns))).toEqual(local);

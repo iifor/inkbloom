@@ -1,11 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '@/game/types';
-import { INK_POOL_SECONDS, type InkPool } from '@/world/infection';
-import { PALETTE } from '@/content/palette';
+import { INK_POOL_SECONDS } from '@/world/infection';
 
-export const poolStroke = new WeakMap<GameContext, { id: string; fraction: number; color: number }>();
-const ink = new THREE.Color(0x251e30);
-const tint = new THREE.Color();
 const geometry = () => {
   const g = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
   const p = g.attributes.position!;
@@ -22,7 +18,6 @@ export class InkPoolsView {
   constructor(private readonly root: THREE.Object3D) {}
 
   update(ctx: GameContext): void {
-    const stroke = poolStroke.get(ctx);
     for (const [id, pool] of ctx.state.inkPools) {
       const age = ctx.state.clock - pool.since;
       if (
@@ -35,6 +30,7 @@ export class InkPoolsView {
         mesh = new THREE.Mesh(
           geometry(),
           new THREE.MeshBasicMaterial({
+            color: 0x251e30,
             transparent: true,
             depthWrite: false,
             polygonOffset: true,
@@ -60,14 +56,6 @@ export class InkPoolsView {
       const sink = THREE.MathUtils.smoothstep(age, 4, INK_POOL_SECONDS);
       mesh.scale.setScalar(Math.max(0.01, spread * (1 - 0.6 * sink)));
       mesh.material.opacity = spread * (1 - sink);
-      mesh.material.color.copy(ink);
-      if (stroke?.id === id) {
-        const rgb = PALETTE[stroke.color]?.rgb ?? PALETTE[0].rgb;
-        mesh.material.color.lerp(tint.setRGB(rgb[0], rgb[1], rgb[2]), stroke.fraction);
-        const gather = THREE.MathUtils.smoothstep(stroke.fraction, 0.72, 1);
-        mesh.scale.multiplyScalar(1 - 0.65 * gather);
-        mesh.material.opacity *= 1 - 0.8 * gather;
-      }
     }
     for (const [id, mesh] of this.meshes) {
       const p = ctx.state.inkPools.get(id);
@@ -92,23 +80,4 @@ export class InkPoolsView {
     }
     this.meshes.clear();
   }
-}
-
-export function aimedPool(ctx: GameContext, max: number): [string, InkPool] | undefined {
-  const { eye, forward } = ctx.player;
-  if (forward.y >= -0.01) return;
-  let best: [string, InkPool] | undefined;
-  for (const entry of ctx.state.inkPools) {
-    const p = entry[1];
-    if (ctx.state.clock - p.since >= INK_POOL_SECONDS) continue;
-    const d = (p.y + 0.04 - eye.y) / forward.y;
-    if (d < 0 || d > max || Math.hypot(eye.x + d * forward.x - p.x, eye.z + d * forward.z - p.z) > 0.9)
-      continue;
-    const hit = ctx.scenes.active.physics.raycast(eye, forward, d);
-    if (hit && hit.dist + 0.08 < d) continue;
-    if ((ctx.scenes.active.brushStop?.(eye, forward) ?? Infinity) < d) continue;
-    best = entry;
-    max = d;
-  }
-  return best;
 }

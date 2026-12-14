@@ -7,10 +7,10 @@ import { originAllowed, serve, type Served } from '../server/serve';
 import { defaultLook } from '@/content/characters';
 import { WorldHost } from '@/world/net/host';
 import { GROUNDED, PROTOCOL, type ServerMessage } from '@/world/net/protocol';
-import { createWorldState } from '@/world/state';
+import { createWorldState, savedProgress } from '@/world/state';
 import { createWilderness } from '@/world/wilderness/generator';
 import { pathsOf } from '@/world/wilderness/paths';
-import { sourcesInChunk } from '@/world/wilderness/sources';
+import { chunkMinglanInfluence, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
 import { landmarks } from '@/world/wilderness/traveller-memory';
 import { journeyOn, travellerPose } from '@/world/wilderness/travellers';
 
@@ -346,7 +346,7 @@ describe('world server over WebSockets', () => {
     const gone = await a.waitFor('visit', (m) => m.t === 'visit' && m.request === 11);
     expect(gone).toMatchObject({ target: null, reason: '伙伴已离线' });
   });
-  it('two players see each other and share a harvest', async () => {
+  it('two players see each other and agree on a single wilderness defeat', async () => {
     const port = await start();
     const a = await client(port, '甲', 'token-aaaaaaaa');
     clients.push(a);
@@ -357,11 +357,20 @@ describe('world server over WebSockets', () => {
     expect(welcome.t === 'welcome' && welcome.players.map((p) => p.name)).toEqual(['甲']);
     await a.waitFor('joined');
 
-    // both move; each sees the other in the snapshots
-    const move = (c: Client, x: number): void =>
+    const w = createWilderness(SEED);
+    const state = createWorldState('it', SEED);
+    let target;
+    for (let cx = -3; cx <= 3 && !target; cx++)
+      for (let cz = -3; cz <= 3 && !target; cz++) {
+        const sat = chunkMinglanInfluence(w, cx, cz, (id) => savedProgress(state, id));
+        target = wildMonstersInChunk(w, cx, cz, sat)[0];
+      }
+    if (!target) throw new Error('no nearby wilderness monster');
+    const { id: monster, x, y, z } = target;
+    const move = (c: Client, offset: number): void =>
       c.send({
         t: 'move',
-        p: [x, 5, 0],
+        p: [x + offset, y, z],
         v: [0, 0, 0],
         yaw: 0,
         pitch: 0,
@@ -371,23 +380,19 @@ describe('world server over WebSockets', () => {
       });
     move(a, 0);
     move(b, 10);
-    const seen = await a.waitFor('snap', (m) => m.t === 'snap' && m.players.some((p) => p.p[0] === 10));
+    const seen = await a.waitFor('snap', (m) => m.t === 'snap' && m.players.some((p) => p.p[0] === x + 10));
     expect(seen.t === 'snap' && seen.players.length).toBe(1);
 
-    // a harvests a pigment source: b is told, and finds it gone
-    const w = createWilderness(SEED);
-    let source = '';
-    for (let cx = -3; cx <= 3 && !source; cx++)
-      for (let cz = -3; cz <= 3 && !source; cz++) source = sourcesInChunk(w, cx, cz)[0]?.id ?? '';
-    a.send({ t: 'patch', seq: 1, patch: { kind: 'harvest', source } });
+    // A single defeat is timestamped by the host and visible to both players.
+    const patch = { kind: 'hunt', monster };
+    a.send({ t: 'patch', seq: 1, patch });
     const applied = await b.waitFor('applied');
-    expect(applied.t === 'applied' && applied.patch).toEqual({ kind: 'harvest', source });
-    // the harvester and everyone else get the same server-clock time for it
+    expect(applied.t === 'applied' && applied.patch).toEqual(patch);
     const ok = await a.waitFor('ok');
-    const when = ok.t === 'ok' && ok.fix?.harvested;
-    expect(when).toEqual([[source, expect.any(Number)]]);
-    expect(applied.t === 'applied' && applied.fix?.harvested).toEqual(when);
-    b.send({ t: 'patch', seq: 1, patch: { kind: 'harvest', source } });
+    const when = ok.t === 'ok' && ok.fix?.hunted;
+    expect(when).toEqual([[monster, expect.any(Number)]]);
+    expect(applied.t === 'applied' && applied.fix?.hunted).toEqual(when);
+    b.send({ t: 'patch', seq: 1, patch });
     const no = await b.waitFor('rejected');
     expect(no.t === 'rejected' && no.reason).toBeTruthy();
   });

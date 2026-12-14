@@ -1,9 +1,9 @@
 // The ground a town is laid out on, and the 4 m raster every stage of its layout works over
 // (layout.ts runs the stages): the land's heights, where rivers run, how steep each cell is,
-// the districts, and the paintable surfaces as they are handed out.
+// the districts, and the render surfaces as they are handed out.
 import { TUNING } from '@/content/tuning';
 import { Rng } from '../math/rng';
-import type { SurfaceInfo, SurfaceKind } from '../paint/surfaces';
+import type { SurfaceInfo, SurfaceKind } from './surfaces';
 import { WATER_LEVEL } from '../wilderness/water-level';
 
 export const ROAD_NONE = 0;
@@ -72,7 +72,7 @@ export interface Site {
   readonly water: Uint8Array;
   /** Rise over run across each cell. */
   readonly slope: Float32Array;
-  /** Paintable surfaces handed out so far; a surface's id is its index. */
+  /** Render surfaces assigned so far; a surface's id is its index. */
   readonly surfaces: SurfaceInfo[];
   idx(ix: number, iz: number): number;
   /** Inside the wall: not on the town's outermost ring of cells. */

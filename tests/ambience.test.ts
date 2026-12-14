@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { BEDS } from '@/content/sounds';
 import type { Synth, ToneOptions } from '@/engine/audio/synth';
 import type { GameContext } from '@/game/types';
 import { Ambience } from '@/systems/audio/ambience';
@@ -19,7 +20,8 @@ interface Scene {
 
 /** Counts what an Ambience plays over a minute in a given scene, with a synth that only listens.
  * The ambience rolls dice for each call; they are seeded here so every run hears the same minute. */
-function listen(scene: Scene): { birds: number; crickets: number; owls: number; frogs: number } {
+function listen(scene: Scene) {
+  let birdsong = 0;
   let seed = 0x2545f491;
   const dice = vi
     .spyOn(Math, 'random')
@@ -33,7 +35,14 @@ function listen(scene: Scene): { birds: number; crickets: number; owls: number; 
     tone: (o: ToneOptions) => void tones.push(o),
     noise: () => {},
     noiseLoop: () => loop,
-    stream: () => ({ ...loop, playing: !!scene.beds, over: !scene.beds }),
+    stream: (url: string) => ({
+      ...loop,
+      playing: !!scene.beds,
+      over: !scene.beds,
+      set(level: number) {
+        if (url.endsWith(BEDS.forest) || url.endsWith(BEDS.birds)) birdsong = Math.max(birdsong, level);
+      },
+    }),
   } as unknown as Synth;
   const declination = ((23.44 * Math.PI) / 180) * Math.sin(2 * Math.PI * (scene.year - 0.125));
   const ctx = {
@@ -66,7 +75,7 @@ function listen(scene: Scene): { birds: number; crickets: number; owls: number; 
     else if (t.dur === 0.018) counts.crickets++;
     else counts.birds++;
   }
-  return counts;
+  return { ...counts, birdsong };
 }
 
 describe('ambience', () => {
@@ -160,11 +169,23 @@ describe('ambience', () => {
     expect(morning.crickets).toBeLessThan(night.crickets / 3);
   });
 
-  it('winter is quiet, rain silences the birds, and drained grey land is nearly silent', () => {
+  it('winter is quiet and rain suppresses birdsong', () => {
     const spring = listen({ hour: 10, year: 0.125 }).birds;
     expect(listen({ hour: 10, year: 0.875 }).birds).toBeLessThan(spring / 2);
     expect(listen({ hour: 10, year: 0.125, rain: 1 }).birds).toBeLessThan(spring / 5);
-    expect(listen({ hour: 10, year: 0.125, colour: 0 }).birds).toBeLessThan(spring / 3);
+  });
+
+  it.each([false, true])('keeps recorded and synthetic wildlife independent of land colour (city: %s)', city => {
+    const day = { hour: 10, year: 0.125, city, beds: true };
+    const night = { hour: 1, year: 0.375, city };
+    const morning = listen(day);
+    const evening = listen(night);
+    expect(morning.birdsong).toBeGreaterThan(0);
+    expect(evening.crickets).toBeGreaterThan(0);
+    for (const colour of [0, 0.5]) {
+      expect(listen({ ...day, colour })).toEqual(morning);
+      expect(listen({ ...night, colour })).toEqual(evening);
+    }
   });
 
   it('a city has a few birds but no owls or frogs', () => {

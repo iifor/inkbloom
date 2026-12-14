@@ -14,7 +14,7 @@ attribution required. We credit the authors anyway, with thanks. Downloaded 2026
 | ------------------------------------------------------ | --------------------------------------------------------------- | ---------------------------------------------------------------------- | ------- |
 | `kenney/footstep_*`, `kenney/impact*`                  | Kenney ([kenney.nl](https://kenney.nl/assets/impact-sounds))    | Impact Sounds                                                          | CC0 1.0 |
 | `kenney/drawKnife*`, `knifeSlice*`, `metal*`, `cloth*` | Kenney ([kenney.nl](https://kenney.nl/assets/rpg-audio))        | RPG Audio                                                              | CC0 1.0 |
-| `kenney/error_006`, `kenney/drop_002`                  | Kenney ([kenney.nl](https://kenney.nl/assets/interface-sounds)) | Interface Sounds                                                       | CC0 1.0 |
+| `kenney/error_006`                                     | Kenney ([kenney.nl](https://kenney.nl/assets/interface-sounds)) | Interface Sounds                                                       | CC0 1.0 |
 | `ambience/forest.ogg`                                  | TinyWorlds                                                      | [Forest Ambience](https://opengameart.org/content/forest-ambience)     | CC0 1.0 |
 | `ambience/river.ogg`                                   | Thimras                                                         | [Park ambiences](https://opengameart.org/content/park-ambiences)       | CC0 1.0 |
 | `ambience/rain.ogg`                                    | kindland                                                        | [Rain and thunders](https://opengameart.org/content/rain-and-thunders) | CC0 1.0 |
@@ -29,16 +29,15 @@ The old Thimras birds loop is preserved in `art/audio/legacy-ambience/birds.ogg`
 
 ## AiSHA free recordings
 
-Downloaded 2026-11-26 from SoundBits | Sound Effects' [SOME OF MANY (free)](https://aishasound.com/public-libraries/111). The library is offered under a free licence for personal and commercial projects, subject to the [AiSHA Audio License Agreement](https://aishasound.com/audio-license). These recordings are not CC0. They are included as edited assets of InkBloom, not offered as a standalone sound library. Do not redistribute the original downloads as a sample pack.
+Downloaded 2026-11-26 from SoundBits | Sound Effects' [SOME OF MANY (free)](https://aishasound.com/public-libraries/111). The library is offered under a free licence for personal and commercial projects, subject to the [AiSHA Audio License Agreement](https://aishasound.com/audio-license). These recordings are not CC0. They are included as edited assets of 《弥澜》, not offered as a standalone sound library. Do not redistribute the original downloads as a sample pack.
 
 | Runtime file                      | Original SoundBits recording                            | Editing                                            |
 | --------------------------------- | ------------------------------------------------------- | -------------------------------------------------- |
 | `ambience/aisha-meadow-birds.ogg` | `AMBRurl_Countryside Birds Insects 04_SNDBTS_CAS14.wav` | 60 s loop, low rumble and high-frequency filtering |
 | `ambience/aisha-wind.ogg`         | `AMBRurl_Contryside Heavy Wind_SNDBTS_CAS09.wav`        | 60 s loop, filtering                               |
 | `ambience/aisha-glide-wind.ogg`   | `WINDGust_Wind Gust 27_SNDBTS_SDE-V5.wav`               | 6 s loop, filtering                                |
-| `ambience/aisha-ink-rumble.ogg`   | `AMBDsgn_Dark SciFI Drone Layer 115_SNDBTS_DSD-CK.wav`  | 50 s loop, 35–200 Hz filtering                     |
 
-All four excerpts use tail/head crossfades, conservative gain adjustment, and 48 kHz stereo Ogg Vorbis encoding. Processing settings and source hashes: `art/audio/aisha/processed.json`. Original files remain in a local, Git-ignored source directory.
+All three excerpts use tail/head crossfades, conservative gain adjustment, and 48 kHz stereo Ogg Vorbis encoding. Processing settings and source hashes: `art/audio/aisha/processed.json`. Original files remain in a local, Git-ignored source directory.
 
 ## Generated NPC dialogue
 

@@ -1,14 +1,12 @@
 // The objective line: gathers the facts the rules need a few times a second and keeps the
 // current text for the HUD. Lives in shell/ because it only reads the game; the rules
 // themselves are in world/objectives.ts.
-import { TUNING } from '@/content/tuning';
 import { type GameContext, type System, sceneKey } from '@/game/types';
-import type { ToolBelt } from '@/systems/tools/tool';
 import { CityScene } from '@/systems/city/city-scene';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
-import { studioOpen } from '@/world/city/features';
 import { peacefulVillage } from '@/world/state';
-import { bearing, objective, type Point, type Situation } from '@/world/objectives';
+import { bearing, objective, villageControl, type Point, type Situation } from '@/world/objectives';
+import { INFECTION_RADIUS, inInfectionArea } from '@/world/infection';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import { lesson } from './hints';
 import { liberation } from '@/world/city/liberation';
@@ -29,11 +27,12 @@ export class ObjectiveSystem implements System {
   private last = '';
   /** The lesson to add to the current objective, decided once when it appears. */
   private teach = '';
+  private lessonId?: string;
+  private lastScene = '';
 
   constructor(
     private readonly ctx: GameContext,
     private readonly scenes: SceneManager,
-    private readonly belt: ToolBelt,
   ) {}
 
   update(dt: number): void {
@@ -43,10 +42,15 @@ export class ObjectiveSystem implements System {
     const o = this.ctx.state.observing
       ? { text: '', target: null, teach: undefined }
       : objective(this.situation());
-    if (o.text !== this.last) {
+    const location = sceneKey(this.scenes.active.ref);
+    if (o.text !== this.last || location !== this.lastScene) {
       this.last = o.text;
+      this.lastScene = location;
       this.changedAt = this.ctx.state.clock;
-      // a lesson counts as shown when its objective appears, so a few showings retire it
+    }
+    // Progress counters can change several times during a single lesson.
+    if (o.teach?.id !== this.lessonId) {
+      this.lessonId = o.teach?.id;
       this.teach = o.teach && lesson(`goal:${o.teach.id}`, LESSON_TIMES) ? o.teach.text : '';
     }
     const line = this.teach ? `${o.text}（${this.teach}）` : o.text;
@@ -62,13 +66,6 @@ export class ObjectiveSystem implements System {
   private situation(): Situation {
     const { state, player, wilderness, cities } = this.ctx;
     const p = player.position;
-    const near = (points: Point[]): Point | null =>
-      points.reduce<Point | null>(
-        (best, q) =>
-          !best || Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? q : best,
-        null,
-      );
-    const restored = [...state.cities.values()].filter((c) => c.completed).length;
     const drop =
       state.drop && sceneKey(state.drop.scene) === sceneKey(this.scenes.active.ref)
         ? { x: state.drop.x, z: state.drop.z, ink: state.drop.ink }
@@ -76,57 +73,68 @@ export class ObjectiveSystem implements System {
     const base = {
       faction: state.infectedAt ? 'ink' as const : 'villager' as const,
       drop,
-      generic: state.inventory.generic,
-      ink: state.inventory.ink,
-      inkPerGeneric: TUNING.economy.inkPerGeneric,
       visitedCity: state.cities.size > 0,
-      restoredCities: restored,
     };
     const scene = this.scenes.active;
     if (scene instanceof CityScene) {
       const l = scene.layout;
-      const blocks = scene.blocks();
       const gate = l.gates[0]!;
-      const states = scene.states;
       const altar = travelAltar(l);
       const saved = state.cities.get(l.id)!;
+      const control = villageControl(scene);
+      const defending = control.owner === base.faction;
+      const assault = !defending && base.faction === 'ink';
+      const progress = altar && !defending && !assault ? liberation(l, saved) : undefined;
+      let nearestGuard: Point | null = null;
+      if (progress && !progress.unlocked) {
+        let best = Infinity;
+        for (const guard of scene.monsters.group.living('stronghold')) {
+          const d = (guard.x - p.x) ** 2 + (guard.z - p.z) ** 2;
+          if (d < best) {
+            nearestGuard = guard;
+            best = d;
+          }
+        }
+      }
       return {
         ...base,
         scene: 'city',
         nextCity: null,
         city: {
           altar,
-          threat: altar ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt) : undefined,
+          atCentre: !!altar && assault && inInfectionArea(altar, p),
+          threat: altar && (defending || assault)
+            ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt, assault ? INFECTION_RADIUS : undefined)
+            : undefined,
           name: l.name,
           completed: scene.completed,
           peaceful: scene.peaceful,
-          coloredBlocks: blocks.filter((b) => b === 'colored' || b === 'thriving').length,
-          blocks: blocks.length,
           gate: { x: l.ox + (gate.ix + 0.5) * l.cell, z: l.oz + (gate.iz + 0.5) * l.cell },
-          studio: near(l.studios.filter((_, i) => studioOpen(l, states, i)).map((s) => s.door)),
-          stain: near(l.stains.filter((_, i) => !scene.stains.isCollected(i))),
-          guards: scene.monsters.standing(scene.chunkAt(p)),
-          nearestGuard: near(scene.monsters.group.living('stronghold').map((v) => ({ x: v.x, z: v.z }))),
-          holdsWeapon: this.belt.active?.id === 'weapons',
-          liberation: altar ? { altar, ...liberation(l, saved) } : undefined,
+          nearestGuard,
+          liberation: altar && progress ? { altar, ...progress } : undefined,
         },
       };
     }
-    const entrances = wilderness
-      .entrancesNear(p.x, p.z, 2)
-      .filter(
-        (e) =>
-          state.infectedAt
-            ? !!state.cities.get(e.cityId)?.completed || peacefulVillage(state, e.cityId)
-            : !state.cities.get(e.cityId)?.completed && (!base.visitedCity || !peacefulVillage(state, e.cityId)),
-      )
-      .sort((a, b) => townDistance(a, p.x, p.z) - townDistance(b, p.x, p.z));
-    const e = entrances[0];
+    let e: Entrance | undefined;
+    let best = Infinity;
+    let peaceful = false;
+    for (const candidate of wilderness.entrancesNear(p.x, p.z, 2)) {
+      const d = townDistance(candidate, p.x, p.z);
+      if (d >= best) continue;
+      const completed = !!state.cities.get(candidate.cityId)?.completed;
+      const safe = peacefulVillage(state, candidate.cityId);
+      if (state.infectedAt ? !completed && !safe : completed || (base.visitedCity && safe)) continue;
+      const layout = cities.byId(candidate.cityId);
+      if (layout && !travelAltar(layout)) continue;
+      e = candidate;
+      peaceful = safe;
+      best = d;
+    }
     // the name and the gate come with the city's layout, worked out in the background; until
-    // then, a generic name and the middle of the wall the main gate is in
-    const name = e ? (cities.nameOf(e) ?? '一座城') : '';
+    // then, a temporary name and the middle of the wall the main gate is in
+    const name = e ? (cities.nameOf(e) ?? '一座村庄') : '';
     const well = state.infectedAt && scene instanceof WildScene ? scene.nearbyInkWell() : null;
-    return { ...base, scene: 'wild', nextCity: e ? { ...this.mainGate(e), name } : null,
+    return { ...base, scene: 'wild', nextCity: e ? { ...this.mainGate(e), name, peaceful } : null,
       nearbyWell: well ? { ...well, threat: strongholdThreats(this.ctx, scene.physics, well, true) } : undefined };
   }
 

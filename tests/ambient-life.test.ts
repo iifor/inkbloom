@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
 import { habitatAnimals, lifeInChunk, lifeGround } from '@/world/wilderness/ambient-life';
 import { generateWildChunk } from '@/world/wilderness/chunk';
-import { PIGMENT_SOURCES } from '@/content/pigment-sources';
+import { SCENERY_TYPES } from '@/content/scenery';
 import { pathsOf } from '@/world/wilderness/paths';
 import { springLevel } from '@/world/wilderness/landmarks';
 import { livestockFits, WildAmbientLife } from '@/systems/wilderness/ambient-life';
@@ -23,7 +23,7 @@ function headless() {
 }
 
 describe('wilderness life', () => {
-  it('skips terrain and town lookups for sites outside the active radius', () => {
+  it('does not query territory for wildlife, and checks habitat only inside the active radius', () => {
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
     const entrancesNear = vi.fn(() => []);
     const heightAt = vi.fn(() => 1);
@@ -40,7 +40,7 @@ describe('wilderness life', () => {
       expect(heightAt).not.toHaveBeenCalled();
       h.place(10, 1, 0);
       life.update(0, new Map([['1,0', { fauna: [bee], outings: [] }]]));
-      expect(entrancesNear).toHaveBeenCalledTimes(1);
+      expect(entrancesNear).not.toHaveBeenCalled();
       expect(heightAt).toHaveBeenCalledWith(170, 0);
     } finally {
       life.dispose();
@@ -160,18 +160,26 @@ describe('wilderness life', () => {
     }
   });
 
-  it('leaves room between four chickens foraging at the same farm gate', async () => {
+  it('keeps a flock in Xuanmo territory even when a Minglan visitor stays away', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
     const chicken = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
-    Object.assign(h.ctx, { wilderness: { ...createWilderness(173), entrancesNear: () => [],
-      heightAt: () => 2, townAt: () => null } });
+    const progress = vi.fn(() => 0);
+    Object.assign(h.ctx, {
+      cities: { progress },
+      wilderness: { ...createWilderness(173),
+        entrancesNear: () => [{ cityId: 'nearby', x: 0, z: 0, size: 500 }],
+        heightAt: () => 2, townAt: () => null },
+    });
     const life = new WildAmbientLife(h.ctx, root, material, h.physics);
     const site = { kind: 'chick', id: 'flock', count: 4, seed: 17, x: 12, z: 0, person: false } as const;
-    const loaded = new Map([['0,0', { fauna: [site] }]]);
+    const visitor = { ...site, id: 'patrol', kind: 'ranger', count: 1, person: true } as const;
+    const loaded = new Map([['0,0', { fauna: [site], outings: [visitor, visitor] }]]);
     const asset = vi.spyOn(fauna, 'animalTemplate').mockReturnValue(chicken);
     const wild = vi.spyOn(habitats, 'lifeInChunk').mockReturnValue([]);
     try {
+      life.update(0, loaded);
+      expect(progress).toHaveBeenCalledExactlyOnceWith('nearby');
       let minimum = Infinity;
       const starts = new Map<string, THREE.Vector3>();
       const roaming = new Set<string>();
@@ -272,11 +280,11 @@ describe('wilderness life', () => {
     expect((gate - chick.z) * farm.front).toBeGreaterThan(0);
     const chunk = generateWildChunk(w, 0, 0);
     const wild = habitatAnimals(w, chunk);
-    const flower = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'flowers')!;
+    const flower = chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'flowers')!;
     expect(wild.find((s) => s.kind === 'bee')).toMatchObject({ x: flower.x, z: flower.z });
     const frog = wild.find((s) => s.kind === 'frog')!;
     const crab = wild.find((s) => s.kind === 'crab')!;
-    const shell = chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'shells')!;
+    const shell = chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'shells')!;
     expect(Math.hypot(crab.x - shell.x, crab.z - shell.z)).toBeLessThan(20);
     expect(w.heightAt(crab.x, crab.z)).toBeLessThanOrEqual(WATER_LEVEL + 0.9);
     const forest = generateWildChunk(w, -1, 0);
@@ -306,7 +314,7 @@ describe('wilderness life', () => {
   it('anchors foraging birds and aerial wildlife to their generated landmarks', () => {
     const w = createWilderness(173);
     const forest = generateWildChunk(w, 0, 0);
-    const berries = forest.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'berries')!;
+    const berries = forest.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'berries')!;
     const bird = habitatAnimals(w, forest).find((s) => s.kind === 'berrybird')!;
     expect(Math.hypot(bird.x - berries.x, bird.z - berries.z)).toBeCloseTo(2.4);
     const pool = generateWildChunk(w, 2, -3);
@@ -356,7 +364,7 @@ describe('wilderness life', () => {
     expect(Math.hypot(penguins.x - bank.x, penguins.z - bank.z)).toBe(river.cell);
     expect(lifeGround(w, penguins.x, penguins.z, 1)).toBe(true);
   });
-  it('binds the remaining wildlife to existing landmarks, shelters and source ids', () => {
+  it('binds the remaining wildlife to existing landmarks, shelters and scenery site IDs', () => {
     const w = createWilderness(173);
     function home(cx: number, cz: number, kind: string) {
       const chunk = generateWildChunk(w, cx, cz);
@@ -369,7 +377,7 @@ describe('wilderness life', () => {
       mouse.chunk.farmstead!.hd + 1.6,
     );
     const snake = home(1, 0, 'grassSnake');
-    expect(snake.chunk.sources.find((s) => PIGMENT_SOURCES[s.kind]?.key === 'reeds')).toMatchObject(
+    expect(snake.chunk.sources.find((s) => SCENERY_TYPES[s.kind]?.key === 'reeds')).toMatchObject(
       snake.site.shelter!,
     );
     const ore = home(2, -1, 'oreSpirit');

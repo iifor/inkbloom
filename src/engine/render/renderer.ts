@@ -4,10 +4,8 @@
 // plaster, paving, timber and stone from painted textures, see painted-textures.ts; strong in
 // grass and leaves, faint on plaster), soft contact shadows in corners, a painted sky with
 // towering cumulus and blue-white haze in the distance. The background has no outlines; people are
-// cels with a thin warm line. Saturation 0 is the same picture as a pen drawing on paper (sepia
-// hatching and outlines, an unpainted comic page);
-// `atmosphere.gloom` (the ink tide) drains the whole view towards black and white and closes it
-// in with ink. A final FXAA pass smooths polygon edges, which nothing else hides.
+// cels with a thin warm line. Territory blends between sunlit plaster and cool ink washes.
+// A final FXAA pass smooths polygon edges.
 // Ported from doodle-game's render.js; the colour model and the look are new.
 // The passes live beside it: paint-shader.ts / paint-pass.ts (the paint pass, with its sky and
 // water chunks in sky-paint.ts and water-paint.ts), brush-pass.ts, glow.ts and sun-shadows.ts.
@@ -17,12 +15,14 @@ import type { WorkProgress } from '@/game/loading';
 import type { PlanetGeography } from '@/world/planet/geography';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { waitForGpuFrame } from './frame-ready';
-import { SnowTrail } from './snow-trail';
+import { FootprintTrail } from './snow-trail';
+import { PuddleRipples } from './puddle-paint';
 import { BlowingSand } from './blowing-sand';
 import { sandLift, type SandTerrain } from './sand-field';
-import { snowCover } from '@/world/climate/temperature';
+import { lapseAt, marineInfluence, meanTemperature, snowCover, tropicalLatitude } from '@/world/climate/temperature';
 import { windOrigin } from './wind-front';
 import { GpuFrameQueue } from './frame-queue';
+import { SurfSurvey } from './surf-survey';
 import { CRUISE_SAMPLES, CRUISE_SPAN, CruiseCoastSurvey } from './cruise-coast';
 import { TUNING } from '@/content/tuning';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
@@ -48,7 +48,6 @@ import { SunShadows } from './sun-shadows';
 import { RiverTable } from './water-paint';
 import { WakeField } from './wake-field';
 import { WaterSpray } from './water-spray';
-import { BrushSpray } from './brush-spray';
 
 /** Most pixels drawn a frame at each quality, to start with: about 2300 x 1400, and 1900 x 1100.
  * When frames keep up, automatic resolution raises it along with the pixel ratio. */
@@ -66,7 +65,10 @@ const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 export class InkRenderer {
   planet?: PlanetGeography;
   sandTerrain?: SandTerrain;
-  readonly snowTrail = new SnowTrail();
+  readonly footprints = new FootprintTrail();
+  readonly puddles = new PuddleRipples();
+  /** Also used by the existing terrain inspection tools. */
+  readonly snowTrail = this.footprints;
   private readonly sand: BlowingSand;
   private readonly lastSeaView = new THREE.Vector3(Infinity, Infinity, Infinity);
   private localCoastPlanet?: PlanetGeography;
@@ -75,6 +77,7 @@ export class InkRenderer {
     new Uint8Array(CRUISE_SAMPLES ** 2 * 2), CRUISE_SAMPLES, CRUISE_SAMPLES, THREE.RGFormat,
   );
   private readonly cruiseSurvey = new CruiseCoastSurvey();
+  private readonly surfSurvey = new SurfSurvey();
   readonly renderer: THREE.WebGLRenderer;
   /** Cumulative submitted output, independent of simulation updates and render passes. */
   readonly frameStats = { frames: 0, calls: 0, triangles: 0 };
@@ -124,17 +127,13 @@ export class InkRenderer {
   private readonly wakes = new WakeField();
   private riverVelocity: ((x: number, z: number) => { x: number; z: number }) | null = null;
   private readonly spray: WaterSpray;
-  readonly brushSpray: BrushSpray;
   /** The player's field of view; tools zoom relative to it and return to it. */
   baseFov = 78;
-  /** Mood of the whole view, set by gameplay each frame. `colour` 0..1 is how much colour
-   * is around the camera (the sky follows it); `gloom` 0..1 drains everything to black and
-   * white with ink closing in from the edges. `hour` and `declination` (the time of year, see
-   * `calendarAt`) place the sun; `year` (0..1) turns the plants and `seaTemp` (the day's mean
+  /** The sky follows the local territory. Hour and declination place the sun.
+   * Year (0..1) turns the plants and seaTemp (the day's mean
    * temperature at ground level, °C) sets where snow lies. */
   readonly atmosphere = {
     colour: 1,
-    gloom: 0,
     hour: 10,
     declination: 0,
     year: 0.375,
@@ -288,15 +287,18 @@ export class InkRenderer {
     });
     this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post));
     this.post.uniforms.uRiverGrid!.value = this.rivers.grid;
+    this.post.uniforms.uSurfGrid!.value = this.surfSurvey.grid;
+    this.post.uniforms.uSurfShore!.value = this.surfSurvey.texture;
     this.precipitation = new Precipitation(depthTexture);
     this.critters = new Critters(depthTexture);
     this.steam = new Steam(depthTexture);
     this.spray = new WaterSpray(depthTexture);
     this.sand = new BlowingSand(depthTexture, this.noise);
     this.post.uniforms.uSandField!.value = this.sand.field.texture;
-    this.post.uniforms.uSoles!.value = this.snowTrail.soles;
-    this.post.uniforms.uSoleBounds!.value = this.snowTrail.bounds;
-    this.brushSpray = new BrushSpray(depthTexture);
+    this.post.uniforms.uSoles!.value = this.footprints.soles;
+    this.post.uniforms.uSoleSurface!.value = this.footprints.surfaces;
+    this.post.uniforms.uSoleBounds!.value = this.footprints.bounds;
+    this.post.uniforms.uPuddleHits!.value = this.puddles.values;
     this.smoke = new Steam(depthTexture, true);
     this.birds = new Birds(depthTexture);
     // the eye sees grass; the sun's shadow camera (default layer only) does not
@@ -413,7 +415,6 @@ export class InkRenderer {
     this.camera.updateProjectionMatrix();
     const u = this.post.uniforms;
     u.uRes!.value.set(rw, rh);
-    u.uAspect!.value = w / h;
     this.fxaa.uniforms.resolution!.value.set(1 / rw, 1 / rh);
     this.precipitation.setSize(rw, rh);
     this.critters.setSize(rw, rh);
@@ -493,13 +494,20 @@ export class InkRenderer {
     this.post.uniforms.uWildWater!.value = enabled;
   }
 
-  ripple(x: number, z: number, fromPlayer: boolean, strength = fromPlayer ? 1 : 0.52): void {
-    const v = this.riverVelocity?.(x, z);
+  ripple(x: number, z: number, fromPlayer: boolean, strength = fromPlayer ? 1 : 0.52, surfaceY = WATER_LEVEL): void {
+    const v = surfaceY === WATER_LEVEL ? this.riverVelocity?.(x, z) : undefined;
     this.wakes.add(x, z, performance.now() / 1000, fromPlayer, strength, v?.x, v?.z);
   }
 
   swimmerWake(x: number, z: number, vx: number, vz: number, flowX: number, flowZ: number): void {
     this.wakes.swimmer(x, z, performance.now() / 1000, vx, vz, flowX, flowZ);
+  }
+
+  puddleSplash(x: number, y: number, z: number, power: number, vx: number, vz: number): void {
+    const now = performance.now() / 1000;
+    this.puddles.add(x, z, now, power);
+    // A thin film sheds low droplets at terrain height, never steam or a river wave.
+    this.spray.add(x, z, now, power * 0.52, vx, vz, undefined, y);
   }
 
   waterSplash(
@@ -509,8 +517,11 @@ export class InkRenderer {
     flowX: number,
     flowZ: number,
     bankNormal?: { x: number; z: number },
+    surfaceY = WATER_LEVEL,
   ): void {
-    this.spray.add(x, z, performance.now() / 1000, strength, flowX, flowZ, bankNormal);
+    const time = performance.now() / 1000;
+    this.spray.add(x, z, time, strength, flowX, flowZ, bankNormal, surfaceY);
+    if (surfaceY > WATER_LEVEL) this.steam.disturb(x, z, time, strength);
   }
 
   /** While profiling (dev tools): GPU milliseconds per pass, summed over the frames measured
@@ -601,7 +612,6 @@ export class InkRenderer {
     this.birds.warmUp(this.renderer, this.camera);
     this.spray.warmUp(this.renderer, this.camera);
     this.sand.warmUp(this.renderer, this.camera);
-    this.brushSpray.warmUp(this.renderer, this.camera);
     this.steam.warmUp(this.renderer, this.camera);
     this.smoke.warmUp(this.renderer, this.camera);
     this.wakes.warmUp(this.renderer);
@@ -667,7 +677,6 @@ export class InkRenderer {
         await this.birds.prepare(r, this.camera);
         await this.spray.prepare(r, this.camera);
         await this.sand.prepare(r, this.camera);
-        await this.brushSpray.prepare(r, this.camera);
         await this.steam.prepare(r, this.camera);
         await this.smoke.prepare(r, this.camera);
         await LandmarkBeacon.prepare(r, this.camera, this.rt.depthTexture!);
@@ -744,6 +753,7 @@ export class InkRenderer {
     if (!planet) {
       shared.uPlanetBend.value = 0;
       shared.uDryClimate.value = 0;
+      shared.uCoastClimate.value.set(0, 0, 0, 0);
       u.uOpenSea!.value = 0;
       return;
     }
@@ -764,6 +774,13 @@ export class InkRenderer {
     shared.uPlanetBend.value = 1 / (2 * planet.radius * scale ** 2);
     const shore = planet.shore(eye.x, eye.z);
     shared.uDryClimate.value = planet.dryClimate(eye.x, eye.z, shore);
+    const phase = this.atmosphere.year;
+    const coast = planet.macroShore(eye.x, eye.z);
+    const latitude = tropicalLatitude(planet, eye.x, eye.z);
+    shared.uCoastClimate.value.set(
+      coast, latitude, marineInfluence(coast, latitude), meanTemperature(phase, 0, 1) - meanTemperature(phase),
+    );
+    this.surfSurvey.update(planet, eye.x, eye.z, shore);
     const centre = u.uCoastCentre!.value as THREE.Vector2;
     const cx = Math.round(eye.x / COAST_STEP) * COAST_STEP, cz = Math.round(eye.z / COAST_STEP) * COAST_STEP;
     if (this.localCoastPlanet !== planet || centre.x !== cx || centre.y !== cz) {
@@ -771,7 +788,7 @@ export class InkRenderer {
       const half = (COAST_SAMPLES - 1) / 2;
       for (let z = 0; z < COAST_SAMPLES; z++)
         for (let x = 0; x < COAST_SAMPLES; x++)
-          samples[z * COAST_SAMPLES + x] = planet.shore(cx + (x-half) * COAST_STEP, cz + (z-half) * COAST_STEP);
+          samples[z * COAST_SAMPLES + x] = planet.macroShore(cx + (x-half) * COAST_STEP, cz + (z-half) * COAST_STEP);
       centre.set(cx, cz);
       if (this.localCoastPlanet !== planet) this.lastSeaView.set(Infinity, Infinity, Infinity);
       this.localCoastPlanet = planet;
@@ -849,12 +866,13 @@ export class InkRenderer {
       camera.updateProjectionMatrix();
     }
     this.updatePlanetView(eye);
-    this.snowTrail.update(eye, this.renderOrigin, now / 1000);
-    this.post.uniforms.uSoleCount!.value = this.snowTrail.count;
+    this.footprints.update(eye, this.renderOrigin, now / 1000, shared.uWind.value.length());
+    this.post.uniforms.uSoleCount!.value = this.footprints.count;
+    this.post.uniforms.uPuddleCount!.value = this.puddles.update(this.renderOrigin, now / 1000);
     let lift = 0;
     const dry = shared.uDryClimate.value;
     if (dry > 0 && this.sandTerrain && this.post.uniforms.uWildWater!.value && this.flightAltitude < 75) {
-      const snow = snowCover(this.atmosphere.seaTemp - TUNING.season.lapse * eye.y, dry);
+      const snow = snowCover(this.atmosphere.seaTemp - lapseAt(shared.uCoastClimate.value.z) * eye.y, dry);
       lift = dry * sandLift(shared.uWind.value.length(), w.wet, w.rain + w.snowfall, Math.max(snow, w.freshSnow))
         * (1 - THREE.MathUtils.smoothstep(this.flightAltitude, 36, 75));
       if (lift > 0.001) this.sand.field.update(this.sandTerrain, eye.x, eye.z);
@@ -871,7 +889,7 @@ export class InkRenderer {
       tread.x - this.renderOrigin.x, tread.y - this.renderOrigin.y, tread.z, tread.w,
     );
     this.post.uniforms.uHasWakes!.value =
-      this.post.uniforms.uWildWater!.value && this.wakes.render(r, camera.getWorldPosition(_eye), now / 1000);
+      this.post.uniforms.uWildWater!.value && this.wakes.render(r, camera.getWorldPosition(_eye), now / 1000, this.renderOrigin);
     shared.uSeaTemp.value = this.atmosphere.seaTemp;
     shared.uFreshSnow.value = w.freshSnow;
     shared.uWarm.value.copy(this.warmSpot);
@@ -901,8 +919,7 @@ export class InkRenderer {
       feet.set(playerPosition.x - this.renderOrigin.x, playerPosition.y, playerPosition.z - this.renderOrigin.y);
     else feet.set(0, -1e6, 0);
     u.uViewProj!.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    u.uSkySat!.value = this.atmosphere.colour;
-    u.uGloom!.value = this.atmosphere.gloom;
+    u.uSkyDomain!.value = this.atmosphere.colour;
     u.uYear!.value = this.atmosphere.year;
     u.uCloud!.value = w.cloud;
     u.uOvercast!.value = Math.min(1, w.rain + w.snowfall);
@@ -946,11 +963,10 @@ export class InkRenderer {
     }, u.uTime!.value);
     if (this.flightAltitude < 90) {
       if (lift > 0.001) this.sand.render(r, camera, lift, this.day.sun,
-        this.atmosphere.colour * (1 - this.atmosphere.gloom), this.quality === 'low');
+        this.atmosphere.colour, this.quality === 'low');
       this.critters.render(r, camera, this.day.night);
       this.steam.render(r, camera, u.uTime!.value, this.day.night);
       if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
-      this.brushSpray.render(r, camera, this.day.night);
     }
     this.smoke.render(r, camera, u.uTime!.value, this.day.night);
     this.birds.render(r, camera, this.day.night);
@@ -970,6 +986,7 @@ export class InkRenderer {
 
   dispose(): void {
     this.cruiseCoast.dispose();
+    this.surfSurvey.texture.dispose();
     this.frameQueue.dispose();
     this.timer.dispose();
     this.canopyBrush.dispose();
@@ -986,7 +1003,6 @@ export class InkRenderer {
     this.steam.dispose();
     this.spray.dispose();
     this.sand.dispose();
-    this.brushSpray.dispose();
     this.smoke.dispose();
     this.birds.dispose();
     this.rt.dispose();

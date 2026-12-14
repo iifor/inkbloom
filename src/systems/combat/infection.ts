@@ -1,3 +1,4 @@
+import { clearInk, leaveInk, updateInk } from './ink-painting';
 import { RoleTrigger, windups } from '@/systems/tools/role-trigger';
 import { playerAimPoint, recordReleaseSocket } from '@/systems/player/aim-point';
 import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
@@ -9,7 +10,7 @@ import { RecoveredTravellers } from './recovered-travellers';
 import { InkPoolsView } from './ink-pools';
 import clips from '@/content/ink-clips';
 
-import { humanMelt, InkTransition, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
+import { humanMelt, InkTransition, inkCastPose, localInk, monsterSize, startNpcInk } from '@/systems/figures/ink-transition';
 import { pathsOf } from '@/world/wilderness/paths';
 import { FlightMotion } from '@/systems/figures/flight-motion';
 import { PlayerFigures } from '@/systems/figures/player-figure';
@@ -147,10 +148,10 @@ export class InfectionSystem implements System {
         continue;
       if (!this.ctx.apply({ kind: 'overrun', person, site }).ok) continue;
       const town = person.startsWith('resident:') && this.ctx.wilderness?.townAt(site.x, site.z);
-      if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok)
-        this.ctx.events.emit('toast', { text: '村庄中心失守，墨怪占领了村庄', seconds: 5 });
-      else if (!this.ctx.net)
-        this.ctx.events.emit('toast', { text: '这一带的守卫已被击败，土地正在褪色', seconds: 5 });
+      // The active village announces its new owner once, from each player's perspective.
+      if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok) continue;
+      if (!this.ctx.net)
+        this.ctx.events.emit('toast', { text: '这一带的守卫已被击败，墨域正在扩张', seconds: 5 });
     }
   }
 
@@ -239,6 +240,7 @@ export class InfectionSystem implements System {
   }
 
   private reset(): void {
+    clearInk(this.ctx, this.transition);
     this.resetAttack();
     if (this.foe) npcBattles(this.ctx).enemies.delete(this.foe);
     this.foe = undefined;
@@ -295,7 +297,7 @@ export class InfectionSystem implements System {
       const hit = battles.personOnRay(physics, player.eye, player.forward, wall?.dist ?? range);
       victim = hit?.person;
       best = hit?.dist ?? range;
-      if (!hit && wall && wall.normal.y > 0.35 && area?.kind === 'field') ground = wall.point;
+      if (!hit && wall && wall.normal.y > 0.35 && (area?.kind === 'field' || role?.key === 'feiling')) ground = wall.point;
     } else {
       for (const p of battles.people) {
         if (!p.alive || p.physics !== physics) continue;
@@ -306,14 +308,17 @@ export class InfectionSystem implements System {
         }
       }
     }
+    if (role?.key === 'yongchao') leaveInk(this.ctx, 'yongchao', player.position);
     if (this.ctx.net?.touchInkPeer(false, best, this.variant)) return;
+    const landing = victim?.position ?? ground;
+    if (role?.key === 'feiling' && landing) leaveInk(this.ctx, 'feiling', landing);
     const body = (p: THREE.Vector3) => p.clone().setY(p.y + 1.1);
     const impact = victim ? (ranged ? player.eye.clone().addScaledVector(player.forward, best)
       : body(victim.position)) : ground;
     const center = area?.kind === 'sweep' ? player.position : victim?.position ?? ground;
     if (role) roleStroke(this.ctx, role.key, 'release', player.eye, player.forward,
       area?.kind === 'field' ? center : impact, this.variant);
-    if (!victim && !ground) return;
+    if (!victim && (!ground || area?.kind !== 'field')) return;
     const extras = area && center ? extraHits(area, center,
       [...battles.people].filter(p => p.alive && p.physics === physics &&
         // A secondary NPC defeat must still pass the world's player-to-site distance check.
@@ -346,6 +351,7 @@ export class InfectionSystem implements System {
     const { player, combat, scenes, state } = this.ctx,
       scene = scenes.active;
     if (scene !== this.scene) {
+      clearInk(this.ctx, this.transition);
       // Crossing a town edge shares the same physics world. Preserve HP and attacks,
       // and keep the figures under a system-owned root even if a town is unloaded.
       if (scene.physics !== this.scene?.physics) this.reset();
@@ -398,6 +404,7 @@ export class InfectionSystem implements System {
     const nativeAttack = attack?.interval ?? clips[customKey].Attack;
     if (customKey !== this.avatarKey) {
       this.resetAttack();
+      clearInk(this.ctx, morph);
       this.avatarKey = customKey;
     }
     const melt = humanMelt(morph.amount);
@@ -504,7 +511,9 @@ export class InfectionSystem implements System {
           this.attackEvent('windup', visualForm);
         }
       }
+      updateInk(this.ctx, morph, this.foe, canAttack && !player.resting && !player.gettingUp && !player.dashing);
     } else {
+      clearInk(this.ctx, morph);
       if (this.foe) npcBattles(this.ctx).enemies.delete(this.foe);
       this.foe = undefined;
       this.resetAttack();
@@ -535,11 +544,14 @@ export class InfectionSystem implements System {
       const localEyes = !this.spectated;
       const windup = windups.get(this.ctx);
       const height = visualForm.height;
+      const flourish = player.grounded && !player.resting && !swim && combat.alive
+        ? inkCastPose(state.clock - morph.pattern.castAt) : -1;
       const aiming = !localEyes && (windup || this.attackAge >= 0);
       const move = aiming && role ? roleMove(role.key, windup?.variant ?? this.variant) : undefined;
       if (!swim && combat.alive) {
         if (this.hurt > 0) morph.localAction = 'hurt';
         else if (this.attackAge >= 0) morph.localAction = this.variant ?? 'attack';
+        else if (flourish >= 0) morph.localAction = 'cast';
       }
       const animal = this.avatar.draw(visualForm, {
         nativeOnly: true,
@@ -562,7 +574,7 @@ export class InfectionSystem implements System {
         air: !player.grounded,
         variant: windup ? windup.variant : this.variant,
         attack: this.attackAge >= 0 && role ? releasePhase(role.key, this.variant, this.attackAge / this.attackSeconds)
-          : this.attackAge >= 0 ? this.attackAge / this.attackSeconds : windup ? windup.fraction * DRAW_PHASE : -1,
+          : this.attackAge >= 0 ? this.attackAge / this.attackSeconds : windup ? windup.fraction * DRAW_PHASE : flourish,
         hurt: this.hurt / (clips[customKey].Hit || 1),
         flash: this.hurt > 0 && this.hurt > (clips[customKey].Hit || 1) - 0.08,
         dying: !combat.alive && deathDuration ? Math.min(1, this.deathAge / deathDuration) : -1,

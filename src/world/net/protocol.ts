@@ -1,6 +1,7 @@
 // The messages between a game client and the world server, as JSON over a WebSocket. Shared by
 // both sides; everything a client sends is checked here before the server looks at it.
 // design: docs/game-design.md section 10
+import { INK_TARGETS, type InkCommand, type InkField } from '@/content/ink-pattern';
 import { isPlayableInkModel } from '@/content/continent-unlocks';
 import type { WildModelKey } from '@/content/wild-models';
 import type { Look } from '@/content/characters';
@@ -14,7 +15,7 @@ import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 
-export const PROTOCOL = 25;
+export const PROTOCOL = 26;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */
@@ -27,8 +28,6 @@ export const GROUNDED = 1;
 export const GLIDING = 2;
 export const SWIMMING = 4;
 export const DASHING = 8;
-/** Working a surface with the brush (or pushing back the tide's curtain). */
-export const PAINTING = 16;
 /** Sighting down a gun: the sniper's scope, or a skill that steadies the aim. */
 export const AIMING = 32;
 /** Winged flight (F2), distinct from jumping and the overhead glider. */
@@ -37,7 +36,7 @@ export const DOWNED = 128;
 export const INFECTED = 256;
 export const OBSERVING = 512;
 // Infection is assigned by the host from the player's saved state.
-const CLIENT_FLAGS = 255;
+const CLIENT_FLAGS = GROUNDED | GLIDING | SWIMMING | DASHING | AIMING | FLYING | DOWNED;
 
 /** Low-frequency directory, independent of nearby figure streaming. */
 export interface FriendLocation {
@@ -48,10 +47,9 @@ export interface FriendLocation {
   readonly alive: boolean;
 }
 
-/** What a player can have in hand for others to see: the brush or one of the weapons. The ink
- * marker and empty hands send nothing. */
-export type HeldItem = 'brush' | WeaponKey;
-export const HELD_ITEMS: readonly HeldItem[] = ['brush', ...WEAPONS.map((w) => w.key)];
+/** Markers and empty hands send nothing. */
+export type HeldItem = WeaponKey;
+export const HELD_ITEMS: readonly HeldItem[] = WEAPONS.map((w) => w.key);
 
 /** Something another player does with what is in their hand, for their figure to act out
  * (the swing of a blade, a gun's recoil, a staff's cast). Outside the arena only: in the arena
@@ -89,7 +87,7 @@ export interface Motion {
   readonly v: Vec3;
   readonly yaw: number;
   readonly pitch: number;
-  /** GROUNDED | GLIDING | SWIMMING | DASHING | PAINTING | AIMING | FLYING */
+  /** GROUNDED | GLIDING | SWIMMING | DASHING | AIMING | FLYING */
   readonly f: number;
   /** What is in hand; absent for nothing. */
   readonly h?: HeldItem;
@@ -137,9 +135,10 @@ export interface RoomInfo {
 export const ROOM_CODE = /^[A-F0-9]{6}$/;
 
 export type ClientMessage =
+  | InkCommand
   | { readonly t: 'inkReceipt'; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number }
   | { readonly t: 'roleCharge'; readonly active: boolean }
-  | { readonly t: 'roleHit'; readonly target: number; readonly variant?: MoveVariant }
+  | { readonly t: 'roleHit'; readonly target: number; readonly extras?: number[]; readonly variant?: MoveVariant }
   | { readonly t: 'inkTouch'; readonly target: number; readonly extras?: number[]; readonly cure: boolean; readonly variant?: MoveVariant }
   | { readonly t: 'profile'; readonly name: string; readonly look: Look }
   | { readonly t: 'traveller'; readonly trail: string }
@@ -188,6 +187,8 @@ export const WEAPON_ACTS: Readonly<Record<WeaponKey, readonly [attack: ActKind, 
 };
 
 export type ServerMessage =
+  | { readonly t: 'inkWarning'; readonly from: number; readonly field: InkField }
+  | { readonly t: 'inkInterrupted'; readonly from: number }
   | { readonly t: 'inkResult'; readonly model?: import('@/content/role-combat').ModelKey; readonly variant?: MoveVariant; readonly attacker: number; readonly target: number; readonly serial: number; readonly amount: number; readonly absorbed: number; readonly hp: number; readonly at: Vec3 }
   | { readonly t: 'inkBlow'; readonly human?: boolean; readonly ranged?: boolean; readonly serial: number; readonly damage: number; readonly duelMaxHp: number; readonly from: Vec3 }
   | { readonly t: 'inkStatus'; readonly kills: number | null }
@@ -277,11 +278,6 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'startCounterattack',
   'finishCounterattack',
   'occupyWild',
-  'restore',
-  'paint',
-  'drain',
-  'collect',
-  'harvest',
   'defeat',
   'defeatAltarGuard',
   'restoreAltar',
@@ -295,10 +291,7 @@ export const SHARED_KINDS: ReadonlySet<Patch['kind']> = new Set([
   'overrun',
   'captureVillage',
   'rescueInvader',
-  'paintInkPool',
   'defeatReborn',
-  'collectStock',
-  'complete',
 ]);
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -405,14 +398,26 @@ export function parseClientMessage(text: string): ClientMessage | null {
       } as const;
       return h ? { ...move, h } : move;
     }
+    case 'inkPlace': {
+      const at = vec3(m.at, MAX_COORD);
+      return at && { t: 'inkPlace', at };
+    }
+    case 'inkCast': return { t: 'inkCast' };
+    case 'inkCancel': return { t: 'inkCancel' };
+    case 'inkPulse':
+      return Array.isArray(m.targets) && m.targets.length <= INK_TARGETS &&
+        m.targets.every(id => Number.isSafeInteger(id) && id > 0) && new Set(m.targets).size === m.targets.length
+        ? { t: 'inkPulse', targets: m.targets } : null;
     case 'roleCharge': return typeof m.active === 'boolean' ? { t: 'roleCharge', active: m.active } : null;
     case 'roleHit':
-      if (!validVariant(m.variant)) return null;
-      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 ? { t: 'roleHit', target: m.target, ...(m.variant && { variant: m.variant }) } : null;
-    case 'inkTouch':
-      if (!validVariant(m.variant) || (m.extras !== undefined && (!Array.isArray(m.extras) ||
-        m.extras.length > 4 || !m.extras.every(id => Number.isSafeInteger(id) && id > 0)))) return null;
-      return typeof m.target === 'number' && Number.isSafeInteger(m.target) && m.target > 0 && typeof m.cure === 'boolean' ? { t: 'inkTouch', target: m.target, cure: m.cure, ...(m.extras && { extras: m.extras }), ...(m.variant && { variant: m.variant }) } : null;
+    case 'inkTouch': {
+      if (typeof m.target !== 'number' || !Number.isSafeInteger(m.target) || m.target <= 0 || !validVariant(m.variant) ||
+          (m.extras !== undefined && (!Array.isArray(m.extras) || m.extras.length > 4 ||
+            !m.extras.every(id => Number.isSafeInteger(id) && id > 0)))) return null;
+      const hit = { target: m.target, ...(m.extras && { extras: m.extras }), ...(m.variant && { variant: m.variant }) };
+      if (m.t === 'roleHit') return { t: 'roleHit', ...hit };
+      return typeof m.cure === 'boolean' ? { t: 'inkTouch', ...hit, cure: m.cure } : null;
+    }
     case 'inkReceipt':
       return Number.isSafeInteger(m.serial) && (m.serial as number) > 0 &&
         [m.amount, m.absorbed, m.hp].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0) && (m.hp as number) <= 1

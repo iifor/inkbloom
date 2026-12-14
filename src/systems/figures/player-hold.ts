@@ -11,7 +11,6 @@ import { PALM, UPPER_ARM, type Rig } from './player-rig';
 /** Seconds each attack and skill takes to act out, by what is in hand. An attack faster than
  * this (the rifle) starts again before it ends, which reads as sustained fire. */
 export const ACTION_SECONDS: Readonly<Record<HeldItem, Readonly<Record<Gesture, number>>>> = {
-  brush: { attack: 0.5, skill: 0.5 },
   rifle: { attack: 0.16, skill: 0.5 },
   katana: { attack: 0.4, skill: 0.6 },
   sniper: { attack: 0.5, skill: 0.7 },
@@ -43,7 +42,6 @@ const key = (g: V3, r: V3, twist = 0, lean = 0): Key => ({ g, r, twist, lean });
 
 /** Where each thing sits at rest (and, for guns, sighted: `aim`). */
 const STANCE: Readonly<Record<HeldItem, { readonly rest: Key; readonly aim?: Key }>> = {
-  brush: { rest: key([0.25, 0.06, -0.14], [-0.9, 0, 0]) },
   // low and across the body; up at the shoulder to sight
   rifle: { rest: key([0.1, 0.26, -0.2], [-0.35, 0.3, 0]), aim: key([0.12, 0.38, -0.2], [0, 0.02, 0]) },
   sniper: { rest: key([0.1, 0.26, -0.2], [-0.35, 0.3, 0]), aim: key([0.1, 0.39, -0.18], [0, 0.02, 0]) },
@@ -153,7 +151,7 @@ export function alignGrips(r: Rig, item: HeldItem): void {
   // Keep the rear of a tool clear of the chest, even during recoil and equip transitions.
   prop.node.position.z = Math.min(prop.node.position.z, gun ? -0.37 : item === 'katana' ? -0.34 : -0.25);
   prop.node.position.y = Math.max(0.12, Math.min(0.47, prop.node.position.y));
-  if (item === 'brush' || item === 'katana') {
+  if (item === 'katana') {
     // One-handed shafts follow a neutral wrist. The arm supplies the stroke/cut; an
     // independently rotated prop would fold this long hand back against its forearm.
     const lengths = r.armLengths!;
@@ -247,14 +245,6 @@ function holdFor(item: HeldItem, p: PlayerPose): number {
   const aim = st.aim ? Math.max(p.aim ?? 0, act ? 1 : 0) : 0;
   setKey(hold, st.rest);
   if (st.aim) toward(hold, st.aim, aim);
-  const paint = item === 'brush' ? (p.paint ?? 0) : 0;
-  if (paint > 0) {
-    // working a wall: the arm reaches out and strokes up and down, drifting side to side, the
-    // bristles flicking at each turn
-    const ph = p.t * 6.5;
-    const g: V3 = [0.1 + 0.07 * Math.sin(ph * 0.5), 0.36 + 0.13 * Math.sin(ph) + p.pitch * 0.2, -0.38];
-    toward(hold, key(g, [0.35 + 0.3 * Math.cos(ph) + p.pitch * 0.6, 0.1, 0]), paint);
-  }
   if (act) {
     const track = TRACKS[item]?.[act.kind];
     if (track) play(hold, track, act.t);
@@ -286,20 +276,6 @@ export function holdPose(r: Rig, p: PlayerPose, item: HeldItem): void {
     hold.g.y += r.armR.position.y - 0.46;
     hold.g.z -= KICK[item] !== undefined ? 0.18 : 0.08;
     if (KICK[item] !== undefined) hold.g.y += p.pitch * 0.16 * aim;
-    if (item === 'brush') {
-      const paint = Math.min(1, Math.max(0, p.paint ?? 0));
-      const phase = p.t * 3.8;
-      hold.g
-        .set(0.24, 0.12, -0.29)
-        .lerp(
-          v.set(
-            0.24 + Math.sin(phase * 0.5) * 0.02,
-            0.22 + Math.sin(phase) * 0.065 + p.pitch * 0.1,
-            -0.41 - Math.cos(phase) * 0.015,
-          ),
-          paint,
-        );
-    }
   } else hold.g.multiplyScalar(reachScale);
   // it bobs with the steps
   hold.g.y += Math.sin(p.walk * 2) * 0.012 * Math.min(1, p.stride);

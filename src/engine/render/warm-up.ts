@@ -59,7 +59,7 @@ export async function warmShaders(
   renderer.camera.add(group);
   // a city's surfaces read their colour state from a small texture of their own; the first
   // such texture also costs a one-off setup, so give it one here
-  const state = new SurfaceStateTexture(new Uint8Array(4));
+  const state = new SurfaceStateTexture(4, 0);
   // A summit flag can be the first cloth in view long after spawn. Compile its distinct
   // fragment shader here too, instead of pausing movement when that summit streams in.
   const cloth = makeInkMaterial({ cloth: true, side: THREE.DoubleSide });

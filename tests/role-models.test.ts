@@ -124,7 +124,7 @@ it('moves a clipless NPC without changing its authored bone pose', async () => {
 it.each([...PLAYER_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.human])('$name can draw and attack with its keyboard shortcut', ({ key, look }) => {
   const h = headless();
   const tool = new RoleAttackTool(h.ctx, () => look);
-  const other = { id: 'brush', name: '笔刷', update: vi.fn(), hud: tool.hud.bind(tool) };
+  const other = { id: 'marker', name: '标记', update: vi.fn(), hud: tool.hud.bind(tool) };
   const belt = new ToolBelt(h.ctx, [other, tool]);
   vi.spyOn(h.ctx.input, 'pressed').mockImplementation(action => h.held.has(action));
   const ranged = ROLE_ATTACKS[key].kind === 'ranged';

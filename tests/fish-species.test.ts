@@ -169,3 +169,35 @@ it('batches by species, preserves total population and bed clearance, and releas
   fish.dispose();
   expect(root.children).toHaveLength(0);
 });
+
+it('keeps fins in their own atlas region and separates species silhouettes even at unit proportions', () => {
+  const bodies = new Set<string>(), forks = new Set<string>();
+  for (const [slot, species] of FISH_SPECIES.entries()) {
+    const geometry = fishShape(
+      { ...species, width: 1, height: 1, tail: 1, dorsal: 1 }, slot, FISH_SPECIES.length,
+    );
+    const positions = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    const body: number[] = [], fork: number[] = [];
+    for (let i = 0; i < positions.count; i++) {
+      const u = uv.getX(i) * FISH_SPECIES.length - slot;
+      expect(u).toBeGreaterThanOrEqual(4 / 256);
+      expect(u).toBeLessThanOrEqual(1 - 4 / 256);
+      const v = uv.getY(i);
+      if (v < 0.77) body.push(positions.getY(i), positions.getZ(i));
+      else if (positions.getX(i) < -0.49) fork.push(positions.getX(i), positions.getY(i));
+    }
+    expect(fork.length).toBeGreaterThan(0);
+    bodies.add(body.join(','));
+    forks.add(fork.join(','));
+    const index = geometry.getIndex()!;
+    const point = (k: number) => new THREE.Vector3().fromBufferAttribute(positions, index.getX(k));
+    for (let k = 0; k < index.count; k += 3) {
+      const a = point(k);
+      expect(point(k+1).sub(a).cross(point(k+2).sub(a)).lengthSq()).toBeGreaterThan(1e-16);
+    }
+    geometry.dispose();
+  }
+  expect(bodies.size).toBe(FISH_SPECIES.length);
+  expect(forks.size).toBe(FISH_SPECIES.length);
+});

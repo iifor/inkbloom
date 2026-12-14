@@ -5,9 +5,12 @@ import { cityStates, deserializeWorld, serializeWorld } from '@/world/state';
 import { generateCity } from '@/world/city/layout';
 import { travelAltar } from '@/world/city/travel-altar';
 import { ALTAR_CAPTURED, liberation } from '@/world/city/liberation';
-import { graffiti, ORIGINAL } from '@/world/paint/surfaces';
+import { MINGLAN_SURFACE } from '@/world/city/surfaces';
 import { applyFix, cityFix } from '@/world/net/fix';
 import { validPatch } from '@/world/net/validate';
+import { CityScene } from '@/systems/city/city-scene';
+import { Homecomings } from '@/world/city/homecoming';
+import { createWilderness } from '@/world/wilderness/generator';
 import { CityMonsters } from '@/systems/city/city-monsters';
 import { TravelAltar } from '@/systems/city/travel-altar';
 import { inkFighter } from '@/systems/combat/npc-combat';
@@ -32,7 +35,6 @@ function setup(count = 5) {
   const context = {
     cityOf: () => layout,
     altarOf: () => altar,
-    sourceOf: () => null,
     wildMonsterOf: () => null,
     ruinOf: () => null,
   };
@@ -44,6 +46,25 @@ function setup(count = 5) {
   const patch = (p: Omit<Extract<Patch, { city: string }>, 'city'> & Record<string, unknown>) =>
     h.ctx.apply({ ...p, city: layout.id } as Patch);
   return { ...h, layout, saved, altar, patch, context };
+}
+
+function mountCity(h: ReturnType<typeof setup>) {
+  const { ctx, layout, physics } = h;
+  const land = createWilderness(ctx.state.seed);
+  const interactions = new InteractionSystem(ctx);
+  Object.assign(ctx, {
+    wilderness: land,
+    cities: { takeBuilt: () => undefined },
+    renderer: { camera: new THREE.PerspectiveCamera(), lamps: { add: () => () => {} } },
+    interactions,
+  });
+  const entrance = {
+    cityId: layout.id, seed: layout.seed, size: layout.size, chunks: layout.chunks,
+    ox: layout.ox, oz: layout.oz, ...layout.square, y: 3, gate: 'nz' as const,
+  };
+  const scene = new CityScene(ctx, entrance, layout, physics, new Homecomings(land, ctx.state));
+  Object.assign(ctx.scenes, { active: scene });
+  return { scene, interactions };
 }
 
 describe('altar liberation rules', () => {
@@ -123,27 +144,142 @@ describe('altar liberation rules', () => {
     expect(liberation(even.layout, even.saved).unlocked).toBe(true);
   });
 
-  it('restores the whole village once, preserves graffiti, dismisses guards and tides without bulk kill rewards', () => {
+  it('never accepts village appearance or a cleared garrison as proof of an altar repair', () => {
+    const h = setup();
+    h.saved.states.fill(MINGLAN_SURFACE);
+    expect(h.patch({ kind: 'complete' }).ok).toBe(false);
+    h.saved.defeated.fill(1);
+    h.saved.altarGuards = ALTAR_CAPTURED;
+    expect(h.patch({ kind: 'complete' }).ok).toBe(false);
+    expect(h.saved.completed).toBe(false);
+    expect(h.saved.restoredAt).toBeNull();
+    expect(h.ctx.state.inventory.glider).toBe(false);
+  });
+
+  it('awards a teammate once after a shared altar repair without changing the village', () => {
+    const h = setup();
+    for (let monster = 0; monster < 3; monster++) expect(h.patch({ kind: 'defeat', monster }).ok).toBe(true);
+    expect(h.saved.states.every((s) => s === 0)).toBe(true);
+    h.saved.altarGuards = ALTAR_CAPTURED;
+    expect(h.patch({ kind: 'restoreAltar' }).ok).toBe(true);
+    const teammate = setup();
+    const { ctx, layout } = teammate;
+    const { scene, interactions } = mountCity(teammate);
+    try {
+      scene.finish();
+      const fix = cityFix(layout.id, teammate.saved, h.saved)!;
+      applyFix(ctx.state, { city: fix });
+      const before = structuredClone(teammate.saved);
+      const patch = { kind: 'restoreAltar', city: layout.id } as const;
+      ctx.events.emit('patch:applied', { patch, remote: true });
+      // A retransmission must not repeat the ceremony or the reward.
+      const xp = ctx.state.growth.xp;
+      ctx.events.emit('patch:applied', { patch, remote: true });
+      expect(ctx.state.growth.xp).toBe(xp);
+      expect(teammate.saved).toEqual(before);
+      expect(ctx.state.inventory.glider).toBe(true);
+      expect(teammate.count('city:completed')).toBe(1);
+      expect(teammate.log.find(e => e.type === 'city:completed')?.payload)
+        .toMatchObject({ owner: 'villager', outcome: 'victory', at: teammate.altar });
+      expect(teammate.patch({ kind: 'complete' }).ok).toBe(false);
+    } finally {
+      scene.dispose();
+      interactions.dispose();
+    }
+  });
+
+  it('follows ownership corrections even if surface bytes are stale or missing', () => {
+    const h = setup();
+    h.saved.states.fill(MINGLAN_SURFACE);
+    const { scene, interactions } = mountCity(h);
+    try {
+      scene.finish();
+      const lamps = scene.root.getObjectByName('settlement:lanterns') as THREE.InstancedMesh;
+      const material = lamps.material as THREE.ShaderMaterial;
+      const texture = material.uniforms.uState!.value as THREE.DataTexture;
+      const visible = () => texture.image.data.slice(0, h.layout.surfaces.length);
+      expect(visible().length).toBeGreaterThan(0);
+      expect(visible().every(v => v === 0)).toBe(true);
+      for (const completed of [true, false]) {
+        h.saved.states.fill(completed ? 0 : MINGLAN_SURFACE);
+        applyFix(h.ctx.state, { city: { id: h.layout.id, completed } });
+        scene.updateDetail(h.ctx.renderer.camera, 10);
+        expect(visible().every(v => v === (completed ? 255 : 0))).toBe(true);
+        expect(scene.root.getObjectByName('altar:sun-wheel')!.visible).toBe(completed);
+      }
+      expect(h.count('city:completed')).toBe(0);
+      expect(h.ctx.state.inventory.glider).toBe(false);
+    } finally {
+      scene.dispose();
+      interactions.dispose();
+    }
+  });
+
+  it('changes lanterns and altar together, with one local announcement per ownership change', () => {
+    const h = setup();
+    const { ctx, layout, saved, altar } = h;
+    const { scene, interactions } = mountCity(h);
+    try {
+      scene.finish();
+      const lanterns = scene.root.getObjectByName('settlement:lanterns') as THREE.InstancedMesh;
+      const lotus = lanterns.geometry;
+      const ownership = () => h.log.filter(e => e.type === 'city:completed').map(e => e.payload);
+      const visible = (name: string) => scene.root.getObjectByName('altar:' + name)!.visible;
+      expect(visible('ink-stronghold')).toBe(true);
+      ctx.state.infectedAt = { scene: scene.ref, x: altar.x, y: altar.y, z: altar.z, kills: 0 };
+      const restore = { kind: 'restoreAltar', city: layout.id } as const;
+      const capture = { kind: 'captureVillage', city: layout.id, person: 'resident:72' } as const;
+      const remote = (patch: Patch, minglan: boolean) => {
+        saved.completed = minglan;
+        saved.states.fill(minglan ? MINGLAN_SURFACE : 0);
+        ctx.events.emit('patch:applied', { patch, remote: true });
+        ctx.events.emit('patch:applied', { patch, remote: true });
+      };
+      remote(restore, true);
+      expect(visible('sun-wheel')).toBe(true);
+      expect(visible('ink-stronghold')).toBe(false);
+      expect(lanterns.geometry).not.toBe(lotus);
+      expect(ctx.state.inventory.glider).toBe(false);
+      remote(capture, false);
+      expect(visible('sun-wheel')).toBe(false);
+      expect(visible('ink-stronghold')).toBe(true);
+      expect(lanterns.geometry).toBe(lotus);
+      ctx.state.infectedAt = null;
+      ctx.state.observing = true;
+      remote(restore, true);
+      expect(ctx.state.inventory.glider).toBe(false);
+      ctx.state.observing = false;
+      remote(capture, false);
+      expect(ownership()).toMatchObject([
+        { owner: 'villager', outcome: 'loss', at: altar },
+        { owner: 'ink', outcome: 'victory', at: altar },
+        { owner: 'villager', outcome: 'observed', at: altar },
+        { owner: 'ink', outcome: 'loss', at: altar },
+      ]);
+      Object.assign(ctx.scenes, { active: { ref: { kind: 'wilderness' } } });
+      remote(restore, true);
+      expect(visible('sun-wheel')).toBe(true);
+      expect(ownership()).toHaveLength(4);
+    } finally {
+      scene.dispose();
+      interactions.dispose();
+    }
+  });
+
+  it('updates the village on repair and dismisses guards without bulk kill rewards', () => {
     const h = setup();
     h.saved.defeated.fill(1, 0, 3);
     h.saved.altarGuards = ALTAR_CAPTURED;
-    h.saved.states[0] = graffiti(4);
-    h.saved.tide.wave = { chunk: 0, from: 0, startsIn: 0, endsIn: 20, front: 5 };
     h.ctx.state.clock = 123;
-    h.ctx.state.inventory.generic = 0;
     expect(h.patch({ kind: 'restoreAltar' }).ok).toBe(true);
-    expect(h.saved.states[0]).toBe(graffiti(4));
-    expect(h.saved.states.slice(1).every((s) => s === ORIGINAL)).toBe(true);
+    expect(h.saved.states.every((s) => s === MINGLAN_SURFACE)).toBe(true);
     expect(h.saved.defeated.every((s) => s === 1)).toBe(true);
-    expect(h.saved.stains.every((s) => s === 1)).toBe(true);
-    expect(h.saved.tide.wave).toBeNull();
     expect(h.saved.restoredAt).toBe(123);
     expect(h.ctx.state.inventory.glider).toBe(true);
     const inventory = { ...h.ctx.state.inventory };
     expect(h.patch({ kind: 'restoreAltar' }).ok).toBe(false);
     expect(h.patch({ kind: 'complete' }).ok).toBe(false);
     expect(h.patch({ kind: 'defeat', monster: 4 }).ok).toBe(false);
-    expect(h.patch({ kind: 'drain', surface: 0 }).ok).toBe(false);
     expect(h.ctx.state.inventory).toEqual(inventory);
   });
 
@@ -216,10 +352,12 @@ it('spawns the actual garrison only after the threshold and can defeat it with t
 });
 
 it.each([
-  ['peaceful', undefined, 3], ['completed', 1, 3],
-  ['peaceful', 2, 6], ['completed', 4, 6], ['completed', 5, 9],
-] as const)('baptizes at a %s solo altar with %s kills after %i seconds', (flag, kills, seconds) => {
+  ['peaceful', undefined, 3, false], ['completed', 1, 3, false],
+  ['peaceful', 2, 6, false], ['completed', 4, 6, false], ['completed', 5, 9, false],
+  ['peaceful', 2, 6, true], ['completed', 1, 3, true],
+] as const)('baptizes at a %s altar with %s kills after %i seconds (online=%s)', (flag, kills, seconds, online) => {
   const h = setup();
+  if (online) Object.assign(h.ctx, { net: {} });
   const scene = { kind: 'city' as const, id: h.layout.id };
   Object.assign(h.ctx.scenes.active, { ref: scene });
   h.ctx.state.infectedAt = { scene, x: 0, y: 0, z: 0, kills };
@@ -238,12 +376,7 @@ it.each([
   run(seconds + 0.2);
   expect(h.combat.infected).toBe(true);
   h.saved[flag] = true;
-  Object.assign(h.ctx, { net: {} });
-  begin();
-  run(seconds + 0.2);
-  expect(h.combat.infected).toBe(true);
   expect(validPatch({ kind: 'baptize', city: h.layout.id })).toEqual({ kind: 'baptize', city: h.layout.id });
-  Object.assign(h.ctx, { net: undefined });
   begin();
   run(2);
   expect(interactions.focused?.label()).toContain('%');
@@ -300,28 +433,18 @@ it('requires an uninterrupted three-second repair at the altar after capture', (
   interactions.dispose();
 });
 
-it('guides players through the three stages even without pigment or guards in their current block', () => {
+it('guides players through clearing guards, assaulting the garrison and repairing the altar', () => {
   const h = setup();
   const situation: Situation = {
     scene: 'city',
-    generic: 0,
-    ink: 0,
-    inkPerGeneric: 2,
     visitedCity: true,
-    restoredCities: 0,
     drop: null,
     nextCity: null,
     city: {
       name: '测试村',
       completed: false,
-      coloredBlocks: 0,
-      blocks: 4,
       gate: { x: 0, z: 0 },
-      studio: null,
-      stain: null,
-      guards: 0,
       nearestGuard: { x: 10, z: 10 },
-      holdsWeapon: true,
     },
   };
   const read = () =>

@@ -60,8 +60,6 @@ export interface PlayerPose {
   /** 0 a gun held low, 1 sighting down it. */
   readonly aim?: number;
   readonly prep?: import('@/world/net/protocol').RolePrep;
-  /** 0..1 working a surface with the brush. */
-  readonly paint?: number;
 }
 
 const benchAnkle = new Vector3();

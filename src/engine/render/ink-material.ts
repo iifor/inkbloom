@@ -13,24 +13,25 @@
 // The meadow's painted plants (PLANTS: grass tufts and wildflowers from the plant atlas, see
 // painted-textures.ts) are cards that turn to face the eye, cut out by the painting.
 //
-// Colour code = paletteIndex + 0.9 * saturation. Saturation comes from:
-//   aSurface >= 0  per-surface state texture (0 drained, 1 original, 2+n graffiti colour n)
-//   aSurface = -1  the derived wilderness drain (nearby cities' progress) times uSceneSat
-//   aSurface = -2  always full colour (pickups, markers: things that must stand out)
+// Surface code = paletteIndex + 0.9 * domain blend. The blend comes from:
+//   aSurface >= 0  one normalized red byte per surface for faction transitions
+//   aSurface = -1  wilderness influence from nearby villages times uDomainMix
+//   aSurface = -2  always full colour (markers and decorative details)
 // Negative colour codes belong to wilderness soil: -1 is a sandy riverbed, -2 is meadow.
 // Geometry provides aColor (original palette index) and aSurface per vertex. An InstancedMesh
 // with instance colours overrides the palette index per instance (red channel = index).
 import * as THREE from 'three';
+import { MEADOW_CONTACTS } from './meadow-motion';
 import { color, MAX_COLORS } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import { ALPINE_FADE, ALPINE_LINE, DRY_SNOWLINE_RISE, DRY_SNOW_LOSS } from '@/world/climate/temperature';
+import { ALPINE_FADE, DRY_SNOWLINE_RISE, DRY_SNOW_LOSS, WARM_COAST } from '@/world/climate/temperature';
 import { PLANT_COLUMNS } from './painted-textures';
 import { crownWindGLSL } from './crown-wind';
 import { SPRAY_PROFILES } from './crown-sprays';
 import { windFrontGLSL } from './wind-front';
 import { irisProjection, portraitLight } from './duo-portrait';
 
-/** Cleansed ink wells the drain shader knows about at once (the nearest). */
+/** Cleansed ink wells the xuanmo shader knows about at once (the nearest). */
 export const MAX_WELLS = 4;
 /** Fine grass fades out before a patch switches to its simpler mesh. */
 export const FINE_GRASS_RANGE = 15;
@@ -40,6 +41,7 @@ export const shared = {
   uSeaTemp: new THREE.Uniform<number>(TUNING.season.meanTemp),
   uFreshSnow: { value: 0 },
   uDryClimate: { value: 0 },
+  uCoastClimate: { value: new THREE.Vector4() },
   uWarm: { value: new THREE.Vector4() },
   uPlanetBend: { value: 0 },
   uCanopyBrush: { value: null as THREE.Texture | null },
@@ -47,24 +49,22 @@ export const shared = {
   /** The meadow's painted plants (painted-textures.ts): grass tufts and wildflowers. */
   uPlants: { value: null as THREE.Texture | null },
   uLightDir: { value: new THREE.Vector3(0, 1, 0) },
-  /** xy = town centre, z = progress (0..1), w = half the town's side. */
-  uCities: { value: Array.from({ length: TUNING.drain.maxCities }, () => new THREE.Vector4()) },
+  /** xy = town centre, z = Minglan influence (0..1), w = half the town's side. */
+  uCities: { value: Array.from({ length: TUNING.influence.maxCities }, () => new THREE.Vector4()) },
   uCityCount: { value: 0 },
   uInkAreas: { value: Array.from({ length: 12 }, () => new THREE.Vector2()) },
   uInkAreaStrength: { value: new Float32Array(12) },
   uInkAreaCount: { value: 0 },
-  /** Wilderness occupation: centre x/z, radius, drained fraction. */
+  /** Wilderness occupation: centre x/z, radius, occupation strength. */
   uWildOccupations: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
   uWildOccupationCount: { value: 0 },
-  /** Cleansed ink wells near by (x, z, radius of the colour round it): the land there keeps its
-   * colour however grey the town (see world/wilderness/ink-wells.ts). */
+  /** Nearby cleansed wells, with centre and influence radius. */
   uWells: { value: Array.from({ length: MAX_WELLS }, () => new THREE.Vector4()) },
   uWellCount: { value: 0 },
-  uDrainInner: { value: TUNING.drain.innerRadius as number },
-  uDrainOuter: { value: TUNING.drain.outerRadius as number },
-  uSceneSat: { value: 1 },
-  /** The arena (xy centre, z radius, w 1 when there is one): always in full colour, so a fight
-   * is never in the grey. */
+  uInfluenceInner: { value: TUNING.influence.innerRadius as number },
+  uInfluenceOuter: { value: TUNING.influence.outerRadius as number },
+  uDomainMix: { value: 1 },
+  /** The arena keeps a neutral backdrop for both teams. */
   uArena: { value: new THREE.Vector4() },
   /** Sun shadow map around the player; see InkRenderer. */
   uShadowMap: { value: null as THREE.Texture | null },
@@ -96,40 +96,46 @@ export const NO_SHADOW_LAYER = 2;
 /** The local body casts a silhouette while the first-person camera sees only its hands. */
 export const SHADOW_ONLY_LAYER = 3;
 
-export const wildernessDrainGLSL = /* glsl */ `
-uniform vec4 uCities[${TUNING.drain.maxCities}];
+export const wildernessInfluenceGLSL = /* glsl */ `
+uniform vec4 uCities[${TUNING.influence.maxCities}];
 uniform int uCityCount;
 uniform vec4 uWells[${MAX_WELLS}];
 uniform int uWellCount;
-uniform float uDrainInner;
-uniform float uDrainOuter;
-uniform float uSceneSat;
+uniform float uInfluenceInner;
+uniform float uInfluenceOuter;
+uniform float uDomainMix;
 uniform vec4 uArena;
-float derivedSat(vec3 wp) {
-  float drain = 0.0;
-  for (int i = 0; i < ${TUNING.drain.maxCities}; i++) {
+float domainInfluence(vec3 wp) {
+  float xuanmo = 0.0;
+  for (int i = 0; i < ${TUNING.influence.maxCities}; i++) {
     if (i >= uCityCount) break;
     vec4 c = uCities[i];
-    // measured from the town's wall: inside it the drain is the town's own
+    // Influence is constant inside the walls and fades with distance outside.
     float d = length(max(abs(wp.xz - c.xy) - c.w, 0.0));
-    float f = 1.0 - smoothstep(uDrainInner, uDrainOuter, d);
-    drain = max(drain, (1.0 - c.z) * f);
+    float f = 1.0 - smoothstep(uInfluenceInner, uInfluenceOuter, d);
+    xuanmo = max(xuanmo, (1.0 - c.z) * f);
   }
-  // round a cleansed ink well the colour has come back (drain.ts saturationAt does the same)
+  // Match minglanInfluenceAt in world/wilderness/influence.ts around cleansed wells.
   for (int i = 0; i < ${MAX_WELLS}; i++) {
     if (i >= uWellCount) break;
     vec4 wl = uWells[i];
-    drain *= smoothstep(wl.z * 0.55, wl.z, length(wp.xz - wl.xy));
+    xuanmo *= smoothstep(wl.z * 0.55, wl.z, length(wp.xz - wl.xy));
   }
-  if (uArena.w > 0.0) drain *= smoothstep(uArena.z - 4.0, uArena.z + 2.0, length(wp.xz - uArena.xy));
-  return 1.0 - drain;
+  if (uArena.w > 0.0) xuanmo *= smoothstep(uArena.z - 4.0, uArena.z + 2.0, length(wp.xz - uArena.xy));
+  return 1.0 - xuanmo;
 }`;
 
 export const snowHabitatGLSL = /* glsl */ `
-float groundSnow(vec3 root) {
+// x = continental shore distance, y = tropical latitude factor,
+// z = warmth at the eye, w = sea-level temperature difference this season.
+uniform vec4 uCoastClimate;
+float groundSnow(vec3 root, float warmth) {
+  float seaTemp = uSeaTemp + (warmth - uCoastClimate.z) * uCoastClimate.w;
+  float lapse = mix(uLapse, ${WARM_COAST.lapse.toFixed(2)}, warmth);
   float elevation = root.y - ${DRY_SNOWLINE_RISE.toFixed(1)} * uDryClimate;
-  float settled = (1.0 - smoothstep(-3.0, 1.0, uSeaTemp - uLapse * elevation)) * (1.0 - ${DRY_SNOW_LOSS} * uDryClimate);
-  float alpine = smoothstep(${(ALPINE_LINE - ALPINE_FADE).toFixed(2)}, ${ALPINE_LINE.toFixed(2)}, root.y) * (1.0 - uDryClimate);
+  float settled = (1.0 - smoothstep(-3.0, 1.0, seaTemp - lapse * elevation)) * (1.0 - ${DRY_SNOW_LOSS} * uDryClimate);
+  float line = mix(${TUNING.season.meanTemp.toFixed(1)}, ${WARM_COAST.mean.toFixed(1)}, warmth) / lapse;
+  float alpine = smoothstep(line - ${ALPINE_FADE.toFixed(1)}, line, root.y) * (1.0 - uDryClimate);
   float cover = max(alpine, max(settled, uFreshSnow));
   if (uWarm.z > 0.0) cover *= smoothstep(uWarm.z + 0.5, uWarm.z + 14.0, distance(root.xz, uWarm.xy));
   return cover;
@@ -167,7 +173,7 @@ ${crownWindGLSL}
 #endif
 uniform sampler2D uState;
 uniform int uStateWidth;
-${wildernessDrainGLSL}
+${wildernessInfluenceGLSL}
 uniform mat4 uShadowMatrix;
 uniform mat4 uViewShadowMatrix;
 uniform mat4 uInvViewLocal;
@@ -223,6 +229,8 @@ uniform vec3 uFieldCameraOffset;
 uniform vec2 uFieldWindAtCamera;
 uniform mat4 uFieldViewShadowMatrix;
 uniform vec4 uFieldRestOffset;
+uniform vec4 uMeadowPress[${MEADOW_CONTACTS}];
+uniform int uMeadowCount;
 uniform vec2 uRestDirection;
 uniform vec2 uFieldFade;
 uniform float uDensity;
@@ -321,7 +329,7 @@ void main() {
       float range = length(offset);
       bool hidden = range >= uFieldFade.y;
       #ifdef USE_INSTANCING_COLOR
-        float snow = groundSnow((modelMatrix * instanceMatrix[3]).xyz);
+        float snow = groundSnow((modelMatrix * instanceMatrix[3]).xyz, uCoastClimate.z);
         hidden = hidden || instanceColor.b >= meadowShare(snow);
         #ifdef SEA
           // a flower sea: green carries its kind and the flower's place in its bloom
@@ -510,6 +518,34 @@ void main() {
       transformed.xz += fromFeet / max(feetDistance, 0.15) * stemHeight * touch * 0.55;
       transformed.y -= stemHeight * touch * 0.3;
     }
+    // Evaluate only the handful of plants in the recent path. Contact positions
+    // are relative to the field centre to retain millimetres on distant islands.
+    if (uMeadowCount > 0 && feetDistanceSq < 64.0) {
+      float force = 0.0;
+      vec2 lean = vec2(0.0);
+      for (int i = 0; i < ${MEADOW_CONTACTS}; ++i) {
+        if (i >= uMeadowCount) break;
+        vec4 hit = uMeadowPress[i];
+        vec3 delta = plantRoot - fieldLocal - hit.xyz;
+        float r2 = dot(delta.xz, delta.xz) + 2.0 * delta.y * delta.y;
+        if (r2 >= 0.81) continue;
+        float load = hit.w * (1.0 - smoothstep(0.025, 0.81, r2));
+        // Overlapping footsteps can depress a stem only once.
+        if (abs(load) > abs(force)) {
+          lean = delta.xz * inversesqrt(0.025 + r2);
+          force = load;
+        }
+      }
+      float stem = max(0.0, transformed.y - plantRoot.y);
+      float free = smoothstep(0.01, 0.53, feetDistanceSq + abs(plantRoot.y - fieldLocal.y));
+      #ifdef BLADES
+        float give = free * force * uv.y;
+      #else
+        float give = free * force * 0.77;
+      #endif
+      transformed.xz += lean * (stem * give * 0.71);
+      transformed.y -= stem * give * 0.56;
+    }
     if (uFieldRestOffset.w > 0.0) {
       // Resting-body compression also sleeps until there is an actual resting body.
       vec2 fromBody = plantRoot.xz - fieldRest.xz;
@@ -537,14 +573,11 @@ void main() {
   float sat;
   if (aSurface >= 0.0) {
     int s = int(aSurface + 0.5);
-    vec2 state = texelFetch(uState, ivec2(s % uStateWidth, s / uStateWidth), 0).rg;
-    int st = int(state.r * 255.0 + 0.5);
-    sat = state.g;
-    if (st >= 2) idx = float(st - 2);
+    sat = texelFetch(uState, ivec2(s % uStateWidth, s / uStateWidth), 0).r;
   } else if (aSurface == -2.0 || idx >= ${MAX_COLORS}.0) {
     sat = 1.0;
   } else {
-    sat = derivedSat(world.xyz) * uSceneSat;
+    sat = domainInfluence(world.xyz) * uDomainMix;
   }
   // Petals carry their pigment above the palette and a wash strength in the fraction.
   vCode = idx < 0.0 || idx >= ${MAX_COLORS}.0 ? idx : idx + 0.9 * clamp(sat, 0.0, 1.0);
@@ -957,7 +990,7 @@ void main() {
     gl_FragColor = vec4(shade, pigment.g, -2.0 - pigment.r, pigment.b);
   #elif defined(BLADES)
     // Reserve the top of the grass marker for seed heads. Keep the
-    // palette fraction intact so their colour still drains with the meadow.
+    // palette fraction intact so they match the surrounding meadow.
     float marker = 2.0 + vTip * vGust * 0.75;
     if (vPane.y > 0.5 && vCardUv.y > 0.73) marker = 2.80 + 0.18 * smoothstep(0.73, 0.96, vCardUv.y);
     gl_FragColor = vec4(shade, vCode, marker, coverage);
@@ -1142,6 +1175,8 @@ export interface FieldUniforms {
   readonly uDensity: { value: number };
   /** A flower sea's field instead: how far each kind is in bloom (see grass.ts). */
   readonly uBloom?: { value: THREE.Vector4 };
+  readonly uMeadowPress?: { value: THREE.Vector4[] };
+  readonly uMeadowCount?: { value: number };
 }
 
 export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMaterial {
@@ -1150,6 +1185,8 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
         uFieldCameraOffset: { value: new THREE.Vector3() },
         uFieldWindAtCamera: { value: new THREE.Vector2() },
         uFieldRestOffset: { value: new THREE.Vector4() },
+        uMeadowPress: opts.field.uMeadowPress ?? { value: Array.from({ length: MEADOW_CONTACTS }, () => new THREE.Vector4()) },
+        uMeadowCount: opts.field.uMeadowCount ?? { value: 0 },
         uFieldViewShadowMatrix: { value: new THREE.Matrix4() },
       }
     : undefined;
@@ -1162,9 +1199,9 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uCityCount: shared.uCityCount,
       uWells: shared.uWells,
       uWellCount: shared.uWellCount,
-      uDrainInner: shared.uDrainInner,
-      uDrainOuter: shared.uDrainOuter,
-      uSceneSat: shared.uSceneSat,
+      uInfluenceInner: shared.uInfluenceInner,
+      uInfluenceOuter: shared.uInfluenceOuter,
+      uDomainMix: shared.uDomainMix,
       uArena: shared.uArena,
       uShadowMap: shared.uShadowMap,
       uReversedDepth: shared.uReversedDepth,
@@ -1190,7 +1227,8 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       ...(opts.viewModel ? { uViewScale: { value: 1 } } : {}),
       ...(opts.fishPaint ? { uFishPaint: { value: opts.fishPaint } } : {}),
       ...(opts.field
-        ? { ...opts.field, uSeaTemp: shared.uSeaTemp, uFreshSnow: shared.uFreshSnow, uDryClimate: shared.uDryClimate, uWarm: shared.uWarm }
+        ? { ...opts.field, uSeaTemp: shared.uSeaTemp, uFreshSnow: shared.uFreshSnow,
+            uDryClimate: shared.uDryClimate, uCoastClimate: shared.uCoastClimate, uWarm: shared.uWarm }
         : {}),
       ...fieldCoordinates,
     },
@@ -1257,8 +1295,8 @@ export function makeWingMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * GPU mirror of a city's surface state bytes. Systems call set() when a patch lands; the
- * texture is re-uploaded once per frame at most.
+ * The CPU keeps each surface's target state. The GPU receives just the displayed
+ * domain blend, from 0 (Xuanmo) to 255 (Minglan), updated at most once per frame.
  */
 export class SurfaceStateTexture {
   static readonly WIDTH = 256;
@@ -1269,19 +1307,16 @@ export class SurfaceStateTexture {
   private readonly states: Uint8Array;
   private readonly fading = new Map<number, { from: number; to: number; age: number }>();
 
-  constructor(states: Uint8Array) {
-    this.states = states.slice();
-    const rows = Math.max(1, Math.ceil(states.length / this.width));
-    this.data = new Uint8Array(this.width * rows * 2);
-    states.forEach((state, i) => {
-      this.data[2 * i] = state;
-      this.data[2 * i + 1] = state ? 255 : 0;
-    });
-    this.texture = new THREE.DataTexture(this.data, this.width, rows, THREE.RGFormat, THREE.UnsignedByteType);
+  constructor(surfaceCount: number, initial: number) {
+    this.states = new Uint8Array(surfaceCount).fill(initial);
+    const rows = Math.max(1, Math.ceil(surfaceCount / this.width));
+    this.data = new Uint8Array(this.width * rows);
+    if (initial) this.data.fill(255, 0, surfaceCount);
+    this.texture = new THREE.DataTexture(this.data, this.width, rows, THREE.RedFormat, THREE.UnsignedByteType);
     this.texture.needsUpdate = true;
   }
 
-  /** Gameplay sees the target immediately while the displayed pigment catches up. */
+  /** The target changes immediately, even if the transition has yet to start. */
   get(surface: number): number {
     return this.states[surface] ?? 0;
   }
@@ -1289,35 +1324,25 @@ export class SurfaceStateTexture {
   set(surface: number, state: number, fadeDelay = 0): void {
     if (this.states[surface] === state) return;
     this.states[surface] = state;
-    const index = surface * 2;
-    const from = this.data[index + 1]!;
+    // Reversals start at the visible value, including during a delayed transition.
+    const from = this.data[surface]!;
     const to = state ? 255 : 0;
-    // Keep a painted surface's hue until its last trace of colour disappears.
-    if ((state || from === 0) && this.data[index] !== state) {
-      this.data[index] = state;
-      this.texture.needsUpdate = true;
-    }
     if (from === to) this.fading.delete(surface);
-    else if (this.fading.get(surface)?.to !== to)
-      this.fading.set(surface, { from, to, age: from === 0 ? -fadeDelay : 0 });
+    else this.fading.set(surface, { from, to, age: -Math.max(0, fadeDelay) });
   }
 
   update(dt: number): void {
     let changed = false;
     for (const [surface, fade] of this.fading) {
       fade.age += dt;
+      if (fade.age <= 0) continue;
       const t = THREE.MathUtils.smoothstep(fade.age, 0, SurfaceStateTexture.FADE_SECONDS);
-      const index = surface * 2;
       const value = Math.round(THREE.MathUtils.lerp(fade.from, fade.to, t));
-      if (value !== this.data[index + 1]) {
-        this.data[index + 1] = value;
+      if (value !== this.data[surface]) {
+        this.data[surface] = value;
         changed = true;
       }
-      if (t === 1) {
-        this.data[index] = this.states[surface]!;
-        this.fading.delete(surface);
-        changed = true;
-      }
+      if (t === 1) this.fading.delete(surface);
     }
     if (changed) this.texture.needsUpdate = true;
   }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { generateWildChunk, generateWildChunkSteps } from '@/world/wilderness/chunk';
 import { createWilderness, townDistance } from '@/world/wilderness/generator';
-import { saturationAt } from '@/world/wilderness/drain';
+import { minglanInfluenceAt } from '@/world/wilderness/influence';
 import { ruinById, ruinInCell } from '@/world/wilderness/ruins';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 
@@ -146,13 +146,13 @@ describe('wilderness', () => {
     expect(new Set(a.map((e) => e.cityId)).size).toBe(a.length);
   });
 
-  it('drains colour near an unrestored town, measured from its wall, and restores it with progress', () => {
+  it('measures influence from the nearest wall and respects control at the village centre', () => {
     const town = { x: 0, z: 0, half: 100, progress: 0 };
-    expect(saturationAt(10, 0, [town])).toBe(0);
-    expect(saturationAt(130, 0, [town])).toBe(0);
-    expect(saturationAt(5000, 0, [town])).toBe(1);
-    expect(saturationAt(10, 0, [{ ...town, progress: 1 }])).toBe(1);
-    expect(saturationAt(10, 0, [{ ...town, progress: 0.4 }])).toBeCloseTo(0.4);
+    expect(minglanInfluenceAt(10, 0, [town])).toBe(0);
+    expect(minglanInfluenceAt(130, 0, [town])).toBe(0);
+    expect(minglanInfluenceAt(5000, 0, [town])).toBe(1);
+    expect(minglanInfluenceAt(10, 0, [{ ...town, progress: 1 }])).toBe(1);
+    expect(minglanInfluenceAt(10, 0, [{ ...town, progress: 0.4 }])).toBeCloseTo(0.4);
   });
 });
 

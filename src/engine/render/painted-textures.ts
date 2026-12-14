@@ -15,7 +15,7 @@ export const SURFACE_LAYERS = [
   'roof_slate',
   'paving',
   'timber',
-  // the page a drained place is drawn on: paper grain, and pen hatching (white paper, dark lines)
+  // the paper ground for the watercolour pass: paper grain, and pen hatching (white paper, dark lines)
   'paper',
   'hatching',
   'tilled',

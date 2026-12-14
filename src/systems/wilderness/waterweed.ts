@@ -68,8 +68,9 @@ export class Waterweed {
         const rng = new Rng(seed);
         const cx = chunk.x0 + (ix + 1) * chunk.cell,
           cz = chunk.z0 + (iz + 1) * chunk.cell;
-        // Freshwater ribbon weed does not thrive in open ocean surf or arid desert pools.
-        if (waterKindAt(w, cx, cz) === 'sea' && rng.next() > 0.03) continue;
+        // Short, broad seagrass grows in sparse patches below the surf.
+        const marine = waterKindAt(w, cx, cz) !== 'fresh';
+        if (marine && rng.next() > 0.23) continue;
         if (aridityAt(w, cx, cz) >= 0.48 && rng.next() > 0.12) continue;
         for (let i = 0; i < 4; i++) {
           const x = cx + rng.range(-2.6, 2.6),
@@ -80,7 +81,8 @@ export class Waterweed {
           pose.position.set(x - chunk.x0, bed - 0.09, z - chunk.z0);
           pose.rotation.y = rng.range(0, 6.28);
           const size = rng.range(0.65, 1.24);
-          pose.scale.set(size, Math.min(depth * 0.83, 1.7) * rng.range(0.7, 1), size);
+          const height = Math.min(depth * 0.83, 1.7) * rng.range(0.7, 1);
+          pose.scale.set(size, marine ? height * 0.56 : height, size);
           pose.updateMatrix();
           plants.push(pose.matrix.clone());
         }

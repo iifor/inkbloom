@@ -1,4 +1,8 @@
 import type { Settings } from '@/world/settings';
+import type { Look } from '@/content/characters';
+import { humanPlayerModel } from '@/content/player-model-roster';
+import type { GLTF } from '@/engine/render/gltf-loader';
+import { DuoStudio } from '@/systems/figures/duo-studio';
 import { StartupMusic } from './startup-music';
 
 /** Ease towards completed work only; a single short completion transition owns dismissal. */
@@ -17,6 +21,7 @@ export class StartupScreen {
   private dismissTimer: ReturnType<typeof setTimeout> | undefined;
   private fadeTimer: ReturnType<typeof setTimeout> | undefined;
   private music: StartupMusic | undefined;
+  private stopHero?: () => void;
   private readonly progress: HTMLProgressElement;
   private readonly number: HTMLElement;
   private readonly status: HTMLElement;
@@ -27,6 +32,49 @@ export class StartupScreen {
     this.number = root.querySelector<HTMLElement>('#startup-percent')!;
     this.status = root.querySelector<HTMLElement>('#startup-status')!;
     this.message = root.querySelector<HTMLElement>('#startup-message')!;
+  }
+
+  showHero(source: GLTF, look: Look, ink: boolean): void {
+    const host = this.root.querySelector('.startup-stage');
+    const hero = humanPlayerModel(look.character);
+    if (!host || !hero || this.closed || this.stopHero) return;
+    const stage = document.createElement('div');
+    stage.className = 'startup-hero';
+    host.append(stage);
+    let studio: DuoStudio | undefined;
+    let frame = 0;
+    this.stopHero = () => {
+      cancelAnimationFrame(frame);
+      stage.remove();
+      studio?.dispose();
+      this.stopHero = undefined;
+    };
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let last: number | undefined;
+    const draw = (now: number) => {
+      if (!studio) return;
+      try {
+        if (!document.hidden && (last === undefined || now - last >= 30)) {
+          const dt = last === undefined ? 0 : Math.min(.1, (now - last) / 1000);
+          last = now;
+          studio.draw(dt, 'Idle', ink ? 0 : -.28, ink ? undefined : look, 'idle');
+          if (reduced) return;
+        }
+        frame = requestAnimationFrame(draw);
+      } catch (error) {
+        console.warn('加载页角色动画已跳过', error);
+        this.stopHero?.();
+      }
+    };
+    try {
+      studio = new DuoStudio();
+      studio.mount(stage);
+      studio.show(source, ink ? undefined : hero.key);
+      draw(performance.now());
+    } catch (error) {
+      console.warn('加载页角色预览不可用', error);
+      this.stopHero();
+    }
   }
 
   startMusic(settings: Pick<Settings, 'volume' | 'music'>): void {
@@ -49,15 +97,15 @@ export class StartupScreen {
 
   private paint(): void {
     const percent = this.shown >= 100 ? 100 : Math.floor(this.shown);
-    const phase = percent === 100 ? 'ready' : percent >= 45 ? 'colour' : percent >= 15 ? 'brush' : 'ink';
+    const phase = percent === 100 ? 'ready' : percent >= 45 ? 'confluence' : percent >= 15 ? 'waves' : 'ink';
     this.root.style.setProperty('--startup-progress', `${this.shown.toFixed(3)}%`);
     this.root.dataset.phase = phase;
     this.progress.value = this.shown;
     this.number.textContent = `${percent}%`;
     const message = {
       ink: '墨脉微动，星球在呼吸…',
-      brush: '波澜起伏，界限正在浮现…',
-      colour: '色泽漫过海陆，生灵渐醒…',
+      waves: '波澜起伏，界限正在浮现…',
+      confluence: '晨光漫过海陆，生灵渐醒…',
       ready: '弥澜已醒，步入此间',
     }[phase];
     if (this.message.textContent !== message) this.message.textContent = message;
@@ -138,6 +186,7 @@ export class StartupScreen {
     clearTimeout(this.tickTimer);
     this.tickTimer = undefined;
     this.music?.stop();
+    this.stopHero?.();
     clearTimeout(this.dismissTimer);
     clearTimeout(this.fadeTimer);
     this.root.hidden = true;

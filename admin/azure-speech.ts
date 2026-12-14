@@ -294,7 +294,7 @@ export class AzureSpeech {
     try {
       const { audio } = await this.api<{ audio: string }>('speech/preview', {
         voice: this.draft(),
-        text: this.field(this.form, 'sampleText').value.trim() || '你好，欢迎来到重彩。',
+        text: this.field(this.form, 'sampleText').value.trim() || '你好，欢迎来到弥澜。',
       });
       if (request !== this.voiceRequest) return;
       const data = Uint8Array.from(atob(audio), (char) => char.charCodeAt(0));

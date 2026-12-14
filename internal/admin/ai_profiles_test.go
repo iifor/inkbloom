@@ -29,7 +29,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names", "011_ai_agent_state", "013_ai_player_memories"} {
+	for _, name := range []string{"001_world_saves", "002_admin", "003_traveller_traces", "004_ai_player", "005_ai_model_catalog", "006_ai_player_profiles", "007_ai_player_prompts", "008_ai_shared_prompts", "009_ai_provider_names", "011_ai_agent_state", "013_ai_player_memories", "014_miralan_prompts"} {
 		if name == "008_ai_shared_prompts" {
 			if _, err = db.Exec(`INSERT INTO ai_player_profiles (id,nickname,model_source) VALUES ('legacy-profile','迁移玩家','default')`); err != nil {
 				t.Fatal(err)
@@ -42,6 +42,10 @@ func TestManagedAIProfiles(t *testing.T) {
 		if _, err = db.Exec(string(schema)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	defaults, err := readGamePrompt(context.Background(), db)
+	if err != nil || !strings.Contains(defaults.Background, "《弥澜》") || !strings.Contains(defaults.Gameplay, "祭坛") {
+		t.Fatal("expected current shared defaults", err)
 	}
 	var migrated bool
 	if err := db.QueryRow("SELECT prompt_ids=ARRAY[1,2]::bigint[] FROM ai_player_profiles WHERE id='legacy-profile'").Scan(&migrated); err != nil || !migrated {
@@ -149,6 +153,16 @@ func TestManagedAIProfiles(t *testing.T) {
 	if call("POST", commonPath, common, false).Code != 401 || call("POST", commonPath, common, true).Code != 200 {
 		t.Fatal("could not manage shared prompt with admin credentials")
 	}
+	upgrade, err := os.ReadFile("../save/migrations/014_miralan_prompts.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(string(upgrade)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readGamePrompt(context.Background(), db); err != nil || got != common {
+		t.Fatal("shared prompt upgrade changed custom content", err)
+	}
 	const library = "/api/admin/v1/ai-player/prompts"
 	var extra sharedPrompt
 	created := call("POST", library, sharedPrompt{Title: "探索习惯", Content: "发现地标时先记下位置"}, true)
@@ -196,7 +210,7 @@ func TestManagedAIProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 25, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		hello, _ := json.Marshal(map[string]any{"t": "hello", "v": 26, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
 			conn.CloseNow()
 			t.Fatal(err)

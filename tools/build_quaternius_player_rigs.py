@@ -84,8 +84,8 @@ def add_grip(rig, meshes):
     bones = rig.data.edit_bones
     grip = bones.new('grip_r')
     grip.parent = bones['hand_r']
-    # The RPG artist supplied a weapon socket at the knuckles. Parent the player's
-    # socket to the wrist so finger flexion cannot pull the brush away from the hand.
+    # Keep the grip socket on the hand bone so curling the fingers
+    # leaves the held item in the same place relative to the palm.
     for side in ('l', 'r'):
         thumb = bones.get('thumb_01_' + side)
         if thumb:

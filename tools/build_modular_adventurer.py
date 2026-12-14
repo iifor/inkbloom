@@ -176,7 +176,7 @@ rig.data.transform(lift)
 for o in meshes:
     o.data.transform(lift)
 if PACK == 'Women':
-    # Place the brush inside the grip at this shorter hand's knuckle height.
+    # Align the grip socket with the shorter hand's knuckles.
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode='EDIT')
     bones = rig.data.edit_bones

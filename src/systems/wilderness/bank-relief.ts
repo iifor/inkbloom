@@ -8,6 +8,7 @@ import { Rng } from '@/world/math/rng';
 import { heightInterpolator } from '@/world/wilderness/height-interpolator';
 import { pathsOf } from '@/world/wilderness/paths';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
+import { appendBeachDrift } from './beach-drift';
 import { BASALT, PEBBLE, SHORE_ROCK } from './stone-shape';
 
 /** Reuse the one-cell halo the terrain builder already sampled. Cluster around
@@ -34,12 +35,20 @@ export function* appendBankRelief(
       const low = Math.min(a, b, c, d),
         high = Math.max(a, b, c, d);
       const shore = low < WATER_LEVEL && high >= WATER_LEVEL;
+      const x = (i + 0.5) * step, z = (k + 0.5) * step;
+      let beach = false;
+      if (w.planet && high > WATER_LEVEL - 0.5 && low < WATER_LEVEL + 0.85) {
+        const distance = w.planet.shore(x0 + x, z0 + z);
+        beach = distance > -7 && distance < 27;
+        if (beach && paths.edgeDistance(x0 + x, z0 + z) > 4 && !w.townAt(x0 + x, z0 + z, 5)) {
+          const yaw = Math.atan2(b + d - a - c, c + d - a - b);
+          appendBeachDrift(g, w.seed, x0, z0, x, z, step, yAt, yaw, distance);
+        }
+      }
       // Sparse exposed shelves follow the contour on steep valley walls.
       if (!shore && (low < WATER_LEVEL + 0.8 || high - low < 2.4)) continue;
-      const x = (i + 0.5) * step,
-        z = (k + 0.5) * step;
       const rng = new Rng(hashAt(w.seed, 'shore-relief', x0 / step + i, z0 / step + k));
-      if (!rng.chance(shore ? 0.54 : 0.042)) continue;
+      if (!rng.chance(beach ? 0.12 : shore ? 0.54 : 0.042)) continue;
       const dx = b + d - a - c,
         dz = c + d - a - b;
       const grade = Math.hypot(dx, dz);

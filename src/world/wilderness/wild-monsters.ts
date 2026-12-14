@@ -1,6 +1,5 @@
-// Monsters roaming the wilderness. Where they are is a pure function of (seed, chunk, how
-// drained the land is), so the host can re-derive any monster from its id to validate a kill.
-// Restoring the nearby city makes the land colourful again and the monsters stop appearing.
+// The server can reconstruct wilderness guards from seed, chunk and the
+// surrounding settlements' influence. Isolated packs have their own slots.
 // A chunk with a seeping ink well also has its guards (see ink-wells.ts).
 import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { enemyIndex } from '@/content/enemies';
@@ -8,7 +7,7 @@ import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
 import { aridityAt, treelineAt } from './ecology-rules';
-import { influenceOf, saturationAt } from './drain';
+import { influenceOf, minglanInfluenceAt } from './influence';
 import { inkWellInChunk, wellGuards } from './ink-wells';
 import { pathsOf } from './paths';
 
@@ -158,10 +157,10 @@ function creatureType(w: Wilderness, cx: number, cz: number, slot: number, x: nu
   return enemyIndex(wildCreatures[roll % wildCreatures.length]!);
 }
 
-/** How many monsters a chunk holds at this saturation (0 grey .. 1 full colour). */
-export function wildMonsterCount(seed: number, cx: number, cz: number, saturation: number): number {
+/** How many monsters a chunk holds at this level of Minglan influence. */
+export function wildMonsterCount(seed: number, cx: number, cz: number, minglanInfluence: number): number {
   const W = TUNING.combat.wild;
-  const [lo, hi] = saturation < W.drainedBelow ? W.drained : saturation < W.greyBelow ? W.grey : [0, 0];
+  const [lo, hi] = minglanInfluence < W.coreBelow ? W.core : minglanInfluence < W.frontierBelow ? W.frontier : [0, 0];
   return 2 * (lo + Math.floor(unit(hashAt(seed, 'wild-count', cx, cz)) * (hi - lo + 1)));
 }
 
@@ -170,13 +169,13 @@ export function wildMonstersInChunk(
   w: Wilderness,
   cx: number,
   cz: number,
-  saturation: number,
+  minglanInfluence: number,
   cleansed = false,
 ): WildMonster[] {
   const size = TUNING.world.chunkSize;
   const cell = TUNING.world.cellSize;
   const n = size / cell;
-  const count = wildMonsterCount(w.seed, cx, cz, saturation);
+  const count = wildMonsterCount(w.seed, cx, cz, minglanInfluence);
   const out: WildMonster[] = [];
   for (let k = 0; k < count; k++) {
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -189,7 +188,7 @@ export function wildMonstersInChunk(
       if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
       const giant =
         k === 0 &&
-        saturation < TUNING.combat.wild.drainedBelow &&
+        minglanInfluence < TUNING.combat.wild.coreBelow &&
         unit(hashAt(w.seed, 'wild-giant', cx, cz)) < TUNING.combat.giantChance.wild;
       // its own hash for the kind: `h` shifted down is too few bits for `unit` (that made every
       // wild monster a spitter)
@@ -218,19 +217,19 @@ export function wildMonstersInChunk(
     }
   }
   const well = inkWellInChunk(w, cx, cz);
-  if (well) out.push(...wellGuards(w, well, saturation, cleansed));
-  // Occasional packs in remote, colourful wilderness. Restored village outskirts and
+  if (well) out.push(...wellGuards(w, well, minglanInfluence, cleansed));
+  // Occasional packs in the remote wilderness. Restored village outskirts and
   // the opening meadow stay safe; these slots never collide with ordinary/well guards.
   if (
     !cleansed &&
-    saturation >= TUNING.combat.wild.greyBelow &&
+    minglanInfluence >= TUNING.combat.wild.frontierBelow &&
     unit(hashAt(w.seed, 'remote-pack', cx, cz)) < 0.44
   ) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const h = hashAt(w.seed, 'remote-pack-home', cx, cz, attempt);
       const x = cx * size + 20 + unit(h) * (size - 40);
       const z = cz * size + 20 + unit(hashAt(h, 'z')) * (size - 40);
-      if (Math.hypot(x - size / 2, z - size / 2) < 260 || w.townAt(x, z, TUNING.drain.outerRadius + 40))
+      if (Math.hypot(x - size / 2, z - size / 2) < 260 || w.townAt(x, z, TUNING.influence.outerRadius + 40))
         continue;
       if (pathsOf(w).edgeDistance(x, z) < 18 || w.heightAt(x, z) < WATER_LEVEL + 1) continue;
       for (let k = 0; k < 2 + (h % 2); k++) {
@@ -250,11 +249,11 @@ export function wildMonstersInChunk(
   return out;
 }
 
-/** Look a wilderness monster up by id at the given saturation, or null. */
-export function wildMonsterById(w: Wilderness, id: string, saturation: number): WildMonster | null {
+/** Look a wilderness monster up by id at a given level of Minglan influence, or null. */
+export function wildMonsterById(w: Wilderness, id: string, minglanInfluence: number): WildMonster | null {
   const m = /^(-?\d+),(-?\d+):(\d+)$/.exec(id);
   if (!m) return null;
-  return wildMonstersInChunk(w, Number(m[1]), Number(m[2]), saturation).find((x) => x.id === id) ?? null;
+  return wildMonstersInChunk(w, Number(m[1]), Number(m[2]), minglanInfluence).find((x) => x.id === id) ?? null;
 }
 
 /** An established occupation keeps its guards even if a nearby town is restored. */
@@ -262,8 +261,8 @@ export function occupiedMonsterById(w: Wilderness, id: string): WildMonster | nu
   return wildMonsterById(w, id, 0) ?? wildMonsterById(w, id, 1);
 }
 
-/** Saturation at a chunk's centre, from the progress of the cities around it. */
-export function chunkSaturation(
+/** Minglan influence at the chunk centre, derived from nearby village control. */
+export function chunkMinglanInfluence(
   w: Wilderness,
   cx: number,
   cz: number,
@@ -273,5 +272,5 @@ export function chunkSaturation(
   const x = (cx + 0.5) * size;
   const z = (cz + 0.5) * size;
   const cities = w.entrancesNear(x, z, 1).map((e) => influenceOf(e, progressOf(e.cityId)));
-  return saturationAt(x, z, cities);
+  return minglanInfluenceAt(x, z, cities);
 }

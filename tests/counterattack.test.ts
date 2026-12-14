@@ -1,7 +1,7 @@
 import { Group, MeshBasicMaterial, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { generateCity } from '@/world/city/layout';
-import { cityStates, createWorldState, serializeWorld, deserializeWorld } from '@/world/state';
+import { cityStates, createWorldState, SAVE_VERSION, serializeWorld, deserializeWorld } from '@/world/state';
 import { COUNTERATTACK, canStartCounterattack } from '@/world/counterattack';
 import { CounterattackTrial, safeCounterattackSpawn } from '@/systems/combat/counterattack-trial';
 import { CityMonsters } from '@/systems/city/city-monsters';
@@ -22,15 +22,20 @@ function setup() {
 it('loads a v19 world with its existing progress intact and no consumed trial', () => {
   const h = setup();
   h.ctx.state.clock = COUNTERATTACK.warmup;
-  h.ctx.state.inventory.generic = 87;
+  h.ctx.state.inventory.ink = 87;
   const saved = h.ctx.state.cities.get(city.id)!;
   saved.completed = true;
   saved.defeated[0] = 1;
   const legacy = JSON.parse(serializeWorld(h.ctx.state));
   legacy.version = 19;
+  Object.assign(legacy.inventory, { generic: 47, brushTier: 2 });
+  legacy.unlocked = [1, 2];
   const restored = deserializeWorld(JSON.stringify(legacy));
-  expect(restored.version).toBe(20);
-  expect(restored.inventory.generic).toBe(87);
+  expect(restored.version).toBe(SAVE_VERSION);
+  expect(restored.inventory.ink).toBe(87);
+  expect(restored.inventory).not.toHaveProperty('generic');
+  expect(restored.inventory).not.toHaveProperty('brushTier');
+  expect(restored).not.toHaveProperty('unlocked');
   expect(restored.clock).toBe(COUNTERATTACK.warmup);
   expect(restored.cities.get(city.id)!.completed).toBe(true);
   expect(restored.cities.get(city.id)!.defeated).toEqual(saved.defeated);

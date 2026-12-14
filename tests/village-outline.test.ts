@@ -69,7 +69,7 @@ it('is seeded and translation invariant without mutating buildings, paint ids or
   expect(city).toEqual(before);
 });
 
-it('keeps every courtyard paintable and removes the rigid corner apron from the rendered ground', () => {
+it('keeps every courtyard mapped to a ground surface and removes the rigid corner apron from the rendered ground', () => {
   const city = generateCity('outline', 37, 2);
   const outline = villageOutline(city);
   for (let id = 0; id < city.surfaces.length; id++) {

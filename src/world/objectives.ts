@@ -2,6 +2,18 @@
 // the facts each tick; this decides the text and what to point at. Edit the wording or the
 // order of the rules here.
 import { defenceLabel, type StrongholdThreat } from './stronghold-status';
+import { ALTAR_REPAIR_SECONDS, type liberation } from './city/liberation';
+
+const CONTROL = {
+  peaceful: { owner: 'villager', label: '明澜守护' },
+  reclaimed: { owner: 'villager', label: '明澜已夺回' },
+  occupied: { owner: 'ink', label: '玄墨占领' },
+} as const;
+
+/** A fallen garrison alone does not change who controls the village. */
+export function villageControl(city: { completed: boolean; peaceful?: boolean }) {
+  return city.completed ? CONTROL.reclaimed : city.peaceful ? CONTROL.peaceful : CONTROL.occupied;
+}
 
 export interface Point {
   readonly x: number;
@@ -12,34 +24,24 @@ export interface Situation {
   readonly faction?: 'villager' | 'ink';
   readonly nearbyWell?: Point & { readonly threat: StrongholdThreat };
   readonly scene: 'wild' | 'city';
-  readonly generic: number;
-  readonly ink: number;
-  /** Ink needed for one generic pigment at a studio. */
-  readonly inkPerGeneric: number;
   /** Any city entered before. */
   readonly visitedCity: boolean;
-  readonly restoredCities: number;
   /** Ink dropped on death in this scene, if any. */
   readonly drop: (Point & { readonly ink: number }) | null;
-  /** Nearest entrance of a city that is not restored yet, in the wilderness. */
-  readonly nextCity: (Point & { readonly name: string }) | null;
+  /** Nearest village entrance for this faction's next objective. */
+  readonly nextCity: (Point & { readonly name: string; readonly peaceful?: boolean }) | null;
   /** Inside a city: */
   readonly city?: {
     readonly threat?: StrongholdThreat;
     readonly altar?: Point | null;
+    /** The player has reached the central area of an opposing village. */
+    readonly atCentre?: boolean;
     readonly name: string;
     readonly completed: boolean;
     readonly peaceful?: boolean;
-    readonly coloredBlocks: number;
-    readonly blocks: number;
     readonly gate: Point;
-    readonly studio: Point | null;
-    readonly stain: Point | null;
-    /** Stronghold monsters still standing in the player's block, and the nearest one. */
-    readonly guards: number;
     readonly nearestGuard: Point | null;
-    readonly holdsWeapon: boolean;
-    readonly liberation?: { readonly altar: Point; readonly defeated: number; readonly required: number; readonly total: number; readonly unlocked: boolean; readonly remaining: number; readonly captured: boolean };
+    readonly liberation?: ReturnType<typeof liberation> & { readonly altar: Point };
   };
 }
 
@@ -56,72 +58,76 @@ export function objective(s: Situation): Objective {
   const ink = s.faction === 'ink';
   if (s.scene === 'city' && s.city) {
     const c = s.city;
-    const friendly = ink ? !c.completed && !c.peaceful : c.completed || c.peaceful;
+    const friendly = villageControl(c).owner === (s.faction ?? 'villager');
+    if (c.altar === null) return { text: '这里没有祭坛 · 出村寻找下一处据点', target: c.gate };
     if (friendly) {
-      const threat = c.threat ?? { count: 0, nearest: null };
-      return { text: `${c.name} · ${defenceLabel(ink ? '墨池' : '祭坛', threat)}`,
-        target: threat.count ? threat.nearest : c.gate };
-    }
-    if (ink) return {
-      text: `${c.name} · 接近祭坛，击退中心的明澜守卫`,
-      target: c.altar ?? c.gate,
-      teach: { id: 'ink-assault', text: '落地后按住左键攻击；中心仍有守卫时无法占领' },
-    };
-    if (!c.peaceful && c.liberation) {
-      const p = c.liberation;
-      if (!p.unlocked) return {
-        text: `清剿墨怪 ${p.defeated}/${p.required} · 达到全村 50% 后进攻祭坛`,
-        target: c.nearestGuard,
-        teach: { id: 'altar-unlock', text: '按住左键攻击' },
+      const site = ink ? '墨池' : '祭坛';
+      if (c.threat?.count) return {
+        text: defenceLabel(site, c.threat),
+        target: c.threat.nearest ?? c.altar ?? c.gate,
       };
-      if (!p.captured) return {
-        text: `攻下祭坛大本营 · 驻守墨怪剩 ${p.remaining} 只`, target: p.altar,
-        teach: { id: 'altar-assault', text: '击败墨巨和两名护卫' },
-      };
-      return { text: '修复祭坛，让全村恢复颜色', target: p.altar, teach: { id: 'altar-repair', text: '站上祭坛，长按 E 3 秒' } };
-    }
-    if (c.guards > 0)
       return {
-        text: `赶走这个街区的 ${c.guards} 只墨怪`,
-        target: c.nearestGuard,
-        teach: { id: 'attack', text: '按住左键攻击' },
+        text: ink ? '墨池暂时安全 · 出村寻找明澜据点' : '祭坛暂时安全 · 出村寻找被占领的村庄',
+        target: c.gate,
       };
-    if (s.generic < 1) {
-      if (s.ink >= s.inkPerGeneric && c.studio)
-        return { text: '去画室提炼颜料', target: c.studio, teach: { id: 'studio', text: '橙色招牌，按 E' } };
-      if (c.stain)
-        return {
-          text: '颜料用完了 · 去吸路上的墨渍',
-          target: c.stain,
-          teach: { id: 'stains', text: '走过墨渍就能吸墨，再去画室提炼' },
-        };
-      return { text: '继续探索，击败墨怪可获得墨', target: c.gate };
     }
-    return {
-      text: `涂回颜色 · 有色街区 ${c.coloredBlocks}/${c.blocks}`,
-      target: null,
-      teach: { id: 'paint', text: '对准褪色表面按住 E 还色；每个街区要 70%' },
-    };
+    if (ink) {
+      // Only the authoritative change of control confirms a takeover. A quiet centre
+      // may still have sheltered residents or defenders outside the loaded crowd.
+      if (c.threat?.count) return {
+        text: '击退祭坛附近的明澜守卫，扩张领地',
+        target: c.threat.nearest ?? c.altar ?? c.gate,
+        teach: { id: 'ink-assault', text: '落地后按住左键攻击' },
+      };
+      if (c.atCentre) return { text: '祭坛仍属明澜 · 沿街巡查，寻找守卫', target: c.gate };
+      return {
+        text: '接近祭坛，寻找明澜守卫',
+        target: c.altar ?? c.gate,
+        teach: { id: 'ink-approach', text: '落地后击退守卫，争夺村庄' },
+      };
+    }
+    if (c.liberation) {
+      const p = c.liberation;
+      if (!p.unlocked) {
+        if (!c.nearestGuard) return {
+          text: `村内暂无守军 · 先出村，稍后再来（${p.defeated}/${p.required}）`,
+          target: c.gate,
+        };
+        return {
+          text: `击退墨怪 ${p.defeated}/${p.required} · 达到全村 50% 后进攻祭坛`,
+          target: c.nearestGuard,
+          teach: { id: 'altar-unlock', text: '按住左键攻击' },
+        };
+      }
+      if (!p.captured) return {
+        text: `夺回祭坛 · 驻守墨怪剩 ${p.remaining} 只`, target: p.altar,
+        teach: { id: 'altar-assault', text: '击退全部驻守墨怪' },
+      };
+      return {
+        text: `长按 E ${ALTAR_REPAIR_SECONDS} 秒修复祭坛，夺回村庄`, target: p.altar,
+        teach: { id: 'altar-repair', text: '站上祭坛，保持落地' },
+      };
+    }
+    return c.nearestGuard
+      ? { text: '击退村里的墨怪', target: c.nearestGuard, teach: { id: 'attack', text: '按住左键攻击' } }
+      : { text: '离开村庄，继续探索', target: c.gate };
   }
   if (ink) {
-    if (s.nearbyWell) return { text: defenceLabel('墨泉', s.nearbyWell.threat),
-      target: s.nearbyWell.threat.nearest };
+    if (s.nearbyWell?.threat.count) return {
+      text: defenceLabel('墨泉', s.nearbyWell.threat), target: s.nearbyWell.threat.nearest,
+    };
+    const status = s.nearbyWell ? '墨泉暂时安全 · ' : '';
     return s.nextCity
-      ? { text: `前往${s.nextCity.name} · 寻找明澜据点`, target: s.nextCity }
-      : { text: '探索周围，寻找墨泉或明澜据点', target: null };
+      ? { text: `${status}前往明澜据点${s.nextCity.name}，扩张领地`, target: s.nextCity }
+      : { text: `${status}沿路探索，寻找明澜据点`, target: null };
   }
-  if (!s.visitedCity && s.nextCity)
-    return {
-      text: `走进${s.nextCity.name}`,
-      target: s.nextCity,
-      teach: { id: 'enter-city', text: '跟着箭头走到城门，直接走进去' },
-    };
-  if (s.nextCity)
-    return {
-      text: s.restoredCities > 0 ? `下一座城：${s.nextCity.name}` : `回${s.nextCity.name}，把颜色还回去`,
-      target: s.nextCity,
-    };
-  return { text: '沿路走走，找下一座城', target: null };
+  if (!s.nextCity) return { text: '沿路探索，寻找下一座村庄', target: null };
+  const action = s.nextCity.peaceful ? '巡守祭坛' : '夺回祭坛';
+  return {
+    text: `${s.visitedCity ? '前往' : '走进'}${s.nextCity.name}，${action}`,
+    target: s.nextCity,
+    teach: s.visitedCity ? undefined : { id: 'enter-city', text: '跟着箭头穿过村口' },
+  };
 }
 
 const ARROWS = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'] as const;

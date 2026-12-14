@@ -1,9 +1,8 @@
 // The sound of the land around the player, made from the same synth as everything else: birds
 // by day (a dawn chorus, quiet in winter, silent in rain), crickets on warm evenings and nights,
 // cicadas in the heat of a summer afternoon, an owl now and then in the woods at night, frogs and
-// running water in channels, leaves rustling in the wind. Life comes back with colour:
-// drained grey land is nearly silent, and birds return as the colour does. Habitat emitters
-// stay at the same world coordinates as the listener moves.
+// running water in channels, leaves rustling in the wind. Both factions hear the local wildlife.
+// Habitat emitters stay at the same world coordinates as the listener moves.
 // Under it all lie recorded beds (source licences in sounds/CREDITS.md): birdsong in the
 // woods and in open country, and running water; the synthesised calls then become occasional
 // accents. Until a bed has loaded, or if it cannot, the synthesised version plays alone.
@@ -116,8 +115,6 @@ export class Ambience {
     const [spring, summer, autumn, winter] = season as [number, number, number, number];
     const wet = Math.min(1, w.rain + w.snowfall * 0.8);
     const wind = Math.hypot(w.windX, w.windZ);
-    // drained land is nearly silent; life comes back with colour
-    const life = 0.15 + 0.85 * a.colour;
     const roll = (perSecond: number): boolean => Math.random() < perSecond * dt;
 
     // how much birdsong there is: by day, most at dawn, in spring; none in rain or a gale
@@ -126,8 +123,7 @@ export class Ambience {
       (1 + 0.3 * dawn) *
       (1.2 * spring + summer + 0.6 * autumn + 0.2 * winter) *
       (1 - 0.95 * wet) *
-      (1 - smoothstep(6, 12, wind)) *
-      life;
+      (1 - smoothstep(6, 12, wind));
     const beds = this.beds;
     // the recorded chorus: woodland birds under trees, open-country birds elsewhere
     beds?.forest.set(song * forest.level * (wild ? 1 : 0.22), 0.65, pan(forest));
@@ -140,16 +136,16 @@ export class Ambience {
       this.bird(spring, { ...land.source, y: land.source.y + (land === forest ? 4.8 : 2.2) });
 
     const warmNights = summer + 0.5 * spring + 0.6 * autumn;
-    const crickets = 1.6 * (1 - 0.85 * day) * warmNights * (1 - wet) * life * nearbyLife * (wild ? 1 : 0.3);
+    const crickets = 1.6 * (1 - 0.85 * day) * warmNights * (1 - wet) * nearbyLife * (wild ? 1 : 0.3);
     if (land.source && roll(crickets)) this.cricket({ ...land.source, y: land.source.y + 0.12 });
 
     const afternoon = smoothstep(10, 13, a.hour) * (1 - smoothstep(17, 19, a.hour));
-    this.cicada?.set(summer * afternoon * (1 - wet) * life * (wild ? forest.level : 0), pan(forest));
+    this.cicada?.set(summer * afternoon * (1 - wet) * (wild ? forest.level : 0), pan(forest));
 
     const night = 1 - day;
-    if (wild && forest.source && roll((night * forest.level * (1 - wet) * life) / 20))
+    if (wild && forest.source && roll((night * forest.level * (1 - wet)) / 20))
       this.owl({ ...forest.source, y: forest.source.y + 5.5 });
-    if (shore.source && roll(1.1 * night * shore.level * (spring + summer) * (1 - 0.5 * wet) * life))
+    if (shore.source && roll(1.1 * night * shore.level * (spring + summer) * (1 - 0.5 * wet)))
       this.frog({ ...shore.source });
 
     const source = shore.source ?? current.source;

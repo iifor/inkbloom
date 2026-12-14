@@ -3,7 +3,6 @@ import { expect, it, vi } from 'vitest';
 import { Critters } from '@/engine/render/critters';
 import { Birds } from '@/engine/render/birds';
 import { WaterSpray } from '@/engine/render/water-spray';
-import { BrushSpray } from '@/engine/render/brush-spray';
 
 function snapshot(scene: THREE.Scene) {
   return scene.children.map((object) => {
@@ -17,7 +16,7 @@ function snapshot(scene: THREE.Scene) {
   });
 }
 
-for (const kind of ['critters', 'birds', 'water', 'brush'] as const) {
+for (const kind of ['critters', 'birds', 'water'] as const) {
   it.each([false, true])(`warms sleeping ${kind} without waking it, render failure=%s`, async (fail) => {
     const depth = new THREE.Texture(),
       camera = new THREE.PerspectiveCamera();
@@ -26,9 +25,7 @@ for (const kind of ['critters', 'birds', 'water', 'brush'] as const) {
         ? new Critters(depth)
         : kind === 'birds'
           ? new Birds(depth)
-          : kind === 'water'
-            ? new WaterSpray(depth)
-            : new BrushSpray(depth);
+          : new WaterSpray(depth);
     if (effect instanceof Critters)
       effect.update(0, 0, 0, () => 0, { fireflies: 0, butterflies: 0, windX: 0, windZ: 0 });
     if (effect instanceof Birds) effect.update(0, 0, 0, () => 0, 0);

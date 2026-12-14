@@ -13,7 +13,7 @@ import { layoutCache, worldPatchContext } from '@/world/net/patch-context';
 import { placeOf, validPatch } from '@/world/net/validate';
 import { applyFix } from '@/world/net/fix';
 import { createWorldState, deserializeWorld, serializeWorld } from '@/world/state';
-import { saturationAt } from '@/world/wilderness/drain';
+import { minglanInfluenceAt } from '@/world/wilderness/influence';
 import { createWilderness } from '@/world/wilderness/generator';
 import {
   wellGarrisonSize,
@@ -23,16 +23,16 @@ import {
   wellGuards,
   wellOfGuard,
 } from '@/world/wilderness/ink-wells';
-import { chunkSaturation, wildMonsterById, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
+import { chunkMinglanInfluence, wildMonsterById, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
 
 const w = createWilderness(4242);
 const wells = inkWellsNear(w, 0, 0, 2500);
-const grey = (): number => 0;
-const ctx = worldPatchContext(w, layoutCache(w), grey);
-const well = wells.find((x) => chunkSaturation(w, x.cx, x.cz, grey) < TUNING.combat.wild.greyBelow)!;
+const xuanmoControl = (): number => 0;
+const ctx = worldPatchContext(w, layoutCache(w), xuanmoControl);
+const well = wells.find((x) => chunkMinglanInfluence(w, x.cx, x.cz, xuanmoControl) < TUNING.combat.wild.frontierBelow)!;
 
 describe('ink wells', () => {
-  it('seep in the grey ring round towns, the same for everyone', () => {
+  it('seep around Xuanmo settlements, consistently for all players', () => {
     expect(wells.length).toBeGreaterThan(3);
     for (const x of wells) {
       expect(w.townAt(x.x, x.z, 25)).toBeNull();
@@ -52,7 +52,7 @@ describe('ink wells', () => {
       expect(wildMonsterById(w, g.id, 0)).toEqual(g);
       expect(Math.hypot(g.x - well.x, g.z - well.z)).toBeLessThan(10);
     }
-    // a cleansed well, or one in coloured land, has none
+    // a cleansed well or a well in Minglan territory has none
     expect(wellGuards(w, well, 0, true)).toEqual([]);
     expect(wellGuards(w, well, 1)).toEqual([]);
     expect(wildMonstersInChunk(w, well.cx, well.cz, 0, true).some((m) => wellOfGuard(m.id))).toBe(false);
@@ -129,7 +129,7 @@ describe('ink spring occupation', () => {
 
   it('assigns a persistent garrison when an NPC defeats the last defender', () => {
     const state = createWorldState('t', w.seed);
-    const guards = wellGuards(w, well, chunkSaturation(w, well.cx, well.cz, grey));
+    const guards = wellGuards(w, well, chunkMinglanInfluence(w, well.cx, well.cz, xuanmoControl));
     for (const guard of guards) {
       expect(state.heldWells.has(well.id)).toBe(false);
       expect(applyPatch(state, { kind: 'hunt', monster: guard.id, npc: true }, ctx).ok).toBe(true);
@@ -150,7 +150,7 @@ describe('cleansing a well', () => {
     state.observing = false;
     const blocked = applyPatch(state, { kind: 'cleanse', well: well.id }, ctx);
     expect(blocked.ok).toBe(false);
-    const guards = wellGuards(w, well, chunkSaturation(w, well.cx, well.cz, grey));
+    const guards = wellGuards(w, well, chunkMinglanInfluence(w, well.cx, well.cz, xuanmoControl));
     for (const g of guards) expect(applyPatch(state, { kind: 'hunt', monster: g.id }, ctx).ok).toBe(true);
     const ink = state.inventory.ink;
     const xp = state.growth.xp;
@@ -194,11 +194,11 @@ describe('cleansing a well', () => {
     expect(other.hunted.has('1,2:50')).toBe(false);
   });
 
-  it('brings the colour back round the well', () => {
+  it('increases Minglan influence only within the cleansed well radius', () => {
     const town = [{ x: well.x, z: well.z, half: 10, progress: 0 }];
     const r = TUNING.combat.wells.bloom;
-    expect(saturationAt(well.x, well.z, town)).toBe(0);
-    expect(saturationAt(well.x + 3, well.z, town, [{ x: well.x, z: well.z, r }])).toBe(1);
-    expect(saturationAt(well.x + r + 1, well.z, town, [{ x: well.x, z: well.z, r }])).toBe(0);
+    expect(minglanInfluenceAt(well.x, well.z, town)).toBe(0);
+    expect(minglanInfluenceAt(well.x + 3, well.z, town, [{ x: well.x, z: well.z, r }])).toBe(1);
+    expect(minglanInfluenceAt(well.x + r + 1, well.z, town, [{ x: well.x, z: well.z, r }])).toBe(0);
   });
 });

@@ -161,11 +161,25 @@
 }
 .planet-mark.waypoint::before { content: '◆ '; color: #ffdb7d; }
 .planet-mark.waypoint.locked::before { content: '◇ '; color: #eee3bf; }
-.planet-test-hint {
-  position: absolute;
-  bottom: 8px;
-  left: 50%;
-  transform: translateX(-50%);
+.planet-mark.settlement {
+  visibility: hidden;
+  white-space: pre;
+  text-align: center;
+  padding: 2px 6px;
+  border: 1px solid #f8edce;
+  border-radius: 5px;
+  color: #fff9df;
+  background: #70452e;
+  box-shadow: 0 1px 3px #16251d55;
+  font: 600 clamp(10px, 1.5vw, 12px)/1.35 system-ui, sans-serif;
+}
+.planet-mark.settlement.ink {
+  background: #223950;
+  border-color: #9ae6e7;
+  color: #d2fcfa;
+}
+#overlay .planet-test-hint {
+  justify-self: center;
   margin: 0;
   padding: 5px 12px;
   border-radius: 8px;

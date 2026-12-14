@@ -52,7 +52,7 @@ export function residentModelForCharacter(character: CharacterKey): ResidentMode
 }
 export function residentInfo(key: ResidentModel) {
   const player = PLAYER_MODEL_ROSTER.human.find(m => m.key === key);
-  if (player) return { name: player.name, collection: '重彩', profession: null };
+  if (player) return { name: player.name, collection: '弥澜', profession: null };
   if (isKayKit(key))
     return { name: kaykitNames[key], collection: 'KayKit 村民', profession: VILLAGER_ROLES[key].profession };
   const [pack, name] = key.split('/') as [string, string];

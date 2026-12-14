@@ -103,7 +103,6 @@ function fixture() {
   const monsters = pack([0, 1, 2, 3]).map((m) => ({ ...m, type: 0, y: 0 }));
   const ctx: PatchContext = {
     cityOf: () => null,
-    sourceOf: () => null,
     ruinOf: () => null,
     wildMonsterOf: (id) => monsters.find((m) => m.id === id) ?? null,
   };

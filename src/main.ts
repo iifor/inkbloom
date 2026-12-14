@@ -2,10 +2,11 @@
 // pointer lock. URL options: ?seed=<n> seeds the first local world,
 // ?server=<host:port> joins a world server instead (multiplayer; see server/main.ts).
 import { CHARACTER_KEYS, defaultLook, type Look } from './content/characters';
-import { PALETTE } from './content/palette';
+import { ACCENT_COLORS } from './content/palette';
 import { startOpenWorld, type OpenWorld } from './modes/open-world';
 import { prepareOffline } from './shell/offline';
 import { Menu } from './shell/menu';
+import { knownSettlements } from './shell/planet-settlements';
 import { aiRequest, type AiRun } from './shell/ai-session';
 import { aiEntryUrl, claimAiPage, gatherAiParty } from './shell/ai-party';
 import { installDevTools } from './shell/dev-tools';
@@ -208,8 +209,6 @@ async function boot(): Promise<void> {
     await import('./shell/ai-lobby.css');
   }
   if (aiName) profile = { name: aiName, look: defaultLook('yanzhou') };
-  startupScreen.startMusic(settings);
-  prepareOffline(persistent);
   const local = new LocalWorldStore(kv);
   let store: WorldStore = local;
   const notices: string[] = [];
@@ -303,6 +302,7 @@ async function boot(): Promise<void> {
     saveProfile(kv, profile);
   }
   loading.report('world', 1, 2);
+  const look = profile?.look ?? defaultLook('yanzhou');
   const game: OpenWorld = await startOpenWorld({
     canvas,
     hudRoot,
@@ -315,7 +315,12 @@ async function boot(): Promise<void> {
     aiPlayer: !!aiName,
     onError: showFatal,
     loading,
-    look: profile?.look ?? defaultLook('yanzhou'),
+    look,
+    onHeroReady(source) {
+      if (source && !aiEmbedded) startupScreen.showHero(source, look, !!state.infectedAt);
+      startupScreen.startMusic(settings);
+      prepareOffline(persistent);
+    },
     quality: settings.quality,
   });
   installDevTools(game);
@@ -450,15 +455,18 @@ async function boot(): Promise<void> {
   const menu = new Menu(overlay, state, {
     planetMap: () => {
       const { planet, terrainHeightAt } = game.ctx.wilderness;
+      // The local Docker test server serves built assets, where Vite's DEV is false.
+      const localTest = location.port === '5190' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
       return {
         planet: planet ?? (previewPlanet ??= new PlanetGeography(world.seed)),
         position: planet ? game.player.position : null,
         elevation: terrainHeightAt,
+        settlements: planet ? knownSettlements(planet, state, game.ctx.cities) : [],
         waypoints: planetWaypoints(game.ctx.wilderness).map(point => ({
           ...point,
           unlocked: waypointVisited(game.ctx.wilderness, state.explored, point),
         })),
-        debugTravel: import.meta.env.DEV && !net && planet
+        debugTravel: (import.meta.env.DEV || localTest) && !net && planet
           ? (point: SurfacePoint) => game.scenes.travelToPoint(point, '开发测试传送')
           : undefined,
       };
@@ -500,7 +508,7 @@ async function boot(): Promise<void> {
       const blob = new Blob([game.playtest.report()], { type: 'text/markdown' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `inkbloom-playtest-${state.id}-${new Date().toISOString().slice(0, 10)}.md`;
+      a.download = `miralan-playtest-${state.id}-${new Date().toISOString().slice(0, 10)}.md`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
@@ -521,7 +529,7 @@ async function boot(): Promise<void> {
     previewInk: (key) => preview.showInk(key),
     previewVillager: (key, look) => preview.showVillager(key, look),
     mountPreview: (stage, controls) => preview.mount(stage, controls),
-    accents: () => world.unlocked.filter((c) => PALETTE[c]?.paintable),
+    accents: () => ACCENT_COLORS,
     online() {
       const n = game.net;
       if (!n) return null;

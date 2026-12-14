@@ -1,3 +1,4 @@
+import { validPatch } from '@/world/net/validate';
 import { ENEMIES } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import clips from '@/content/ink-clips';
@@ -8,15 +9,15 @@ import { PlayerFigures } from '@/systems/figures/player-figure';
 import { MonsterFigures } from '@/systems/combat/monster-figure';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { InfectionSystem } from '@/systems/combat/infection';
+import { InkPoolsView } from '@/systems/combat/ink-pools';
+import type { Mesh, MeshBasicMaterial } from 'three';
 import { inkFighter, npcBattles } from '@/systems/combat/npc-combat';
 import { shared } from '@/engine/render/ink-material';
 import { deserializeWorld, serializeWorld, SAVE_VERSION } from '@/world/state';
-import { areaKey, inkLevel, inkStrength } from '@/world/infection';
+import { areaKey, inkLevel, inkStrength, INK_POOL_SECONDS, npcInfected } from '@/world/infection';
 import { levelOf } from '@/world/progression';
 import { headless } from './support/headless';
 import { InteractionSystem } from '@/systems/interaction/interaction';
-import { Brush } from '@/systems/tools/brush';
-import { npcInfected } from '@/world/infection';
 import type { WildModelKey } from '@/content/wild-models';
 
 it('uses the selected native body in first person including at birth', () => {
@@ -41,7 +42,7 @@ it('uses the selected native body in first person including at birth', () => {
   }
 });
 
-it('cannot convert a fallen ink NPC into a resident with a brush', () => {
+it('keeps a fallen ink NPC lost when a legacy client attempts a conversion', () => {
   const h = headless();
   const person = 'resident:7';
   const fall = { scene: { kind: 'city' as const, id: 'c0_0' }, x: 0, y: 0, z: 0 };
@@ -49,26 +50,54 @@ it('cannot convert a fallen ink NPC into a resident with a brush', () => {
   h.ctx.apply({ kind: 'defeatInfected', person, site: fall, fall });
   expect(npcInfected(h.ctx.state.infectedPeople, person)).toBe(true);
   expect(deserializeWorld(serializeWorld(h.ctx.state)).inkPools.get(person)).toMatchObject(fall);
-  h.place(0, 0, 1, new Vector3(0, -1.6, -1));
-  h.ctx.input.takeWheel = () => 0;
-  const brush = new Brush(h.ctx);
-  h.held.add('interact');
-  h.run(2, dt => brush.update(dt));
-  h.held.clear();
-  h.run(0.1, dt => brush.update(dt));
-  h.held.add('interact');
-  h.run(2, dt => brush.update(dt));
   expect(h.ctx.state.inkPools.has(person)).toBe(true);
-  h.run(1.1, dt => brush.update(dt));
-  expect(h.ctx.state.inkPools.has(person)).toBe(true);
-  expect(h.ctx.apply({ kind: 'paintInkPool', pool: person }).ok).toBe(false);
+  expect(validPatch({ kind: 'paintInkPool', pool: person })).toBeNull();
   expect(h.ctx.state.infectedPeople.get(person)).toMatchObject({ defeated: true, lost: true });
   expect(h.ctx.state.infectedPeople.get(person)?.returnFrom).toBeUndefined();
   expect(h.ctx.state.rescueHomes.size).toBe(0);
   expect(npcInfected(h.ctx.state.infectedPeople, person)).toBe(true);
 });
 
-it('lets untouched ink fade without respawning a monster, including old saved pools', () => {
+it('spreads and fades fallen ink on its own timer without changing the saved pool', () => {
+  const h = headless();
+  const root = new Group();
+  const pools = new InkPoolsView(root);
+  const site = { scene: { kind: 'wild' as const }, x: 0, y: 0, z: -1 };
+  const pool = { ...site, spring: { ...site, x: 8 }, since: h.ctx.state.clock, type: 0 };
+  const before = structuredClone(pool);
+  h.ctx.state.inkPools.set('wild:1,2:3', pool);
+  h.place(0, 0, 0, new Vector3(0, -1.6, -1));
+  h.held.add('interact');
+  const at = (seconds: number) => {
+    h.ctx.state.clock = before.since + seconds;
+    pools.update(h.ctx);
+  };
+  try {
+    at(0.35);
+    const mesh = root.children[0] as Mesh;
+    const material = mesh.material as MeshBasicMaterial;
+    expect(material.opacity).toBeCloseTo(0.5);
+    expect(mesh.scale.x).toBeCloseTo(0.5);
+    at(4);
+    expect(material.opacity).toBe(1);
+    expect(mesh.scale.x).toBe(1);
+    at(7);
+    expect(material.color.getHex()).toBe(0x251e30);
+    expect(material.opacity).toBeCloseTo(0.5);
+    expect(mesh.scale.x).toBeCloseTo(0.7);
+    const releaseGeometry = vi.spyOn(mesh.geometry, 'dispose');
+    const releaseMaterial = vi.spyOn(material, 'dispose');
+    at(INK_POOL_SECONDS);
+    expect(root.children).toHaveLength(0);
+    expect(releaseGeometry).toHaveBeenCalledOnce();
+    expect(releaseMaterial).toHaveBeenCalledOnce();
+    expect(h.ctx.state.inkPools.get('wild:1,2:3')).toEqual(before);
+  } finally {
+    pools.dispose();
+  }
+});
+
+it('lets fallen ink fade without respawning a monster, including old saved pools', () => {
   const h = headless();
   const id = 'wild:1,2:3';
   const fall = { scene: { kind: 'wild' as const }, x: 0, y: 2, z: -1 };
@@ -81,7 +110,7 @@ it('lets untouched ink fade without respawning a monster, including old saved po
   h.ctx.state.clock += 3600;
   h.run(1, dt => sys.update(dt));
   expect(npcBattles(h.ctx).enemies.size).toBe(0);
-  expect(h.ctx.apply({ kind: 'paintInkPool', pool: id }).ok).toBe(false);
+  expect(validPatch({ kind: 'paintInkPool', pool: id })).toBeNull();
   expect(h.ctx.state.rescueHomes.size).toBe(0);
   sys.dispose();
 });
@@ -139,7 +168,7 @@ it('switches health and armour independently of the human attribute allocation',
   expect(h.ctx.state.growth.attrs.armor).toBe(3);
 });
 
-it('loses human interaction focus and harvest access on infection, then regains focus on recovery', () => {
+it('loses human interaction focus on infection, then regains focus on recovery', () => {
   const h = headless();
   const interactions = new InteractionSystem(h.ctx);
   const activate = vi.fn();
@@ -157,7 +186,6 @@ it('loses human interaction focus and harvest access on infection, then regains 
     expect(interactions.focused).toBeNull();
   }
   expect(activate).not.toHaveBeenCalled();
-  expect(h.ctx.apply({ kind: 'harvest', source: 'test' })).toMatchObject({ ok: false, reason: '墨怪无法采集颜料' });
   h.ctx.state.infectedAt = null;
   interactions.update();
   expect(activate).toHaveBeenCalledTimes(1);

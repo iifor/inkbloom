@@ -1,17 +1,16 @@
 import { useResidentPlayers } from './support/identified-player';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '@/content/characters';
-import { MAX_SAVED_PLAYERS, NEAR, TIDE_GAP, WorldHost } from '@/world/net/host';
-import { AIMING, GROUNDED, PAINTING, PROTOCOL, parseClientMessage, type Motion } from '@/world/net/protocol';
+import { MAX_SAVED_PLAYERS, NEAR, WorldHost } from '@/world/net/host';
+import { AIMING, GROUNDED, PROTOCOL, parseClientMessage, type Motion } from '@/world/net/protocol';
 import { deserializeSlice } from '@/world/net/slices';
 import { validPatch } from '@/world/net/validate';
-import * as release from '@/world/paint/release';
+import * as progression from '@/world/progression';
 import { cityStates, createWorldState, savedProgress } from '@/world/state';
-import { chunkSaturation, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
+import { chunkMinglanInfluence, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
 import { startsPeaceful } from '@/world/city/origin';
 import { layoutCache } from '@/world/net/patch-context';
 import { type Entrance, createWilderness } from '@/world/wilderness/generator';
-import { type PigmentSource, sourcesInChunk } from '@/world/wilderness/sources';
 import { inkWellsNear, wellGuards } from '@/world/wilderness/ink-wells';
 import { travelAltar } from '@/world/city/travel-altar';
 import { COUNTERATTACK } from '@/world/counterattack';
@@ -55,7 +54,7 @@ it.each([false, true])('accepts wilderness defeats (NPC: %s) without duplicate r
   let found;
   for (let x = -5; x <= 5 && !found; x++)
     for (let z = -5; z <= 5 && !found; z++) {
-      const sat = chunkSaturation(w, x, z, (id) => savedProgress(h.state, id));
+      const sat = chunkMinglanInfluence(w, x, z, (id) => savedProgress(h.state, id));
       found = wildMonstersInChunk(w, x, z, sat).find((m) => Number(m.id.split(':')[1]) >= 100);
     }
   expect(found).toBeDefined();
@@ -100,7 +99,7 @@ it('invalidates the offline checkpoint on rejoin even if the player leaves befor
 it('keeps infection personal and rejects district colour loss while a nearby peer is healthy', () => {
   const h = host();
   const well = inkWellsNear(land, 0, 0, 1800).find(w => wellGuards(land, w,
-    chunkSaturation(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
+    chunkMinglanInfluence(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
   const a = joined(h, 1, well.x, well.z), b = joined(h, 2, well.x, well.z);
   const {x, y, z} = well;
   for (const id of [a,b]) h.move(id, { ...at(x,z), p: [x,y,z] }, wild, null);
@@ -117,7 +116,7 @@ it('keeps infection personal and rejects district colour loss while a nearby pee
 it('accepts a personal ink spring transformation only inside the pool', () => {
   const h = host();
   const well = inkWellsNear(land, 0, 0, 1800).find(w => wellGuards(land, w,
-    chunkSaturation(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
+    chunkMinglanInfluence(land, w.cx, w.cz, id => savedProgress(h.state, id))).length)!;
   const id = joined(h, 1, well.x + 5, well.z), other = joined(h, 2);
   const enter = { kind: 'enterInkWell', well: well.id } as const;
   expect(h.patch(id, enter).ok).toBe(false);
@@ -126,16 +125,6 @@ it('accepts a personal ink spring transformation only inside the pool', () => {
   expect(deserializeSlice(h.sliceOf(id)!).infectedAt).toBeTruthy();
   expect(deserializeSlice(h.sliceOf(other)!).infectedAt).toBeNull();
 });
-
-function aSource(): PigmentSource {
-  const w = createWilderness(SEED);
-  for (let cx = -4; cx <= 4; cx++)
-    for (let cz = -4; cz <= 4; cz++) {
-      const s = sourcesInChunk(w, cx, cz)[0];
-      if (s) return s;
-    }
-  throw new Error('no pigment source near the origin');
-}
 
 function aTown(): Entrance {
   const e = createWilderness(SEED)
@@ -150,16 +139,6 @@ function keeper(h: WorldHost, i: number, town: Entrance): number {
   const id = joined(h, i, town.x, town.z);
   h.move(id, at(town.x, town.z), { kind: 'city', id: town.cityId }, town.cityId);
   return id;
-}
-
-/** Colour one surface of a town for the test, as if someone had restored it. */
-function colour(h: WorldHost, town: Entrance, who: number, surface: number): void {
-  cityStates(h.state, town.cityId, layoutOf(town.cityId)!);
-  const r = h.patch(who, { kind: 'restore', city: town.cityId, surface });
-  if (!r.ok) {
-    // not affordable or guarded: set it directly, it is only the starting point of the test
-    h.state.cities.get(town.cityId)!.states[surface] = 1;
-  }
 }
 
 it('shares altar conquest, requires nearby repair, and awards each rescuer once', () => {
@@ -186,8 +165,13 @@ it('shares altar conquest, requires nearby repair, and awards each rescuer once'
   expect(h.patch(a, repair).ok).toBe(false);
   const complete = { kind: 'complete', city: town.cityId } as const;
   expect(h.patch(a, complete).ok).toBe(false);
-  expect(h.patch(b, complete).ok).toBe(true);
+  const before = deserializeSlice(h.sliceOf(b)!);
+  expect(h.patch(b, complete)).toMatchObject({ ok: true, shared: false });
+  const rewarded = deserializeSlice(h.sliceOf(b)!);
+  expect(rewarded.inventory.ink).toBeGreaterThan(before.inventory.ink);
+  expect(rewarded.growth.milestones).toContain(`city:${town.cityId}:restored`);
   expect(h.patch(b, complete).ok).toBe(false);
+  expect(deserializeSlice(h.sliceOf(b)!)).toEqual(rewarded);
   const restored = WorldHost.load(h.save()).state.cities.get(town.cityId)!;
   expect(restored.completed).toBe(true);
   expect(restored.altarGuards).toBe(7);
@@ -273,28 +257,22 @@ describe('world host: who is in', () => {
 });
 
 describe('world host: patches', () => {
-  it("spends from the sender's own pigment, not anyone else's", () => {
+  it('allows three free personal marks and shares no marks with another player', () => {
     const h = host();
-    const a = joined(h, 1);
-    const b = joined(h, 2);
-    const before = deserializeSlice(h.sliceOf(b)!).inventory.generic;
-    expect(h.patch(a, { kind: 'spend', generic: 5 }).ok).toBe(true);
-    expect(deserializeSlice(h.sliceOf(a)!).inventory.generic).toBe(before - 5);
-    expect(deserializeSlice(h.sliceOf(b)!).inventory.generic).toBe(before);
-    expect(h.patch(a, { kind: 'spend', generic: 1e6 }).ok).toBe(false);
-  });
-
-  it('a harvest is shared: the source is gone for everyone, the pigment is the harvester’s', () => {
-    const src = aSource();
-    const h = host();
-    const a = joined(h, 1, src.x, src.z);
-    const b = joined(h, 2, src.x, src.z);
-    const r = h.patch(a, { kind: 'harvest', source: src.id });
-    expect(r).toMatchObject({ ok: true, shared: true });
-    expect(deserializeSlice(h.sliceOf(a)!).inventory.generic).toBeGreaterThan(
-      deserializeSlice(h.sliceOf(b)!).inventory.generic,
-    );
-    expect(h.patch(b, { kind: 'harvest', source: src.id }).ok).toBe(false);
+    const a = joined(h, 1), b = joined(h, 2);
+    const inventory = deserializeSlice(h.sliceOf(a)!).inventory;
+    const mark = { kind: 'mark', x: 1, y: 2, z: 3 } as const;
+    for (let x = 1; x <= 3; x++) {
+      expect(h.patch(a, { ...mark, x })).toMatchObject({ ok: true, shared: false });
+    }
+    expect(h.patch(a, { ...mark, x: 4 }).ok).toBe(false);
+    const player = deserializeSlice(h.sliceOf(a)!);
+    expect(player.marks).toHaveLength(3);
+    expect(player.inventory.ink).toBe(inventory.ink);
+    expect(player.inventory).not.toHaveProperty('generic');
+    expect(deserializeSlice(h.sliceOf(b)!).marks).toEqual([]);
+    expect(h.patch(a, { kind: 'unmark', id: player.marks[0]!.id }).ok).toBe(true);
+    expect(h.patch(a, { ...mark, x: 4 }).ok).toBe(true);
   });
 
   it('an ink well is cleansed once, for everyone, after its guards are down', () => {
@@ -305,7 +283,7 @@ describe('world host: patches', () => {
         wellGuards(
           w,
           x,
-          chunkSaturation(w, x.cx, x.cz, (id) => savedProgress(h.state, id)),
+          chunkMinglanInfluence(w, x.cx, x.cz, (id) => savedProgress(h.state, id)),
         ).length > 0,
     )!;
     expect(well).toBeDefined();
@@ -330,11 +308,11 @@ describe('world host: patches', () => {
   });
 
   it('only acts near where the sender stands', () => {
-    const src = aSource();
+    const town = aTown();
     const h = host();
-    const far = joined(h, 1, src.x + NEAR * 3, src.z);
-    expect(h.patch(far, { kind: 'harvest', source: src.id })).toMatchObject({ ok: false });
-    expect(h.state.harvested.has(src.id)).toBe(false);
+    const far = joined(h, 1, town.x + NEAR * 3, town.z);
+    expect(h.patch(far, { kind: 'defeat', city: town.cityId, monster: 0 }).ok).toBe(false);
+    expect(h.state.cities.has(town.cityId)).toBe(false);
   });
 
   it('a patch that throws partway leaves nothing behind', () => {
@@ -342,92 +320,52 @@ describe('world host: patches', () => {
     const h = host();
     const a = keeper(h, 1, town);
     const before = h.sliceOf(a);
-    const bloom = vi.spyOn(release, 'releaseAround').mockImplementationOnce(() => {
+    const level = vi.spyOn(progression, 'levelOf').mockImplementationOnce(() => {
       throw new Error('failed after updating defeat flags and XP');
     });
     try {
       const result = h.patch(a, { kind: 'defeat', city: town.cityId, monster: 0 });
-      expect(bloom).toHaveBeenCalledOnce();
+      expect(level).toHaveBeenCalledOnce();
       expect(result.ok).toBe(false);
       expect(h.sliceOf(a)).toBe(before);
       expect(h.state.cities.has(town.cityId)).toBe(false);
     } finally {
-      bloom.mockRestore();
+      level.mockRestore();
     }
   });
 
-  it('answers with the values it ended on: what changed when accepted, all of it when not', () => {
+  it('returns the changed guard on success and the full town on a rejected duplicate', () => {
     const town = aTown();
     const h = host();
-    const a = keeper(h, 1, town);
-    colour(h, town, a, 0);
-    const states = h.state.cities.get(town.cityId)!.states;
-    states[1] = 1;
-    const k = keeper(h, 2, town);
-    const ok = h.patch(a, { kind: 'drain', city: town.cityId, surface: 1 });
-    // only the keeper drains; player 1 was first in, so player 2's attempt is turned down
-    expect(ok).toMatchObject({ ok: true, fix: { city: { id: town.cityId, states: [[1, 0]] } } });
-    const no = h.patch(k, { kind: 'drain', city: town.cityId, surface: 0 });
+    const a = keeper(h, 1, town), b = keeper(h, 2, town);
+    const { defeated } = cityStates(h.state, town.cityId, layoutOf(town.cityId)!);
+    const patch = { kind: 'defeat', city: town.cityId, monster: 0 } as const;
+    expect(h.patch(a, patch)).toMatchObject({
+      ok: true, shared: true, fix: { city: { id: town.cityId, defeated: [[0, 1]] } },
+    });
+    const no = h.patch(b, patch);
     expect(no.ok).toBe(false);
-    expect(no.fix?.city?.states).toHaveLength(states.length);
+    expect(no.fix?.city?.defeated).toHaveLength(defeated.length);
+    expect(no.fix?.city?.defeated?.[0]).toEqual([0, 1]);
   });
 
-  it('a restored town pays each player who finishes it, once each', () => {
+  it('cannot claim a village by restoring every surface in a legacy save', () => {
     const town = aTown();
     const h = host();
     const a = keeper(h, 1, town);
-    const b = joined(h, 2, town.x, town.z);
-    colour(h, town, a, 0);
-    h.state.cities.get(town.cityId)!.states.fill(1);
-    const generic = (id: number): number => deserializeSlice(h.sliceOf(id)!).inventory.generic;
-    const before = generic(b);
-    const done = h.patch(a, { kind: 'complete', city: town.cityId });
-    expect(done).toMatchObject({ ok: true, fix: { city: { completed: true } } });
+    cityStates(h.state, town.cityId, layoutOf(town.cityId)!).states.fill(1);
+    expect(savedProgress(h.state, town.cityId)).toBe(0);
+    const before = h.sliceOf(a);
     expect(h.patch(a, { kind: 'complete', city: town.cityId }).ok).toBe(false);
-    expect(h.patch(b, { kind: 'complete', city: town.cityId }).ok).toBe(true);
-    expect(generic(b)).toBeGreaterThan(before);
-    expect(h.patch(b, { kind: 'complete', city: town.cityId }).ok).toBe(false);
+    expect(h.state.cities.get(town.cityId)!.completed).toBe(false);
+    expect(h.sliceOf(a)).toBe(before);
+    const reloaded = WorldHost.load(h.save()).state;
+    expect(savedProgress(reloaded, town.cityId)).toBe(0);
+    expect(reloaded.cities.get(town.cityId)!.states.every((v) => v === 0)).toBe(true);
   });
 });
 
-describe('world host: the tide and erosion are the keeper’s', () => {
-  it('only the keeper may drain, only what still has colour, and not too fast', () => {
-    const town = aTown();
-    const h = host();
-    const k = keeper(h, 1, town);
-    const other = joined(h, 2, town.x, town.z);
-    colour(h, town, k, 0);
-    colour(h, town, k, 1);
-    expect(h.patch(other, { kind: 'drain', city: town.cityId, surface: 0 })).toMatchObject({ ok: false });
-    expect(h.patch(k, { kind: 'drain', city: town.cityId, surface: 0 })).toMatchObject({
-      ok: true,
-      shared: true,
-    });
-    // already grey: nothing to drain (so draining cannot be used to spam everyone)
-    expect(h.patch(k, { kind: 'drain', city: town.cityId, surface: 0 }).ok).toBe(false);
-
-    // a burst, then a steady rate
-    const states = h.state.cities.get(town.cityId)!.states;
-    let ok = 0;
-    for (let i = 0; i < Math.min(states.length, 200); i++) {
-      states[i] = 1;
-      if (h.patch(k, { kind: 'drain', city: town.cityId, surface: i }).ok) ok++;
-    }
-    expect(ok).toBeLessThan(80);
-  });
-
-  it('only the keeper may claim a held tide, and not twice in a row', () => {
-    const town = aTown();
-    const h = host();
-    const k = keeper(h, 1, town);
-    const other = joined(h, 2, town.x, town.z);
-    expect(h.patch(other, { kind: 'tideHeld', city: town.cityId }).ok).toBe(false);
-    expect(h.patch(k, { kind: 'tideHeld', city: town.cityId }).ok).toBe(true);
-    expect(h.patch(k, { kind: 'tideHeld', city: town.cityId }).ok).toBe(false);
-    h.tick(TIDE_GAP + 1);
-    expect(h.patch(k, { kind: 'tideHeld', city: town.cityId }).ok).toBe(true);
-  });
-
+describe('world host: clock, keepers, nearby', () => {
   it('nobody becomes keeper of a town they are not in', () => {
     const town = aTown();
     const h = host();
@@ -435,16 +373,14 @@ describe('world host: the tide and erosion are the keeper’s', () => {
     h.move(liar, at(town.x + NEAR * 5, town.z), { kind: 'city', id: town.cityId }, town.cityId);
     expect(h.keepers().has(town.cityId)).toBe(false);
   });
-});
 
-describe('world host: clock, keepers, nearby', () => {
   it('owns the clock', () => {
     const h = host();
     h.tick(2.5);
     expect(h.state.clock).toBeCloseTo(2.5);
   });
 
-  it('whoever has been in a town longest keeps its tide; the next one takes over when they leave', () => {
+  it('selects the longest present player as keeper and hands over when they leave', () => {
     const town = aTown();
     const h = host();
     const a = keeper(h, 1, town);
@@ -493,20 +429,21 @@ describe('world host: clock, keepers, nearby', () => {
 
 describe('world host: saving', () => {
   it('keeps the world and every player across a restart', () => {
-    const src = aSource();
+    const town = aTown();
     const h = host();
-    const a = joined(h, 1, src.x, src.z);
-    h.patch(a, { kind: 'spend', generic: 3 });
-    h.patch(a, { kind: 'harvest', source: src.id });
+    const a = keeper(h, 1, town);
+    expect(h.patch(a, { kind: 'defeat', city: town.cityId, monster: 0 }).ok).toBe(true);
     h.tick(10);
-    const generic = deserializeSlice(h.sliceOf(a)!).inventory.generic;
+    const before = deserializeSlice(h.sliceOf(a)!);
 
     const again = WorldHost.load(h.save());
     expect(again.state.clock).toBeCloseTo(10);
-    expect(again.state.harvested.has(src.id)).toBe(true);
+    expect(again.state.cities.get(town.cityId)!.defeated[0]).toBe(1);
     const r = again.join(token(1), '玩家1', LOOK);
     if (!r.ok) throw new Error(r.reason);
-    expect(deserializeSlice(again.sliceOf(r.id)!).inventory.generic).toBe(generic);
+    const after = deserializeSlice(again.sliceOf(r.id)!);
+    expect(after.inventory).toEqual(before.inventory);
+    expect(after.growth).toEqual(before.growth);
   });
 });
 
@@ -535,11 +472,24 @@ describe('protocol', () => {
       parseClientMessage(JSON.stringify({ t: 'move', p: [0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, f: 0 })),
     ).toBeNull();
     expect(
-      parseClientMessage(JSON.stringify({ t: 'patch', seq: 1, patch: { kind: 'grant', generic: 999 } })),
-    ).toBeNull();
-    expect(
-      parseClientMessage(JSON.stringify({ t: 'patch', seq: 1, patch: { kind: 'spend', generic: 1 } })),
+      parseClientMessage(JSON.stringify({ t: 'patch', seq: 1, patch: { kind: 'restoreAltar', city: 'c1_2' } })),
     ).not.toBeNull();
+  });
+
+  it.each([
+    { kind: 'restore', city: 'c1_2', surface: 0 },
+    { kind: 'paint', city: 'c1_2', surface: 0, color: 1 },
+    { kind: 'upgrade', tool: 'brush' },
+    { kind: 'harvest', source: '-3,-3:0' },
+    { kind: 'collect', city: 'c1_2', stain: 0 },
+    { kind: 'collectStock', city: 'c1_2', studio: 0 },
+    { kind: 'refine', city: 'c1_2', studio: 0 },
+    { kind: 'drain', city: 'c1_2', surface: 0 },
+    { kind: 'tideHeld', city: 'c1_2' },
+    { kind: 'spend', generic: 1 },
+    { kind: 'grant', generic: 999 },
+  ])('rejects the retired $kind command from older clients', (patch) => {
+    expect(parseClientMessage(JSON.stringify({ t: 'patch', seq: 1, patch }))).toBeNull();
   });
 
   it('checks what is in hand and the motion flags', () => {
@@ -558,7 +508,8 @@ describe('protocol', () => {
         }),
       );
     expect(move({ h: 'katana' })).toMatchObject({ h: 'katana' });
-    expect(move({ h: 'brush', f: PAINTING })).toMatchObject({ h: 'brush', f: PAINTING });
+    expect(move({ h: 'brush' })).toBeNull();
+    expect(move({ f: 16 | GROUNDED })).toMatchObject({ f: GROUNDED });
     // empty hands: no field at all
     expect(move({})).not.toHaveProperty('h');
     expect(move({ h: null })).not.toHaveProperty('h');
@@ -583,26 +534,19 @@ describe('protocol', () => {
   });
 
   it('checks every field of a patch and keeps only the known ones', () => {
-    // amounts must be numbers (a string would turn pigment into NaN)
-    expect(validPatch({ kind: 'spend', generic: 'x' })).toBeNull();
-    expect(validPatch({ kind: 'spend', generic: -5 })).toBeNull();
-    // indices must be whole numbers in range
-    expect(validPatch({ kind: 'restore', city: 'c1_2', surface: 'push' })).toBeNull();
-    expect(validPatch({ kind: 'restore', city: 'c1_2', surface: 1.5 })).toBeNull();
+    expect(validPatch({ kind: 'mark', x: 'x', y: 0, z: 0 })).toBeNull();
+    expect(validPatch({ kind: 'defeat', city: 'c1_2', monster: 'push' })).toBeNull();
+    expect(validPatch({ kind: 'defeat', city: 'c1_2', monster: 1.5 })).toBeNull();
+    expect(validPatch({ kind: 'defeatAltarGuard', city: 'c1_2', guard: 3 })).toBeNull();
     expect(validPatch({ kind: 'request', city: 'c1_2', request: 0 })).toBeNull();
-    // ids must look like ids
-    expect(validPatch({ kind: 'drain', city: 'x'.repeat(5000), surface: 0 })).toBeNull();
-    expect(validPatch({ kind: 'harvest', source: { a: 1 } })).toBeNull();
-    // the ink tide's own black is not a paint
-    expect(validPatch({ kind: 'paint', city: 'c1_2', surface: 0, color: 999 })).toBeNull();
-    // extra fields are dropped, so they are neither stored nor passed on
-    expect(validPatch({ kind: 'restore', city: 'c1_2', surface: 3, junk: 'x'.repeat(9000) })).toEqual({
-      kind: 'restore',
+    expect(validPatch({ kind: 'restoreAltar', city: 'x'.repeat(5000) })).toBeNull();
+    expect(validPatch({ kind: 'hunt', monster: { a: 1 } })).toBeNull();
+    expect(validPatch({ kind: 'defeat', city: 'c1_2', monster: 3, junk: 'x'.repeat(9000) })).toEqual({
+      kind: 'defeat',
       city: 'c1_2',
-      surface: 3,
+      monster: 3,
     });
-    // a held tide must name a town
-    expect(validPatch({ kind: 'tideHeld' })).toBeNull();
+    expect(validPatch({ kind: 'restoreAltar' })).toBeNull();
   });
 });
 

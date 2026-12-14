@@ -112,7 +112,7 @@ func TestLivePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.CloseNow() })
-		m := object{"t": "hello", "v": 25, "token": token, "name": token, "look": object{"character": "courier", "skin": 0, "hair": 1, "accent": 5}}
+		m := object{"t": "hello", "v": 26, "token": token, "name": token, "look": object{"character": "courier", "skin": 0, "hair": 1, "accent": 5}}
 		for k, v := range extra {
 			m[k] = v
 		}
@@ -125,11 +125,11 @@ func TestLivePostgres(t *testing.T) {
 	b := dial(url, "fixture-two", nil)
 	receive(t, b, "welcome")
 	for i, c := range []*websocket.Conn{a, b} {
-		sendTest(t, c, object{"t": "move", "p": []int{i - 298, 5, -298}, "v": []int{0, 0, 0}, "yaw": 0, "pitch": 0, "f": 1, "scene": object{"kind": "wild"}})
+		sendTest(t, c, object{"t": "move", "p": []int{i + 77, 2, -293}, "v": []int{0, 0, 0}, "yaw": 0, "pitch": 0, "f": 1, "scene": object{"kind": "wild"}})
 	}
 	for len(receive(t, b, "snap")["players"].([]any)) == 0 {
 	}
-	patch := object{"t": "patch", "seq": 1, "patch": object{"kind": "harvest", "source": "-3,-3:0"}}
+	patch := object{"t": "patch", "seq": 1, "patch": object{"kind": "hunt", "monster": "0,-3:100"}}
 	sendTest(t, a, patch)
 	accepted := receive(t, a, "ok")
 	receive(t, b, "applied")
@@ -138,7 +138,7 @@ func TestLivePostgres(t *testing.T) {
 	var persisted bool
 	deadline := time.Now().Add(8 * time.Second)
 	for !persisted && time.Now().Before(deadline) {
-		err = db.QueryRow("SELECT shared_state->'harvested' ? '-3,-3:0' FROM world_saves WHERE world_id='migration'").Scan(&persisted)
+		err = db.QueryRow("SELECT shared_state->'hunted' ? '0,-3:100' FROM world_saves WHERE world_id='migration'").Scan(&persisted)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,16 +250,22 @@ func TestLivePostgres(t *testing.T) {
 		c := dial(url, token, nil)
 		m := receive(t, c, "welcome")
 		var got, want struct{ Inventory map[string]any }
-		json.Unmarshal([]byte(m["you"].(string)), &got)
+		if err := json.Unmarshal([]byte(m["you"].(string)), &got); err != nil {
+			t.Fatal(err)
+		}
+		if _, exists := got.Inventory["generic"]; exists {
+			t.Fatal("retired pigment balance returned after restart")
+		}
 		if token == "fixture-one" {
-			json.Unmarshal([]byte(accepted["you"].(string)), &want)
-			if !reflect.DeepEqual(got.Inventory, want.Inventory) {
+			if err := json.Unmarshal([]byte(accepted["you"].(string)), &want); err != nil {
+				t.Fatal(err)
+			}
+			ink, ok := got.Inventory["ink"].(float64)
+			if !ok || ink <= 0 || !reflect.DeepEqual(got.Inventory, want.Inventory) {
 				t.Fatal("inventory not restored")
 			}
-		} else {
-			if got.Inventory["generic"] != float64(63) {
-				t.Fatal("wrong player inventory")
-			}
+		} else if got.Inventory["ink"] != float64(0) {
+			t.Fatal("wrong player inventory")
 		}
 		c.CloseNow()
 	}
@@ -327,13 +333,17 @@ func TestLivePostgres(t *testing.T) {
 
 }
 
-func TestHarvestWithBrowserRules(t *testing.T) {
+func TestHuntWithBrowserRules(t *testing.T) {
 	e, err := newEngine()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.close()
-	raw, err := e.call("validate", `{"t":"patch","seq":1,"patch":{"kind":"harvest","source":"-3,-3:0"}}`)
+	legacy, err := e.call("validate", `{"t":"patch","seq":1,"patch":{"kind":"harvest","source":"-3,-3:0"}}`)
+	if err != nil || legacy != "null" {
+		t.Fatalf("legacy harvest must be rejected: %s (%v)", legacy, err)
+	}
+	raw, err := e.call("validate", `{"t":"patch","seq":1,"patch":{"kind":"hunt","monster":"0,-3:100"}}`)
 	if err != nil || raw == "null" {
 		t.Fatalf("%s %v", raw, err)
 	}
@@ -349,17 +359,17 @@ func TestHarvestWithBrowserRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The archived resident can harvest immediately after loading the old terrain.
+	// The archived resident can defeat a monster on the original seed and terrain.
 	_, err = e.call("join", "fixture-one", string(hello), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.call("command", 1, `{"t":"move","p":[-298,5,-298],"v":[0,0,0],"yaw":0,"pitch":0,"f":1,"scene":{"kind":"wild"},"town":null}`)
+	_, err = e.call("command", 1, `{"t":"move","p":[77,2,-293],"v":[0,0,0],"yaw":0,"pitch":0,"f":1,"scene":{"kind":"wild"},"town":null}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := e.call("command", 1, raw)
 	if err != nil || !strings.Contains(out, `"ok"`) {
-		t.Fatalf("harvesting at the archived location: %s (%v)", out, err)
+		t.Fatalf("hunting at the archived location: %s (%v)", out, err)
 	}
 }

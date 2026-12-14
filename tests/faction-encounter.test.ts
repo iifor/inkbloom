@@ -75,7 +75,7 @@ it.each(['rifle', 'katana'] as const)('limits %s mobility before first contact a
   const conn = { closed: null, welcome: { id: 1, players: [] }, take: () => messages.splice(0), send };
   const patches = { apply() {}, flush() {}, correct() {} };
   const net = new NetSystem(h.ctx, conn as unknown as Connection, remote, patches,
-    () => ({ item: null, painting: false, aiming: false }));
+    () => ({ item: null, aiming: false }));
   Object.assign(h.ctx, { net });
   h.ctx.state.inventory.weapons = [weapon];
   Object.assign(h.ctx.input, { takeWheel: () => 0, pressed: (key: string) => key === 'skill' });

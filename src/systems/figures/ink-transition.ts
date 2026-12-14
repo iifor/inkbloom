@@ -1,7 +1,16 @@
+import { CONTACT_PHASE } from '@/content/attack-motion';
+import { InkPattern, INK_WINDUP } from '@/content/ink-pattern';
 import type { GameContext } from '@/game/types';
 
 import { ENEMIES } from '@/content/enemies';
 import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
+
+/** Retime the model's native anticipation and recovery without scheduling a second hit. */
+export function inkCastPose(age: number): number {
+  if (age < 0 || age >= INK_WINDUP + 0.44) return -1;
+  if (age < INK_WINDUP) return CONTACT_PHASE * age / INK_WINDUP;
+  return CONTACT_PHASE + (1 - CONTACT_PHASE) * (age - INK_WINDUP) / 0.44;
+}
 
 const DURATION = 2.4;
 function ease(value: number): number {
@@ -11,6 +20,7 @@ function ease(value: number): number {
 
 /** One reversible timeline. New arrivals and loaded saves start in their current form. */
 export class InkTransition {
+  readonly pattern = new InkPattern();
   alternate = false;
   model: WildModelKey = STARTING_INK_MODEL;
   /** Exact local animation state including hit stop. Used only for render interpolation. */

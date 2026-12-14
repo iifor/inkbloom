@@ -26,7 +26,7 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name keeps facing the reticle through backs
   player.teleport(new Vector3(0, heightAt(), 0), yaw, true);
   const draw = vi.spyOn(PlayerFigures.prototype, 'draw').mockReturnValue(undefined);
   const view = new PlayerFollowView(ctx, player, {
-    inHand: () => ({ item: null, aiming: false, painting: false }),
+    inHand: () => ({ item: null, aiming: false }),
   } as ToolBelt);
   const tick = (dt: number) => {
     player.update(dt);

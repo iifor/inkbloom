@@ -60,7 +60,7 @@
   <rect y="640" width="1280" height="140" fill="#f3ecdc"/>
 
   <text x="40" y="52" font-size="28" font-weight="700" fill="#2b2a33">默认玩家角色 · 手绘画风</text>
-  <text x="40" y="80" font-size="15" fill="#3d3d47">没有描边：靠剪影、明暗和色块来读。暖光从左上来，阴影偏天空蓝。强调色是玩家从已解锁的蜡笔里选的（图中是示例），在抽色区也保持全彩。</text>
+  <text x="40" y="80" font-size="15" fill="#3d3d47">没有描边：靠剪影、明暗和色块来读。暖光从左上来，阴影偏天空蓝。图中用强调色标出服饰细节。</text>
   <text x="40" y="102" font-size="15" fill="#3d3d47">四人肤色、发色各取了一种示例。白色虚线框是共用的命中盒。</text>
 
   <!-- ================= 信使 Courier · cx 190 ================= -->
@@ -152,10 +152,6 @@
   <g transform="translate(790 0)">
     <ellipse cx="0" cy="600" rx="62" ry="10" fill="#4f6e4a" opacity="0.4"/>
     <g filter="url(#paint)">
-      <!-- big brush across the back -->
-      <path d="M -54 488 L 52 222" stroke="url(#brown)" stroke-width="12" stroke-linecap="round"/>
-      <rect x="44" y="214" width="20" height="18" rx="4" fill="url(#yellow)" transform="rotate(22 54 222)"/>
-      <path d="M 50 214 Q 54 176 76 156 Q 86 186 66 220 Z" fill="url(#accPurple)"/>
       <!-- legs and shoes under the robe -->
       <rect x="-26" y="500" width="20" height="88" rx="10" fill="url(#char)"/>
       <rect x="6" y="500" width="20" height="88" rx="10" fill="url(#char)"/>
@@ -182,8 +178,8 @@
     <rect class="hit" x="-36" y="240" width="72" height="72"/>
   </g>
   <text class="label" x="790" y="682">学徒</text>
-  <text class="note" x="790" y="708">尖兜帽 · 及膝长袍 · 宽袖 · 背后大画笔</text>
-  <text class="note" x="790" y="730">强调色：兜帽、笔头 · 摆动：长袍下摆、兜帽尖</text>
+  <text class="note" x="790" y="708">尖兜帽 · 及膝长袍 · 宽袖</text>
+  <text class="note" x="790" y="730">强调色：兜帽 · 摆动：长袍下摆、兜帽尖</text>
 
   <!-- ================= 巡林人 Ranger · cx 1090 ================= -->
   <g transform="translate(1090 0)">
@@ -228,5 +224,5 @@
   <text class="note" x="1090" y="708">高马尾 · 额头护目镜 · 短披风 · 长靴</text>
   <text class="note" x="1090" y="730">强调色：披风 · 摆动：马尾、披风</text>
 
-  <text x="40" y="766" font-size="13" fill="#6a6a72">可选：肤色 3 种（浅 / 暖 / 深）· 发色 4 种（炭灰 / 栗棕 / 沙土 / 米白）· 强调色 = 已解锁的蜡笔。形体和命中盒不变。</text>
+  <text x="40" y="766" font-size="13" fill="#6a6a72">可选：肤色 3 种（浅 / 暖 / 深）· 发色 4 种（炭灰 / 栗棕 / 沙土 / 米白）· 服饰强调色。形体和命中盒不变。</text>
 </svg>

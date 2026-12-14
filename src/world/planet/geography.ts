@@ -153,7 +153,7 @@ export class PlanetGeography extends PlanetSurface {
     return value;
   }
   /** Adjacent terrain samples share four macro samples, including either side of a chunk edge. */
-  shore(x: number, z: number): number {
+  macroShore(x: number, z: number): number {
     if (!CONTINENTS[chartAt(x, z)]) return -50_000;
     const gx = x / GRID,
       gz = z / GRID,
@@ -170,6 +170,19 @@ export class PlanetGeography extends PlanetSurface {
     const ux = gx - ix;
     return lerp(lerp(this.lastA, this.lastB, ux), lerp(this.lastC, this.lastD, ux), gz - iz);
   }
+  /** Resolve coves, spits and small scallops on the terrain grid. Landmarks
+   * outside the coastal strip retain the original continental survey. */
+  shore(x: number, z: number): number {
+    const coast = this.macroShore(x, z);
+    const distance = Math.abs(coast);
+    if (distance >= 165) return coast;
+    const bays = this.warp(x / 172 + 4.2, z / 172 - 13.8);
+    const inlets = this.warp(x / 51 - 24.4, z / 51 + 3.9);
+    const edge = this.warp(x / 18 + 3.7, z / 18 + 12.4);
+    const detail = 19 * bays + 6.4 * inlets + 1.65 * edge;
+    return coast + detail * (1 - smoothstep(32, 165, distance));
+  }
+
   region(x: number, z: number) {
     return CONTINENTS[chartAt(x, z)];
   }
@@ -190,11 +203,21 @@ export class PlanetGeography extends PlanetSurface {
     const width = 165 + 45 * this.warp(x / 960, z / 960);
     return 1 - smoothstep(width - 30, width + 30, shore);
   }
-  /** Level surf at the shoreline, then a continental shelf and deep water. */
+  /** The steepest part of the beach is the face washed by each wave. */
+  beachRise(shore: number): number {
+    return Math.min(shore * 0.014, 2.3) + 0.36 * (1 - Math.exp(-shore / 9)) * (1 - smoothstep(15, 78, shore));
+  }
+
+  /** Shallow wading zone followed by a gently shelving seabed. */
   coastalHeight(shore: number, inland: number, sea: number): number {
     if (shore >= 450) return inland;
     if (shore <= -2400) return sea - 48;
-    if (shore < 0) return sea - 5 * smoothstep(0, 390, -shore) - 43 * smoothstep(260, 2400, -shore);
-    return lerp(sea + Math.min(shore * 0.014, 2.3), inland, smoothstep(110, 450, shore));
+    if (shore < 0) {
+      const offshore = -shore;
+      const shallows = 1.52 * (1 - Math.exp(-offshore / 16.5));
+      const shelf = 3.48 * smoothstep(85, 390, offshore);
+      return sea - shallows - shelf - 43 * smoothstep(260, 2400, offshore);
+    }
+    return lerp(sea + this.beachRise(shore), inland, smoothstep(110, 450, shore));
   }
 }

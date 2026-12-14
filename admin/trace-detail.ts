@@ -94,10 +94,10 @@ export function renderTraceFacts(t: TraceDetail): HTMLElement {
 }
 
 const locations: Record<string, string> = {
-  peaceful: '和平村庄',
-  infected: '受侵染村庄',
-  recovering: '恢复中村庄',
-  restored: '已恢复村庄',
+  peaceful: '明澜家园',
+  infected: '玄墨聚落',
+  recovering: '旧版村庄记录 · 归属未明',
+  restored: '明澜 · 祭坛已修',
   bridge: '桥',
   spawn: '起点',
   ruin: '遗迹',

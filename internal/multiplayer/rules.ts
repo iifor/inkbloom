@@ -107,9 +107,11 @@ export function command(id: number, raw: string) {
               : host.arena.vote(id, m.mode),
         ),
       );
+    case 'inkPlace': case 'inkCast': case 'inkCancel': case 'inkPulse':
+      return JSON.stringify(arena(host.inkPattern(id, m)));
     case 'roleCharge': host.chargeRole(id, m.active); break;
     case 'roleHit':
-      return JSON.stringify(arena(host.roleHit(id, m.target, false, m.variant)));
+      return JSON.stringify(arena(host.roleHit(id, m.target, false, m.variant, m.extras)));
     case 'inkTouch':
       return JSON.stringify(arena(host.inkTouch(id, m.target, m.cure, m.variant, m.extras)));
     case 'inkReceipt':

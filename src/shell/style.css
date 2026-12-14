@@ -1,6 +1,6 @@
 /* Hand-painted storybook look: warm paper cards with washi tape, painted paper buttons, brush
-   calligraphy for titles, warm brown ink for text. During an ink tide the HUD keeps its paper
-   cards so it stays readable while the world goes black and white. */
+   calligraphy for titles and warm brown text. Paper cards keep the HUD readable
+   in both Minglan sunlight and Xuanmo twilight. */
 :root {
   --paper: #f8f1de;
   --paper-2: #efe2c2;
@@ -249,12 +249,6 @@ body {
   font-size: 22px;
   font-weight: 400;
 }
-.hud-place span {
-  display: block;
-  font-size: 13px;
-  margin: 2px 0 0;
-  color: var(--ink-soft);
-}
 .hud-res {
   font-size: 13px;
   margin-top: 4px;
@@ -270,35 +264,6 @@ body {
 }
 .hud-goal:empty {
   display: none;
-}
-/* the ink tide is announced on a strip of wet ink */
-.hud-tide {
-  position: absolute;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 40vw;
-  padding: 9px 22px;
-  font-size: 16px;
-  font-weight: 600;
-  text-align: center;
-  color: var(--paper);
-  background: var(--night);
-  border-radius: 22px 8px 26px 10px / 12px 22px 10px 24px;
-  box-shadow:
-    0 0 0 3px rgba(21, 20, 28, 0.35),
-    0 8px 22px rgba(0, 0, 0, 0.45);
-  animation: tide-pulse 2.4s ease-in-out infinite;
-}
-.hud-tide:empty {
-  display: none;
-}
-@keyframes tide-pulse {
-  50% {
-    box-shadow:
-      0 0 0 7px rgba(21, 20, 28, 0.18),
-      0 8px 22px rgba(0, 0, 0, 0.45);
-  }
 }
 .hud-cross {
   position: absolute;
@@ -458,21 +423,21 @@ body {
   line-height: 1.6;
   font-size: 14px;
 }
+.hud-tool .ink-picture {--pigment:#17665f;white-space:normal;line-height:1.5;color:var(--pigment)}
+.hud-tool .ink-picture.blossom {--pigment:#a24053}
+.hud-tool [data-k=lines]:not(:empty) + .ink-picture {margin-top:5px;border-top:1px solid #80644345;padding-top:5px}
+.ink-picture>div {display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
+.ink-picture kbd {display:inline-grid;place-items:center;border:1px solid currentColor;border-radius:4px;width:21px;height:21px;font:bold 14px Georgia,serif}
+.ink-picture.ready kbd {background:var(--pigment);color:#fff8df;border-color:var(--pigment)}
+.ink-picture b {font:700 16px var(--serif)}
+.ink-picture i {letter-spacing:2px;font-style:normal}
+.ink-picture span {font-size:12px;font-variant-numeric:tabular-nums}
+.ink-picture small {display:block;margin-top:3px;color:var(--wood-dark);font-size:12px}
 .hud-slots {
   font-family: var(--hand);
   font-size: 17px;
   white-space: pre;
   color: var(--wood-dark);
-}
-.hud-swatch {
-  display: none;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--ink);
-  border-radius: 50% 45% 55% 48%;
-  vertical-align: middle;
-  margin: 4px 0;
-  box-shadow: 0 2px 0 rgba(59, 47, 39, 0.3);
 }
 .hud-traveller-hint {
   position: absolute;
@@ -537,8 +502,11 @@ body {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  min-width: 420px;
-  padding: 22px 28px 18px;
+  width: min(540px, 96vw);
+  max-height: 96vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: clamp(12px, 2.1vw, 22px) clamp(12px, 2.5vw, 28px);
   pointer-events: none;
 }
 .character-panel h2 {
@@ -548,6 +516,11 @@ body {
   font-size: 32px;
   color: var(--wood-dark);
 }
+.character-panel h3 {margin: 10px 0 4px; color: var(--wood-dark);}
+.character-panel h3 small {font-size: 13px; color: var(--leaf-dark); margin-left: 6px;}
+.character-panel p {margin: 4px 0;}
+.character-panel table[aria-label] {width: 100%;}
+.character-panel td:not(:last-child) {white-space: nowrap;}
 .character-panel table {
   border-collapse: collapse;
   margin: 8px 0;
@@ -559,6 +532,19 @@ body {
 .character-panel .muted {
   color: var(--ink-soft);
   font-size: 13px;
+}
+
+@media (max-width: 550px), (max-height: 730px) {
+  .character-panel {font-size: 13px; padding: 10px 14px;}
+  .character-panel h2 {font-size: 24px; margin: 0;}
+  .character-panel td {padding: 3px 6px 3px 0;}
+  .character-panel .muted {font-size: 12px;}
+}
+
+@media (max-height: 670px) {
+  .character-panel h3, .character-panel table {margin: 4px 0;}
+  .character-panel td {padding-block: 1px;}
+  .character-panel p {margin: 2px 0;}
 }
 
 /* ---- combat feedback (floats over the world, so it keeps a paper halo) ---- */
@@ -989,11 +975,6 @@ body {
 @media (max-width: 720px) {
   .hud-place,
   .hud-tool {
-    max-width: calc(100vw - 32px);
-  }
-  .hud-tide {
-    top: auto;
-    bottom: 56px;
     max-width: calc(100vw - 32px);
   }
   #overlay h1 {

@@ -84,11 +84,13 @@ export type CharacterKey =
 /** How one player looks: a character plus the colours they picked. */
 export interface Look {
   readonly character: CharacterKey;
+  /** Absent in older saves. The two original roles remain the defaults. */
+  readonly profession?: import('./player-model-roster').HeroClass;
   /** Index into SKIN_TONES. */
   readonly skin: number;
   /** Index into HAIR_COLORS. */
   readonly hair: number;
-  /** Palette index of the accent (a crayon the player has unlocked). */
+  /** Palette index for the outfit accent. */
   readonly accent: number;
   /** Optional palette index overrides for upper garment, lower garment, and footwear. */
   readonly coat?: number;
@@ -126,10 +128,10 @@ export const PLAYER_PACK_NAMES = {
 } as const;
 
 export const CHARACTERS = [
-  { key: 'yanzhou', name: '砚舟', model: 'inkbloom/Yanzhou', blurb: '绘图师 · 化形为枝角墨兽涌潮',
+  { key: 'yanzhou', name: '砚舟', model: 'inkbloom/Yanzhou', blurb: '化形为枝角墨兽涌潮',
     colors: { coat: 'teal', trousers: 'charcoal', boots: 'brown' },
     defaults: { skin: 1, hair: 0, accent: 'orange' } },
-  { key: 'zhutang', name: '朱棠', model: 'inkbloom/Zhutang', blurb: '采色师 · 化形为三尾墨兽绯翎',
+  { key: 'zhutang', name: '朱棠', model: 'inkbloom/Zhutang', blurb: '化形为三尾墨兽绯翎',
     colors: { coat: 'red', trousers: 'charcoal', boots: 'brown' },
     defaults: { skin: 0, hair: 1, accent: 'teal' } },
   { key: 'knight', name: '守卫', model: 'kaykit:knight', blurb: '披甲执勤的明澜守卫',
@@ -139,7 +141,7 @@ export const CHARACTERS = [
     key: 'courier',
     name: '信使',
     model: 'adventurer',
-    blurb: '短外套、长靴和旅行背包，带着颜色上路',
+    blurb: '背着旅行包，穿梭于各地村庄之间',
     colors: { coat: 'limewash', trousers: 'charcoal', boots: 'brown', bag: 'brown', plane: 'cream' },
     defaults: { skin: 0, hair: 1, accent: 'teal' },
   },
@@ -162,14 +164,12 @@ export const CHARACTERS = [
     key: 'apprentice',
     name: '学徒',
     model: 'kaykit:mage',
-    blurb: 'KayKit 村民 · 尖帽与长袍，跟着师傅学习绘色',
+    blurb: 'KayKit 村民 · 身穿长袍，跟着师傅研习灵术',
     colors: {
       coat: 'limewash',
       trousers: 'charcoal',
       boots: 'brown',
       belt: 'brown',
-      brush: 'brown',
-      ferrule: 'yellow',
     },
     defaults: { skin: 1, hair: 0, accent: 'purple' },
   },
@@ -293,9 +293,9 @@ export const CHARACTERS = [
   },
   {
     key: 'witch',
-    name: '绘色女巫',
+    name: '游历女巫',
     model: 'witch',
-    blurb: '戴着尖帽，提笔为旅途中的风景还色',
+    blurb: '戴着尖帽，沿途探访各地的遗迹',
     colors: { coat: 'purple', trousers: 'bark', boots: 'brown' },
     defaults: { skin: 1, hair: 0, accent: 'purple' },
   },
@@ -310,7 +310,7 @@ export const CHARACTERS = [
   {
     key: 'women-casual',
     model: 'women-casual',
-    name: '街头画师',
+    name: '街头旅人',
     blurb: '橙色休闲装与运动鞋',
     colors: { coat: 'orange', trousers: 'charcoal', boots: 'brown' },
     defaults: { skin: 0, hair: 2, accent: 'orange' },

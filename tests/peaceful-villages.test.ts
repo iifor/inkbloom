@@ -2,7 +2,8 @@ import { residentWorld } from './support/identified-player';
 import { describe, expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { TUNING } from '@/content/tuning';
-import { standingMonsters, studioOpen } from '@/world/city/features';
+import { standingMonsters } from '@/world/city/features';
+import { ALTAR_CAPTURED } from '@/world/city/liberation';
 import { townLayout } from '@/world/city/layout';
 import { startsPeaceful } from '@/world/city/origin';
 import { applyFix, cityFix } from '@/world/net/fix';
@@ -10,7 +11,7 @@ import { WorldHost } from '@/world/net/host';
 import { GROUNDED } from '@/world/net/protocol';
 import { deserializeSlice } from '@/world/net/slices';
 import { layoutCache, worldPatchContext } from '@/world/net/patch-context';
-import { ORIGINAL } from '@/world/paint/surfaces';
+import { XUANMO_SURFACE, MINGLAN_SURFACE } from '@/world/city/surfaces';
 import { applyPatch } from '@/world/patch';
 import {
   cityStates,
@@ -19,7 +20,7 @@ import {
   savedProgress,
   serializeWorld,
 } from '@/world/state';
-import { influenceOf, saturationAt } from '@/world/wilderness/drain';
+import { influenceOf, minglanInfluenceAt } from '@/world/wilderness/influence';
 import { createWilderness } from '@/world/wilderness/generator';
 
 const SEED = 7;
@@ -73,16 +74,14 @@ describe('naturally peaceful villages', () => {
     expect(startsPeaceful(SEED, 'custom-layout')).toBe(false);
   });
 
-  it('has full colour before loading, no guards or stains, and grants no progress or reward', () => {
+  it('has no hostile guards and grants no progress or reward', () => {
     const s = makeWorld();
     const before = structuredClone({ inventory: s.inventory, growth: s.growth });
     expect(savedProgress(s, first.cityId)).toBe(1);
-    expect(saturationAt(first.x, first.z, [influenceOf(first, savedProgress(s, first.cityId))])).toBe(1);
+    expect(minglanInfluenceAt(first.x, first.z, [influenceOf(first, savedProgress(s, first.cityId))])).toBe(1);
     const saved = cityStates(s, first.cityId, layout);
-    expect(saved.states.every((v) => v === ORIGINAL)).toBe(true);
+    expect(saved.states.every((v) => v === MINGLAN_SURFACE)).toBe(true);
     expect(layout.monsters.length).toBeGreaterThan(0);
-    expect(layout.stains.length).toBeGreaterThan(0);
-    expect(saved.stains.every((v) => v === 1)).toBe(true);
     expect(saved.defeated.every((v) => v === 1)).toBe(true);
     for (let chunk = 0; chunk < layout.chunks ** 2; chunk++)
       expect(standingMonsters(layout, saved.defeated, chunk)).toHaveLength(0);
@@ -91,53 +90,49 @@ describe('naturally peaceful villages', () => {
     const ctx = context(s);
     for (const patch of [
       { kind: 'complete', city: first.cityId },
-      { kind: 'tideHeld', city: first.cityId },
-      { kind: 'drain', city: first.cityId, surface: 0 },
+      { kind: 'restoreAltar', city: first.cityId },
+      { kind: 'defeatAltarGuard', city: first.cityId, guard: 0 },
       { kind: 'defeat', city: first.cityId, monster: 0 },
-      { kind: 'collect', city: first.cityId, stain: 0 },
     ] as const)
       expect(applyPatch(s, patch, ctx).ok).toBe(false);
     expect({ inventory: s.inventory, growth: s.growth }).toEqual(before);
     expect(savedProgress(s, first.cityId)).toBe(1);
   });
 
-  it('produces studio pigment on the world clock without granting restoration milestones', () => {
+  it('does not produce inventory or grant milestones as time passes', () => {
     const s = makeWorld();
-    const data = cityStates(s, first.cityId, layout);
-    const ctx = context(s);
+    const before = structuredClone({ inventory: s.inventory, growth: s.growth });
+    cityStates(s, first.cityId, layout);
     expect(layout.residents.length).toBeGreaterThan(0);
-    expect(layout.studios.every((_, i) => studioOpen(layout, data.states, i))).toBe(true);
-    expect(applyPatch(s, { kind: 'collectStock', city: first.cityId, studio: 0 }, ctx).ok).toBe(false);
-    expect(s.growth.xp).toBe(0);
-    expect(s.growth.milestones).not.toContain('first-block');
-    expect(s.growth.milestones).not.toContain(`city:${first.cityId}:restored`);
-    expect(s.inventory.glider).toBe(false);
-    s.clock += TUNING.economy.studioStockSeconds;
-    expect(applyPatch(s, { kind: 'collectStock', city: first.cityId, studio: 0 }, ctx).ok).toBe(true);
+    s.clock += 86400;
+    const loaded = deserializeWorld(serializeWorld(s));
+    cityStates(loaded, first.cityId, layout);
+    expect({ inventory: loaded.inventory, growth: loaded.growth }).toEqual(before);
+    expect(loaded.cities.get(first.cityId)).not.toHaveProperty('stockFrom');
   });
 
-  it('preserves visited v1/v2 towns instead of silently normalising their progress', () => {
+  it('keeps visited v1/v2 villages hostile and discards partial surface colouring', () => {
     const s = makeWorld();
     cityStates(s, first.cityId, layout);
     const save = s.cities.get(first.cityId)!;
     save.peaceful = false;
     save.states.fill(0);
-    save.states[0] = ORIGINAL;
+    save.states[0] = MINGLAN_SURFACE;
     save.defeated.fill(0);
-    save.stains.fill(0);
-    save.coloredOnce.fill(0);
+    save.defeated[0] = 1;
     const json = JSON.parse(serializeWorld(s));
     json.version = 2;
     const loaded = deserializeWorld(JSON.stringify(json));
     expect(peacefulVillage(loaded, first.cityId)).toBe(false);
-    expect(savedProgress(loaded, first.cityId)).toBeCloseTo(1 / layout.surfaces.length);
+    expect(savedProgress(loaded, first.cityId)).toBe(0);
     cityStates(loaded, first.cityId, layout);
-    expect(loaded.cities.get(first.cityId)).toEqual(save);
-    expect(deserializeWorld(serializeWorld(loaded)).cities.get(first.cityId)).toEqual(save);
+    const expected = { ...save, states: new Uint8Array(layout.surfaces.length).fill(XUANMO_SURFACE) };
+    expect(loaded.cities.get(first.cityId)).toEqual(expected);
+    expect(deserializeWorld(serializeWorld(loaded)).cities.get(first.cityId)).toEqual(expected);
     json.version = 1;
     json.cities[first.cityId] = json.cities[first.cityId].s;
     const v1 = deserializeWorld(JSON.stringify(json));
-    expect(cityStates(v1, first.cityId, layout).states).toEqual(save.states);
+    expect(cityStates(v1, first.cityId, layout).states).toEqual(expected.states);
     expect(peacefulVillage(v1, first.cityId)).toBe(false);
   });
 
@@ -148,19 +143,15 @@ describe('naturally peaceful villages', () => {
     expect(loaded.cities.get(first.cityId)).toEqual(s.cities.get(first.cityId));
     const c = loaded.cities.get(first.cityId)!;
     c.fingerprint = -1;
-    c.stainFingerprint = -1;
     c.monsterFingerprint = -1;
     const reset = cityStates(loaded, first.cityId, layout);
     expect(reset.reset).toBe(true);
-    expect(reset.states.every((v) => v === ORIGINAL)).toBe(true);
-    expect(reset.stains.every((v) => v === 1)).toBe(true);
+    expect(reset.states.every((v) => v === MINGLAN_SURFACE)).toBe(true);
     expect(reset.defeated.every((v) => v === 1)).toBe(true);
-    expect(reset.coloredOnce.every((v) => v === 1)).toBe(true);
     expect(c.completed).toBe(false);
-    expect(c.tide.wave).toBeNull();
   });
 
-  it('keeps polluted villages drained, with their guards and restoration rewards intact', () => {
+  it('requires the altar to reclaim a hostile village even with all original surface colours', () => {
     const e = wilderness.entrancesNear(0, 0, 3).find((e) => !startsPeaceful(SEED, e.cityId))!;
     const l = townLayout(e, wilderness);
     const s = makeWorld();
@@ -168,13 +159,21 @@ describe('naturally peaceful villages', () => {
     const saved = cityStates(s, e.cityId, l);
     expect(saved.states.every((v) => v === 0)).toBe(true);
     expect(saved.defeated.every((v) => v === 0)).toBe(true);
-    saved.states.fill(ORIGINAL);
-    expect(applyPatch(s, { kind: 'complete', city: e.cityId }, context(s)).ok).toBe(true);
+    saved.states.fill(MINGLAN_SURFACE);
+    const ctx = context(s);
+    expect(savedProgress(s, e.cityId)).toBe(0);
+    expect(applyPatch(s, { kind: 'complete', city: e.cityId }, ctx).ok).toBe(false);
+    expect(s.inventory.glider).toBe(false);
+    expect(applyPatch(s, { kind: 'restoreAltar', city: e.cityId }, ctx).ok).toBe(false);
+    saved.defeated.fill(1);
+    s.cities.get(e.cityId)!.altarGuards = ALTAR_CAPTURED;
+    expect(applyPatch(s, { kind: 'restoreAltar', city: e.cityId }, ctx).ok).toBe(true);
+    expect(savedProgress(s, e.cityId)).toBe(1);
     expect(s.inventory.glider).toBe(true);
     expect(s.cities.get(e.cityId)!.completed).toBe(true);
   });
 
-  it('syncs origins and rejects restoration and tide rewards on the authoritative host', () => {
+  it('syncs peaceful origins and rejects altar liberation and rewards on the authoritative host', () => {
     const s = makeWorld();
     cityStates(s, first.cityId, layout);
     const client = makeWorld();
@@ -193,9 +192,9 @@ describe('naturally peaceful villages', () => {
     );
     const before = deserializeSlice(host.sliceOf(joined.id)!);
     expect(host.patch(joined.id, { kind: 'complete', city: first.cityId }).ok).toBe(false);
-    expect(host.patch(joined.id, { kind: 'tideHeld', city: first.cityId }).ok).toBe(false);
-    expect(host.patch(joined.id, { kind: 'drain', city: first.cityId, surface: 0 }).ok).toBe(false);
+    expect(host.patch(joined.id, { kind: 'restoreAltar', city: first.cityId }).ok).toBe(false);
+    expect(host.patch(joined.id, { kind: 'defeatAltarGuard', city: first.cityId, guard: 0 }).ok).toBe(false);
     expect(deserializeSlice(host.sliceOf(joined.id)!)).toEqual(before);
-    expect(host.state.cities.get(first.cityId)!.states.every((v) => v === ORIGINAL)).toBe(true);
+    expect(host.state.cities.get(first.cityId)!.states.every((v) => v === MINGLAN_SURFACE)).toBe(true);
   });
 });

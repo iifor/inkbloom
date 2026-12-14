@@ -467,8 +467,8 @@ export function createWilderness(
       if (dx === 0 && dz === 0) return town;
       h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
     }
-    if (shore >= 300) return h;
-    const beach = lerp(WATER_LEVEL + shore * 0.014, h, smoothstep(0, 100, shore));
+    if (!planet || shore >= 300) return h;
+    const beach = lerp(WATER_LEVEL + planet.beachRise(shore), h, smoothstep(0, 100, shore));
     return outletBed(beach, x, z, shore);
   };
 

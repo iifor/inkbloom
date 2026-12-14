@@ -11,7 +11,7 @@ import { RemotePlayers } from '@/systems/net/remote-players';
 import { PlayerSystem } from '@/systems/player/player';
 import { PlayerFollowView } from '@/systems/player/spectator';
 import type { ToolBelt } from '@/systems/tools/tool';
-import { INFECTED, PAINTING, SWIMMING } from '@/world/net/protocol';
+import { INFECTED, SWIMMING } from '@/world/net/protocol';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { headless } from './support/headless';
 
@@ -108,7 +108,7 @@ it.each([...NPC_MODEL_ROSTER.human, ...NPC_MODEL_ROSTER.ink])(
     if ('look' in model) player.setLook(defaultLook(model.look));
     else ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, kills: 0 };
     const view = 'look' in model
-      ? new PlayerFollowView(ctx, player, { inHand: () => ({ item: null, aiming: false, painting: false }) } as ToolBelt)
+      ? new PlayerFollowView(ctx, player, { inHand: () => ({ item: null, aiming: false }) } as ToolBelt)
       : new InfectionSystem(ctx, undefined, true, () => model.key);
     const tick = (dt: number) => { player.update(dt); view.update(dt); };
     const pose = () => 'look' in model ? human.mock.lastCall?.[1] : ink.mock.lastCall?.[1];
@@ -137,12 +137,12 @@ it.each([false, true])('uses peer swim velocity instead of camera yaw, including
     remote.gesture(2, 'attack');
     for (const vz of [3, 0]) {
       remote.push(2, { p: [0, player.position.y, 5], v: [0, 0, vz], yaw: vz ? 0 : Math.PI / 2,
-        pitch: 0, f: SWIMMING | (infected ? INFECTED : PAINTING), inkModel: 'mage', prep: { fraction: 0.4 } });
+        pitch: 0, f: SWIMMING | (infected ? INFECTED : 0), inkModel: 'mage', prep: { fraction: 0.4 } });
       remote.update(0.12);
       const pose = infected ? ink.mock.lastCall?.[1] : human.mock.lastCall?.[1];
       expect(Math.cos(pose!.yaw)).toBeCloseTo(-1);
       expect(pose!.stride === 0).toBe(vz === 0);
-      expect(pose).toMatchObject(infected ? { attack: -1 } : { action: null, paint: 0, prep: undefined });
+      expect(pose).toMatchObject(infected ? { attack: -1 } : { action: null, prep: undefined });
     }
   } finally { remote.dispose(); player.dispose(); }
 });

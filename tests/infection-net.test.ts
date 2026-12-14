@@ -17,7 +17,7 @@ const motion = (x: number): Motion => ({ p: [x, 0, 0], v: [0, 0, 0], yaw: 0, pit
 const site = { scene: wild, x: 0, y: 0, z: 0 };
 const defeat = { kind: 'defeatInfected', person: 'resident:7' } as const;
 
-it('credits lethal blows without converting victims and rejects brush faction changes', () => {
+it('credits lethal blows without converting victims and rejects forced faction changes', () => {
   const host = new WorldHost(createWorldState('ink-evolution', 7));
   const join = (key: string) => {
     const result = host.join(key, key, defaultLook('zhutang'));
@@ -28,8 +28,8 @@ it('credits lethal blows without converting victims and rejects brush faction ch
   vi.mocked(slices.newSlice).mockReturnValueOnce({ ...fresh, infectedAt: { ...site } });
   const monster = join('monster-token'), friend = join('friend-token');
   const death = { ...site, kind: 'death', inkMonster: true } as const;
-  const move = (id: number, z: number, yaw: number, brush = false) =>
-    host.move(id, { ...motion(0), p: [0, 0, z], yaw, ...(brush ? { h: 'brush' as const } : {}) }, wild, null);
+  const move = (id: number, z: number, yaw: number) =>
+    host.move(id, { ...motion(0), p: [0, 0, z], yaw }, wild, null);
   move(monster, 0, 0);
   const conversion = { kind: 'infectNpc', byPlayer: true, thrown: true, person: 'resident:17', site: { ...site, z: -8 } } as const;
   expect(validPatch(conversion)).toEqual(conversion);
@@ -64,9 +64,9 @@ it('credits lethal blows without converting victims and rejects brush faction ch
     const helper = join('helper-token');
     move(helper, -4, Math.PI);
     expect(host.inkTouch(helper, friend, true)).toEqual([]);
-    move(helper, -20, Math.PI, true);
+    move(helper, -20, Math.PI);
     expect(host.inkTouch(helper, friend, true)).toEqual([]);
-    move(helper, -4, Math.PI, true);
+    move(helper, -4, Math.PI);
     expect(host.inkTouch(helper, helper, true)).toEqual([]);
     expect(host.inkTouch(helper, friend, true)).toEqual([]);
     expect(host.inkTouch(helper, monster, true)).toEqual([]);

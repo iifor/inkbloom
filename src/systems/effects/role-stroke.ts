@@ -6,8 +6,8 @@ import { GeometryBuilder, ALWAYS_COLOR } from '@/engine/render/geometry-builder'
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
 import type { GameEvents, Point3 } from '@/game/events';
-import { bladeRelease, chargePoint, contactMark } from './role-stroke-patterns';
-import { blessing, lightning, starfall } from './role-spells';
+import { bladeRelease, brushRelease, chargePoint, contactMark, shadowRelease } from './role-stroke-patterns';
+import { arrowBurst, blessing, flowerRelease, lightning, starfall } from './role-spells';
 import type { PoseSocket } from '@/systems/player/aim-point';
 
 type Stroke = GameEvents['role:stroke'];
@@ -25,7 +25,9 @@ export function roleStroke(ctx: GameContext, model: ModelKey, stage: Stroke['sta
   const limit = wall?.dist ?? attack.range;
   const end = endpoint ? new THREE.Vector3().copy(endpoint) : origin.clone().addScaledVector(dir, limit);
   // A cast into open sky or a vertical wall dissipates at the hand, without a fake floor target.
-  const missedField = model === 'rpg/Wizard' && !endpoint && (!wall || wall.normal.y <= 0.35);
+  const field = model === 'rpg/Wizard' || (model === 'inkbloom/Zhutang' && !!variant) ||
+    (model === 'archer' && isHeavy(variant));
+  const missedField = field && !endpoint && (!wall || wall.normal.y <= 0.35);
   ctx.events.emit('role:stroke', { model, stage, at: origin, local: at === ctx.player.eye, direction: dir, end, variant, missedField });
   if (wall) ctx.events.emit('shot:impact', { at: end });
 }
@@ -34,7 +36,10 @@ interface Trail { points: THREE.Vector3[]; tint: number; width: number; age: num
 const SEGMENTS = 28;
 const MAX_TRAILS = 80;
 const MAX_FLIGHTS = 16;
-interface Flight { start: THREE.Vector3; end: THREE.Vector3; beside: THREE.Vector3; age: number; life: number; heavy: boolean }
+interface Flight {
+  start: THREE.Vector3; end: THREE.Vector3; beside: THREE.Vector3;
+  age: number; life: number; heavy: boolean; archer: boolean; follow: boolean;
+}
 const MAX_TIP_MARKS = 128;
 const up = new THREE.Vector3(0, 1, 0);
 const axis = new THREE.Vector3(0, 0, 1);
@@ -61,7 +66,7 @@ export class RoleStrokes {
     nib.dispose();
     const material = makeInkMaterial();
     material.defines.ATTACK_STROKE = '';
-    this.mesh = new THREE.InstancedMesh(g.build(), material, (MAX_TRAILS + 5) * SEGMENTS + MAX_TIP_MARKS + MAX_FLIGHTS * 4);
+    this.mesh = new THREE.InstancedMesh(g.build(), material, (MAX_TRAILS + 5) * SEGMENTS + MAX_TIP_MARKS + MAX_FLIGHTS * 6);
     this.mesh.name = 'role-attack-strokes';
     this.mesh.layers.set(NO_SHADOW_LAYER);
     this.mesh.count = 0;
@@ -81,9 +86,11 @@ export class RoleStrokes {
     const vertical = right.clone().cross(forward);
     const from = (x: number, y: number, z: number) => new THREE.Vector3().copy(event.at)
       .addScaledVector(right, x * scale).addScaledVector(vertical, y * scale).addScaledVector(forward, z * scale);
-    const add = (sample: (t: number) => THREE.Vector3, pigment: number, thickness: number, life: number, delay = 0) => {
+    const add = (sample: (t: number) => THREE.Vector3, pigment: number, thickness: number, life: number,
+      delay = 0, segments = SEGMENTS) => {
+      segments = Math.min(segments, SEGMENTS);
       if (this.trails.length >= MAX_TRAILS) this.trails.shift();
-      this.trails.push({ points: Array.from({ length: SEGMENTS + 1 }, (_, i) => sample(i / SEGMENTS)),
+      this.trails.push({ points: Array.from({ length: segments + 1 }, (_, i) => sample(i / segments)),
         tint: pigment, width: thickness * scale, age: -delay, life });
     };
     const heavy = isHeavy(event.variant);
@@ -126,22 +133,38 @@ export class RoleStrokes {
       const above = beside.clone().cross(shot);
       const atHand = (x: number, y: number, z: number) => start.clone()
         .addScaledVector(beside, x * scale).addScaledVector(above, y * scale).addScaledVector(shot, z * scale);
+      if (event.model === 'inkbloom/Zhutang') {
+        flowerRelease({ from: atHand, add }, start, end, beside, above,
+          event.variant, simulatedProjectile, !!event.missedField);
+        return;
+      }
       if (shape === 'arrow') {
+        const archer = event.model === 'archer';
         for (const side of [-1, 1]) add(t => atHand(side * 0.14 * (1-t), -0.07 * (1-t), 0.26 + t*0.5),
           tint, heavy ? 0.033 : 0.02, 0.14);
         if (!simulatedProjectile) {
           if (this.flights.length >= MAX_FLIGHTS) this.flights.shift();
-          this.flights.push({ start, end, beside, age: 0, life: Math.max(0.12, Math.min(0.36, start.distanceTo(end)/75)), heavy });
+          const life = Math.max(0.12, Math.min(0.36, start.distanceTo(end) / 75));
+          this.flights.push({ start, end, beside, age: 0, life, heavy, archer, follow: event.variant === 'follow' });
+          if (archer && heavy && !event.missedField) arrowBurst(add, end, life);
         }
         return;
       }
-      const radius = (heavy ? 0.34 : 0.22) * (event.model === 'inkbloom/Zhutang' ? 0.73 : 1);
+      const radius = heavy ? 0.34 : 0.22;
       for (const sign of [-1, 1]) add(t => atHand(radius * Math.cos(Math.PI*t),
         sign * radius * Math.sin(Math.PI*t), 0.12 + t*0.18), sign === 1 ? tint : cream, 0.034, 0.26);
       if (simulatedProjectile) return;
       if (shape === 'bolt') lightning(add, start, end, beside, above, heavy);
       else if (event.model === 'rpg/Cleric') blessing(add, end, beside, above, heavy);
       else if (!event.missedField) starfall(add, end, event.variant);
+      return;
+    }
+    if (event.model === 'inkbloom/Yanzhou') {
+      brushRelease({ from, add }, event.variant, tint, width);
+      return;
+    }
+    if (event.model === 'assassin') {
+      shadowRelease({ from, add }, event.variant, width);
       return;
     }
     if (shape === 'daggers') {
@@ -207,15 +230,26 @@ export class RoleStrokes {
       const tail = Math.max(0, t - 0.93/length);
       const head = this.pointA.lerpVectors(f.start, f.end, t);
       const back = this.pointB.lerpVectors(f.start, f.end, tail);
-      this.pigment.setRGB(color('cream'), 0, 0);
+      this.pigment.setRGB(f.archer ? color('yellow') : color('cream'), 0, 0);
       this.drawSegment(count++, head, back, f.heavy ? 0.035 : 0.023);
-      this.pigment.setRGB(color('sprout'), 0, 0);
+      this.pigment.setRGB(f.archer ? color('teal') : color('sprout'), 0, 0);
       for (const sign of [-1, 1]) {
         head.lerpVectors(f.start, f.end, tail + (t-tail)*0.32);
-        back.lerpVectors(f.start, f.end, tail).addScaledVector(f.beside, 0.095 * sign);
+        const spread = f.archer ? (f.heavy ? 0.24 : f.follow ? 0.18 : 0.13) : 0.095;
+        back.lerpVectors(f.start, f.end, tail).addScaledVector(f.beside, spread * sign);
         this.drawSegment(count++, head, back, 0.027);
+        if (f.archer && (f.follow || f.heavy)) {
+          // The second vane travels with the shaft and never spawns a second impact.
+          head.lerpVectors(f.start, f.end, Math.max(0, tail - 0.21 / length));
+          back.lerpVectors(f.start, f.end, Math.max(0, tail - 0.61 / length))
+            .addScaledVector(f.beside, spread * sign * 0.8);
+          this.pigment.setRGB(color('yellow'), 0, 0);
+          this.drawSegment(count++, head, back, 0.022);
+          this.pigment.setRGB(color('teal'), 0, 0);
+        }
       }
       head.lerpVectors(f.start, f.end, tail);
+      if (f.archer) this.pigment.setRGB(f.follow ? color('yellow') : color('green'), 0, 0);
       back.lerpVectors(f.start, f.end, Math.max(0, tail - (f.heavy ? 3.5 : 1.6)/length));
       this.drawSegment(count++, head, back, f.heavy ? 0.023 : 0.012);
     }
@@ -236,12 +270,13 @@ export class RoleStrokes {
       const head = Math.min(1, 0.08 + k * 3.8);
       const tail = Math.max(0, (k - 0.26) / 0.74);
       this.pigment.setRGB(trail.tint, 0, 0);
-      for (let j = Math.floor(tail * SEGMENTS); j < Math.ceil(head * SEGMENTS); j++) {
+      const segments = trail.points.length - 1;
+      for (let j = Math.floor(tail * segments); j < Math.ceil(head * segments); j++) {
         const a = trail.points[j]!, b = trail.points[j + 1]!;
-        const lo = Math.max(0, tail * SEGMENTS - j);
-        const hi = Math.min(1, head * SEGMENTS - j);
+        const lo = Math.max(0, tail * segments - j);
+        const hi = Math.min(1, head * segments - j);
         if (hi <= lo || a.distanceToSquared(b) < 1e-10) continue;
-        const t = (j + (lo + hi) * 0.5) / SEGMENTS;
+        const t = (j + (lo + hi) * 0.5) / segments;
         const w = trail.width * (0.23 + 0.77 * Math.sin(Math.PI * t)) * (1 - k * k);
         this.drawSegment(count++, this.pointA.copy(a).lerp(b, lo), this.pointB.copy(a).lerp(b, hi), w);
       }
@@ -259,7 +294,19 @@ export class RoleStrokes {
         }
       }
     }
-    if (charge?.socket?.drawHand) {
+    if (charge?.model === 'archer' && charge.socket?.drawHand) {
+      // HeroGear owns the visible string. Only the luminous arrow belongs here.
+      const start = charge.socket.drawHand.getWorldPosition(this.chargeOrigin);
+      const tip = charge.socket.node.getWorldPosition(this.pointA).addScaledVector(charge.forward, 0.19);
+      this.pigment.setRGB(color('yellow'), 0, 0);
+      this.drawSegment(count++, start, tip, 0.006 + 0.005 * charge.fraction);
+      const side = this.chargeRight.crossVectors(charge.forward, up).normalize();
+      this.pigment.setRGB(color('teal'), 0, 0);
+      for (const sign of [-1, 1]) {
+        this.pointB.copy(tip).addScaledVector(charge.forward, -0.1).addScaledVector(side, sign * 0.04);
+        this.drawSegment(count++, this.pointB, tip, 0.012);
+      }
+    } else if (charge?.socket?.drawHand) {
       count = this.drawString(count, charge.socket.node, charge.socket.drawHand, charge.fraction);
     } else if (charge) {
       const { fraction: f, forward, eye, socket } = charge;
@@ -269,11 +316,13 @@ export class RoleStrokes {
       if (right.lengthSq() < 0.0001) right.set(1, 0, 0);
       right.normalize();
       const vertical = this.chargeUp.crossVectors(right, forward);
+      const accent = charge.model === 'archer' ? color('teal') : charge.model === 'assassin' ? color('sky')
+        : charge.model === 'inkbloom/Zhutang' ? color('yellow') : color('cream');
       for (let arc = 0; arc < 2; arc++) {
-        this.pigment.setRGB(arc ? color('cream') : motion.tint, 0, 0);
+        this.pigment.setRGB(arc ? accent : motion.tint, 0, 0);
         for (let j = 0; j <= SEGMENTS; j++) {
           const t = j / SEGMENTS;
-          const local = chargePoint(this.segment, motion, arc ? -1 : 1, t, f, this.clock, !!socket);
+          const local = chargePoint(this.segment, motion, arc ? -1 : 1, t, f, this.clock, !!socket, charge.model);
           this.pointB.copy(origin).addScaledVector(forward, local.z)
             .addScaledVector(right, local.x).addScaledVector(vertical, local.y);
           if (j) this.drawSegment(count++, this.pointA, this.pointB, (0.008 + f * 0.009) * (0.35 + Math.sin(t * Math.PI)));

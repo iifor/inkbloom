@@ -3,7 +3,7 @@ import type { CityCollider } from '@/game/types';
 import { cityColliders, packCityColliders } from '@/systems/city/city-colliders';
 import { buildCity } from '@/systems/city/build-city';
 import { generateCity } from '@/world/city/layout';
-import { PhysicsWorld, surfaceAt } from '@/engine/physics/world';
+import { PhysicsWorld } from '@/engine/physics/world';
 
 it('transfers exact large-world coordinates, rotation, groups and every hit-data field', () => {
   const boxes: CityCollider[] = [
@@ -13,8 +13,6 @@ it('transfers exact large-world coordinates, rotation, groups and every hit-data
       max: { x: 2000000.123456799, y: 37.131415926, z: -1999999.9876543 },
       yaw: Math.PI / 7,
       data: {
-        faces: { px: 0, ny: -1, nz: 42 },
-        decals: [{ face: 'pz', min: { x: 1, y: 2, z: 3 }, max: { x: 4, y: 5, z: 6 }, surface: 0 }],
         seeThrough: false,
         noAutoStep: true,
         tag: 'bed',
@@ -68,22 +66,20 @@ it('preserves all generated village colliders, including walls, fields, trees an
         boxes.push({ group, min: { ...min }, max: { ...max }, data, yaw }),
     });
     expect(boxes.length).toBeGreaterThan(100);
+    expect(boxes.every(({ data }) => !('faces' in data) && !('decals' in data))).toBe(true);
     const packed = packCityColliders(boxes);
     const received = structuredClone(packed, { transfer: [packed.coordinates.buffer] });
     expect([...cityColliders(received)]).toEqual(boxes);
   }
 });
 
-it('keeps painted door hits and rotated collision geometry identical after transfer', () => {
+it('keeps facade and rotated ray hits identical after worker transfer', () => {
   const box: CityCollider = {
     group: 'house',
     min: { x: 0, y: 0, z: 0 },
     max: { x: 8, y: 6, z: 8 },
     yaw: 0,
-    data: {
-      faces: { pz: 1 },
-      decals: [{ face: 'pz', min: { x: 3, y: 0, z: 8 }, max: { x: 5, y: 2.4, z: 8 }, surface: 9 }],
-    },
+    data: {},
   };
   const original = new PhysicsWorld(),
     received = new PhysicsWorld();
@@ -97,10 +93,19 @@ it('keeps painted door hits and rotated collision geometry identical after trans
   );
   expect(newBoxes).toEqual(oldBoxes);
   for (const [x, y, expected] of [
-    [4, 1, 9],
-    [1, 4, 1],
-  ]) {
-    const hit = received.raycast({ x: x!, y: y!, z: 20 }, { x: 0, y: 0, z: -1 }, 30)!;
-    expect(surfaceAt(hit)).toBe(expected);
+    [4, 1, 'house'],
+    [1, 4, 'house'],
+    [22, 3, 'rotated'],
+  ] as const) {
+    const from = { x, y, z: 32 };
+    const direction = { x: 0, y: 0, z: -1 };
+    const before = original.raycast(from, direction, 30)!;
+    const after = received.raycast(from, direction, 30)!;
+    expect(after.box.group).toBe(expected);
+    expect(after.dist).toBe(before.dist);
+    expect(after.point).toEqual(before.point);
+    expect(after.normal).toEqual(before.normal);
+    if (expected === 'rotated') expect(after.normal.x).toBeCloseTo(Math.sin(Math.PI / 7));
+    else expect(after.point.z).toBe(8);
   }
 });

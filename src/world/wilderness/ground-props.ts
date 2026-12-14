@@ -56,13 +56,15 @@ export function groundPropsInChunk(
       const arid = aridityAt(w, x, z);
       const aboveTreeline = y > treelineAt(w, x, z) - 4;
       const barren = arid >= 0.42 || aboveTreeline;
-      const wooded = !barren && (biome === 'forest' || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
+      const beach = (w.planet?.beachCover(x, z) ?? 0) >= 0.5;
+      const wooded = !beach && !barren && (biome === 'forest' || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
       let kind: GroundPropKind;
       if (nearWater) {
         const allowDriftwood = !barren || rareException(w.seed, 'barren-driftwood', x, z, 0.008);
         kind = allowDriftwood && !rng.chance(0.65) ? 'driftwood' : 'shingle';
       } else if (y < WATER_LEVEL + 0.2) continue;
-      else if (!barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = 'stump';
+      else if (beach && rng.chance(0.82)) kind = 'shingle';
+      else if (!beach && !barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = 'stump';
       else if (wooded) kind = rng.chance(0.48) ? 'windfall' : 'mossRock';
       else kind = 'outcrop';
       const scale = rng.range(0.72, 1.28);

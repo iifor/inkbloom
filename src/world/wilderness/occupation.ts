@@ -6,7 +6,7 @@ export interface OccupationRules {
   monsters: number;
   dwellSeconds: number;
   radius: number;
-  drainSeconds: number;
+  expandSeconds: number;
   recoverSeconds: number;
 }
 
@@ -54,13 +54,13 @@ export function occupationAmount(
   now: number,
   rules: OccupationRules = TUNING.occupation,
 ): number {
-  const drained = Math.min(
+  const established = Math.min(
     1,
-    Math.max(0, (Math.min(now, a.clearedAt ?? now) - a.startedAt) / Math.max(0.01, rules.drainSeconds)),
+    Math.max(0, (Math.min(now, a.clearedAt ?? now) - a.startedAt) / Math.max(0.01, rules.expandSeconds)),
   );
   return Math.max(
     0,
-    drained - Math.max(0, now - (a.clearedAt ?? now)) / Math.max(0.01, rules.recoverSeconds),
+    established - Math.max(0, now - (a.clearedAt ?? now)) / Math.max(0.01, rules.recoverSeconds),
   );
 }
 

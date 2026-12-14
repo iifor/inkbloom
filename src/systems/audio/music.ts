@@ -1,4 +1,4 @@
-// M03–M07 follow the world; M01–M02 take occasional turns on calm, colourful days.
+// M03–M07 follow the world; M01–M02 take occasional turns on calm days.
 // The original generative music remains a fallback while recordings load or cannot play.
 import { MUSIC_BEDS, TRACKS, type MusicMood } from '@/content/sounds';
 import { type Stream, type Synth, midi } from '@/engine/audio/synth';
@@ -6,8 +6,6 @@ import { dayHours } from '@/engine/render/daylight';
 import { sceneKey, type GameContext } from '@/game/types';
 import { seasonBlend } from '@/world/climate/calendar';
 import { smoothstep } from '@/world/math/noise';
-import { influenceOf, saturationAt } from '@/world/wilderness/drain';
-import { cleansedNear } from '@/world/wilderness/ink-wells';
 import { MusicBed } from './music-bed';
 
 /** Slow and unhurried: the music is a bed under the world, not a tune to follow. */
@@ -34,7 +32,6 @@ export class Music {
   private next = 0;
   private step = 0;
   private brightness = 0.5;
-  private tide = false;
   private occupied = false;
   private scene = '';
   private walk = 2;
@@ -45,7 +42,7 @@ export class Music {
   private level = 1;
   /** 0..1: winter melodies ring like bells. */
   private bells = 0;
-  /** A fair, calm day in the wild with colour around: a recorded piece may play. */
+  /** A fair, calm day in the wild: a recorded piece may play. */
   private calm = false;
   /** The recorded piece playing, if any, and when the next may start (audio clock). */
   private track: Stream | null = null;
@@ -54,7 +51,7 @@ export class Music {
   /** How much of the generated music is heard, 0..1: it steps aside for a recorded piece. */
   private share = 1;
   private readonly bed: MusicBed;
-  private bedMood: MusicMood = 'colour';
+  private bedMood: MusicMood = 'calm';
   private isNight = false;
   private isWinter = false;
   private isBright = true;
@@ -65,26 +62,6 @@ export class Music {
     private readonly ctx: GameContext,
   ) {
     this.bed = new MusicBed(synth);
-  }
-
-  setTide(on: boolean): void {
-    this.tide = on;
-    this.sampleT = 0;
-  }
-
-  /** An occupied village stays tense even between ink tides. */
-  private get tense(): boolean {
-    return this.tide || this.occupied;
-  }
-
-  /** How much colour is around the player, 0..1. */
-  private sample(): number {
-    const { player, scenes, cities, wilderness } = this.ctx;
-    const ref = scenes.active.ref;
-    if (ref.kind === 'city') return cities.progress(ref.id);
-    const p = player.position;
-    const near = wilderness.entrancesNear(p.x, p.z, 1).map((e) => influenceOf(e, cities.progress(e.cityId)));
-    return saturationAt(p.x, p.z, near, cleansedNear(wilderness, p.x, p.z, this.ctx.state.cleansed));
   }
 
   update(dt: number): void {
@@ -98,8 +75,6 @@ export class Music {
     this.sampleT -= dt;
     if (this.sampleT <= 0) {
       this.sampleT = 1;
-      // ease towards the target so walking into grey land changes the mood gradually
-      this.brightness += (this.sample() - this.brightness) * 0.35;
       this.mood();
       this.takeTurns(s.now);
     }
@@ -113,17 +88,15 @@ export class Music {
     while (this.next < now + 0.5) {
       this.play(this.next, this.step);
       this.step++;
-      this.next += this.tense ? EIGHTH * 0.75 : EIGHTH / this.tempo;
+      this.next += this.occupied ? EIGHTH * 0.75 : EIGHTH / this.tempo;
     }
   }
 
-  /** Village occupation and ink tides take priority over the hour, season and colour. */
+  /** Village occupation takes priority over time of day, season and weather. */
   private mood(): void {
     const ref = this.ctx.scenes.active.ref;
     const village = ref.kind === 'city' ? this.ctx.state.cities.get(ref.id) : undefined;
-    // The altar remains occupied after the streets are cleared, until the village is restored.
-    this.occupied =
-      !!village && !village.peaceful && !village.completed;
+    this.occupied = !!village && !village.peaceful && !village.completed;
     const a = this.ctx.renderer.atmosphere;
     const len = dayHours(a.declination);
     const day =
@@ -139,24 +112,25 @@ export class Music {
     this.density = ease(this.density, (1 - 0.5 * night) * (1 - 0.6 * wet) * (1 + 0.15 * summer));
     this.level = ease(this.level, (1 - 0.35 * night) * (1 - 0.5 * wet));
     this.bells = ease(this.bells, winter);
-    // Hysteresis avoids switching tracks repeatedly around dusk, season and colour boundaries.
+    this.brightness = ease(this.brightness, 1 - wet);
+    // Hysteresis avoids switching tracks repeatedly around dusk, season and weather changes.
     if (night > 0.65) this.isNight = true;
     else if (night < 0.35) this.isNight = false;
     if (winter > 0.65) this.isWinter = true;
     else if (winter < 0.35) this.isWinter = false;
     if (this.brightness > 0.55) this.isBright = true;
     else if (this.brightness < 0.45) this.isBright = false;
-    this.bedMood = this.tense
-      ? 'tide'
+    this.bedMood = this.occupied
+      ? 'occupied'
       : this.isNight
         ? 'night'
         : this.isWinter
           ? 'winter'
           : this.isBright
-            ? 'colour'
-            : 'grey';
+            ? 'calm'
+            : 'rain';
     this.calm =
-      this.bedMood === 'colour' &&
+      this.bedMood === 'calm' &&
       day > 0.5 &&
       wet < 0.3 &&
       this.brightness > 0.55 &&
@@ -168,7 +142,7 @@ export class Music {
     // The first piece follows a minute of the scene's background music.
     if (this.nextTrackAt < 0) this.nextTrackAt = now + 60;
     const t = this.track;
-    if (t && (this.tense || !this.calm)) {
+    if (t && (this.occupied || !this.calm)) {
       t.stop(4);
       this.track = null;
       this.nextTrackAt = now + 90;
@@ -176,7 +150,7 @@ export class Music {
       t.stop(0);
       this.track = null;
       this.nextTrackAt = now + 150 + Math.random() * 150;
-    } else if (!t && !this.tense && this.calm && now >= this.nextTrackAt && TRACKS.length) {
+    } else if (!t && !this.occupied && this.calm && now >= this.nextTrackAt && TRACKS.length) {
       const url = TRACKS[this.trackIndex++ % TRACKS.length]!;
       this.trackStarted = now;
       this.track = this.synth.stream(import.meta.env.BASE_URL + url, {
@@ -196,7 +170,7 @@ export class Music {
   private play(t: number, step: number): void {
     const s = this.synth;
     if (this.share < 0.02) return;
-    const bright = !this.tense && this.brightness > 0.5;
+    const bright = !this.occupied && this.brightness > 0.5;
     const prog = bright ? BRIGHT : DARK;
     const scale = bright ? MAJOR_PENTA : MINOR_PENTA;
     const bar = Math.floor(step / 8) % prog.length;
@@ -228,8 +202,8 @@ export class Music {
         bus: 'music',
       });
     }
-    // melody: a gentle random walk on the scale, mostly by step; busier when the land has colour
-    const density = this.tense ? 0.3 + 0.35 * b : (0.1 + 0.32 * b) * this.density;
+    // melody: a gentle random walk on the scale, mostly by step; busier on clear days
+    const density = this.occupied ? 0.3 + 0.35 * b : (0.1 + 0.32 * b) * this.density;
     if (Math.random() < density && e % (b > 0.3 ? 1 : 2) === 0) {
       this.walk = Math.max(
         0,
@@ -237,7 +211,7 @@ export class Music {
       );
       const deg = this.walk;
       // winter: an octave up, a pure tone left to ring like a bell
-      const bell = !this.tense && Math.random() < this.bells;
+      const bell = !this.occupied && Math.random() < this.bells;
       const pitch = KEY + 12 + scale[deg % 5]! + 12 * Math.floor(deg / 5) + (bell ? 12 : 0);
       s.tone({
         freq: midi(pitch),
@@ -250,7 +224,7 @@ export class Music {
         bus: 'music',
       });
     }
-    if (this.tense) {
+    if (this.occupied) {
       // tension, but no harshness: a low heartbeat pulse and a soft tick
       if (e % 2 === 0)
         s.tone({

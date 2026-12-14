@@ -1,5 +1,9 @@
-import { ROLE_ATTACKS, humanAttack, roleControls } from '@/content/role-combat';
-import { NPC_MODEL_ROSTER, PLAYER_MODEL_ROSTER, humanGarmentSlots, humanPlayerModel, pairedInk } from '@/content/player-model-roster';
+import { INK_ART, isSpirit, inkTiming } from '@/content/ink-pattern';
+import { ROLE_ATTACKS, heroProfession, humanAttack, roleControlEntries, roleControls } from '@/content/role-combat';
+import {
+  HERO_CLASSES, NPC_MODEL_ROSTER, PLAYER_MODEL_ROSTER, combatKeyForClass, heroClass, heroCombatKey,
+  humanGarmentSlots, humanPlayerModel, pairedInk,
+} from '@/content/player-model-roster';
 import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 // The overlay menus: main menu at start, pause menu on Escape, and the
 // character, settings and controls screens.
@@ -38,6 +42,7 @@ import type { FriendStatus } from '@/game/types';
 import { mountRooms, type WatchRooms } from './rooms-panel';
 import { mountFriends } from './friends-panel';
 import { mountPlanetMap, planetMapPage } from './planet-map';
+import type { PlanetSettlement } from './planet-settlements';
 import type { PlanetGeography } from '@/world/planet/geography';
 import type { SurfacePoint } from '@/world/planet/surface';
 import { RESIDENT_MODELS, residentInfo, residentModelForCharacter, type ResidentModel } from '@/systems/figures/resident-models';
@@ -93,6 +98,7 @@ export interface MenuActions {
     position: SurfacePoint | null;
     elevation: (x: number, z: number) => number;
     debugTravel?: (point: SurfacePoint) => boolean;
+    settlements?: readonly PlanetSettlement[];
     waypoints?: readonly { x: number; z: number; name: string; unlocked: boolean }[];
   };
   play(): void;
@@ -113,7 +119,7 @@ export interface MenuActions {
   previewInk?(key?: WildModelKey): void;
   previewVillager?(key: ResidentModel, look?: Look): void;
   mountPreview?(stage: HTMLElement, controls: HTMLElement): void;
-  /** Colours offered as the accent: the crayons found in this world. */
+  /** Accent colours available to every character from the start. */
   accents(): readonly number[];
   /** The server world this game is in, or null when playing alone. */
   online(): Online | null;
@@ -151,7 +157,7 @@ export class Menu {
   private firstRun = false;
   private stopPanel: (() => void) | null = null;
   private npcPreview: NpcModel | null = null;
-  private pickerActions = false;
+  private pickerSheet: 'profession' | 'look' | 'motion' = 'profession';
   private readonly draftsByCharacter = new Map<Look['character'],Look>();
   private inkPicker = false;
   private npcFaction = '';
@@ -223,7 +229,7 @@ export class Menu {
         return;
       }
       // After the baptism ritual succeeds, invite the player to pick their matching appearance
-      // (human outfit for Villager/绘色者, or 3D ink beast form for Ink Monster).
+      // (outfit for 明澜, or ink beast form for 玄墨).
       this.firstRun = true;
       this.editCharacter(undefined, faction === 'ink');
     } else {
@@ -240,8 +246,9 @@ export class Menu {
       startOnInk !== undefined ? startOnInk : !previewKey && !this.firstRun && !!this.world.infectedAt;
     const p = this.actions.profile();
     this.draftsByCharacter.clear();
-    this.pickerActions = false;
-    const candidate = previewKey ? defaultLook(previewKey) : p?.look;
+    this.pickerSheet = 'profession';
+    if (p) this.draftsByCharacter.set(p.look.character, p.look);
+    const candidate = previewKey ? this.draftsByCharacter.get(previewKey) ?? defaultLook(previewKey) : p?.look;
     const look = candidate && humanPlayerModel(candidate.character) ? candidate : defaultLook('yanzhou');
     this.draft = {
       name: p?.name ?? DEFAULT_NAME,
@@ -330,11 +337,11 @@ export class Menu {
         const villagerLabel = target ? '长按 · 接受祭坛洗礼（明澜）' : '人类 · 明澜';
         const inkLabel = target ? '长按 · 步入墨池洗礼（玄墨）' : '墨怪 · 玄墨';
         body = `<h2 id="faction-title" tabindex="-1">${target === 'ink' ? '墨池洗礼 · 玄墨' : target === 'villager' ? '祭坛洗礼 · 明澜' : '选择身份'}</h2>
-          <p>${target === 'ink' ? '此地已沉入墨潮，长按接受墨池洗礼后归入玄墨，随后可挑选你的玄墨形态。' : target === 'villager' ? '此地灯火长明，长按接受祭坛洗礼后归入明澜，随后可挑选你的明澜装束。' : '你可以继续以旅人的身份自由探索。'}</p>
+          <p>${target === 'ink' ? '这里的墨脉汇入墨池。长按接受洗礼，加入玄墨后可挑选形态。' : target === 'villager' ? '这里是明澜的家园。长按接受祭坛洗礼，加入明澜后可挑选装束。' : '你可以继续以旅人的身份自由探索。'}</p>
           ${this.factionAltar && w.infectedAt && ((w.infectedAt.kills ?? 0) > 0 || infectionCount(w.infectedAt) > 0)
-            ? '<p>转投明澜会清除当前玄墨的进化与浸染进度。</p>' : ''}
-          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span>${target ? '' : '<small>用画笔恢复色彩，守护村庄</small>'}</button>` : ''}
-          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span>${target ? '' : '<small>化身墨怪，浸染村庄，扩张领地</small>'}</button>` : ''}
+            ? '<p>转投明澜会清除当前玄墨的进化与同化进度。</p>' : ''}
+          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span>${target ? '' : '<small>守护村庄，夺回祭坛</small>'}</button>` : ''}
+          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span>${target ? '' : '<small>守护墨脉，争夺村庄</small>'}</button>` : ''}
           <p class="ritual-hint">长按确认，松开取消。${target ? '' : '此后可在祭坛或墨泉改变身份。'}</p>
           <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '继续探索'} · Esc</button>
           ${this.factionPending ? '<p class="inkling-busy" role="status">流光已成，正在凝聚身份…</p>' : ''}
@@ -352,7 +359,7 @@ export class Menu {
       case 'join':
         body = `<header class="join-header">
           <svg class="join-emblem" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 30 54 12 39 53 28 37 10 30Z M28 37 54 12 M28 37 26 49 34 44"/><path class="join-trail" d="M9 45c-9 9 8 15 12 7"/></svg>
-          <div><h2>联机</h2><p>与朋友一起，把颜色还给世界。</p></div>
+          <div><h2>联机</h2><p>与朋友一起探索弥澜。</p></div>
           </header>
           <section class="join-lobby" aria-labelledby="join-lobby-title">
             <div class="join-section-heading"><h3 id="join-lobby-title">寻找同行的旅人</h3><span>房间列表 · 实时更新</span></div>
@@ -446,12 +453,13 @@ export class Menu {
         } else {
           chars = PLAYER_MODEL_ROSTER.human.map(({ look, name, ink }) => {
             const selected = d.look.character === look;
+            const outfit = selected ? d.look : this.draftsByCharacter.get(look) ?? defaultLook(look);
             const beast = INK_AVATARS.find(m => m.key === ink)!.name;
             const attr = inkMode ? `data-ink-model="${ink}"` : `data-char="${look}"`;
             const file = look === 'yanzhou' ? 'Yanzhou' : 'Zhutang';
             return `<button class="char hero${selected ? ' on' : ''}" aria-pressed="${selected}" ${attr}>
               <img alt="" src="${import.meta.env.BASE_URL}models/inkbloom/${file}${inkMode ? '-Ink' : ''}.webp">
-              <span><b>${inkMode ? beast : name}</b><small>${inkMode ? name : look === 'yanzhou' ? '绘图师' : '采色师'}</small></span>
+              <span><b>${inkMode ? beast : name}</b><small>${inkMode ? name : heroProfession(heroCombatKey(outfit))?.name ?? ''}</small></span>
               ${selected ? '<i>✓</i>' : ''}</button>`;
           }).join('');
         }
@@ -481,13 +489,30 @@ export class Menu {
                 })
                 .join(''),
           ) : '';
-        const attack = inkMode ? ROLE_ATTACKS[currentInk.key] : humanAttack(d.look.character);
-        const controlsKey = inkMode ? currentInk.key : humanPlayerModel(d.look.character)?.key;
-        const bindings = controlsKey ? roleControls(controlsKey).map(row => row.join(' · ')).join('<br>') : '';
-        const info = attack ? `<div class="skill"><b>${attack.name}</b><span>${attack.kind === 'melee' ? '近战' : '远程'}</span>
-          <dl><div><dt>生命</dt><dd>${attack.hp}</dd></div><div><dt>伤害</dt><dd>${attack.damage}</dd></div><div><dt>距离</dt><dd>${attack.range} 米</dd></div></dl>${bindings}</div>` : '';
+        const attack = inkMode ? ROLE_ATTACKS[currentInk.key] : humanAttack(d.look);
+        const combatKey = heroCombatKey(d.look);
+        const profession = inkMode || npc ? undefined : heroProfession(combatKey);
+        const stats = attack ? `<dl><div><dt>生命</dt><dd>${attack.hp}</dd></div>
+          <div><dt>普攻伤害</dt><dd>${attack.damage}</dd></div><div><dt>距离</dt><dd>${attack.range} 米</dd></div></dl>` : '';
+        const professions = profession ? `<section class="profession">
+          <div class="professions" role="group" aria-label="选择职业">${HERO_CLASSES.map(id => {
+            const job = heroProfession(combatKeyForClass(id))!;
+            return `<button data-profession="${id}" aria-pressed="${heroClass(d.look) === id}">
+              <b>${job.name}</b><small>${job.weapon}</small></button>`;
+          }).join('')}</div>
+          <div class="profession-intro"><b>${profession.name}</b>${profession.specialty}</div>
+          <dl class="profession-moves">${roleControlEntries(combatKey).map(([keys, name, detail]) =>
+            `<dt><b>${name}</b><span>${keys}</span></dt><dd>${detail ?? ''}</dd>`,
+          ).join('')}</dl>
+          <div class="skill">${stats}</div>
+        </section>` : '';
+        const art = isSpirit(currentInk.key) && INK_ART[currentInk.key];
         const colors = inkMode
-          ? `<section class="beast-info"><h3>${currentInk.name}</h3><p>${current.name}的墨兽形态</p>${info}</section>`
+          ? `<section class="beast-info"><h3>${currentInk.name}</h3><p>${current.name}的墨兽形态</p>
+              <div class="skill"><b>${attack?.name}</b><span>${attack?.kind === 'melee' ? '近战' : '远程'}</span>
+              ${stats}${roleControls(currentInk.key).map(row => row.join(' · ')).join('<br>')}</div>
+              ${art ? `<div class="pattern-note"><b>G　${art.name}</b>
+                <p>${art.lore}</p>${art.place}${art.cast}<p>${inkTiming}</p></div>` : ''}</section>`
           : `<section class="picker-colors">
               <div class="picker-colors-head"><b>外观配色</b><button data-random-look>随机搭配</button></div>
               ${
@@ -499,13 +524,12 @@ export class Menu {
               ${garmentRow(d.look.character === 'rpg/Ranger' ? '披风' : '上衣', 'coat', COAT_COLORS, d.look.coat)}
               ${garmentRow('裤装', 'pants', PANTS_COLORS, d.look.pants)}
               ${garmentRow('鞋靴', 'boots', BOOTS_COLORS, d.look.boots)}
-              ${row(playerPack(d.look.character) === 'classic' ? '强调色' : '画笔色', accents.map((c) => swatch('accent', c, c, PALETTE[c]!.name, d.look.accent === c)).join(''))}
-              <details><summary>角色能力</summary>${info}</details>
+              ${row('强调色', accents.map((c) => swatch('accent', c, c, PALETTE[c]!.name, d.look.accent === c)).join(''))}
             </section>`;
         const title = npc?.name ?? (inkMode ? currentInk.name : current.name);
-        const job = current.key === 'yanzhou' ? '绘图师' : '采色师';
-        const role = npc ? npc.faction : inkMode ? (current.key === 'yanzhou' ? '枝角墨兽' : '三尾墨兽') : job;
-        const actions = this.pickerActions || !!npc;
+        const role = npc ? npc.faction : inkMode ? (current.key === 'yanzhou' ? '枝角墨兽' : '三尾墨兽') : profession?.name ?? '';
+        const actions = this.pickerSheet === 'motion' || !!npc;
+        const showProfession = this.pickerSheet === 'profession' && !!profession;
         body = `<section class="picker${inkMode ? ' ink-theme' : ''}${npc ? ' catalogue' : ''}" role="dialog" aria-labelledby="picker-title">
           <header><h2 id="picker-title"><i></i>${npc ? 'NPC 图鉴' : '选择角色'}</h2>
             <nav aria-label="形态" class="picker-tabs">
@@ -526,12 +550,14 @@ export class Menu {
           </figure>
           <aside class="inspector">
             ${npc ? '<h3>动作预览</h3>' : `<div class="sheets">
-              <button data-sheet="look" aria-pressed="${!actions}">${inkMode ? '图鉴' : '配色'}</button>
+              ${profession ? `<button data-sheet="profession" aria-pressed="${showProfession}">职业</button>` : ''}
+              <button data-sheet="look" aria-pressed="${!actions && !showProfession}">${inkMode ? '图鉴' : '配色'}</button>
               <button data-sheet="motion" aria-pressed="${actions}">动作</button>
             </div>`}
             <div class="picker-tools">
               <div data-motion-host ${actions ? '' : 'hidden'}></div>
-              <div data-colors ${actions ? 'hidden' : ''}>${npc ? '' : colors}</div>
+              <div data-profession-host ${showProfession ? '' : 'hidden'}>${professions}</div>
+              <div data-colors ${actions || showProfession ? 'hidden' : ''}>${npc ? '' : colors}</div>
             </div>
           </aside>
           <footer><button class="leave" data-a="${npc ? 'player-preview' : 'back'}">←　${npc ? '返回选角' : '返回'}</button>
@@ -540,8 +566,8 @@ export class Menu {
         break;
       }
       case 'controls': {
-        const role = humanPlayerModel(profile?.look.character ?? '');
-        body = controlsGuide(ink ? profile?.inkModel ?? STARTING_INK_MODEL : null, arena?.inside ? undefined : role?.key, !!online, w.observing);
+        const key = profile && humanPlayerModel(profile.look.character) ? heroCombatKey(profile.look) : undefined;
+        body = controlsGuide(ink ? profile?.inkModel ?? STARTING_INK_MODEL : null, arena?.inside ? undefined : key, !!online, w.observing);
         break;
       }
     }
@@ -569,6 +595,7 @@ export class Menu {
           return true;
         }),
         atlas.waypoints,
+        atlas.settlements,
       );
     if (this.screen === 'join') {
       this.stopPanel?.();
@@ -612,9 +639,11 @@ export class Menu {
   private bind(): void {
     const tabs = this.root.querySelectorAll<HTMLButtonElement>('[data-sheet]');
     tabs.forEach(tab => tab.onclick = () => {
-      this.pickerActions = tab.dataset.sheet === 'motion';
-      this.root.querySelector<HTMLElement>('[data-motion-host]')!.hidden = !this.pickerActions;
-      this.root.querySelector<HTMLElement>('[data-colors]')!.hidden = this.pickerActions;
+      const sheet = tab.dataset.sheet;
+      this.pickerSheet = sheet === 'motion' || sheet === 'profession' ? sheet : 'look';
+      this.root.querySelector<HTMLElement>('[data-motion-host]')!.hidden = sheet !== 'motion';
+      this.root.querySelector<HTMLElement>('[data-profession-host]')!.hidden = sheet !== 'profession';
+      this.root.querySelector<HTMLElement>('[data-colors]')!.hidden = sheet !== 'look';
       this.root.querySelector('.picker-tools')!.scrollTop = 0;
       tabs.forEach(t => t.setAttribute('aria-pressed', String(t === tab)));
     });
@@ -658,7 +687,7 @@ export class Menu {
           return;
         }
         btn.style.setProperty('--hold', progress.toFixed(4));
-        const verb = faction === 'villager' ? '色彩正在苏醒' : '墨形正在凝聚';
+        const verb = faction === 'villager' ? '祭坛正在回应' : '墨形正在凝聚';
         labelEl.textContent = `${verb}… ${Math.floor(progress * 100)}%`;
         frame = requestAnimationFrame(tick);
       };
@@ -694,12 +723,22 @@ export class Menu {
       this.previewPlayer();
       void this.render();
     };
+    for (const profession of HERO_CLASSES) {
+      const selector = `button[data-profession="${profession}"]`;
+      const button = body.querySelector<HTMLButtonElement>(selector);
+      if (button) button.onclick = () => {
+        if (heroClass(this.draft.look) === profession) return;
+        edit({ profession });
+        body.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+      };
+    }
     const selectCharacter = (key: Look['character']) => {
       if (!humanPlayerModel(key) || key === this.draft.look.character) return;
       this.draftsByCharacter.set(this.draft.look.character, this.draft.look);
       const look = this.draftsByCharacter.get(key) ?? defaultLook(key);
       this.draft.inkModel = pairedInk(key);
       this.draft.look = look;
+      this.root.querySelector<HTMLElement>('.picker-tools')!.scrollTop = 0;
       this.previewPlayer();
       void this.render();
     };
@@ -837,6 +876,7 @@ export class Menu {
         this.editCharacter();
         break;
       case 'char-ok':
+        this.draft.look = { ...this.draft.look, profession: heroClass(this.draft.look) };
         this.actions.saveProfile(this.draft);
         if (this.firstRun) {
           this.firstRun = false;

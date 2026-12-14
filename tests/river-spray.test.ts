@@ -31,6 +31,9 @@ describe('swimmer displacement', () => {
     vi.clearAllMocks();
     player.waterMode = 'wading';
     spray.playerWake(1.2, 0, -0.2);
+    expect(renderer.ripple).not.toHaveBeenCalled();
+    player.speed = 0;
+    spray.playerWake(1.2, 0, 0);
     expect(renderer.ripple).toHaveBeenCalledTimes(1);
     player.waterMode = 'dry';
     spray.playerWake(1.2, 0, -0.2);

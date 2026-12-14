@@ -3,8 +3,8 @@
 // being closer to human settlements or players recommends joining ink to ambush.
 import { TUNING } from '@/content/tuning';
 import type { Faction } from './patch';
-import { peacefulVillage, savedProgress, type SceneRef, type WorldState } from './state';
-import { influenceOf, saturationAt } from './wilderness/drain';
+import { savedProgress, type SceneRef, type WorldState } from './state';
+import { influenceOf, minglanInfluenceAt } from './wilderness/influence';
 import { townDistance, type Entrance, type Wilderness } from './wilderness/generator';
 import { cleansedNear, inkWellInChunk, wellSeeping } from './wilderness/ink-wells';
 import { occupationAmount } from './wilderness/occupation';
@@ -40,7 +40,11 @@ function planarDistance(
   return offset ? Math.hypot(offset.x, offset.z) : Math.hypot(to.x - from.x, to.z - from.z);
 }
 
-function townClearance(wilderness: Wilderness, entrance: Entrance, pos: { readonly x: number; readonly z: number }): number {
+function townClearance(
+  wilderness: Wilderness,
+  entrance: Entrance,
+  pos: { readonly x: number; readonly z: number },
+): number {
   const offset = wilderness.planet?.offset(pos, entrance);
   if (!offset) return Math.max(0, townDistance(entrance, pos.x, pos.z));
   const dx = Math.max(Math.abs(offset.x) - entrance.size / 2, 0);
@@ -83,43 +87,39 @@ export function recommendFaction(
   for (const peer of peers) {
     if (peer.faction === 'villager') villagers++;
     else inks++;
-    consider(peer.faction, planarDistance(wilderness, pos, peer), peer.faction === 'villager' ? '人类玩家' : '墨怪玩家');
-  }
-
-  if (scene.kind === 'city') {
-    const saved = state.cities.get(scene.id);
-    const friendly = saved?.completed === true || peacefulVillage(state, scene.id);
     consider(
-      friendly ? 'villager' : 'ink',
-      0,
-      saved?.completed ? '已恢复村庄' : friendly ? '和平村庄' : '沦陷村庄',
+      peer.faction,
+      planarDistance(wilderness, pos, peer),
+      peer.faction === 'villager' ? '明澜玩家' : '玄墨玩家',
     );
   }
+
+  const considerTown = (id: string, distance: number) => {
+    const minglan = savedProgress(state, id) === 1;
+    const label = !minglan
+      ? '玄墨聚落'
+      : state.cities.get(id)?.completed
+        ? '明澜村庄（祭坛已修复）'
+        : '明澜家园';
+    consider(minglan ? 'villager' : 'ink', distance, label);
+  };
+  if (scene.kind === 'city') considerTown(scene.id, 0);
 
   const nearbyTowns = wilderness.entrancesNear(pos.x, pos.z, 2);
-  for (const town of nearbyTowns) {
-    const saved = state.cities.get(town.cityId);
-    const friendly = saved?.completed === true || peacefulVillage(state, town.cityId);
-    const dist = townClearance(wilderness, town, pos);
-    consider(
-      friendly ? 'villager' : 'ink',
-      dist,
-      saved?.completed ? '已恢复村庄' : friendly ? '和平村庄' : '沦陷村庄',
-    );
-  }
+  for (const town of nearbyTowns) considerTown(town.cityId, townClearance(wilderness, town, pos));
 
   if (scene.kind === 'wild') {
     for (const occ of state.wildOccupations.values()) {
       if (occupationAmount(occ, state.clock) <= 0) continue;
-      consider('ink', Math.max(0, planarDistance(wilderness, pos, occ) - occ.radius), '墨怪占领区');
+      consider('ink', Math.max(0, planarDistance(wilderness, pos, occ) - occ.radius), '玄墨据点');
     }
 
     for (const site of state.inkAreas.values()) {
       if (site.scene.kind !== 'wild') continue;
-      consider('ink', planarDistance(wilderness, pos, site), '墨染区域');
+      consider('ink', planarDistance(wilderness, pos, site), '玄墨领地');
     }
 
-    // Check immediate 3x3 chunks for seeping ink wells and wild monsters when the land is grey.
+    // Check immediate 3x3 chunks for seeping ink wells and wild monsters on Xuanmo territory.
     const influences = nearbyTowns.map((t) => influenceOf(t, savedProgress(state, t.cityId)));
     const size = TUNING.world.chunkSize;
     const baseCx = Math.floor(pos.x / size);
@@ -131,14 +131,14 @@ export function recommendFaction(
         const cz = baseCz + dz;
         const mx = (cx + 0.5) * size;
         const mz = (cz + 0.5) * size;
-        const sat = saturationAt(mx, mz, influences, cleansedCenters);
-        if (sat >= TUNING.combat.wild.greyBelow) continue;
+        const minglan = minglanInfluenceAt(mx, mz, influences, cleansedCenters);
+        if (minglan >= TUNING.combat.wild.frontierBelow) continue;
         const well = inkWellInChunk(wilderness, cx, cz);
         const cleansed = !!(well && state.cleansed.has(well.id));
-        if (well && !cleansed && wellSeeping(sat)) {
+        if (well && !cleansed && wellSeeping(minglan)) {
           consider('ink', planarDistance(wilderness, pos, well), '墨泉');
         }
-        for (const monster of wildMonstersInChunk(wilderness, cx, cz, sat, cleansed)) {
+        for (const monster of wildMonstersInChunk(wilderness, cx, cz, minglan, cleansed)) {
           if (state.hunted.has(monster.id)) continue;
           consider('ink', planarDistance(wilderness, pos, monster), '野生墨怪');
         }
@@ -154,7 +154,7 @@ export function recommendFaction(
     const where = distText === '附近' ? `附近有${nearestInk.label}` : `距${nearestInk.label} ${distText}`;
     return {
       recommended: 'villager',
-      reason: `${where} · 推荐成为人类迎战`,
+      reason: `${where} · 推荐加入明澜，守护村庄`,
       human: nearestHuman,
       ink: nearestInk,
       counts: { villagers, inks },
@@ -166,7 +166,7 @@ export function recommendFaction(
     const where = distText === '附近' ? `附近有${nearestHuman.label}` : `距${nearestHuman.label} ${distText}`;
     return {
       recommended: 'ink',
-      reason: `${where} · 推荐成为墨怪潜伏`,
+      reason: `${where} · 推荐加入玄墨，争夺据点`,
       human: nearestHuman,
       ink: nearestInk,
       counts: { villagers, inks },

@@ -42,7 +42,7 @@ describe('season looks', () => {
   it('only natural colours change with the seasons, so walls and graffiti stay put', () => {
     const seasonal = PALETTE.filter((c) => 'season' in c);
     expect(seasonal.length).toBeGreaterThan(0);
-    for (const c of seasonal) expect(c.paintable).toBe(false);
+    for (const c of seasonal) expect(c.accent).toBe(false);
   });
 });
 

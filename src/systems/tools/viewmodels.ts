@@ -9,7 +9,6 @@ import { characterDef, type Look, SKIN_TONES } from '@/content/characters';
 import { color } from '@/content/palette';
 import type { WeaponDef } from '@/content/weapons';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
-import { appendBrush } from '@/systems/figures/brush-model';
 
 /** The colours of the hands holding it: skin and the character's coat. */
 export interface Hands {
@@ -218,19 +217,11 @@ class Parts {
 const RIGHT_ELBOW: V = [0.12, -0.46, 0.42];
 const LEFT_ELBOW: V = [-0.42, -0.44, 0.12];
 
-/** A relaxed walking hand and sleeve, merged once; the brush shares the right-hand mesh. */
-export function walkingHand(h: Hands, side: 1 | -1, brushAccent?: number): THREE.BufferGeometry {
+/** A relaxed walking hand and sleeve, merged once. */
+export function walkingHand(h: Hands, side: 1 | -1): THREE.BufferGeometry {
   const p = new Parts();
-  if (brushAccent !== undefined && side === 1) heldBrush(p, h, brushAccent);
-  else relaxedHand(p, h, side);
+  relaxedHand(p, h, side);
   return p.g.build();
-}
-
-/** A separate brush for the rigged first-person hand; the grip is at the origin. */
-export function modelBrush(accent: number): THREE.BufferGeometry {
-  const geometry = new GeometryBuilder();
-  appendBrush(geometry, accent, new THREE.Matrix4());
-  return geometry.build();
 }
 
 /** Fingers spread as the player reaches out to balance or catch a fall. */
@@ -267,7 +258,7 @@ export function bracingHand(h: Hands, side: 1 | -1): THREE.BufferGeometry {
 }
 
 /** Palm and forearm share one surface: the wrist narrows, but never disconnects. */
-function walkingForearm(p: Parts, h: Hands, side: 1 | -1, grip = false): void {
+function walkingForearm(p: Parts, h: Hands, side: 1 | -1): void {
   const x = (v: number) => side * v;
   p.loft(
     [
@@ -276,11 +267,11 @@ function walkingForearm(p: Parts, h: Hands, side: 1 | -1, grip = false): void {
       [x(0.061), -0.17, 0.132, 0.032, 0.025],
       [x(0.04), -0.108, 0.073, 0.025, 0.02],
       [x(0.022), -0.055, 0.03, 0.021, 0.017],
-      [x(grip ? 0.018 : 0.006), -0.027, 0.01, 0.032, 0.021],
-      [x(grip ? 0.019 : 0), 0.005, -0.002, 0.038, 0.023],
-      [x(grip ? 0.021 : 0), 0.028, -0.006, 0.029, 0.016],
-      [x(grip ? 0.022 : 0), 0.038, -0.007, 0.018, 0.01],
-      [x(grip ? 0.022 : 0), 0.042, -0.007, 0, 0],
+      [x(0.006), -0.027, 0.01, 0.032, 0.021],
+      [0, 0.005, -0.002, 0.038, 0.023],
+      [0, 0.028, -0.006, 0.029, 0.016],
+      [0, 0.038, -0.007, 0.018, 0.01],
+      [0, 0.042, -0.007, 0, 0],
     ],
     h.skin,
   );
@@ -345,51 +336,6 @@ function relaxedHand(p: Parts, h: Hands, side: 1 | -1): void {
   ];
   p.curve(thumb.map(mirror), [0.017, 0.014, 0.011, 0.008], h.skin);
   p.nail(thumb.map(mirror), [0.017, 0.014, 0.011, 0.008], h.skin);
-}
-
-/** Four fingers curl around the shaft; the thumb closes diagonally from the palm. */
-const HELD_BRUSH_TRANSFORM = new THREE.Matrix4().compose(
-  new THREE.Vector3(-0.017, 0, -0.01),
-  new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 0, -1),
-    new THREE.Vector3(-0.2, 1, -0.15).normalize(),
-  ),
-  new THREE.Vector3(0.55, 0.55, 0.43),
-);
-
-/** Same transform as the merged brush, so the mist starts at the bristles. */
-export function walkingBrushTip(out: THREE.Vector3): THREE.Vector3 {
-  return out.set(0, 0, -0.505).applyMatrix4(HELD_BRUSH_TRANSFORM);
-}
-
-function heldBrush(p: Parts, h: Hands, accent: number): void {
-  walkingForearm(p, h, 1, true);
-  appendBrush(p.g, accent, HELD_BRUSH_TRANSFORM);
-  for (let i = 0; i < 4; i++) {
-    const y = 0.026 - i * 0.021;
-    const shaft = -0.017 - y * 0.2;
-    const r = [0.0095, 0.01, 0.009, 0.0078][i]!;
-    const points: V[] = [
-      [0.03, y - 0.003, -0.008],
-      [0.009, y + 0.004, -0.028],
-      [shaft - 0.014, y + 0.003, -0.015],
-      [shaft - 0.009, y - 0.002, 0.008],
-      [shaft + 0.014, y - 0.005, 0.016],
-    ];
-    const radii = [r * 1.12, r, r * 0.98, r * 0.85, r * 0.7];
-    p.curve(points, radii, h.skin);
-    p.nail(points, radii, h.skin);
-  }
-  const thumb: V[] = [
-    [0.023, -0.024, 0.009],
-    [0.033, -0.002, 0.018],
-    [0.014, 0.025, 0.032],
-    [-0.012, 0.045, 0.009],
-    [-0.026, 0.052, -0.007],
-  ];
-  const thumbRadii = [0.016, 0.014, 0.012, 0.01, 0.0085];
-  p.curve(thumb, thumbRadii, h.skin);
-  p.nail(thumb, thumbRadii, h.skin);
 }
 
 /** Points on each weapon, in weapon space: where the main hand grips it, where the other hand
@@ -517,7 +463,7 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       break;
     }
     case 'launcher': {
-      // Painterly pigment gourd (泼彩葫): lacquer gourd vessel with bamboo spout & glowing pigment orb.
+      // Lacquer gourd vessel with a bamboo spout and a glowing orb.
       const lacquer = main;
       const band = accent;
       const bamboo = color('yellow');
@@ -528,7 +474,7 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       // Wide bamboo mouth & decorative lacquer rings
       p.rod([0, 0.015, -0.38], [0, 0.02, -0.5], 0.078, bamboo, 0.092);
       p.rod([0, 0.02, -0.49], [0, 0.02, -0.53], 0.098, band);
-      // Glowing pigment orb nestled inside the spout
+      // Glowing orb nestled inside the spout
       p.blob([0, 0.02, -0.47], [0.062, 0.062, 0.062], color('sky'));
       // Wooden underside cradle grip
       p.box([0, -0.11, 0.02], [0.038, 0.1, 0.052], wood, 0.012, [-0.22, 0, 0]);
@@ -555,7 +501,7 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       break;
     }
     default: {
-      // Repeating wooden crossbow (流彩连弩): carved tiller, arched bow prod, taut string,
+      // Repeating wooden crossbow (逐浪连弩): carved tiller, arched bow prod, taut string,
       // top bolt magazine box and a sky-blue fletched bolt seated in the track.
       const limb = color('teal');
       const stringCol = color('cream');
@@ -581,7 +527,7 @@ export function viewModel(def: WeaponDef, h: Hands | null): THREE.BufferGeometry
       // Taut crossbow string pulled back to the latch
       p.rod([-0.29, 0.015, -0.26], [0, 0.024, -0.06], 0.004, stringCol);
       p.rod([0.29, 0.015, -0.26], [0, 0.024, -0.06], 0.004, stringCol);
-      // Loaded sky-blue pigment bolt in the flight groove
+      // Loaded sky-blue bolt in the flight groove
       p.rod([0, 0.026, -0.06], [0, 0.026, -0.56], 0.007, wood);
       p.rod([0, 0.026, -0.54], [0, 0.026, -0.62], 0.013, color('sky'), 0.002);
       p.hand([0, -0.1, 0.08], RIGHT_ELBOW, h, 1, [-0.35, 0, 0]);

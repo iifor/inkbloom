@@ -36,15 +36,6 @@ const specs = [
     overlap: 0.5,
     filter: 'highpass=f=90,lowpass=f=5000',
   },
-  {
-    id: 'A09',
-    input: 'dark-drone.wav',
-    output: 'aisha-ink-rumble.ogg',
-    start: 3,
-    length: 52,
-    overlap: 2,
-    filter: 'highpass=f=35,lowpass=f=200',
-  },
 ];
 const run = (args) => {
   const result = spawnSync(ffmpeg, ['-hide_banner', '-nostdin', ...args], {

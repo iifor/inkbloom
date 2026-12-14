@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>留墨成画 · 弥澜墨兽图志</title>
+<style>
+:root{--ink:#123c3a;--quiet:#52645f;--gold:#946426;--accent:#0f655e;--light:#daf0e9;--paper:#faf7eb;--line:#30585338;--song:"STSong","SimSun",serif}
+body.red{--accent:#9f4052;--light:#fde6dc}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 78% 12%,#fffefa,transparent 66%),#f6f3e7;color:var(--ink);font:16px/1.75 "Microsoft YaHei",sans-serif}
+main,header,footer{width:min(1260px,91vw);margin:auto}
+header,footer,.row,nav,.buttons{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+header{padding:22px 0;border-bottom:1px solid var(--line)}
+header b{font:700 18px var(--song);letter-spacing:.2em}
+header span,footer{color:var(--quiet);font-size:13px;letter-spacing:.12em}
+a{color:inherit;text-underline-offset:.34em}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:var(--song);letter-spacing:.055em;line-height:1.3}
+h1{font-size:clamp(46px,5.1vw,78px);margin:16px 0 24px}h2{font-size:clamp(28px,3.1vw,46px)}
+h3{font-size:27px}p{color:var(--quiet)}
+.intro,.lab{display:grid;grid-template-columns:1fr 1.64fr;align-items:center;gap:clamp(24px,4vw,75px)}
+.intro{margin:54px 0 62px}.intro p{font-size:17px}.intro a{display:inline-block;margin-top:28px;font-weight:600;color:var(--accent)}
+.kicker{font-size:13px;font-weight:700;color:var(--gold);letter-spacing:.21em}
+video{display:block;width:100%;aspect-ratio:16/9;background:#123431;border-radius:6px;box-shadow:0 15px 48px #05353025}
+.row{border-top:1px solid var(--line);padding:32px 0 22px}
+nav{gap:6px;padding:4px;background:#15302d0c;border:1px solid #254f451a;border-radius:60px}
+button{border:1px solid var(--line);background:transparent;cursor:pointer;color:var(--ink);border-radius:7px;padding:10px 18px;font:600 15px "Microsoft YaHei",sans-serif;transition:background .16s}
+nav button{border:0;border-radius:60px;padding:10px 25px}button:hover{background:#123b3512}
+button[aria-pressed=true],button#finish{color:white;background:var(--accent);border-color:var(--accent)}
+button#finish:disabled{color:var(--quiet);background:#dae1d7;border-color:transparent;cursor:default}
+button:focus-visible,svg:focus-visible{outline:3px solid #b78c43;outline-offset:3px}
+.lab{align-items:stretch}.guide{align-self:center}.guide h3{color:var(--accent);margin-bottom:12px}
+.guide p{margin:12px 0}.story{font-family:var(--song);font-weight:700;font-size:19px;line-height:1.65}
+kbd{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:0 7px;font:bold 15px/1.48 Georgia}
+dl{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;margin:22px 0}dt{color:var(--gold);font-weight:bold}dd{margin:0}
+.board{padding:12px;background:#fffdf4;box-shadow:0 0 0 1px var(--line);border-radius:8px}
+svg{display:block;width:100%;background:var(--light);border-radius:4px;cursor:crosshair;touch-action:manipulation}
+svg text{font:600 .39px "Microsoft YaHei",sans-serif;pointer-events:none;user-select:none}
+svg .pulse{transform-box:fill-box;transform-origin:center;animation:wave .55s ease-out both}
+@keyframes wave{0%{opacity:.4;transform:scale(.85)}100%{opacity:1;transform:scale(1)}}
+.status{display:flex;justify-content:space-between;gap:12px;padding:14px 6px 2px;flex-wrap:wrap;font-size:14px}
+.status strong{color:var(--accent)}
+.buttons{gap:10px;margin:16px 0}.legend,.small{font-size:13px;line-height:1.75;color:var(--quiet)}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;padding:40px 0}
+.notes article{border-top:1px solid var(--line);padding-top:18px}
+.notes b{color:var(--accent);display:block;margin-bottom:5px}.notes p{font-size:15px}
+footer{padding:22px 0 40px;border-top:1px solid var(--line)}
+@media(max-width:870px){.intro,.lab{grid-template-columns:1fr}.intro{margin:28px 0 38px}.intro a{margin-top:12px}.notes{grid-template-columns:1fr;gap:16px}.buttons{gap:6px}button{padding:9px 12px}.status{gap:4px}.row{padding-top:20px}.intro p{font-size:15px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<header><b>弥澜　墨兽图志</b><span>M I R A L A N　 /　玄墨篇</span></header>
+<main>
+<section class="intro">
+<div><div class="kicker">砚舟 · 涌潮　 /　朱棠 · 绯翎</div>
+<h1>留墨成画</h1><p>每落一笔，弥澜就多了一处触觉。墨兽出手时把一小段墨脉留在地表。趁墨未干，涌潮能让水浪沿足迹折返，绯翎能让花印围住的空地一同盛开。</p>
+<a href="#lab">试画一条河，或围出一座花庭 ↓</a></div>
+<video id="movie" controls playsinline preload="metadata" poster="Cover.jpg" aria-label="两只墨兽在游戏引擎中的留墨和收笔演示" src="Ink-Paint.mp4"></video>
+</section>
+<section id="lab">
+<div class="row"><h2>落笔练习</h2><nav aria-label="切换墨兽">
+<button data-key="yongchao" aria-pressed="true">涌潮</button><button data-key="feiling" aria-pressed="false">绯翎</button></nav></div>
+<div class="lab">
+<div class="guide"><h3 id="name"></h3><p class="story" id="lore"></p>
+<dl><dt>落笔</dt><dd id="place"></dd><dt>收笔</dt><dd id="cast"></dd><dt>诀窍</dt><dd id="tip"></dd></dl>
+<div class="buttons"><button id="finish"><kbd>G</kbd> 收笔</button><button id="clear">重画</button><button id="sample">示范布局</button></div>
+<p id="how"></p><div class="small">练习页共用游戏的范围判定。为了方便试摆，这里暂停了墨迹消散和技能冷却。金色圆点表示练习目标。</div></div>
+<div class="board">
+<svg id="field" viewBox="-9 -6 18 12" role="img" aria-label="点击场地留下墨迹，按 G 查看命中结果"></svg>
+<div class="status" aria-live="polite"><strong id="charge"></strong><span id="result"></span></div>
+</div></div>
+</section>
+<div class="notes">
+<article><b>一笔也能收</b><p>普通攻击和蓄力攻击都能留墨。每笔保留 9 秒，最多三处。相距不足 1.5 米会替换旧落点，三处已满时会替换最早一笔。</p></article>
+<article><b>看见预警再动身</b><p>在地面按 G，范围立即锁定。0.55 秒后按对手当时的位置判定。对手可以跑出去或躲到掩体后，施术者离地会中断收笔。</p></article>
+<article><b>选择时机</b><p>一、二、三笔分别造成普通攻击的 100%、140%、180% 伤害。重叠区域只命中一次。收笔冷却 6 秒，期间可以继续留墨。</p></article>
+</div></main>
+<footer><span>弥澜　 /　留墨成画</span><a href="Ink-Paint.mp4">单独打开 60 帧实渲演示 ↗</a></footer>
+<script src="geometry.js"></script>
+<script>
+const {InkPattern,INK_ART,INK_WINDUP,garden,insideInk,inkMultiplier}=InkPage
+const $=id=>document.getElementById(id),svg=$('field')
+const point=(x,z)=>[x,0,z],preset={
+ yongchao:[point(-5.6,2),point(-2.4,-2.5),point(2,-1.85)],
+ feiling:[point(-4,2.5),point(-.3,-3.5),point(4,2.5)]}
+const foes=[point(-4.3,.6),point(-.1,-2.1),point(.4,1.1),point(3.65,.9),point(5.4,-2.9),point(-6.4,-2.7)]
+let model='yongchao',p,feet,phase='',locked,timer,drawing=false
+function reset(sample){
+ clearTimeout(timer);p=new InkPattern();phase='';locked=null;drawing=false
+ feet=model==='yongchao'?point(5.3,2.5):point(0,4.6)
+ if(sample)for(const at of preset[model])p.place(at,0)
+ render()
+}
+function select(m){
+ model=m;const tide=m==='yongchao',art=INK_ART[m]
+ document.body.classList.toggle('red',!tide)
+ for(const b of document.querySelectorAll('[data-key]'))b.setAttribute('aria-pressed',String(b.dataset.key===m))
+ $('name').textContent=(tide?'涌潮':'绯翎')+' · '+art.name
+ for(const id of ['lore','place','cast','tip'])$(id).textContent=art[id]
+ $('how').textContent=tide?'点击场地模拟移动并攻击。移动鼠标拉长最后一段水路，按 G 锁住终点。':'在图中点三处落花。三点围出至少 2 平方米，花庭就会连成一片。'
+ reset(true)
+}
+const pos=at=>at[0]+','+at[2]
+const circle=(a,r,style)=>'<circle cx="'+a[0]+'" cy="'+a[2]+'" r="'+r+'" '+style+'/>'
+const label=(at,text,fill,dy=.13)=>'<text x="'+at[0]+'" y="'+(at[2]+dy)+'" text-anchor="middle" fill="'+fill+'">'+text+'</text>'
+function render(){
+ const tide=model==='yongchao',art=INK_ART[model],marks=locked?locked.marks:p.marks.map(m=>m.at),n=marks.length
+ const f=locked||{model,marks,origin:feet},origin=f.origin
+ const closed=!tide&&garden(marks),count=foes.filter(a=>insideInk(f,a)).length
+ const ink='var(--accent)',done=phase==='done',building=phase==='wait'
+ let out='<defs><pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#436153" stroke-opacity=".15" stroke-width=".024"/></pattern></defs><rect x="-9" y="-6" width="18" height="12" fill="url(#grid)"/>'
+ if(n){
+   out+='<g fill="'+ink+'" stroke="'+ink+'" stroke-width=".04" fill-opacity="'+(done ? .31 : .14)+'">'
+   if(tide){
+    const trail=marks.concat([origin]).map(pos).join(' ')
+    out+='<polyline points="'+trail+'" stroke-width="'+(art.radius*2)+'" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-opacity="'+(done ? .42 : .2)+'"/><polyline points="'+trail+'" fill="none" stroke-width=".08" stroke-dasharray=".18 .09"/>'
+   }else{
+    if(closed)out+='<polygon points="'+marks.map(pos).join(' ')+'"/>'
+    for(const a of marks)out+=circle(a,art.radius,'')
+   }
+   out+='</g>'
+ }
+ for(const a of foes){
+  const hit=insideInk(f,a)
+  out+=circle(a,'.20','fill="'+(hit&&done?'#cf603d':'#d39d32')+'" stroke="#fff9db" stroke-width=".06"')
+  if(hit)out+=circle(a,'.32','fill="none" stroke="#a95d22" stroke-width=".046" '+(building?'class="pulse"':''))
+ }
+ for(let i=0;i<n;i++){
+  const a=marks[i]
+  if(!tide&&done)for(let k=0;k<5;k++){
+   const t=2*Math.PI*k/5
+   out+=circle(point(a[0]+.52*Math.cos(t),a[2]+.52*Math.sin(t)),.31,'fill="#ffb7bd" stroke="#fff4da" stroke-width=".04"')
+  }
+  out+=circle(a,.35,'fill="var(--accent)" stroke="#fffcdf" stroke-width=".045"')+label(a,i+1,'#fff9d8')
+ }
+ out+=circle(origin,.43,'fill="#14302e" stroke="#fff9d8" stroke-width=".06"')+label(origin,'你','#fff9d8')
+ svg.innerHTML=out
+ $('charge').textContent=art.mark+' '+n+' / 3　'+(n?Math.round(100*inkMultiplier(n))+'%':'')
+ $('result').textContent=done?'已命中 '+count+' 个目标':building?'范围锁定　0.55 秒':!n?'点击场地落笔':(closed?'花庭已合围':tide?'河宽 3.1 米':n===3?'三点太直，各自绽放':'单花半径 2 米')+'　预计命中 '+count+' 个'
+ $('finish').disabled=!n||building
+ $('finish').innerHTML=done?'再画一次':'<kbd>G</kbd> 收笔'
+}
+function where(e){
+ const a=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+ return point(Math.min(8.4,Math.max(-8.4,a.x)),Math.min(5.4,Math.max(-5.4,a.y)))
+}
+svg.addEventListener('pointermove',e=>{
+ if(model==='yongchao'&&!phase&&drawing&&e.pointerType==='mouse'){
+   feet=where(e);p.prune(model,0,feet);render()
+ }
+})
+svg.addEventListener('click',e=>{
+ if(phase==='wait')return
+ if(!drawing||phase==='done')reset(false)
+ drawing=true
+ const at=where(e)
+ if(model==='yongchao')feet=at
+ p.place(at,0);p.prune(model,0,feet);render()
+})
+function finish(){
+ if(phase==='done'){reset(false);return}
+ if(phase||!p.marks.length)return
+ locked=p.cast(model,0,feet);if(!locked)return
+ phase='wait';render()
+ timer=setTimeout(()=>{p.resolve(INK_WINDUP);phase='done';render()},INK_WINDUP*1000)
+}
+$('finish').onclick=finish
+$('clear').onclick=()=>reset(false);$('sample').onclick=()=>select(model)
+document.onkeydown=e=>{if(!e.repeat&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&e.code==='KeyG'){e.preventDefault();finish()}}
+for(const b of document.querySelectorAll('[data-key]'))b.onclick=()=>select(b.dataset.key)
+select(model)
+</script></body></html>

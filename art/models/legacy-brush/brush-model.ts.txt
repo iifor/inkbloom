@@ -1,0 +1,98 @@
+import * as THREE from 'three';
+import { color, type ColorKey } from '@/content/palette';
+import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
+import type { RigBuilder } from './figure';
+
+/** Cheap joint proxy for hand posing. The rendered brush below shares its grip and reach. */
+export function buildBrush(builder: RigBuilder, node: THREE.Object3D): void {
+  const shaft = builder.limb(node, 0, 0, 0.1, 0.42, 0.016, 'wood');
+  shaft.joint.rotation.x = Math.PI / 2;
+  builder.blob(node, 0, 0, -0.323, 0.025, 0.025, 0.038, 'metal');
+  builder.stroke(node, [0, 0, -0.34], [0, 0, -0.505], 0.036, 0.034, 'bristle');
+}
+
+// Millimetres from the grip along -Z, radius, pigment up to the next ring, axial relief.
+// A pair of gilded chevrons frames the red lacquer at each end of the wood.
+type Ring = readonly [number, number, ColorKey | 'dye', number?];
+const profile: readonly Ring[] = [
+  [-100, 0, 'teal'], [-99, 10, 'yellow'], [-97, 15, 'yellow'], [-94, 17, 'ink'],
+  [-85, 17, 'yellow'], [-83, 17, 'red'], [-77, 16, 'yellow', 3], [-74, 16, 'brown', 3],
+  [-42, 15, 'brown'], [39, 15, 'brown'], [75, 16, 'yellow'], [78, 17, 'teal'],
+  [88, 17, 'yellow', 5], [91, 17, 'ink', 5], [101, 17, 'ink'], [213, 14, 'ink'],
+  [235, 14.5, 'yellow', -9], [239, 14.5, 'red', -9], [259, 15.5, 'yellow', 8],
+  [263, 15.5, 'ink', 8], [275, 17, 'yellow'], [279, 19, 'yellow'], [284, 19, 'ink'],
+  [291, 18, 'ink'], [300, 20, 'teal'], [315, 23, 'yellow', -7], [319, 24, 'ink', -7],
+  [331, 25, 'yellow'], [335, 27, 'yellow'], [342, 27, 'orange'], [345, 25, 'cream'],
+  [354, 28, 'cream'], [370, 34, 'cream'], [387, 36, 'cream'], [408, 34, 'dye'],
+  [432, 28, 'dye'], [455, 19, 'dye'], [477, 9, 'dye'], [493, 3.5, 'dye'], [505, 0, 'dye'],
+];
+const sides = 24;
+
+function ringPoint([d, radius, , relief = 0]: Ring, i: number) {
+  const angle = i * Math.PI * 2 / sides;
+  const tuft = Math.max(0, (d - 345) / 160);
+  // A slight spring in the hairs, returning to the exact paint emitter at the point.
+  const bend = Math.sin(Math.PI * tuft);
+  const r = radius * (1 + bend * 0.031 * Math.cos(11 * angle));
+  const wave = relief * Math.cos(4 * angle);
+  const wet = d === 408 ? 8 * Math.cos(9 * angle) + 5 * Math.sin(4 * angle) : 0;
+  return new THREE.Vector3(
+    r * Math.cos(angle) + 6 * bend,
+    r * Math.sin(angle) * (1 - 0.075 * bend),
+    -d - wave - wet,
+  ).multiplyScalar(0.001);
+}
+
+/** Shared form, with split vertices only at colour boundaries. Palette indices must
+ * be constant across each triangle, even on the irregular wet edge of the tuft. */
+function turnedBrush() {
+  const rings = profile.map(row => Array.from({ length: sides }, (_, i) => ringPoint(row, i)));
+  const vertices: number[] = [], normals: number[] = [], indices: number[] = [], paints: number[] = [];
+  const along = new THREE.Vector3(), tangent = new THREE.Vector3();
+  function ring(j: number, pigment: number) {
+    const points = rings[j]!;
+    const offset = paints.length;
+    if (profile[j]![1] === 0) {
+      vertices.push(0, 0, points[0]!.z);
+      normals.push(0, 0, j === 0 ? 1 : -1);
+      paints.push(pigment);
+      return offset;
+    }
+    for (let i = 0; i < sides; i++) {
+      const v = points[i]!;
+      along.subVectors(rings[j + 1]![i]!, rings[j - 1]![i]!);
+      tangent.subVectors(points[(i + 1) % sides]!, points[(i + sides - 1) % sides]!);
+      along.cross(tangent).normalize();
+      vertices.push(v.x, v.y, v.z);
+      normals.push(along.x, along.y, along.z);
+      paints.push(pigment);
+    }
+    return offset;
+  }
+  let next = 0;
+  for (let j = 0; j < profile.length - 1; j++) {
+    const paint = profile[j]![2];
+    const pigment = paint === 'dye' ? -1 : color(paint);
+    const first = profile[j - 1]?.[2] === paint ? next : ring(j, pigment);
+    next = ring(j + 1, pigment);
+    for (let i = 0; i < sides; i++) {
+      const k = (i + 1) % sides;
+      if (j === 0) indices.push(first, next + i, next + k);
+      else if (j === profile.length - 2) indices.push(first + i, next, first + k);
+      else indices.push(first + i, next + i, first + k, first + k, next + i, next + k);
+    }
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  shape.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  shape.setIndex(indices);
+  return { shape, paints };
+}
+
+let template: ReturnType<typeof turnedBrush> | undefined;
+
+/** Both first-person hand paths and the third-person socket use this exact mesh. */
+export function appendBrush(geometry: GeometryBuilder, accent: number, transform: THREE.Matrix4): void {
+  const { shape, paints } = template ??= turnedBrush();
+  geometry.meshSmooth(shape, transform, 0, ALWAYS_COLOR, paints.map(p => p < 0 ? accent : p));
+}

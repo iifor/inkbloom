@@ -2,6 +2,7 @@ import { planetLabels, type PlanetGeography } from '@/world/planet/geography';
 import { chartAt, type Direction, type SurfacePoint } from '@/world/planet/surface';
 import { footprintLayer, NEARBY_RADIUS } from './planet-footprints';
 import { nearbyTerrain } from './planet-nearby';
+import { settlementLabelY, type LabelBox, type PlanetSettlement } from './planet-settlements';
 import './planet-map.css';
 
 const WIDTH = 1024,
@@ -153,6 +154,7 @@ export function mountPlanetMap(
   elevation: (x: number, z: number) => number,
   debugTravel?: (point: SurfacePoint) => boolean,
   waypoints: readonly { x: number; z: number; name: string; unlocked: boolean }[] = [],
+  settlements: readonly PlanetSettlement[] = [],
 ): () => void {
   const canvas = root.querySelector('canvas')!;
   const globeName = canvas.getAttribute('aria-label')!;
@@ -189,16 +191,18 @@ export function mountPlanetMap(
     hint.textContent = '开发测试 · Shift + 点击传送';
     root.append(hint);
   }
-  const marks = [...planetLabels(planet), ...waypoints.map(point => ({
-    direction: planet.direction(point.x, point.z),
-    kind: point.unlocked ? 'waypoint' : 'waypoint locked',
-    name: point.name,
-  }))].map(({ direction, kind, name }) => ({
+  const mark = ({ direction, kind, name }: { direction: Direction; kind: string; name: string }) => ({
     n: direction,
     el: makeMark(kind, name),
     halfWidth: 0,
     halfHeight: 0,
-  }));
+  });
+  const marks = [...planetLabels(planet), ...waypoints.map(point => ({
+    direction: planet.direction(point.x, point.z),
+    kind: point.unlocked ? 'waypoint' : 'waypoint locked',
+    name: point.name,
+  }))].map(mark);
+  const towns = settlements.map(town => mark({ ...town, kind: 'settlement ' + town.kind }));
   const pin = here && makeMark('pin', '');
   if (pin) {
     pin.setAttribute('role', 'img');
@@ -225,6 +229,10 @@ export function mountPlanetMap(
     };
     if (ctx && trails) trails.draw(ctx, screen, nearby);
     const player = here && screen(here);
+    const occupied: LabelBox[] = [];
+    const pinBox = nearby && player && player.depth > 0
+      ? { x: player.x, y: player.y, halfWidth: pinRadius, halfHeight: pinRadius }
+      : undefined;
     for (const { n, el, halfWidth, halfHeight } of marks) {
       const p = screen(n);
       const nearPin =
@@ -240,6 +248,19 @@ export function mountPlanetMap(
       el.style.opacity = opacity.toFixed(2);
       el.style.left = p.x + '%';
       el.style.top = y + '%';
+      if (nearby && el.classList.contains('waypoint')) occupied.push({ x: p.x, y, halfWidth, halfHeight });
+    }
+    if (nearby) {
+      for (const { n, el, halfWidth, halfHeight } of towns) {
+        const p = screen(n);
+        const box = { x: p.x, y: p.y, halfWidth, halfHeight };
+        const y = p.depth > 0 ? settlementLabelY(box, occupied, pinBox) : undefined;
+        el.style.visibility = y === undefined ? 'hidden' : 'visible';
+        if (y === undefined) continue;
+        el.style.left = p.x + '%';
+        el.style.top = y + '%';
+        occupied.push({ ...box, y });
+      }
     }
     if (pin && player) {
       pin.hidden = player.depth <= 0 || Math.hypot(player.x - 50, player.y - 50) > 50;
@@ -268,10 +289,12 @@ export function mountPlanetMap(
     dirty = true;
     schedule();
   }
+  let pinRadius = 0;
   function measure() {
     const width = Math.max(1, canvas.getBoundingClientRect().width);
     diameter = Math.max(2, Math.min(800, Math.round(width * Math.min(1.5, devicePixelRatio))));
-    for (const mark of marks) {
+    pinRadius = pin ? ((pin.offsetWidth || 16) * 50) / width : 0;
+    for (const mark of [...marks, ...towns]) {
       mark.halfWidth = (mark.el.offsetWidth * 50) / width;
       mark.halfHeight = (mark.el.offsetHeight * 50) / width;
     }
@@ -286,7 +309,8 @@ export function mountPlanetMap(
   function setNearby(value: boolean) {
     nearby = value;
     root.classList.toggle('nearby', nearby);
-    canvas.setAttribute('aria-label', nearby ? '附近足迹' : globeName);
+    if (!nearby) for (const town of towns) town.el.style.visibility = 'hidden';
+    canvas.setAttribute('aria-label', nearby ? '附近足迹与村庄归属' : globeName);
   }
   function showFootprints(center: Direction) {
     setNearby(true);

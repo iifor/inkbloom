@@ -60,7 +60,7 @@ function reedCentre(t: number): [number, number, number] {
 }
 
 /** Graceful botanical lakeside reed tuft: curved tapered canes, arching sword leaves,
- *  and feathery watercolor-washed cream/wheat panicles (matching pigment-reeds craft). */
+ *  and feathery watercolor-washed cream/wheat panicles. */
 function buildReedClump(distant = false): THREE.BufferGeometry {
   const g = new GeometryBuilder();
   const rng = new Rng(719);
@@ -277,7 +277,9 @@ export class LakeFlora {
         const y = chunk.heights[iz * chunk.n + ix]!;
         // Quick height prefilter: only shoreline & calm shallow water.
         if (y < WATER_LEVEL - 1.9 || y > WATER_LEVEL + 0.55) continue;
-        if (waterKindAt(w, cx, cz) === 'sea') continue;
+        // The exposed side of an ocean beach is also salt-washed. Water
+        // type alone labels the dry sand a few metres inland as fresh.
+        if (w.planet && (waterKindAt(w, cx, cz) !== 'fresh' || w.planet.beachCover(cx, cz) > 0.05)) continue;
         const arid = aridityAt(w, cx, cz);
         if (arid >= 0.46 || WATER_LEVEL > treelineAt(w, cx, cz) - 6) continue;
         if (w.townAt(cx, cz, 4)) continue;

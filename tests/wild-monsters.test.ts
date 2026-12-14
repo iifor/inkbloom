@@ -3,52 +3,52 @@ import { describe, expect, it } from 'vitest';
 import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { createWilderness, townDistance } from '@/world/wilderness/generator';
-import { chunkSaturation, wildMonsterById, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
+import { chunkMinglanInfluence, wildMonsterById, wildMonstersInChunk } from '@/world/wilderness/wild-monsters';
 import { wellOfGuard } from '@/world/wilderness/ink-wells';
 
 const SEED = 20261102;
 const W = TUNING.combat.wild;
 
 describe('wilderness monsters', () => {
-  it('populate drained land, with only sparse remote packs on colourful land', () => {
+  it('populate Xuanmo territory, with sparse packs in remote neutral areas', () => {
     const w = createWilderness(SEED);
-    let drained = 0;
+    let core = 0;
     let restored = 0;
     for (let cx = -6; cx <= 6; cx++)
       for (let cz = -6; cz <= 6; cz++) {
-        drained += wildMonstersInChunk(w, cx, cz, 0).length;
+        core += wildMonstersInChunk(w, cx, cz, 0).length;
         const packs = wildMonstersInChunk(w, cx, cz, 1);
         restored += packs.length;
         for (const m of packs) {
           expect(Number(m.id.split(':')[1])).toBeGreaterThanOrEqual(100);
-          expect(w.townAt(m.x, m.z, TUNING.drain.outerRadius + 30)).toBeNull();
+          expect(w.townAt(m.x, m.z, TUNING.influence.outerRadius + 30)).toBeNull();
           expect(Math.hypot(m.x - 64, m.z - 64)).toBeGreaterThan(250);
           expect(wildMonsterById(w, m.id, 1)).toEqual(m);
           expect(wellOfGuard(m.id)).toBeNull();
         }
       }
-    expect(drained).toBeGreaterThan(13 * 13 * W.drained[0] * 0.5);
+    expect(core).toBeGreaterThan(13 * 13 * W.core[0] * 0.5);
     expect(restored).toBeGreaterThan(0);
-    expect(restored).toBeLessThan(drained * 0.15);
+    expect(restored).toBeLessThan(core * 0.15);
   });
 
-  it('bring the odd 墨巨 to drained land only, at most one a chunk', () => {
+  it('bring the odd 墨巨 only to the Xuanmo core, at most one a chunk', () => {
     const w = createWilderness(SEED);
     const giant = enemyIndex('giant');
-    let drained = 0;
-    let grey = 0;
+    let core = 0;
+    let frontier = 0;
     for (let cx = -8; cx <= 8; cx++)
       for (let cz = -8; cz <= 8; cz++) {
         const here = wildMonstersInChunk(w, cx, cz, 0).filter((m) => m.type === giant).length;
         expect(here).toBeLessThanOrEqual(1);
-        drained += here;
-        grey += wildMonstersInChunk(w, cx, cz, (W.drainedBelow + W.greyBelow) / 2).filter(
+        core += here;
+        frontier += wildMonstersInChunk(w, cx, cz, (W.coreBelow + W.frontierBelow) / 2).filter(
           (m) => m.type === giant,
         ).length;
       }
-    expect(drained).toBeGreaterThan(0);
-    expect(drained).toBeLessThan(17 * 17 * 0.3);
-    expect(grey).toBe(0);
+    expect(core).toBeGreaterThan(0);
+    expect(core).toBeLessThan(17 * 17 * 0.3);
+    expect(frontier).toBe(0);
   });
 
   it('come in every common kind, spitters about as often as tuned', () => {
@@ -114,11 +114,11 @@ describe('wilderness monsters', () => {
     const cx = Math.floor((e.ox + e.size) / TUNING.world.chunkSize);
     const cz = Math.floor(e.z / TUNING.world.chunkSize);
     // Use the actual neighbouring chunk, not one an extra 128 m away (which used
-    // to be drained by another village when every settlement cell was occupied).
-    const grey = chunkSaturation(w, cx, cz, () => 0);
-    const bright = chunkSaturation(w, cx, cz, () => 1);
-    expect(grey).toBeLessThan(W.drainedBelow);
-    expect(bright).toBe(1);
-    expect(wildMonstersInChunk(w, cx, cz, bright)).toHaveLength(0);
+    // to be under the influence of another village when every settlement cell was occupied).
+    const frontier = chunkMinglanInfluence(w, cx, cz, () => 0);
+    const minglan = chunkMinglanInfluence(w, cx, cz, () => 1);
+    expect(frontier).toBeLessThan(W.coreBelow);
+    expect(minglan).toBe(1);
+    expect(wildMonstersInChunk(w, cx, cz, minglan)).toHaveLength(0);
   });
 });

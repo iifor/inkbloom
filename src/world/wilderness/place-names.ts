@@ -44,15 +44,20 @@ const TOWN_SUBS = {
   alpine: ['云岭山镇', '雪麓聚落', '岚间石村', '翠微高寨', '松风山村'],
   coast: ['海湾渔镇', '灯火港村', '潮汐小埠', '听涛渔乡', '碧海岛村'],
   valley: ['烟火水乡', '炊烟古村', '河畔青镇', '稻香田舍', '溪谷人家', '林间小邑'],
-  restored: ['重焕生机', '墨散花开', '色彩归来', '烟火重燃'],
-  drained: ['墨潮侵染 · 静待唤色', '褪色古镇', '沉墨之城'],
+  returned: ['旧巷归人', '灶火重燃', '乡邻归来', '家灯重明'],
+  ink: ['墨脉交汇', '墨脉轻鸣', '墨脉相连', '墨脉潮生'],
 } as const;
 
 function pick<T>(list: readonly T[], h: number): T {
   return list[h % list.length]!;
 }
 
-/** Deterministic poetic subtitle for a town, reflecting its climate/continent and restoration state. */
+/** A peaceful origin takes precedence over an old save's completion flag. */
+export function settlementKind(peaceful: boolean, completed: boolean) {
+  return peaceful ? 'home' : completed ? 'returned' : 'ink';
+}
+
+/** Keep the same place name when control changes. Only the subtitle reflects the current inhabitants. */
 export function townSubtitle(
   w: Wilderness,
   e: Entrance,
@@ -62,18 +67,18 @@ export function townSubtitle(
   const h = hashAt(w.seed, 'town-sub', e.seed);
   const region = w.planet?.region(e.x, e.z)?.name;
   const grand = isGrandHubCity(e.chunks);
-  if (!peaceful) {
-    if (completed) return grand ? `${region ?? '弥澜'}大城 · 重焕生机（跨洲传送阵）` : pick(TOWN_SUBS.restored, h);
-    return grand ? `${region ?? '弥澜'}大城 · ${pick(TOWN_SUBS.drained, h)}` : pick(TOWN_SUBS.drained, h);
-  }
-  if (grand) return `${region ?? '弥澜'}大城 · 跨洲大传送阵所在`;
+  const kind = settlementKind(peaceful, completed);
+  const hub = grand ? `${region ?? '弥澜'}大城 · ` : '';
+  if (kind === 'ink') return `${hub}玄墨 · ${pick(TOWN_SUBS.ink, h)}`;
+  if (kind === 'returned') return `${hub}明澜 · ${pick(TOWN_SUBS.returned, h)}${grand ? '（跨洲传送阵）' : ''}`;
+  if (grand) return `${hub}明澜家园 · 跨洲传送阵`;
   const arid = aridityAt(w, e.x, e.z);
   const y = w.heightAt(e.x, e.z);
   const shore = w.planet?.shore(e.x, e.z) ?? Infinity;
-  if (arid >= 0.4 || region === '赭泉') return pick(TOWN_SUBS.desert, h);
-  if (y > treelineAt(w, e.x, e.z) - 18 || region === '枕岚') return pick(TOWN_SUBS.alpine, h);
-  if (shore < 260 || region === '落灯') return pick(TOWN_SUBS.coast, h);
-  return pick(TOWN_SUBS.valley, h);
+  if (arid >= 0.4 || region === '赭泉') return '明澜 · ' + pick(TOWN_SUBS.desert, h);
+  if (y > treelineAt(w, e.x, e.z) - 18 || region === '枕岚') return '明澜 · ' + pick(TOWN_SUBS.alpine, h);
+  if (shore < 260 || region === '落灯') return '明澜 · ' + pick(TOWN_SUBS.coast, h);
+  return '明澜 · ' + pick(TOWN_SUBS.valley, h);
 }
 
 /** Named wilderness region at (x, z), stable across 480 m cells so names don't flicker while walking. */

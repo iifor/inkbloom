@@ -1,10 +1,5 @@
-// Development only: the four player characters and both monsters standing in a row in front of
-// the camera, acting out their poses, so the figures can be looked at in the real renderer
-// (light, shadow, brush pass, drained areas) before players and multiplayer exist. Driven from
-// `window.inkbloom.lineup()` in shell/dev-tools.ts; nothing in the game creates one.
-//
-// The hand acts (brush, slash, shoot...) show what other players' figures do with what they
-// hold; in 'attack' each character uses a different one.
+// Preview actors in the live renderer with window.inkbloom.lineup().
+// In the attack cycle, each character demonstrates a different equipped action.
 import * as THREE from 'three';
 import { CHARACTERS, defaultLook } from '@/content/characters';
 import { ENEMIES } from '@/content/enemies';
@@ -19,21 +14,19 @@ export type LineupAct =
   'cycle' | 'idle' | 'walk' | 'run' | 'air' | 'glide' | 'attack' | 'hurt' | 'dying' | HandAct;
 
 /** Acts with something in hand. */
-type HandAct = 'brush' | 'slash' | 'dash' | 'shoot' | 'snipe' | 'launch' | 'charge' | 'cast' | 'field';
+type HandAct = 'slash' | 'dash' | 'shoot' | 'snipe' | 'launch' | 'charge' | 'cast' | 'field';
 
 interface Hand {
   readonly held: HeldItem;
-  readonly kind?: Gesture;
+  readonly kind: Gesture;
   /** Played back to back (sustained fire) rather than with a pause between. */
   readonly loop?: boolean;
   readonly aim?: boolean;
-  readonly paint?: boolean;
   /** Walking while doing it, to see the legs carry on under the arms. */
   readonly walk?: boolean;
 }
 
 const HANDS: Readonly<Record<HandAct, Hand>> = {
-  brush: { held: 'brush', paint: true },
   slash: { held: 'katana', kind: 'attack' },
   dash: { held: 'katana', kind: 'skill', walk: true },
   shoot: { held: 'rifle', kind: 'attack', loop: true, walk: true },
@@ -44,7 +37,7 @@ const HANDS: Readonly<Record<HandAct, Hand>> = {
   field: { held: 'staff', kind: 'skill' },
 };
 /** In 'attack', the characters in turn. */
-const ATTACKS: readonly HandAct[] = ['slash', 'shoot', 'snipe', 'launch', 'cast', 'brush'];
+const ATTACKS: readonly HandAct[] = ['slash', 'shoot', 'snipe', 'launch', 'cast'];
 
 const CYCLE: readonly LineupAct[] = [
   'idle',
@@ -55,7 +48,6 @@ const CYCLE: readonly LineupAct[] = [
   'glide',
   'hurt',
   'dying',
-  'brush',
   'slash',
   'shoot',
   'field',
@@ -176,13 +168,12 @@ export class FigureLineup {
 
   /** What a figure holds and does with it, over and over. */
   private hands(hand: Hand, i: number): Partial<PlayerPose> {
-    const seconds = hand.kind ? ACTION_SECONDS[hand.held][hand.kind] : 1;
+    const seconds = ACTION_SECONDS[hand.held][hand.kind];
     const k = ((this.t + i * 0.3) % (seconds + (hand.loop ? 0 : PAUSE))) / seconds;
     return {
       held: hand.held,
-      action: hand.kind && k < 1 ? { kind: hand.kind, t: k } : null,
+      action: k < 1 ? { kind: hand.kind, t: k } : null,
       aim: hand.aim || hand.loop ? 1 : 0,
-      paint: hand.paint ? 1 : 0,
     };
   }
 

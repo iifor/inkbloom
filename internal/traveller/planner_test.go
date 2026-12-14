@@ -26,6 +26,9 @@ func TestSinglePlayerContext(t *testing.T) {
 			t.Error("missing model or messages")
 			return
 		}
+		if !strings.Contains(m.Messages[0].Content, "infected 表示玄墨聚落") || !strings.Contains(m.Messages[0].Content, "recovering 仅见于旧版记录") {
+			t.Error("missing current village labels or legacy status guidance")
+		}
 		var f facts
 		if json.Unmarshal([]byte(m.Messages[1].Content), &f) != nil || !f.valid() || len(f.Memory) != 2 || f.Memory[0].Place != f.Options[0].Place {
 			t.Error("missing village history or landmarks")

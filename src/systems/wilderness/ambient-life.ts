@@ -14,13 +14,12 @@ import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { NpcAttention, attentionYaw } from '@/world/npc-attention';
 import { hashInts, unit } from '@/world/math/hash';
 import { lifeInChunk, lifeGround, RIDGE_ORBIT, type LifeSite } from '@/world/wilderness/ambient-life';
-import { chunkSaturation } from '@/world/wilderness/wild-monsters';
+import { chunkMinglanInfluence } from '@/world/wilderness/wild-monsters';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
-import { ruinById } from '@/world/wilderness/ruins';
 import { spiderWeb } from './spider-web';
 import { feedSurfaceY } from './build-farmstead';
 import type { Box } from '@/engine/physics/world';
@@ -245,16 +244,19 @@ export class WildAmbientLife {
         if (!sites?.length) continue;
         // Check the site itself first. A fast traveller can have many loaded
         // chunks outside the habitat radius, especially just after a turn.
-        let checked = false;
+        let safeForVisitors: boolean | undefined;
         for (const site of sites) {
           const dx = site.x - player.position.x, dz = site.z - player.position.z;
           if (dx * dx + dz * dz >= 170 * 170) continue;
-          if (!checked) {
-            const [cx, cz] = key.split(',').map(Number);
-            if (!Number.isFinite(cx) || !Number.isFinite(cz)) break;
-            if (chunkSaturation(w, cx!, cz!, (id) => this.ctx.cities.progress(id)) < TUNING.combat.wild.greyBelow)
-              break;
-            checked = true;
+          // Village patrols and travellers avoid enemy posts. Wildlife follows
+          // its own habitat, even when it shares a chunk with a patrol.
+          if (site.person) {
+            if (safeForVisitors === undefined) {
+              const [cx, cz] = key.split(',').map(Number);
+              safeForVisitors = Number.isFinite(cx) && Number.isFinite(cz) &&
+                chunkMinglanInfluence(w, cx!, cz!, id => this.ctx.cities.progress(id)) >= TUNING.combat.wild.frontierBelow;
+            }
+            if (!safeForVisitors) continue;
           }
           if (
             site.kind === 'ruinGhost' &&
@@ -512,12 +514,10 @@ export class WildAmbientLife {
       airborne = false,
       cycle = 0;
     if (site.kind === 'oreSpirit') {
-      const since = clock - (this.ctx.state.harvested.get(site.landmarkId!) ?? -Infinity);
-      const progress = THREE.MathUtils.clamp(since / 2.8, 0, 1);
-      const angle = unit(site.seed) * 6.28 + (since >= 0 && since < 2.8 ? Math.PI * 2 * progress : 0);
+      const angle = unit(site.seed) * 2 * Math.PI;
       const x = site.x + 2.55 * Math.sin(angle),
         z = site.z + 2.55 * Math.cos(angle);
-      const y = w.heightAt(x, z) + 0.22 + 0.07 * Math.sin(phase * 2) + 1.3 * Math.sin(progress * Math.PI);
+      const y = w.heightAt(x, z) + 0.22 + 0.07 * Math.sin(phase * 2);
       if (this.freeAt(x, y, z, false)) at.set(x, y, z);
       a.yaw = angle + Math.PI / 2;
       airborne = true;
@@ -711,12 +711,8 @@ export class WildAmbientLife {
     } else {
       const source = animalTemplate(animal!.key);
       if (!source) return false;
-      const first = this.ctx.state.discovered[0];
-      const crayon =
-        site.kind === 'ruinGhost' && first ? ruinById(this.ctx.wilderness, first)?.color : undefined;
       figure = new InkAnimal(animal!.key, source, this.material, {
         slots: LOCAL_COATS[site.kind],
-        tint: crayon === undefined ? undefined : { from: color('brown'), to: crayon },
       });
     }
     const a: Resident = {

@@ -1,4 +1,4 @@
-// Lessons the player only needs once or twice ("right click switches restore / graffiti").
+// Lessons the player only needs once or twice.
 // Remembered per browser, not per world: they are about the player, so a second world does
 // not teach the same things again. Storage can be missing (private windows); then lessons
 // are simply shown again next time.

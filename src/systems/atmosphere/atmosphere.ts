@@ -1,8 +1,4 @@
-// The mood of the view. Each frame it tells the renderer how much colour is around the player
-// (the sky turns from a pencil sketch to a painted blue sky with it), how far the ink tide
-// has drained the world (black and white, ink closing in from the edges), the time of day and
-// year, and the weather where the player is (eased, so it never pops), with lightning. A
-// listener like audio and effects: gameplay never reads it.
+// Scene lighting follows the local territory, clock, seasons and weather.
 import { SEASONS } from '@/content/seasons';
 import { TUNING } from '@/content/tuning';
 import { dayHours } from '@/engine/render/daylight';
@@ -10,19 +6,16 @@ import { SEA_SLOTS } from '@/engine/render/paint-shader';
 import { STEAM_SPRINGS } from '@/engine/render/steam';
 import type { GameContext, System } from '@/game/types';
 import { calendarAt, calendarClock, seasonBlend } from '@/world/climate/calendar';
-import { alpinePack, meanTemperature, snowCover } from '@/world/climate/temperature';
+import { alpinePack, coastalWarmth, lapseAt, meanTemperature, snowCover } from '@/world/climate/temperature';
 import { type WeatherAt, boltsAt, createWeather } from '@/world/climate/weather';
 import { smoothstep } from '@/world/math/noise';
-import { influenceOf, saturationAt } from '@/world/wilderness/drain';
+import { influenceOf, minglanInfluenceAt } from '@/world/wilderness/influence';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { aridityAt, treelineAt, waterKindAt } from '@/world/wilderness/ecology-rules';
 import { bloomOf, SEA_FLOWERS, seasNearSteps, type FlowerSea } from '@/world/wilderness/groves';
 import { cleansedNear } from '@/world/wilderness/ink-wells';
 import { springLevel, springsNearSteps, type Spring } from '@/world/wilderness/landmarks';
 
-/** Gloom while a tide is announced, and while it rolls. */
-const WARNING_GLOOM = 0.35;
-const TIDE_GLOOM = 1;
 /** Lightning within this many metres is seen and heard. */
 const BOLT_REACH = 900;
 
@@ -71,8 +64,6 @@ const look = (): WeatherLook => ({
 export class AtmosphereSystem implements System {
   readonly id = 'atmosphere';
   private colour: number;
-  private gloom = 0;
-  private gloomTarget = 0;
   private sampleT = 0;
   private colourTarget: number;
   private readonly release: (() => void)[] = [];
@@ -91,14 +82,8 @@ export class AtmosphereSystem implements System {
   constructor(private readonly ctx: GameContext) {
     this.weather = createWeather(ctx.wilderness);
     this.colourTarget = this.colour = this.sample();
-    const set = (g: number) => () => void (this.gloomTarget = g);
     this.release.push(
-      ctx.events.on('tide:warning', set(WARNING_GLOOM)),
-      ctx.events.on('tide:start', set(TIDE_GLOOM)),
-      ctx.events.on('tide:end', set(0)),
-      // tides only run in the city the player is in; leaving it pauses them
       ctx.events.on('scene:entered', () => {
-        this.gloomTarget = 0;
         this.sampleT = 0;
         this.weatherT = 0;
         this.snap = true;
@@ -106,14 +91,14 @@ export class AtmosphereSystem implements System {
     );
   }
 
-  /** How much colour is around the player, 0..1. */
+  /** Local influence, from Xuanmo (0) to Minglan (1), including the wilderness boundary. */
   private sample(): number {
     const { player, scenes, cities, wilderness } = this.ctx;
     const ref = scenes.active.ref;
     if (ref.kind === 'city') return cities.progress(ref.id);
     const p = player.position;
     const near = wilderness.entrancesNear(p.x, p.z, 1).map((e) => influenceOf(e, cities.progress(e.cityId)));
-    return saturationAt(p.x, p.z, near, cleansedNear(wilderness, p.x, p.z, this.ctx.state.cleansed));
+    return minglanInfluenceAt(p.x, p.z, near, cleansedNear(wilderness, p.x, p.z, this.ctx.state.cleansed));
   }
 
   /** Where the weather is read: where the player stands, towns included. */
@@ -128,8 +113,9 @@ export class AtmosphereSystem implements System {
     const w = this.weather(clock, x, z);
     // the shader lays settled snow by height itself; it only needs the fresh fall on top
     const dry = this.ctx.wilderness.planet?.dryClimate(x, z) ?? 0;
-    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground), dry);
-    const alpine = alpinePack(ground, dry);
+    const warmth = coastalWarmth(this.ctx.wilderness.planet, x, z);
+    const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground, warmth), dry);
+    const alpine = alpinePack(ground, dry, warmth);
     const snow = Math.max(w.snow, alpine);
     const t = this.weatherTarget;
     t.cloud = w.cloud;
@@ -159,6 +145,12 @@ export class AtmosphereSystem implements System {
     this.litterSeason = year.t < 0.5 ? year.from : year.to;
     // A fast travel to the valley shouldn't bring a cloud of alpine snow along.
     if (alpine === 0) this.weatherNow.flurry = 0;
+    // A teleport from a snowy range must not dust the tropical beach.
+    if (warmth > 0 && w.temp >= 5 && alpine === 0) {
+      this.weatherNow.snowfall = 0;
+      this.weatherNow.freshSnow = 0;
+      this.weatherNow.frost = 0;
+    }
     if (snap) Object.assign(this.weatherNow, t);
   }
 
@@ -198,26 +190,20 @@ export class AtmosphereSystem implements System {
       this.second = second;
     }
     this.flash = Math.max(0, this.flash - dt * 5);
-    // colour comes back slowly; the tide's gloom rolls in faster than it lifts
     this.colour += (this.colourTarget - this.colour) * Math.min(1, dt * 1.5);
-    const rate = this.gloomTarget > this.gloom ? 1.2 : 0.5;
-    this.gloom += (this.gloomTarget - this.gloom) * Math.min(1, dt * rate);
     const a = this.ctx.renderer.atmosphere;
     a.colour = this.colour;
-    a.gloom = this.gloom;
     const cal = calendarAt(clock);
     a.hour = cal.hour;
     a.declination = cal.declination;
     a.year = cal.yearPhase;
-    a.seaTemp = meanTemperature(cal.yearPhase);
+    const { x: px, z: pz, y: py } = this.ctx.player.position;
+    const wld = this.ctx.wilderness;
+    a.seaTemp = meanTemperature(cal.yearPhase, 0, coastalWarmth(wld.planet, px, pz));
     Object.assign(a.weather, now);
     a.weather.flash = this.flash;
     a.weather.litterSeason = this.litterSeason;
     // Ease subtle regional atmospheric tint based on continent & climate so each land feels distinct.
-    const px = this.ctx.player.position.x,
-      pz = this.ctx.player.position.z,
-      py = this.ctx.player.position.y;
-    const wld = this.ctx.wilderness;
     const continent = wld.planet?.region(px, pz)?.name;
     const arid = aridityAt(wld, px, pz);
     const alpine = py > treelineAt(wld, px, pz) - 16;
@@ -283,9 +269,9 @@ export class AtmosphereSystem implements System {
     const sources = near.map((s) => ({ x: s.x, y: springLevel(s, wilderness), z: s.z, r: s.r }));
     const nearest = near[0];
     renderer.warmSpot.set(nearest?.x ?? 0, nearest?.z ?? 0, nearest?.r ?? 0, 0);
+    const warmth = nearest ? coastalWarmth(wilderness.planet, nearest.x, nearest.z) : 0;
     const air =
-      renderer.atmosphere.seaTemp -
-      TUNING.season.lapse * (sources[0]?.y ?? 0) +
+      meanTemperature(renderer.atmosphere.year, sources[0]?.y ?? 0, warmth) +
       4 * Math.sin((2 * Math.PI * (hour - 9)) / 24);
     renderer.steam.set(sources, 0.3 + 0.7 * smoothstep(20, 2, air), w.windX, w.windZ);
   }
@@ -308,12 +294,12 @@ export class AtmosphereSystem implements System {
     const share = (s: number): number => (sb.from === s ? 1 - sb.t : 0) + (sb.to === s ? sb.t : 0);
     const [spring, summer, autumn] = [share(0), share(1), share(2)];
     const fair = (1 - Math.min(1, w.rain + w.snowfall)) * (scenes.active.ref.kind === 'wild' ? 1 : 0);
-    // grey, drained land has none: they come back with the colour
-    const life = smoothstep(0.3, 0.8, this.colour) * fair * (1 - smoothstep(0.02, 0.2, w.freshSnow));
-    const warmCeiling = (renderer.atmosphere.seaTemp - 5) / TUNING.season.lapse;
+    // Wildlife follows its habitat, weather and season on both sides of the boundary.
+    const life = fair * (1 - smoothstep(0.02, 0.2, w.freshSnow));
     const px = player.position.x,
       pz = player.position.z,
       py = player.position.y;
+    const warmCeiling = (renderer.atmosphere.seaTemp - 5) / lapseAt(coastalWarmth(wilderness.planet, px, pz));
     const arid = aridityAt(wilderness, px, pz);
     const sea = waterKindAt(wilderness, px, pz) === 'sea';
     const groundY = wilderness.heightAt(px, pz);
@@ -338,14 +324,13 @@ export class AtmosphereSystem implements System {
       (x, z) => wilderness.heightAt(x, z),
       { fireflies, butterflies, warmCeiling, windX: w.windX, windZ: w.windZ },
     );
-    // birds go to roost at dusk and keep off in rain and gales; fewer over grey land, deserts, or deep ocean
+    // Birds go to roost at dusk and keep off in rain and gales, deserts and deep ocean.
     const gale = 1 - smoothstep(9, 16, Math.hypot(w.windX, w.windZ));
     const birdClimate = (1 - 0.85 * smoothstep(0.4, 0.65, arid)) * (sea ? 0.25 : 1);
     const birds =
       day *
       (1 - Math.min(1, 1.5 * (w.rain + w.snowfall))) *
       gale *
-      (0.35 + 0.65 * smoothstep(0.3, 0.8, this.colour)) *
       birdClimate;
     renderer.birds.update(
       dt,

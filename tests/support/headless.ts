@@ -51,7 +51,6 @@ export function headless(opts: { cities?: Record<string, CitySkeleton> } = {}): 
   ctx.apply = (patch) => {
     const result = applyPatch(ctx.state, patch, {
       cityOf: (id) => opts.cities?.[id] ?? null,
-      sourceOf: () => null,
       ruinOf: () => null,
       wildMonsterOf: () => null,
     });

@@ -1,5 +1,4 @@
-// Ink marks: plant up to three in the wilderness (left click, costs pigment), pull the
-// nearest back with right click. Marks join restored cities on the travel ring (F).
+// Place travel marks in the wilderness with left click. Right click recalls the nearest one.
 import { TUNING } from '@/content/tuning';
 import type { GameContext } from '@/game/types';
 import type { Tool, ToolHud } from './tool';
@@ -12,7 +11,7 @@ export class Marker implements Tool {
 
   onEquip(): void {
     this.ctx.events.emit('toast', {
-      text: `左键放下标记（${TUNING.marks.cost} 颜料）· 右键收回附近的`,
+      text: `左键放下标记（最多 ${TUNING.marks.max} 个）· 右键收回最近的标记`,
       seconds: 5,
       once: 'marker-use',
     });
@@ -57,7 +56,6 @@ export class Marker implements Tool {
     return {
       lines: [`墨迹标记 ${n} / ${TUNING.marks.max}`],
       progress: null,
-      swatch: null,
     };
   }
 }

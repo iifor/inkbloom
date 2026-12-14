@@ -23,8 +23,16 @@ it('uses the current handshake version and recovers both players from the v1 ser
   ] as const) {
     const joined = host.join(token, name, defaultLook('courier'));
     if (!joined.ok) throw new Error(joined.reason);
+    const legacy = JSON.parse(original.players[token].slice);
+    delete legacy.unlocked;
+    delete legacy.harvested;
+    delete legacy.inventory.generic;
+    delete legacy.inventory.brushTier;
     expect(JSON.parse(host.sliceOf(joined.id)!)).toEqual({
-      ...JSON.parse(original.players[token].slice), observing: false, version: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
+      ...legacy,
+      observing: false,
+      version: SAVE_VERSION,
+      terrainVersion: TERRAIN_VERSION,
       circumference: PLANET_CIRCUMFERENCE,
       peacefulVillageChance: peacefulChanceForSeed(0),
       infectedAt:null,infectedPeople:{},inkAreas:{},inkPools:{},wildOccupations:{},rescueHomes:{},

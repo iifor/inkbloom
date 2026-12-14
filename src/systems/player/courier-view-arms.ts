@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { defaultLook, type Look } from '@/content/characters';
+import type { Look } from '@/content/characters';
 import { CourierActor } from '@/systems/figures/quaternius-courier';
 import { reach } from '@/systems/figures/arm-ik';
-import { modelBrush } from '@/systems/tools/viewmodels';
 import type { WeaponKey } from '@/content/weapons';
 
 type Grip = { at: readonly [number, number, number]; turn: readonly [number, number, number] };
@@ -90,8 +89,6 @@ const WEAPON_GRIPS: Record<WeaponKey, readonly [Grip, Grip]> = {
 export class CourierViewArms {
   readonly root = new THREE.Group();
   readonly actor: CourierActor;
-  private readonly brush: THREE.Mesh;
-  private brushAccent = defaultLook('courier').accent;
   private readonly target = new THREE.Vector3();
   private readonly contact = new THREE.Vector3();
   private readonly foreQ = new THREE.Quaternion();
@@ -102,7 +99,6 @@ export class CourierViewArms {
   private readonly correction = new THREE.Vector3();
   private readonly twist = new THREE.Quaternion();
   private readonly pole = new THREE.Vector3();
-  private grip = 0;
   private readonly compact: boolean;
   private readonly shoulderSetback: number;
   private readonly handClearance: number;
@@ -124,10 +120,6 @@ export class CourierViewArms {
     rig.torso.position.set(0, 0, 0);
     rig.armL.position.set(-0.34, -0.36, 0);
     rig.armR.position.set(0.34, -0.36, 0);
-    this.brush = new THREE.Mesh(modelBrush(this.brushAccent), material);
-    this.brush.scale.setScalar(0.68);
-    this.brush.frustumCulled = false;
-    rig.props.brush.node.add(this.brush);
     this.root.name = 'courier-model-arms';
     this.root.add(rig.root, model);
     useLocalSkinning(model, this.root);
@@ -163,7 +155,6 @@ export class CourierViewArms {
 
   /** Both grips follow the same weapon transform, including recoil and the forward cut. */
   holdWeapon(look: Look, weapon: THREE.Object3D, key: WeaponKey): void {
-    this.brush.visible = false;
     const r = this.actor.rig;
     const grips = WEAPON_GRIPS[key];
     // Match the character's one-handed sword/staff stance. Long firearms use a support hand.
@@ -216,7 +207,6 @@ export class CourierViewArms {
 
   /** Preserve the swimming rhythm but fit it to the original character's arm lengths. */
   swim(look: Look, hands: readonly { side: number; hand: THREE.Object3D; grip: THREE.Vector3 }[]): void {
-    this.brush.visible = false;
     const r = this.actor.rig;
     for (const { side, hand } of hands) {
       const arm = side === 1 ? r.armR : r.armL;
@@ -241,28 +231,23 @@ export class CourierViewArms {
   }
 
   update(
-    dt: number,
     look: Look,
     left: THREE.Object3D,
     right: THREE.Object3D,
-    brush: boolean,
     open: boolean,
-    paintColor = look.accent,
   ): void {
-    this.grip = THREE.MathUtils.damp(this.grip, brush && !open ? 1 : 0, 18, dt);
     const r = this.actor.rig;
     const [upper, lower] = r.armLengths!;
     // Block palms and the platformer's boxing gloves need more space in front of the lens.
     const wideHands = look.character.startsWith('cube/') || look.character === 'platformer/Character';
     const depth = Math.max(wideHands ? 0.14 : 0, this.handClearance);
-    this.brush.scale.setScalar(wideHands ? 0.85 : 0.68);
     for (const side of ['L', 'R'] as const) {
       const sign = side === 'R' ? 1 : -1;
       const anchor = side === 'R' ? right : left;
       const arm = r[`arm${side}`],
         fore = r[`fore${side}`],
         palm = r[`palm${side}`];
-      // Grip targets use the existing gait and painting motion; the elbow and wrist now
+      // Grip targets follow the gait and bracing pose; the elbow and wrist now
       // articulate on the real model instead of rotating a single merged hand shape.
       arm.position.set(sign * (0.34 + this.shoulderSetback * 0.4), -0.36, this.shoulderSetback - depth);
       const desired = anchor.position;
@@ -275,29 +260,13 @@ export class CourierViewArms {
       }
       palm.quaternion.identity();
       palm.position.set(r.gripOffset!.x * sign, -lower + r.gripOffset!.y, r.gripOffset!.z);
-      if (side === 'R') {
-        const prop = r.props.brush.node;
-        prop.position.set(0, -upper, 0).applyQuaternion(arm.quaternion).add(arm.position);
-        prop.position.add(this.contact.copy(palm.position).applyQuaternion(this.foreQ));
-        prop.quaternion.copy(this.foreQ);
-      }
     }
-    this.brush.visible = brush && !open;
-    if (this.brush.visible && this.brushAccent !== paintColor) {
-      this.brush.geometry.dispose();
-      this.brushAccent = paintColor;
-      this.brush.geometry = modelBrush(this.brushAccent);
-    }
-    this.actor.applyRig(look, open ? 0.04 : THREE.MathUtils.lerp(0.2, 1, this.grip), open ? 0.04 : 0.2);
-  }
-
-  brushTip(out: THREE.Vector3): THREE.Vector3 {
-    return this.brush.localToWorld(out.set(0, 0, -0.505));
+    const grip = open ? 0.04 : 0.2;
+    this.actor.applyRig(look, grip, grip);
   }
 
   dispose(): void {
     this.root.removeFromParent();
-    this.brush.geometry.dispose();
     this.actor.dispose();
   }
 }

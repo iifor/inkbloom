@@ -38,15 +38,6 @@ export function installDevTools(game: OpenWorld): void {
     exitCity() {
       scenes.enterWild();
     },
-    /** Hold the brush on whatever the camera points at for `seconds` of game time. */
-    brush(seconds = 1.05, mode: 'restore' | 'graffiti' = 'restore') {
-      ctx.input.setHeld('alt', mode === 'graffiti');
-      ctx.input.setHeld('interact', true);
-      for (let t = 0; t < seconds; t += 1 / 60) game.loop.step(1 / 60);
-      ctx.input.setHeld('interact', false);
-      ctx.input.setHeld('alt', false);
-      game.loop.step(1 / 60);
-    },
     /** Advance the simulation by n frames synchronously. */
     step(frames = 1) {
       for (let i = 0; i < frames; i++) game.loop.step(1 / 60);
@@ -59,17 +50,11 @@ export function installDevTools(game: OpenWorld): void {
         name: scene.name,
         pos: [p.x, p.y, p.z].map((v) => Math.round(v * 100) / 100),
         yaw: ctx.player.yaw,
-        progress: scene instanceof CityScene ? scene.progress() : null,
-        inventory: { generic: ctx.state.inventory.generic },
+        completed: scene instanceof CityScene ? scene.completed : null,
+        inventory: { ink: ctx.state.inventory.ink },
         focused: ctx.interactions.focused?.label() ?? null,
         colliders: scene.physics.boxCount,
       };
-    },
-    /** Start an ink tide in the current city right away. */
-    tide() {
-      const c = scenes.currentCity;
-      if (!c) throw new Error('Not in a city');
-      return c.tide.trigger();
     },
     async save() {
       await game.save.flush();

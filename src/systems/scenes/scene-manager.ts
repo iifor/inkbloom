@@ -462,7 +462,7 @@ export class SceneManager implements SceneApi, System {
       this.transfer?.fixed,
     );
     if (!pos) return pos;
-    return { pos, yaw: this.ctx.player.yaw, name: `${target.name}身边` };
+    return { pos, yaw: this.ctx.player.yaw, name: this.transfer?.fixed ? target.name : `${target.name}身边` };
   }
 
   travelAction(fromCity: string, key: 'E' | 'F' = 'F'): InteractionAction {
