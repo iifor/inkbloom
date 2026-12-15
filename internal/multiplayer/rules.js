@@ -8,7 +8,7 @@ var Rules = (() => {
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);
+  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
   var __typeError = (msg) => {
     throw TypeError(msg);
   };
@@ -1339,7 +1339,7 @@ var Rules = (() => {
   }
   var PlanetSurface = class {
     constructor(circumference = PLANET_CIRCUMFERENCE) {
-      this.circumference = circumference;
+      __publicField(this, "circumference", circumference);
       __publicField(this, "radius");
       this.radius = circumference / (2 * Math.PI);
     }
@@ -2101,7 +2101,34 @@ var Rules = (() => {
   ];
 
   // src/world/climate/temperature.ts
+  var WARM_COAST = {
+    mean: 26,
+    swing: 2,
+    lapse: 0.1,
+    inlandStart: 3e3,
+    inlandEnd: 6e3
+  };
+  var INNER_LATITUDE = Math.sin(12 * Math.PI / 180);
+  var OUTER_LATITUDE = Math.sin(26 * Math.PI / 180);
+  function tropicalLatitude(planet, x, z) {
+    return 1 - smoothstep(INNER_LATITUDE, OUTER_LATITUDE, Math.abs(planet.direction(x, z).y));
+  }
+  function coastalWarmth(planet, x, z) {
+    if (!planet) return 0;
+    const shore = planet.macroShore(x, z);
+    if (shore >= WARM_COAST.inlandEnd) return 0;
+    return marineInfluence(shore, tropicalLatitude(planet, x, z));
+  }
+  function marineInfluence(shore, latitudeFactor) {
+    return latitudeFactor * (1 - smoothstep(WARM_COAST.inlandStart, WARM_COAST.inlandEnd, shore));
+  }
+  function lapseAt(warmth) {
+    return lerp(TUNING.season.lapse, WARM_COAST.lapse, warmth);
+  }
   var ALPINE_LINE = TUNING.season.meanTemp / TUNING.season.lapse;
+  function alpineLine(warmth) {
+    return lerp(TUNING.season.meanTemp, WARM_COAST.mean, warmth) / lapseAt(warmth);
+  }
   var DRY_SNOWLINE_RISE = 68;
 
   // src/world/wilderness/ecology-rules.ts
@@ -2118,7 +2145,7 @@ var Rules = (() => {
   function treelineAt(w, x, z) {
     var _a2, _b;
     const dry = (_b = (_a2 = w.planet) == null ? void 0 : _a2.dryClimate(x, z)) != null ? _b : 0;
-    return TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * dry;
+    return alpineLine(coastalWarmth(w.planet, x, z)) + 6 + DRY_SNOWLINE_RISE * dry;
   }
   function treelineFactor(w, x, z, y) {
     const line = treelineAt(w, x, z);
@@ -2793,7 +2820,7 @@ var Rules = (() => {
   // src/world/fifo-cache.ts
   var FifoCache = class {
     constructor(capacity) {
-      this.capacity = capacity;
+      __publicField(this, "capacity", capacity);
       __publicField(this, "values", /* @__PURE__ */ new Map());
       __publicField(this, "order", []);
       __publicField(this, "next", 0);
@@ -3477,7 +3504,7 @@ var Rules = (() => {
       return value;
     }
     /** Adjacent terrain samples share four macro samples, including either side of a chunk edge. */
-    shore(x, z) {
+    macroShore(x, z) {
       if (!CONTINENTS[chartAt(x, z)]) return -5e4;
       const gx = x / GRID2, gz = z / GRID2, ix = Math.floor(gx), iz = Math.floor(gz);
       if (ix !== this.lastX || iz !== this.lastZ) {
@@ -3490,6 +3517,18 @@ var Rules = (() => {
       }
       const ux = gx - ix;
       return lerp(lerp(this.lastA, this.lastB, ux), lerp(this.lastC, this.lastD, ux), gz - iz);
+    }
+    /** Resolve coves, spits and small scallops on the terrain grid. Landmarks
+     * outside the coastal strip retain the original continental survey. */
+    shore(x, z) {
+      const coast = this.macroShore(x, z);
+      const distance = Math.abs(coast);
+      if (distance >= 165) return coast;
+      const bays = this.warp(x / 172 + 4.2, z / 172 - 13.8);
+      const inlets = this.warp(x / 51 - 24.4, z / 51 + 3.9);
+      const edge = this.warp(x / 18 + 3.7, z / 18 + 12.4);
+      const detail = 19 * bays + 6.4 * inlets + 1.65 * edge;
+      return coast + detail * (1 - smoothstep(32, 165, distance));
     }
     region(x, z) {
       return CONTINENTS[chartAt(x, z)];
@@ -3512,12 +3551,21 @@ var Rules = (() => {
       const width = 165 + 45 * this.warp(x / 960, z / 960);
       return 1 - smoothstep(width - 30, width + 30, shore);
     }
-    /** Level surf at the shoreline, then a continental shelf and deep water. */
+    /** The steepest part of the beach is the face washed by each wave. */
+    beachRise(shore) {
+      return Math.min(shore * 0.014, 2.3) + 0.36 * (1 - Math.exp(-shore / 9)) * (1 - smoothstep(15, 78, shore));
+    }
+    /** Shallow wading zone followed by a gently shelving seabed. */
     coastalHeight(shore, inland, sea) {
       if (shore >= 450) return inland;
       if (shore <= -2400) return sea - 48;
-      if (shore < 0) return sea - 5 * smoothstep(0, 390, -shore) - 43 * smoothstep(260, 2400, -shore);
-      return lerp(sea + Math.min(shore * 0.014, 2.3), inland, smoothstep(110, 450, shore));
+      if (shore < 0) {
+        const offshore = -shore;
+        const shallows = 1.52 * (1 - Math.exp(-offshore / 16.5));
+        const shelf = 3.48 * smoothstep(85, 390, offshore);
+        return sea - shallows - shelf - 43 * smoothstep(260, 2400, offshore);
+      }
+      return lerp(sea + this.beachRise(shore), inland, smoothstep(110, 450, shore));
     }
   };
 
@@ -3853,8 +3901,8 @@ var Rules = (() => {
         if (dx === 0 && dz === 0) return town;
         h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
       }
-      if (shore >= 300) return h;
-      const beach = lerp(WATER_LEVEL + shore * 0.014, h, smoothstep(0, 100, shore));
+      if (!planet || shore >= 300) return h;
+      const beach = lerp(WATER_LEVEL + planet.beachRise(shore), h, smoothstep(0, 100, shore));
       return outletBed(beach, x, z, shore);
     };
     const tileKey = (cx, cz) => (cx + 2097152) * 4194304 + (cz + 2097152);
@@ -4247,7 +4295,7 @@ var Rules = (() => {
     const n = size / cell;
     const out = [];
     SCENERY_TYPES.forEach((def, kind) => {
-      var _a2, _b;
+      var _a2, _b, _c, _d;
       const roll2 = hashAt(w.seed, "source", cx, cz, kind);
       const starterShells = def.key === "shells" && cx === 0 && cz === 0;
       if (!starterShells && unit(roll2) >= def.perChunk) return;
@@ -4269,6 +4317,7 @@ var Rules = (() => {
         if (Math.hypot(x, z) < 12) continue;
         if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
         if (def.key === "flowers" || def.key === "berries" || def.key === "reeds") {
+          if (((_d = (_c = w.planet) == null ? void 0 : _c.beachCover(x, z)) != null ? _d : 0) >= 0.5) continue;
           const harsh = isDesert(w, x, z, 0.45) || y > treelineAt(w, x, z) - 4 || def.key === "reeds" && waterKindAt(w, x, z) === "sea";
           if (harsh && !rareException(w.seed, `source:${def.key}`, x, z, 8e-3)) continue;
         }
@@ -7198,8 +7247,8 @@ var Rules = (() => {
   var STATE = { kind: "state" };
   var ArenaMatch = class {
     constructor(site, where) {
-      this.site = site;
-      this.where = where;
+      __publicField(this, "site", site);
+      __publicField(this, "where", where);
       __publicField(this, "phase", "waiting");
       __publicField(this, "mode", "ffa");
       __publicField(this, "phaseEnds", 0);
@@ -7665,7 +7714,7 @@ var Rules = (() => {
 
   // src/world/wilderness/ground-props.ts
   function groundPropsInChunk(w, cx, cz, trees, clear2) {
-    var _a2, _b, _c, _d;
+    var _a2, _b, _c, _d, _e, _f;
     const size = TUNING.world.chunkSize;
     const props = [];
     const paths = pathsOf(w);
@@ -7691,13 +7740,15 @@ var Rules = (() => {
         const arid = aridityAt(w, x, z);
         const aboveTreeline = y > treelineAt(w, x, z) - 4;
         const barren = arid >= 0.42 || aboveTreeline;
-        const wooded = !barren && (biome === "forest" || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
+        const beach = ((_b = (_a2 = w.planet) == null ? void 0 : _a2.beachCover(x, z)) != null ? _b : 0) >= 0.5;
+        const wooded = !beach && !barren && (biome === "forest" || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
         let kind;
         if (nearWater) {
           const allowDriftwood = !barren || rareException(w.seed, "barren-driftwood", x, z, 8e-3);
           kind = allowDriftwood && !rng.chance(0.65) ? "driftwood" : "shingle";
         } else if (y < WATER_LEVEL + 0.2) continue;
-        else if (!barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = "stump";
+        else if (beach && rng.chance(0.82)) kind = "shingle";
+        else if (!beach && !barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = "stump";
         else if (wooded) kind = rng.chance(0.48) ? "windfall" : "mossRock";
         else kind = "outcrop";
         const scale = rng.range(0.72, 1.28);
@@ -7718,8 +7769,8 @@ var Rules = (() => {
         }
         let variant;
         if (kind === "outcrop" || kind === "mossRock") {
-          const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(x, z)) == null ? void 0 : _b.name;
-          const shore = (_d = (_c = w.planet) == null ? void 0 : _c.shore(x, z)) != null ? _d : Infinity;
+          const continent = (_d = (_c = w.planet) == null ? void 0 : _c.region(x, z)) == null ? void 0 : _d.name;
+          const shore = (_f = (_e = w.planet) == null ? void 0 : _e.shore(x, z)) != null ? _f : Infinity;
           if (arid >= 0.42 || continent === "\u8D6D\u6CC9") variant = "sandstone";
           else if (aboveTreeline || y > treelineAt(w, x, z) - 16 || continent === "\u6795\u5C9A") variant = "basalt";
           else if (shore < 160 || continent === "\u843D\u706F") variant = "reef";
@@ -8441,8 +8492,8 @@ var Rules = (() => {
   var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
     constructor(wilderness, clock) {
-      this.wilderness = wilderness;
-      this.clock = clock;
+      __publicField(this, "wilderness", wilderness);
+      __publicField(this, "clock", clock);
       __publicField(this, "siteCache", null);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
@@ -8777,8 +8828,8 @@ var Rules = (() => {
   }
   var WorldHost = class _WorldHost {
     constructor(state, players = /* @__PURE__ */ new Map(), max = DEFAULT_MAX_PLAYERS) {
-      this.state = state;
-      this.max = max;
+      __publicField(this, "state", state);
+      __publicField(this, "max", max);
       __publicField(this, "members", /* @__PURE__ */ new Map());
       __publicField(this, "players");
       __publicField(this, "patchContext");
