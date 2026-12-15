@@ -678,7 +678,7 @@ export class WorldHost {
     }
     if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
         Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
-      return fail('竞技场不受野外占领影响');
+      return fail('竞技场里不会落下墨域');
     if (patch.kind === 'replenishNpc') {
       const slot = this.state.infectedPeople.get(patch.person);
       const home = slot?.home ?? slot;

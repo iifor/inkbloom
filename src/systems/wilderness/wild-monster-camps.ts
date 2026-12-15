@@ -20,6 +20,7 @@ import {
   wildMonstersInChunk,
   occupiedMonsterById,
 } from '@/world/wilderness/wild-monsters';
+import { worded } from '@/world/wording';
 
 export class WildMonsterCamps {
   readonly group: MonsterGroup;
@@ -185,7 +186,14 @@ export class WildMonsterCamps {
         fresh &&
         Math.hypot(claim.x - player.position.x, claim.z - player.position.z) < 100
       )
-        this.ctx.events.emit('toast', { text: '墨怪正在占领这一带，击退它们可以阻止墨域扩张', seconds: 4 });
+        this.ctx.events.emit('toast', {
+          text: worded(state, {
+            villager: '墨怪在这一带住下了 · 打退它们，墨就不会再往外漫',
+            ink: '这一带的墨脉正在接上',
+            traveller: '墨怪聚在这一带，地面正在变黑',
+          }),
+          seconds: 4,
+        });
     }
     const nearest =
       rule.enabled && !this.ctx.arena?.inside

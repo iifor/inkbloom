@@ -39,7 +39,7 @@ it('reports real route ends in either direction and reads changing village condi
   saved.states.fill(1);
   expect(ask('news')).toContain(layout.name + '是玄墨的聚落，几支墨脉在那儿交汇');
   saved.completed = true;
-  expect(ask('news')).toContain(layout.name + '的祭坛已经修好了，明澜人可以回家了');
+  expect(ask('news')).toContain(layout.name + '的祭坛已经修好了，村里又住上了明澜人');
   state.clock = 2;
   const stop = travelOptions(w, state, j).find((s) => s.kind === 'bridge')!;
   const before = travellerPose(j, state.clock);

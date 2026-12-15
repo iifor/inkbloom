@@ -4,7 +4,7 @@ import type { Direction, PlanetSurface } from '@/world/planet/surface';
 import type { WorldState } from '@/world/state';
 import { settlementKind } from '@/world/wilderness/place-names';
 
-const labels = { home: '明澜家园', returned: '明澜 · 祭坛已修', ink: '玄墨聚落' };
+const labels = { home: '明澜村落', returned: '明澜村落 · 祭坛修过', ink: '玄墨聚落' };
 
 export interface PlanetSettlement {
   direction: Direction;

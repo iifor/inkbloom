@@ -20,13 +20,13 @@ it('uses personal footprints even when another player has already changed a vill
   expect(marks()).toEqual([]);
   recordFootprint(state.explored, w.planet!, town);
   const direction = w.planet!.direction(town.x, town.z);
-  expect(marks()).toEqual([{ name: layout.name + '\n明澜家园', kind: 'home', direction }]);
+  expect(marks()).toEqual([{ name: layout.name + '\n明澜村落', kind: 'home', direction }]);
   save.peaceful = false;
   save.states.fill(1);
   expect(marks()).toEqual([{ name: layout.name + '\n玄墨聚落', kind: 'ink', direction }]);
   save.completed = true;
   save.states.fill(0);
-  expect(marks()).toEqual([{ name: layout.name + '\n明澜 · 祭坛已修', kind: 'returned', direction }]);
+  expect(marks()).toEqual([{ name: layout.name + '\n明澜村落 · 祭坛修过', kind: 'returned', direction }]);
 
   const legacy = JSON.parse(serializeWorld(state));
   legacy.version = 20;
@@ -34,7 +34,7 @@ it('uses personal footprints even when another player has already changed a vill
   expect(knownSettlements(w.planet!, reloaded, registry)).toEqual(marks());
   // A layout may be uncached on reload. Avoid forcing generation or inventing a name.
   expect(knownSettlements(w.planet!, reloaded, { ...registry, byId: () => undefined })[0]?.name)
-    .toBe('明澜 · 祭坛已修');
+    .toBe('明澜村落 · 祭坛修过');
   delete legacy.cities[town.cityId].c;
   expect(knownSettlements(w.planet!, deserializeWorld(JSON.stringify(legacy)), registry)[0]?.kind).toBe('ink');
 });

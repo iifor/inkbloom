@@ -22,7 +22,7 @@ describe('recommendFaction', () => {
     village.peaceful = true;
     const nearPeaceful = recommendFaction(land, state, { kind: 'wild' }, nearPos);
     expect(nearPeaceful.recommended).toBe('ink');
-    expect(nearPeaceful.human?.label).toBe('明澜家园');
+    expect(nearPeaceful.human?.label).toBe('明澜村落');
   });
 
   it('uses the current city status immediately when observing inside a village', () => {
@@ -50,7 +50,7 @@ describe('recommendFaction', () => {
       { x: town.x, z: town.z },
     );
     expect(inRestored.recommended).toBe('ink');
-    expect(inRestored.human?.label).toBe('明澜村庄（祭坛已修复）');
+    expect(inRestored.human?.label).toBe('明澜村落（祭坛修过）');
   });
 
   it('accounts for nearby online peers and counts both factions', () => {
@@ -94,6 +94,6 @@ describe('recommendFaction', () => {
 
     const hint = recommendFaction(land, state, { kind: 'wild' }, pos);
     expect(hint.recommended).toBe('villager');
-    expect(hint.ink?.label).toBe('玄墨据点');
+    expect(hint.ink?.label).toBe('墨怪聚集处');
   });
 });

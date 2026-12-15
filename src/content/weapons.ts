@@ -132,7 +132,7 @@ export const WEAPONS = [
     spread: 0,
     area: 4.5,
     skill: { name: '惊澜迸发', cooldown: 10, help: '掷出蓄力墨珠，溅射半径和伤害翻倍' },
-    unlock: { kind: 'restored', count: 1, text: '解放第一座村庄' },
+    unlock: { kind: 'restored', count: 1, text: '修好第一座祭坛' },
     pvp: { damage: 40, head: 1 },
     look: [color('orange'), color('charcoal')],
     shot: { muzzle: [0, 0.02, -0.5], flash: 0, recoil: 1.1 },
@@ -149,7 +149,7 @@ export const WEAPONS = [
     spread: 0.004,
     area: 0,
     skill: { name: '澜韵法阵', cooldown: 8, help: '在凝望处展开 4 秒澜韵法阵，持续净化墨怪' },
-    unlock: { kind: 'restored', count: 1, text: '解放第一座村庄' },
+    unlock: { kind: 'restored', count: 1, text: '修好第一座祭坛' },
     pvp: { damage: 18, head: 1.5 },
     look: [color('purple'), color('yellow')],
     shot: {

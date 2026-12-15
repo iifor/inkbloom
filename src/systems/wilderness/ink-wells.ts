@@ -24,6 +24,7 @@ import { BOULDER } from './stone-shape';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 import { defenceLabel } from '@/world/stronghold-status';
+import { worded } from '@/world/wording';
 
 type Look = 'seeping' | 'clear' | 'dry';
 
@@ -211,12 +212,24 @@ export class WildInkWells {
 
   private label(well: InkWell): string {
     const look = this.lookOf(well);
-    if (this.ctx.state.heldWells.has(well.id)) return this.ctx.state.infectedAt ? '墨泉已被明澜封锁' : '明澜驻防 · 墨泉已封锁';
+    if (this.ctx.state.heldWells.has(well.id)) return worded(this.ctx.state, {
+      villager: '村里人守着这口墨泉',
+      ink: '这口墨泉被人围着，回应传不过来',
+      traveller: '墨泉 · 岸边站着明澜人',
+    });
     if (look === 'seeping' && this.ctx.state.infectedAt) return this.guardLabel(well);
-    if (look === 'clear') return '清泉 · 已净化';
+    if (look === 'clear') return worded(this.ctx.state, {
+      villager: '清泉 · 已净化',
+      ink: '这口泉不再回应',
+      traveller: '泉水是清的，岸边开着花',
+    });
     if (look === 'dry') return '干涸的墨泉';
     const p = this.ctx.player.position;
-    if (inWellPool(well, p.x, p.y, p.z)) return this.ctx.state.infectedAt ? '你已化为墨怪' : 'E 接受泉墨，化为墨怪';
+    if (inWellPool(well, p.x, p.y, p.z)) return worded(this.ctx.state, {
+      villager: 'E 接受泉墨，化为墨怪',
+      ink: '泉墨与你相连',
+      traveller: 'E 接受泉墨，归入玄墨',
+    });
     if (this.ctx.state.observing) return '进入泉心按 E，归入玄墨阵营';
     const n = this.standing(well);
     const W = TUNING.combat.wells;
@@ -230,7 +243,7 @@ export class WildInkWells {
     const p = this.ctx.player.position;
     if (inWellPool(well, p.x, p.y, p.z)) {
       const result = this.ctx.apply({ kind: 'enterInkWell', well: well.id });
-      this.ctx.events.emit('toast', { text: result.ok ? '泉墨漫过身体，你化为了墨怪' : result.reason });
+      this.ctx.events.emit('toast', { text: result.ok ? '泉墨漫过身体，你与墨脉相连 · 已归入玄墨' : result.reason });
       return;
     }
     if (this.ctx.state.observing) return;
@@ -329,7 +342,11 @@ export class WildInkWells {
     for (const s of this.shown.values())
       if (!this.ctx.state.heldWells.has(s.well.id) && s.look === 'seeping' && Math.hypot(s.well.x - p.x, s.well.z - p.z) < 30)
         this.ctx.events.emit('toast', {
-          text: this.ctx.state.infectedAt ? this.guardLabel(s.well) : '进入泉心按 E 可加入玄墨。明澜可击败守泉墨怪，在岸边按 E 净化墨泉。',
+          text: this.ctx.state.infectedAt
+            ? this.guardLabel(s.well)
+            : this.ctx.state.observing
+              ? '这是一口墨泉。进入泉心按 E，可归入玄墨。'
+              : '墨泉：打退守泉的墨怪后，在岸边按 E 净化。走进泉心按 E，会化为墨怪。',
           seconds: 7,
           once: this.ctx.state.infectedAt ? 'ink-well:defend' : 'ink-well:visitor',
         });

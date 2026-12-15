@@ -75,7 +75,7 @@ export function askTraveller(
         case 'peaceful':
           return name + '是明澜人安家的地方，村里照常生火做饭。';
         case 'restored':
-          return name + '的祭坛已经修好了，明澜人可以回家了。';
+          return name + '的祭坛已经修好了，村里又住上了明澜人。';
         default:
           return name + '是玄墨的聚落，几支墨脉在那儿交汇。我走到村口会放轻脚步。';
       }

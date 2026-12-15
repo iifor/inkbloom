@@ -16,9 +16,9 @@ it('counts only living local PvE opponents and clears the warning after death or
   const at = { x: 0, z: 0 };
   expect(strongholdThreats(h.ctx, h.physics, at, false)).toEqual({ count: 1, nearest: { x: 4, z: 0 } });
   battles.enemies.delete(live);
-  expect(defenceLabel('祭坛', strongholdThreats(h.ctx, h.physics, at, false))).toContain('暂时安全');
+  expect(defenceLabel('祭坛', strongholdThreats(h.ctx, h.physics, at, false))).toContain('祭坛安稳');
   const person = new NpcFighter(battles, h.physics, new Vector3(3, 0, 0));
-  expect(defenceLabel('墨泉', strongholdThreats(h.ctx, h.physics, at, true))).toContain('守护墨泉');
+  expect(defenceLabel('墨泉', strongholdThreats(h.ctx, h.physics, at, true))).toContain('有人靠近墨泉');
   expect(strongholdThreats(h.ctx, h.physics, at, false).count).toBe(0);
   person.hp = 0;
   expect(strongholdThreats(h.ctx, h.physics, at, true).count).toBe(0);

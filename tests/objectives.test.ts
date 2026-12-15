@@ -32,7 +32,7 @@ describe('objectives', () => {
     const liberation = { altar, defeated: 3, required: 3, total: 6, unlocked: true, remaining: 0, captured: true };
     const o = objective({ ...base, scene: 'city', city: { ...city, liberation } });
     expect(o.target).toEqual(altar);
-    expect(o.text).toContain('修复祭坛，夺回村庄');
+    expect(o.text).toContain('修好祭坛，让村里人回家');
     expect(o.text).toContain('长按 E 3 秒');
     expect(o.teach?.text).toContain('站上祭坛');
   });
@@ -42,7 +42,7 @@ describe('objectives', () => {
       city.gate,
     );
     const o = objective({ ...base, visitedCity: true });
-    expect(o.text).toContain('前往青湾，夺回祭坛');
+    expect(o.text).toContain('前往青湾，把祭坛修回来');
     expect(o.target).toEqual(base.nextCity);
   });
 
@@ -60,7 +60,7 @@ describe('peaceful village objectives', () => {
   it('points back to exploration when the altar is safe', () => {
     const safe = { ...city, peaceful: true };
     const quiet = objective({ ...base, scene: 'city', city: safe });
-    expect(quiet.text).toContain('祭坛暂时安全');
+    expect(quiet.text).toContain('祭坛安稳');
     expect(quiet.target).toEqual(safe.gate);
   });
 });
@@ -69,7 +69,7 @@ describe('combat objectives', () => {
   it('directs the player to nearby enemies or the gate if no altar is available', () => {
     const nearestGuard = { x: 5, z: 5 };
     const fight = objective({ ...base, scene: 'city', city: { ...city, nearestGuard } });
-    expect(fight.text).toContain('击退');
+    expect(fight.text).toContain('打退');
     expect(fight.teach?.text).toContain('左键攻击');
     expect(fight.target).toEqual(nearestGuard);
     expect(objective({ ...base, scene: 'city', city }).target).toEqual(city.gate);
@@ -91,15 +91,17 @@ describe('faction PvE goals', () => {
   it.each(['villager', 'ink'] as const)('switches %s from exploration to defence only when opponents arrive', faction => {
     const friendly = { ...city, peaceful: faction === 'villager', completed: false };
     const situation = { ...base, faction, scene: 'city' as const, city: friendly };
-    expect(objective(situation).text).toContain('暂时安全');
+    expect(objective(situation).text).toContain(faction === 'ink' ? '仍有回应' : '安稳');
     const target = { x: 3, z: 6 };
     const o = objective({ ...situation, city: { ...friendly, threat: { count: 2, nearest: target } } });
-    expect(o.text).toContain('守护');
-    expect(o.text).toContain('2 名');
+    expect(o.text).toContain(faction === 'ink' ? '别让这里断开' : '守住祭坛');
+    expect(o.text).toContain(faction === 'ink' ? '2 人' : '2 只');
+    // Neither side borrows the other's words.
+    expect(o.text).not.toMatch(faction === 'ink' ? /守住|墨怪|敌人/ : /断开|回应|敌人/);
     expect(o.target).toEqual(target);
     const quiet = objective(situation);
-    expect(quiet.text).toContain(faction === 'ink' ? '墨池暂时安全' : '祭坛暂时安全');
-    expect(quiet.text).toContain(faction === 'ink' ? '出村寻找明澜据点' : '出村寻找被占领的村庄');
+    expect(quiet.text).toContain(faction === 'ink' ? '墨池仍有回应' : '祭坛安稳');
+    expect(quiet.text).toContain(faction === 'ink' ? '出村，去找失去回应的地方' : '出村去找被墨漫过的村子');
     expect(quiet.target).toEqual(city.gate);
   });
   it('guides ink players to the opposing altar', () => {
@@ -107,19 +109,19 @@ describe('faction PvE goals', () => {
     for (const ownership of [{ peaceful: true, completed: false }, { peaceful: false, completed: true }]) {
       const o = objective({ ...base, faction: 'ink', scene: 'city', city: { ...city, ...ownership, altar } });
       expect(o.target).toEqual(altar);
-      expect(o.text).toContain('明澜守卫');
+      expect(o.text).toContain('守在那里的人');
       expect(o.teach?.text).toContain('落地');
-      expect(JSON.stringify(o)).not.toMatch(/修复|清剿墨怪/);
+      expect(JSON.stringify(o)).not.toMatch(/修复|修好|清剿|据点|领地|占领/);
     }
   });
   it('gives ink players local well defence and restores exploration after the last threat leaves', () => {
     const s = { ...base, faction: 'ink' as const,
       nearbyWell: { x: 0, z: 0, threat: { count: 1, nearest: { x: 4, z: 4 } } } };
-    expect(objective(s).text).toContain('守护墨泉');
+    expect(objective(s).text).toContain('有人靠近墨泉');
     const quiet = objective({ ...s, nearbyWell: { ...s.nearbyWell, threat: { count: 0, nearest: null } } });
-    expect(quiet.text).toContain('暂时安全');
+    expect(quiet.text).toContain('墨泉仍有回应');
     expect(quiet.target).toEqual(base.nextCity);
-    expect(objective({ ...s, nearbyWell: undefined }).text).toContain('明澜据点');
+    expect(objective({ ...s, nearbyWell: undefined }).text).toContain('那里失去了回应');
   });
 });
 
@@ -128,15 +130,15 @@ describe('village control and next steps', () => {
   const inside = { ...base, scene: 'city' as const, nextCity: null };
 
   it('reports actual ownership independently of the player and surviving garrison', () => {
-    expect(villageControl({ ...city, peaceful: true })).toEqual({ owner: 'villager', label: '明澜守护' });
-    expect(villageControl({ ...city, completed: true })).toEqual({ owner: 'villager', label: '明澜已夺回' });
-    expect(villageControl(city)).toEqual({ owner: 'ink', label: '玄墨占领' });
+    expect(villageControl({ ...city, peaceful: true })).toEqual({ owner: 'villager', label: '明澜村落' });
+    expect(villageControl({ ...city, completed: true })).toEqual({ owner: 'villager', label: '明澜村落 · 祭坛修过' });
+    expect(villageControl(city)).toEqual({ owner: 'ink', label: '玄墨聚落' });
   });
 
   it('directs a first visit to patrol a peaceful village', () => {
     const nextCity = { ...base.nextCity!, peaceful: true };
     const goal = objective({ ...base, nextCity });
-    expect(goal.text).toContain('巡守祭坛');
+    expect(goal.text).toContain('看看祭坛');
     expect(goal.target).toBe(nextCity);
   });
 
@@ -156,13 +158,13 @@ describe('village control and next steps', () => {
     const defended = { ...city, completed: true, altar, atCentre: true };
     const nearest = { x: 5, z: 8 };
     const fight = objective({ ...attack, city: { ...defended, threat: { count: 1, nearest } } });
-    expect(fight.text).toContain('扩张领地');
+    expect(fight.text).toContain('让这里重新相连');
     expect(fight.target).toBe(nearest);
     const patrol = objective({ ...attack, city: { ...defended, threat: { count: 0, nearest: null } } });
-    expect(patrol.text).toContain('仍属明澜');
+    expect(patrol.text).toContain('这里还没有回应');
     expect(patrol.target).toBe(city.gate);
     const captured = objective({ ...attack, city: { ...defended, completed: false } });
-    expect(captured.text).toContain('墨池暂时安全');
+    expect(captured.text).toContain('墨池仍有回应');
   });
 
   it.each(['ink', 'villager'] as const)('does not direct %s to an absent altar', faction => {
@@ -178,10 +180,10 @@ describe('faction controls', () => {
     expect(traveller).toContain('选择身份');
     expect(traveller).not.toMatch(/战斗|修复祭坛|切换装备/);
     const villager = controlsGuide(null, undefined, false);
-    expect(villager).toContain('守护村庄');
+    expect(villager).toContain('守好村子');
     expect(villager).toContain('修复祭坛');
     const ink = controlsGuide(STARTING_INK_MODEL, undefined, true);
-    expect(ink).toContain('守住墨池和墨泉');
+    expect(ink).toContain('留住墨池和墨泉的回应');
     expect(ink).not.toContain('修复祭坛');
   });
 });

@@ -370,7 +370,7 @@ export class Hud implements System {
       this.set('seeds', this.el.seeds, '◆'.repeat(count) + '◇'.repeat(INK_MAX - count));
       this.set('recast', this.el.recast, pattern.pending ? '发动中' : cool ? cool.toFixed(1) + ' 秒' : ready ? '可释放' : count ? '需落地' : '先留' + art.mark);
       const hint = !grounded ? '回到地面后按 G 释放' : pattern.pending ? '范围已定，离地会中断' :
-        !count ? (model === 'yongchao' ? '移动中攻击，在脚下留泉眼' : '瞄准地面或敌人留下花印') :
+        !count ? (model === 'yongchao' ? '移动中攻击，在脚下留泉眼' : '瞄准地面或目标留下花印') :
         model === 'yongchao' ? '沿泉眼回流' : count < 3 ? '三枚花印可合围' :
           garden(pattern.marks.map(m => m.at)) ? '已合围' : '未合围，花印分别绽放';
       const first = pattern.marks[0];
