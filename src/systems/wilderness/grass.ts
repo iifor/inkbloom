@@ -392,6 +392,8 @@ export class GrassField {
     );
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
       plant: for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
+        // Allow the frame budget to interrupt a cold row without exposing a partial patch.
+        if (k !== pk * grid.cells && (k - pk * grid.cells) % 8 === 0) yield;
         // tufts stray past their own cell, so the meadow never lines up into planted rows
         const x = (i - 0.25 + unit(hashInts(seed, i, k, 0)) * 1.5) * grid.step,
           z = (k - 0.25 + unit(hashInts(seed, i, k, 1)) * 1.5) * grid.step;
@@ -560,6 +562,7 @@ export class GrassField {
     let count = 0;
     for (let i = pi * grid.cells; i < (pi + 1) * grid.cells; i++) {
       for (let k = pk * grid.cells; k < (pk + 1) * grid.cells; k++) {
+        if (k !== pk * grid.cells && (k - pk * grid.cells) % 8 === 0) yield;
         const r = (n: number) => unit(hashInts(seed, i, k, n));
         const x = (i - 0.25 + r(0) * 1.5) * grid.step,
           z = (k - 0.25 + r(1) * 1.5) * grid.step;

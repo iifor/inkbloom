@@ -5,6 +5,48 @@ import { PlayerFollowView } from '@/systems/player/spectator';
 import type { PlayerSystem } from '@/systems/player/player';
 import type { ToolBelt } from '@/systems/tools/tool';
 import { headless } from './support/headless';
+import { Input } from '@/engine/input/input';
+
+it('shows pending turns between fixed ticks without consuming or doubling input', () => {
+  const { ctx, place } = headless();
+  place(0, 0, 0);
+  const input = new Input({} as HTMLCanvasElement, new AbortController().signal, false);
+  const eye = new PerspectiveCamera(65, 16 / 9, 0.1, 100);
+  eye.position.copy(ctx.player.eye);
+  Object.assign(ctx, { input, renderer: { scene: new Scene(), camera: eye, renderFrame: vi.fn() } });
+  Object.assign(ctx.player, {
+    currentLook: { character: 'rpg/Ranger' }, waterMode: 'dry', body: { vel: new Vector3() },
+  });
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, { inHand: () => ({}) } as ToolBelt);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  try {
+    view.update(1 / 60);
+    view.render();
+    const original = view.camera.quaternion.clone();
+    input.turnDegrees(10, 0);
+    view.interpolate(0.2);
+    view.render();
+    expect(original.angleTo(view.camera.quaternion)).toBeCloseTo(Math.PI / 18, 5);
+    input.turnDegrees(5, 0);
+    view.interpolate(0.7);
+    view.render();
+    const preview = view.camera.quaternion.clone();
+    expect(original.angleTo(preview)).toBeCloseTo(Math.PI / 12, 5);
+    expect(ctx.player.forward.toArray()).toEqual([0, 0, -1]);
+    expect(eye.rotation.y).toBe(0);
+    const turn = input.takeLook();
+    expect(turn.yaw).toBeCloseTo(-Math.PI / 12);
+    expect(input.peekLook()).toBeUndefined();
+    eye.rotation.set(0, turn.yaw, 0, 'YXZ');
+    ctx.player.forward.applyQuaternion(eye.quaternion);
+    view.interpolate(0);
+    view.render();
+    expect(preview.angleTo(view.camera.quaternion)).toBeCloseTo(0, 5);
+  } finally {
+    clock.mockRestore();
+    view.dispose();
+  }
+});
 
 it('eases the follow distance with movement, leaves the lens alone and settles at rest', () => {
   const { ctx } = headless();

@@ -3,9 +3,10 @@
 // country houses turned to face their street on stone plinths, and the low wall round it.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
+import { hashInts } from '@/world/math/hash';
 import { BUILDINGS } from '@/content/templates';
 import { type ColliderData, type Vec3Like } from '@/engine/physics/world';
-import { GeometryBuilder } from '@/engine/render/geometry-builder';
+import { GeometryBuilder, NO_SURFACE } from '@/engine/render/geometry-builder';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { ROAD_MAIN, ROAD_NONE, WET, groundAt, type Building, type CityLayout } from '@/world/city/layout';
 import { addTrunk } from '../wilderness/build-chunk';
@@ -321,6 +322,29 @@ export function* buildCitySteps(
   return result;
 }
 
+/** A single flight mesh in town-relative coordinates. Reuse the actual roof
+ * silhouettes and street raster, without a surface texture or physics world. */
+export function buildAerialTown(city: CityLayout): THREE.BufferGeometry {
+  const g = new GeometryBuilder();
+  const { ox, oz, n, cell, heights, roads } = city;
+  const point = (x: number, z: number) => ({
+    x: ox + x * cell,
+    y: Math.max(WATER_LEVEL + 0.7, heights[z * (n + 1) + x]! + LIFT.square),
+    z: oz + z * cell,
+  });
+  for (let i = 0; i < roads.length; i++) {
+    if (roads[i] === ROAD_NONE) continue;
+    const x = i % n;
+    const z = Math.floor(i / n);
+    const tint = roads[i] === ROAD_MAIN ? color('stone') : color('sand');
+    g.quad(point(x + 1, z), point(x, z), point(x, z + 1), point(x + 1, z + 1), UP, tint);
+  }
+  for (const b of city.buildings) buildHouse(null, g, city, b, cityGroup(city.id), null);
+  const mesh = g.build({ x: ox, z: oz });
+  mesh.getAttribute('aSurface').array.fill(NO_SURFACE);
+  return mesh;
+}
+
 /** Only the disposable visuals. The shell pass has already installed every collider. */
 export function* buildDistrictHouses(
   city: CityLayout,
@@ -361,6 +385,7 @@ function buildHouse(
   const down = b.foot - b.base - 0.4;
   const boxes: { min: Vec3Like; max: Vec3Like; data: ColliderData }[] = [];
   const house = {
+    appearanceSeed: hashInts(city.seed, b.id),
     x0: -hw,
     x1: hw,
     z0: -hd,

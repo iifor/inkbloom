@@ -12,6 +12,7 @@ import type { LandscapeTile } from '@/world/wilderness/landscape';
 import type { TerrainVersion } from '@/world/wilderness/terrain-version';
 import { pathsOf, type TrailResult } from '@/world/wilderness/paths';
 import { buildTerrainSteps } from './build-chunk';
+import { bakeFarmstead, type FarmPlacement } from './build-farmstead';
 import { landscapeGeometry } from './distant-terrain';
 
 export interface WildernessWorldConfig {
@@ -41,6 +42,8 @@ export interface PrebuiltChunk {
   readonly cz: number;
   readonly chunk: WildChunk;
   readonly terrain: GeometryData;
+  /** Fixed walls, floors and furnishings are already part of terrain when present. */
+  readonly farmPlacements?: FarmPlacement[];
   readonly fauna: LifeSite[];
   readonly outings: LifeSite[];
   readonly routes: TrailResult[];
@@ -88,6 +91,7 @@ function buildRecordedChunk(
   const g = new GeometryBuilder();
   const steps = buildTerrainSteps(chunk, w, g);
   while (!steps.next().done);
+  const farmPlacements = chunk.farmstead ? bakeFarmstead(g, w, chunk.farmstead) : undefined;
   const built = g.build({ x: chunk.x0, z: chunk.z0 });
   const packed = geometryData(built);
   const fauna = habitatAnimals(w, chunk);
@@ -105,6 +109,7 @@ function buildRecordedChunk(
       cz,
       chunk,
       terrain: packed.data,
+      farmPlacements,
       routes,
       fauna,
       // Includes a neighbouring trail query. Use the worker's warm path cache

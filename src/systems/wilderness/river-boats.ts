@@ -628,9 +628,19 @@ export class RiverBoats {
     if (this.ctx.player.pilotBoat !== this.drive) this.aboard = undefined;
     this.crew?.begin();
     const t = this.ctx.state.clock;
+    let approaching: Boat | undefined;
+    let nearest = 220 ** 2;
     for (const b of this.fleet.values()) {
       const p = b.root.position;
-      if (!b.root.parent || p.distanceToSquared(this.ctx.player.position) > 120 ** 2) continue;
+      if (!b.root.parent) continue;
+      const distance = p.distanceToSquared(this.ctx.player.position);
+      if (distance > 120 ** 2) {
+        if (dt > 0 && b.lane !== undefined && distance < nearest) {
+          approaching = b;
+          nearest = distance;
+        }
+        continue;
+      }
       rockHull(b, t);
       updateMooring(b);
       if (b.lane === undefined) {
@@ -684,7 +694,7 @@ export class RiverBoats {
       }
       this.row(b, dt, b.speed, wrap(b.root.rotation.y - before) / Math.max(dt, 0.001), false);
       if (Math.abs(b.speed) > 0.25) this.underway.push(p);
-      this.crew ??= new CourierFigures(this.parent, this.material);
+      this.crew ??= new CourierFigures(this.parent, this.material, false, 'rower');
       locateSeat(b, seatPosition);
       this.crew.draw(b.crewLook, {
         x: seatPosition.x,
@@ -704,6 +714,10 @@ export class RiverBoats {
       });
     }
     this.crew?.end();
+    if (approaching) {
+      this.crew ??= new CourierFigures(this.parent, this.material, false, 'rower');
+      this.crew.prepareRower(approaching.crewLook);
+    }
   }
 
   private remove(b: Boat): void {

@@ -9,7 +9,8 @@ import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import { sceneKey, type GameContext } from '@/game/types';
 import { InkAnimal, animalTemplate, type InkAnimalKey } from '@/systems/combat/ink-animal';
-import { KayKitVillager, loadVillager, type VillagerModel } from '@/systems/figures/kaykit-villager';
+import { KayKitVillager, type VillagerModel } from '@/systems/figures/kaykit-villager';
+import { ResidentPreload, type ResidentRequest } from './resident-preload';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { NpcAttention, attentionYaw } from '@/world/npc-attention';
 import { hashInts, unit } from '@/world/math/hash';
@@ -159,8 +160,7 @@ export class WildAmbientLife {
   private readonly sites = new Map<string, LifeSite[]>();
   private readonly actors = new Map<string, Resident>();
   private wanted: { id: string; site: LifeSite; index: number }[] = [];
-  private readonly sources = new Map<VillagerModel, Awaited<ReturnType<typeof loadVillager>>>();
-  private readonly retry = new Map<VillagerModel, number>();
+  private readonly preload = new ResidentPreload();
   private readonly visitors: NpcVisitors;
   private readonly ray = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
@@ -170,7 +170,6 @@ export class WildAmbientLife {
   private check = 0;
   private spawnCursor = 0;
   private lastStreamPosition?: { x: number; z: number };
-  private disposed = false;
   private readonly stopSurvey: () => void;
 
   constructor(
@@ -191,6 +190,10 @@ export class WildAmbientLife {
           }
       return false;
     });
+  }
+
+  prepare(until: number): void {
+    this.preload.advance(until);
   }
 
   update(dt: number, loaded: ReadonlyMap<string, {
@@ -216,6 +219,7 @@ export class WildAmbientLife {
     this.check = dt === 0 ? 0 : this.check - dt;
     if (this.check <= 0) {
       this.check = 1;
+      for (const key of this.sites.keys()) if (!loaded.has(key)) this.sites.delete(key);
       if (dt > 0) {
         // Reuse habitat results from terrain streaming; no second world-generation pass.
         const p = player.position, previous = this.lastStreamPosition ?? p;
@@ -225,19 +229,27 @@ export class WildAmbientLife {
         const x = p.x + (distance ? dx / distance * lead : 0);
         const z = p.z + (distance ? dz / distance * lead : 0);
         this.lastStreamPosition = { x: p.x, z: p.z };
-        const ahead = [...this.sites.values()].flat()
-          .filter(s => Math.hypot(s.x - x, s.z - z) < 220)
-          .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-        for (const s of ahead.slice(0, 12)) {
+        const ahead: { site: LifeSite; distance: number }[] = [];
+        for (const sites of this.sites.values()) for (const site of sites) {
+          const distance = Math.hypot(site.x - x, site.z - z);
+          if (distance < 220) ahead.push({ site, distance });
+        }
+        ahead.sort((a, b) => a.distance - b.distance);
+        const people: ResidentRequest[] = [];
+        for (const { site: s, distance } of ahead.slice(0, 12)) {
           const animal = ANIMALS[s.kind], person = PEOPLE[s.kind];
           const url = animal ? animalModelUrl(animal.key) : person
             ? `${import.meta.env.BASE_URL}models/kaykit/${person.key}.glb` : undefined;
-          if (url) modelResources.prefetch(url, 1000 - Math.hypot(s.x - x, s.z - z));
+          if (url) modelResources.prefetch(url, 1000 - distance);
+          if (person) for (let i = 0; i < s.count; i++) {
+            const id = `${s.id}:${i}`;
+            if (!this.actors.has(id)) people.push({ id, model: person.key, seed: s.seed, phase: unit(s.seed) * 5 });
+          }
         }
+        this.preload.plan(people);
       }
       const cal = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
       const afterSunset = Math.abs(cal.hour - 12) > dayHours(cal.declination) / 2;
-      for (const key of this.sites.keys()) if (!loaded.has(key)) this.sites.delete(key);
       const nearby: LifeSite[] = [];
       for (const key of loaded.keys()) {
         const sites = this.sites.get(key);
@@ -695,19 +707,9 @@ export class WildAmbientLife {
     if (!at) return false;
     let figure: KayKitVillager | InkAnimal;
     if (site.person) {
-      const source = this.sources.get(person!.key);
-      if (!source) {
-        if (performance.now() >= (this.retry.get(person!.key) ?? 0)) {
-          this.retry.set(person!.key, Infinity);
-          void loadVillager(person!.key)
-            .then((s) => {
-              if (!this.disposed) this.sources.set(person!.key, s);
-            })
-            .catch(() => this.retry.set(person!.key, performance.now() + 15000));
-        }
-        return false;
-      }
-      figure = new KayKitVillager(source, unit(site.seed) * 5, undefined, site.seed);
+      const actor = this.preload.take({ id, model: person!.key, seed: site.seed, phase: unit(site.seed) * 5 });
+      if (!actor) return false;
+      figure = actor;
     } else {
       const source = animalTemplate(animal!.key);
       if (!source) return false;
@@ -770,11 +772,10 @@ export class WildAmbientLife {
   }
   dispose(): void {
     this.stopSurvey();
-    this.disposed = true;
+    this.preload.dispose();
     for (const a of this.actors.values()) this.release(a);
     this.actors.clear();
     this.sites.clear();
-    this.sources.clear();
     this.wanted = [];
   }
 }

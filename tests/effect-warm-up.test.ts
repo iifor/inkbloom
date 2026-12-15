@@ -75,7 +75,8 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
             : 'rigid';
         const cloth = (object.material as THREE.ShaderMaterial).defines.CLOTH !== undefined;
         const albedo = (object.material as THREE.ShaderMaterial).defines.CHARACTER_ALBEDO !== undefined;
-        variants.add(`${albedo ? 'albedo' : paint ? 'character' : 'plain'}:${cloth ? 'cloth' : 'bare'}:${joints}`);
+        const kind = paint ? 'character' : 'plain';
+        variants.add(`${albedo ? 'albedo-' : ''}${kind}:${cloth ? 'cloth' : 'bare'}:${joints}`);
       });
     },
   };
@@ -83,13 +84,12 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
   expect(camera.children.length).toBeGreaterThan(0);
   await preparation;
   expect([...wilderness].sort()).toEqual(['boat', 'fish', 'ink-pool', 'tree', 'web', 'weed']);
-  for (const kind of ['character', 'plain'])
+  for (const kind of ['character', 'plain', 'albedo-character', 'albedo-plain'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
       expect(variants.has(`${kind}:bare:${joints}`)).toBe(true);
-  for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
-    expect(variants.has(`character:cloth:${joints}`)).toBe(true);
-    for (const joints of ['Uint8Array', 'Uint16Array'])
-      expect(variants.has(`albedo:bare:${joints}`)).toBe(true);
+  for (const kind of ['character', 'albedo-character'])
+    for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
+      expect(variants.has(`${kind}:cloth:${joints}`)).toBe(true);
   expect(scene.children).toEqual([camera]);
   expect(camera.children).toHaveLength(0);
 });

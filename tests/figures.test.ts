@@ -45,6 +45,24 @@ const standing: PlayerPose = {
 };
 
 describe('player figures', () => {
+  it('retains the unit mesh when an instance buffer grows and releases it once', () => {
+    const parent = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial();
+    const figures = new FigureRenderer(parent, material);
+    const part = { shape: 'blob' as const, node: new THREE.Object3D(), paint: 'ink' };
+    figures.add([part], () => color('ink'));
+    const geometry = (parent.children[0] as THREE.InstancedMesh).geometry;
+    let released = 0;
+    geometry.addEventListener('dispose', () => released++);
+    figures.add(Array(512).fill(part), () => color('ink'));
+    expect(parent.children).toHaveLength(1);
+    expect((parent.children[0] as THREE.InstancedMesh).geometry).toBe(geometry);
+    expect(released).toBe(0);
+    figures.dispose();
+    expect(released).toBe(1);
+    material.dispose();
+  });
+
   // design: every character fits the shared hit box (head centred at 1.62 m) and stands 1.75–1.85 m
   for (const c of CHARACTERS)
     it(`${c.name} fits the shared hit box`, () => {

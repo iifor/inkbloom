@@ -9,7 +9,7 @@ import { BANK_HEIGHT, WATER_LEVEL } from '@/world/wilderness/generator';
 import { snowHabitatGLSL, wildernessInfluenceGLSL } from './ink-material';
 import { LAMP_COUNT, LAMP_REACH, LIT_ROOMS } from './lamps';
 import { surfaceLayer } from './painted-textures';
-import { skyGLSL } from './sky-paint';
+import { skyGLSL, skyLightingVertex } from './sky-paint';
 import {
   OWN_ARMS,
   oceanGLSL,
@@ -43,6 +43,17 @@ export const postVert = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+export const paintVert = /* glsl */ `
+varying vec2 vUv;
+${skyLightingVertex}
+void main() {
+  skyLighting();
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
+// The scene, depth and noise textures have only level zero. Requesting it
+// explicitly also avoids implicit derivatives inside divergent water/edge loops.
 export const postFrag = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
@@ -156,7 +167,7 @@ vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + 17.31)); }
  * blend in one read (the smoothed fraction picks where between the texel centres it reads). */
 float vnoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return texture2D(uNoise, (i + f + 0.5) / ${NOISE_SIZE}.0).r;
+  return textureLod(uNoise, (i + f + 0.5) / ${NOISE_SIZE}.0, 0.0).r;
 }
 ${sandPaintGLSL}
 ${snowPaintGLSL}
@@ -213,7 +224,7 @@ vec3 seasonal(vec3 c, float kind, vec2 xz) {
 }
 /** A single bilinear read of the seamless, precomputed wet brush marks. */
 float dabs(vec2 p) {
-  return texture2D(uNoise, p / ${DAB_COUNT}.0).g - 0.5;
+  return textureLod(uNoise, p / ${DAB_COUNT}.0, 0.0).g - 0.5;
 }
 float domainOf(float code) { return clamp(fract(code + 0.0005) / 0.9, 0.0, 1.0); }
 // Xuanmo territory is a living landscape. Keep the original lighting and
@@ -315,13 +326,13 @@ float shaftLight(vec3 viewPosition, float reach, float jitter) {
 
 void main() {
   vec2 px = 1.0 / uRes;
-  vec4 s = texture2D(tScene, vUv);
+  vec4 s = textureLod(tScene, vUv, 0.0);
   if (s.r >= 3.0) {
     vec3 pigment = mix(paletteColor(s.g), vec3(1.0), 0.16);
     gl_FragColor = vec4(pigment * (1.02 + 0.20 * (s.r - 3.0)), 0.90);
     return;
   }
-  float raw = texture2D(tDepth, vUv).x;
+  float raw = textureLod(tDepth, vUv, 0.0).x;
   // (what the G-buffer held, before it is read apart below: the pen's outlines compare it)
   vec4 original = s;
   float d = linDepth(raw);
@@ -420,7 +431,7 @@ void main() {
     if (uWildWater && d < ${OWN_ARMS.toFixed(1)} && wpos.y < ${WATER_LEVEL}) {
       vec2 wob = vec2(sin(vUv.y * 90.0 + uTime * 3.1), cos(vUv.x * 70.0 + uTime * 2.3)) * 0.0035;
       wob *= smoothstep(0.0, 0.04, ${WATER_LEVEL} - wpos.y);
-      if (linDepth(texture2D(tDepth, vUv + wob).x) < ${OWN_ARMS.toFixed(1)}) s = texture2D(tScene, vUv + wob);
+      if (linDepth(textureLod(tDepth, vUv + wob, 0.0).x) < ${OWN_ARMS.toFixed(1)}) s = textureLod(tScene, vUv + wob, 0.0);
     }
     // Refract only neighbouring samples of the submerged character.
     // Never pull the sky, sand or a distant actor through its silhouette.
@@ -429,8 +440,8 @@ void main() {
       float depth = ${WATER_LEVEL} - wpos.y;
       vec2 tremor = vec2(sin(lpos.y * 26.0 + uTime * 3.3), 0.36 * cos(lpos.y * 19.0 - uTime * 2.5));
       vec2 uv = vUv + px * tremor * (3.2 * smoothstep(0.015, 0.33, depth));
-      vec4 shifted = texture2D(tScene, uv);
-      if (texturedFigure(shifted) && abs(linDepth(texture2D(tDepth, uv).x) - d) < 0.24) s = shifted;
+      vec4 shifted = textureLod(tScene, uv, 0.0);
+      if (texturedFigure(shifted) && abs(linDepth(textureLod(tDepth, uv, 0.0).x) - d) < 0.24) s = shifted;
     }
     // a window pane carries where on the pane this is instead of its normal (ink-material.ts):
     // its normal is found from the lie of the surface
@@ -856,11 +867,21 @@ void main() {
         // surface (over the top of the crown, and round one flank).
         // Use the same scale on all three planes. A broad wash should
         // not drag the smaller leaf outlines into streaks across a fork.
-        vec3 brush = texture2D(uCanopyBrush, bp * 0.41).rgb;
+        // Lighting normals are deliberately rounded across an entire crown.
+        // Use the actual leaf surface for projection so a grazing plane
+        // cannot stretch one brush mark across a whole branch.
+        vec3 plane = cross(dFdx(lpos), dFdy(lpos));
+        vec3 axis = paintedSpray || dot(plane,plane) < 1e-18 ? wn : normalize(plane);
+        vec3 facing = abs(vec3(dot(axis, vec3(-0.39, 0.49, 0.78)), dot(axis, vec3(0.78, -0.51, 0.35)), dot(axis, vec3(-0.28, 0.94, -0.19))));
+        vec2 sideAt = vec2(lpos.z - 0.45 * lpos.x, lpos.y + 0.65 * lpos.x);
+        vec2 topAt = vec2(lpos.x + 0.3 * lpos.y, lpos.z + 0.2 * lpos.y);
+        vec2 first = bp;
+        if (uCheapPaint && !paintedSpray && facing.x < max(facing.y, facing.z))
+          first = facing.y > facing.z ? sideAt : topAt;
+        vec3 brush = texture2D(uCanopyBrush, first * 0.41).rgb;
         if (!uCheapPaint && (!paintedSpray || d < 20.0)) {
-          vec3 sideBrush = texture2D(uCanopyBrush, vec2(lpos.z - 0.45 * lpos.x, lpos.y + 0.65 * lpos.x) * 0.41).rgb;
-          vec3 topBrush = texture2D(uCanopyBrush, vec2(lpos.x + 0.3 * lpos.y, lpos.z + 0.2 * lpos.y) * 0.41).rgb;
-          vec3 facing = abs(vec3(dot(wn, vec3(-0.39, 0.49, 0.78)), dot(wn, vec3(0.78, -0.51, 0.35)), dot(wn, vec3(-0.28, 0.94, -0.19))));
+          vec3 sideBrush = texture2D(uCanopyBrush, sideAt * 0.41).rgb;
+          vec3 topBrush = texture2D(uCanopyBrush, topAt * 0.41).rgb;
           facing *= facing;
           facing = facing * facing * facing;
           brush = (brush * facing.x + sideBrush * facing.y + topBrush * facing.z) / (facing.x + facing.y + facing.z + 1e-4);
@@ -1008,7 +1029,7 @@ void main() {
       for (int k = 0; k < taps; k++) {
         vec2 o = axis * rpx * (compactAO ? 0.75 : 0.52 + 0.48 * float(k / 3));
         axis = turn * axis;
-        float dk = linDepth(texture2D(tDepth, vUv + o * px).x);
+        float dk = linDepth(textureLod(tDepth, vUv + o * px, 0.0).x);
         float diff = d - dk;
         occ += smoothstep(0.025, 0.38, diff) * (1.0 - smoothstep(0.85, 2.6, diff));
       }
@@ -1052,11 +1073,12 @@ void main() {
     }
     // Both settlements light their streets after dusk.
     float windowLight = 0.0;
-    if (uNight > 0.01) {
+    if (uNight > 0.01 && uLamps[0].w > 0.0) {
       float lampLight = 0.0;
       for (int i = 0; i < ${LAMP_COUNT}; i++) {
         vec4 lampAt = uLamps[i];
-        if (lampAt.w <= 0.0) continue;
+        // Lamps are ordered by distance and the unused tail has zero strength.
+        if (lampAt.w <= 0.0) break;
         vec3 to = lampAt.xyz - wpos;
         float dd = dot(to, to);
         float fall = max(0.0, 1.0 - dd / ${(LAMP_REACH * LAMP_REACH).toFixed(1)});
@@ -1216,11 +1238,11 @@ void main() {
             vec2 uv = q.xy / q.z * 0.5 + 0.5;
             vec2 border = min(uv, 1.0 - uv);
             if (min(border.x, border.y) <= 0.0) break;
-            float depth = linDepth(texture2D(tDepth, uv).r);
+            float depth = linDepth(textureLod(tDepth, uv, 0.0).r);
             float gap = q.z - depth;
             float weight = smoothstep(0.0, 0.025, gap) * (1.0 - smoothstep(0.16, 0.34 + travel * 0.5, gap));
             if (weight > 0.0) {
-              vec4 sampleData = texture2D(tScene, uv);
+              vec4 sampleData = textureLod(tScene, uv, 0.0);
               vec4 sampleCode = unpackSurface(sampleData);
               if (sampleCode.g >= 0.0 && sampleCode.b < 1.5) {
                 vec3 reflected = bankPaint(sampleData, wpos + mirrorDir * travel);
@@ -1260,8 +1282,8 @@ void main() {
       float line = 0.0;
       for (int k = 0; k < 4; k++) {
         vec2 o = (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * wide * px;
-        vec4 beside = unpackSurface(texture2D(tScene, vUv + o));
-        float besideDepth = linDepth(texture2D(tDepth, vUv + o).x);
+        vec4 beside = unpackSurface(textureLod(tScene, vUv + o, 0.0));
+        float besideDepth = linDepth(textureLod(tDepth, vUv + o, 0.0).x);
         if (beside.b < 3.0 || beside.b > 7.0 || besideDepth - d > 0.05 + 0.02 * d) line = 1.0;
         else line = max(line, smoothstep(0.95, 1.35, distance(vec2(beside.b - 4.0, beside.a), s.ba)));
       }
@@ -1292,8 +1314,8 @@ void main() {
       float line = 0.0;
       for (int k = 0; k < 4; k++) {
         vec2 o = (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * wide * px;
-        vec4 beside = unpackSurface(texture2D(tScene, vUv + o));
-        float besideDepth = linDepth(texture2D(tDepth, vUv + o).x);
+        vec4 beside = unpackSurface(textureLod(tScene, vUv + o, 0.0));
+        float besideDepth = linDepth(textureLod(tDepth, vUv + o, 0.0).x);
         // (drawn on the nearer side of a step, so a thing is outlined on itself)
         line = max(line, smoothstep(0.04 + 0.03 * d, 0.08 + 0.06 * d, besideDepth - d));
         // (grass blades cross the ground everywhere: they are not outlined against it)
@@ -1340,13 +1362,15 @@ ${waterGLSL}
       haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
     }
     if (skySat < 1.0) haze = mix(domainWash(haze), haze, skySat);
-    // mist and rain thicken it and pull it close; high flight adds a soft drifting cloud veil
-    // that keeps broad terrain shapes readable while gently hiding distant chunk edges
-    float airDistance = mix(length(vpos), length(radial) + 0.045 * length(vpos), cruise);
-    float flightFog = uFlightMist * 0.0022;
-    float air = 1.0 - exp(-max(0.0, airDistance - 35.0) * (0.00078 + uFog * 0.012 + flightFog));
-    // Cooler foothills, then the horizon wash. Keep the existing flight veil
-    // and the cool glow of the Xuanmo region visible through the mist.
+    // In clear air a steep view crosses much less low haze than a grazing
+    // view. Keep the full path for weather fog and the landscape edge fade.
+    float horizontal = length(radial);
+    float airDistance = mix(length(vpos), horizontal + 0.045 * length(vpos), cruise);
+    float clearPath = mix(airDistance, 0.58 * horizontal + 0.30 * airDistance, uFlightMist);
+    float depthInAir = max(0.0, clearPath - 35.0) * 0.00078
+                     + max(0.0, airDistance - 35.0) * uFog * 0.012;
+    float air = 1.0 - exp(-depthInAir);
+    // Cooler foothills, then the horizon wash.
     float foothills = (1.0 - cruise) * smoothstep(6.0, 75.0, airDistance);
     vec3 valley = mix(uZenith, uHorizon, 0.46) * vec3(0.84, 0.94, 1.05);
     col = mix(col, valley, foothills * (0.14 + 0.14 * uRainfall) * skySat * sat);
@@ -1378,12 +1402,15 @@ ${waterGLSL}
       slope = mix(slope, haze, mist * 0.36 + cover * 0.23);
       haze = mix(haze, slope, ridge * (1.0 - smoothstep(1500.0, 2900.0, airDistance)) * 0.85);
     }
-    if (uFlightMist > 0.01) {
-      float veilNoise = fbm2(lpos.xz * 0.0024 - uDrift * 0.0018 + 5.3);
-      float veilBand = smoothstep(110.0, 520.0, length(radial)) * smoothstep(0.28, 0.78, veilNoise);
-      // Soft cloud-sea wisps + graceful fade before loaded landscape edges.
-      air = max(air, uFlightMist * max(veilBand * 0.68, smoothstep(320.0, 920.0, length(radial)) * 0.92));
-      haze = mix(haze, mix(haze, uHorizon * vec3(1.03, 1.02, 1.0), 0.45), uFlightMist * veilBand * 0.6);
+    // Only rays crossing the low cloud deck see wisps. Sample at the
+    // crossing in world space so they drift independently of terrain LOD.
+    float lowCloud = uFlightMist * smoothstep(0.18, 0.85, uCloud) * smoothstep(180.0, 250.0, altitude);
+    if (lowCloud > 0.0 && rd.y < -0.01) {
+      float crossing = (altitude - 180.0) / -rd.y;
+      float behind = smoothstep(0.0, 65.0, length(vpos) - crossing);
+      vec2 cloudAt = uInvView[3].xz + rd.xz * crossing - uDrift;
+      float wisps = smoothstep(0.43, 0.71, fbm2(cloudAt * 0.003 + 5.3));
+      col = mix(col, uHorizon, 0.58 * lowCloud * behind * wisps);
     }
     // Beyond the landscape's readable layers, blend its outer edge into the sky.
     air = max(air, smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, airDistance));

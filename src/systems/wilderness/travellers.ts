@@ -7,7 +7,8 @@ import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { sceneKey, type GameContext } from '@/game/types';
-import { KayKitVillager, loadVillager } from '@/systems/figures/kaykit-villager';
+import type { KayKitVillager } from '@/systems/figures/kaykit-villager';
+import { ResidentPreload, type ResidentRequest } from './resident-preload';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { npcSpawnPosition, walkNpc } from '@/systems/figures/npc-walking';
 import { attentionYaw } from '@/world/npc-attention';
@@ -71,9 +72,8 @@ export class WildTravellers {
   private nextThink = 0;
   private pending?: AbortController;
   private refreshIn = 0;
-  private source?: Awaited<ReturnType<typeof loadVillager>>;
-  private loading = false;
-  private retryAt = 0;
+  private readonly preload = new ResidentPreload((x, z) => this.physics.ground?.(x, z) ?? -Infinity);
+  private roadsChanged = true;
   private readonly lastReturn = new WeakMap<Journey, number>();
   private readonly routines = new WeakMap<Journey, TravellerRoutine>();
   private readonly visitors: NpcVisitors;
@@ -102,6 +102,19 @@ export class WildTravellers {
     return routine;
   }
 
+  invalidateRoads(): void {
+    this.roadsChanged = true;
+  }
+
+  prepare(until: number): void {
+    this.preload.advance(until);
+  }
+
+  private request(j: Journey): ResidentRequest {
+    return { id: j.trail.id, model: 'rogue-hooded', phase: j.offset,
+      seed: hashAt(this.ctx.wilderness.seed, 'traveller', hashString(j.trail.id)) };
+  }
+
   update(dt: number, loaded: ReadonlyMap<string, { trails: readonly Trail[] }>): void {
     if (typeof window === 'undefined') return;
     const clock = this.ctx.state.clock;
@@ -110,15 +123,20 @@ export class WildTravellers {
     this.refreshIn = dt === 0 ? 0 : this.refreshIn - dt;
     if (this.refreshIn <= 0) {
       this.refreshIn = 0.4;
-      this.journeys = loadedJourneys(this.ctx.wilderness.seed, loaded.values(), this.journeys);
+      if (this.roadsChanged || dt === 0) {
+        this.journeys = loadedJourneys(this.ctx.wilderness.seed, loaded.values(), this.journeys);
+        this.roadsChanged = false;
+      }
       const nearby: { j: Journey; d: number }[] = [];
+      const approaching: { j: Journey; d: number }[] = [];
       for (const pair of this.journeys.values()) {
         for (const j of pair) {
           const p = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
           const d = (p.x - player.x) ** 2 + (p.z - player.z) ** 2;
           const size = TUNING.world.chunkSize;
-          if (d < 140 ** 2 && loaded.has(chunkKey(Math.floor(p.x / size), Math.floor(p.z / size))))
-            nearby.push({ j, d });
+          if (d >= 260 ** 2 || !loaded.has(chunkKey(Math.floor(p.x / size), Math.floor(p.z / size)))) continue;
+          if (d < 140 ** 2) nearby.push({ j, d });
+          if (dt > 0 && !this.actors.has(j)) approaching.push({ j, d });
         }
       }
       this.nearby = nearby.map(n => n.j);
@@ -128,6 +146,7 @@ export class WildTravellers {
           .slice(0, 12)
           .map((n) => n.j),
       );
+      this.preload.plan(approaching.sort((a, b) => a.d - b.d).slice(0, 4).map(({ j }) => this.request(j)));
       this.considerNextStop(clock);
       for (const [j, actor] of this.actors)
         if (!this.visible.has(j)) {
@@ -141,23 +160,6 @@ export class WildTravellers {
         }
     }
     if (!this.visible.size) return;
-    if (!this.source) {
-      if (!this.loading && clock >= this.retryAt) {
-        this.loading = true;
-        void loadVillager('rogue-hooded')
-          .then((s) => {
-            this.source = s;
-          })
-          .catch((error) => {
-            this.retryAt = this.ctx.state.clock + 30;
-            console.warn('旅行者模型加载失败', error);
-          })
-          .finally(() => {
-            this.loading = false;
-          });
-      }
-      return;
-    }
     // The visibility survey is nearest-first. Spread distant rig construction
     // over simulation steps, without delaying local encounters or skipping
     // updates of already active travellers. A preload (dt = 0) can finish all.
@@ -176,14 +178,9 @@ export class WildTravellers {
           const at = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
           if ((at.x - player.x) ** 2 + (at.z - player.z) ** 2 > 36 ** 2) continue;
         }
+        actor = this.preload.take(this.request(j));
+        if (!actor) return;
         constructed = true;
-        actor = new KayKitVillager(
-          this.source,
-          j.offset,
-          undefined,
-          hashAt(this.ctx.wilderness.seed, 'traveller', hashString(j.trail.id)),
-          (x, z) => this.physics.ground?.(x, z) ?? -Infinity,
-        );
         actor.model.getObjectByName('chest')?.add(bedroll(this.material));
         actor.root.name = '野外旅行者';
         actor.root.userData.trail = j.trail.id;
@@ -333,6 +330,7 @@ export class WildTravellers {
 
   dispose(): void {
     this.stopSurvey();
+    this.preload.dispose();
     for (const fighter of this.fighters.values()) fighter.dispose();
     this.fighters.clear();
     this.pending?.abort();

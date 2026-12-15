@@ -94,10 +94,9 @@ type Lump = readonly [x: number, y: number, z: number, width: number, height: nu
  * lump, the way a painted tree reads; each lump's own normals alone make a cluster of balls.
  */
 /** How finely foliage is built: near by, from a field away (a great tree), or far off. */
-type Detail = 'near' | 'mid' | 'far' | 'remote' | 'fan';
+type Detail = 'mid' | 'far' | 'remote' | 'fan';
 const RINGS: Record<Detail, { sides: number; latitudes: readonly number[] }> = {
-  near: { sides: 11, latitudes: [-0.92, -0.34, 0.23, 0.91] },
-  mid: { sides: 11, latitudes: [-0.88, -0.24, 0.4, 1.01] },
+  mid: { sides: 8, latitudes: [-0.72, -0.04, 0.73] },
   far: { sides: 7, latitudes: [-0.55, 0.59] },
   remote: { sides: 5, latitudes: [-0.52, 0.56] },
   fan: { sides: 4, latitudes: [-0.12] },
@@ -147,13 +146,17 @@ function foliage(
         // swept towards the twig above. Vary the shoulders between tiers.
         const ny = Math.sin(latitude);
         const lobe = layered ? Math.sin(3 * a + k * 1.45 + ny * 0.72) : 0;
-        const shoulder = layered ? (1 + 0.14 * lobe - 0.13 * ny) : 1;
+        // Four-corner fans cannot resolve nine lobes. Keep their outline
+        // close to the supporting branch instead of aliasing into long spikes.
+        const coarse = detail === 'fan' || detail === 'remote';
+        const shoulder = layered ? (1 + (coarse ? 0.06 : 0.14) * lobe - 0.13 * ny) : 1;
+        const radius = (coarse ? 1 + 0.36 * (scallop - 1) : scallop) * shoulder;
         const lean = layered ? 0.18 * ny : 0;
         ring.push(
           point(
-            x + width * (nx * scallop * shoulder + lean * Math.cos(k)),
-            y + height * (ny + (0.13 * Math.sin(4 * a + k) + 0.24 * lobe) * Math.cos(latitude)),
-            z + width * (nz * scallop * shoulder + lean * Math.sin(k)),
+            x + width * (nx * radius + lean * Math.cos(k)),
+            y + height * (ny + (0.13 * Math.sin(4 * a + k) + 0.24 * lobe) * Math.cos(latitude) * (coarse ? 0.52 : 1)),
+            z + width * (nz * radius + lean * Math.sin(k)),
             nx,
             ny + 0.12 * Math.cos(5 * a + k) + (layered ? 0.52 * ny + 0.23 * lobe : 0),
             nz,
@@ -174,7 +177,7 @@ const NORMAL_TRANSFER = 0.6;
 
 // A convex fold along the midrib keeps each painted bough readable from
 // below and from the side. Place it in the tree, never facing the camera.
-function crownFringe(banks: readonly Lump[], count: number, aspect = 1, open = false, profile = 0, layers?: readonly number[]) {
+function crownFringe(banks: readonly Lump[], count: number, aspect: number, profile = 0, layers?: readonly number[]) {
   const mesh = new TreeMesh();
   const uv: number[] = [];
   const flex: number[] = [];
@@ -182,50 +185,47 @@ function crownFringe(banks: readonly Lump[], count: number, aspect = 1, open = f
     const layer = layers?.[i] ?? 1;
     // Dense inner fans tuck into the fork. Terminal sprays are fewer,
     // narrower and biased towards the outward direction of their shoot.
-    const density = layer === 0 ? 9 : layer === 2 ? 6 : count;
+    const density = layer === 1 || profile === 2 ? count : 6;
     const heading = Math.atan2(z, x);
     for (let j = 0; j < density; j++) {
-      const phase = i * 7.3 + j * (open ? 3.78 : 4.7);
+      const phase = i * 7.3 + j * 3.78;
       // Interleave three whorls. Each tier spans a full turn so a
       // side view never collapses an entire tuft into a single plane.
       const tier = j % 3;
       const spoke = Math.floor(j / 3) * TAU / Math.ceil((density - tier) / 3);
       const azimuth = spoke + tier * 1.14 + i * 0.83;
-      const angle = heading + (open ? azimuth - (layer === 2 ? 0.62 * Math.sin(azimuth) : 0) : (j - (count - 1) / 2) * (4.5 / count)) + 0.19 * Math.sin(phase);
+      const angle = heading + azimuth - (layer === 2 ? 0.62 * Math.sin(azimuth) : 0) + 0.19 * Math.sin(phase);
       const dx = Math.cos(angle), dz = Math.sin(angle);
       // Wrap a high cap and two staggered skirts around each fork. Offset
       // the feet as well as the tips so the cards don't all intersect at
       // the centre of a visible star. The low skirt droops outwards.
       const tile = (i + 3 * j) % 4;
-      const lift = open ? [1.12, 0.59, -0.79][tier]! + 0.19 * Math.cos(phase * 0.83) : Math.sin(phase * 0.71);
-      const rootHeight = [0.02, -0.63, 0.33][tier]!;
-      const rootRadius = [-0.19, 0.18, 0.39][tier]!;
-      const breadth = r * ((open ? 0.91 - 0.062 * layer : 0.69) + 0.107 * Math.cos(phase));
-      const reach = (tier === 0 ? 0.74 : tier === 1 ? 0.91 : 0.96) + 0.12 * Math.cos(phase);
-      const flat = open && (tier === 1 || j >= 3);
+      const lift = [0.94, 0.56, -0.78][tier]! + 0.22 * Math.cos(phase * 0.83);
+      const rootHeight = [0.02, -0.41, 0.23][tier]!;
+      const rootRadius = [-0.17, 0.12, 0.26][tier]!;
+      const breadth = r * (0.97 - 0.092 * layer + 0.13 * Math.cos(phase));
+      const reach = (tier === 0 ? 0.74 : tier === 1 ? 0.91 : 0.96) + 0.16 * Math.cos(phase)
+        + (layer === 2 ? 0.18 : 0);
+      const flat = tier === 1 || j >= 3;
       const sides = flat ? [-1, 1] : [-1, 0, 1];
-      const twist = 0.36 * Math.sin(phase + 1.17);
+      const twist = 0.32 * Math.sin(phase + 1.17);
       const start = mesh.positions.length / 3;
       for (const t of [0, 1]) {
         for (const side of sides) {
-          const across = open && t === 0 ? side * 0.46 : side;
+          const across = t === 0 ? side * 0.46 : side;
           const edge = Math.abs(across);
-          const radius = open ? r * ((1 - t) * rootRadius + t * reach - 0.19 * edge)
-            : r * (0.56 + t * (0.71 - 0.11 * edge));
-          const lateral = across * breadth * (open ? Math.cos(twist) : 1) + t * 0.21 * r * Math.cos(phase);
-          const up = open
-            ? h * (t * lift + (1 - t) * rootHeight) +
-              aspect * (breadth * (across * Math.sin(twist) - 0.11 * edge) + r * lift * t * 0.13)
-            : h * (0.18 * lift + t * (0.73 * lift + 0.22)) +
-              aspect * r * (0.14 * (1 - edge) + side * 0.35 * Math.sin(phase));
-          const bias = open ? 0.56 : 0;
-          const surface = open ? 0.36 + 0.39 * t : 1;
+          const radius = r * ((1 - t) * rootRadius + t * reach - 0.19 * edge);
+          const lateral = across * breadth * Math.cos(twist) + t * 0.21 * r * Math.cos(phase);
+          const up = h * (t * lift + (1 - t) * rootHeight) +
+              aspect * (breadth * (across * Math.sin(twist) - 0.11 * edge) + r * lift * t * 0.13);
+          const bias = 0.56;
+          const surface = 0.36 + 0.39 * t;
           mesh.point(x + dx * radius - dz * lateral, y + up, z + dz * radius + dx * lateral,
             dx * surface + bias * x - dz * across * 0.45,
-            open ? 0.15 + (t * lift + (1 - t) * rootHeight) * 0.68 + 0.22 * t - 0.14 * edge : 0.18 + t * 0.54 + lift * 0.58,
+            0.15 + (t * lift + (1 - t) * rootHeight) * 0.68 + 0.22 * t - 0.14 * edge,
             dz * surface + bias * z + dx * across * 0.45);
           // 1..6 encode layer and whether this vertex is free to flutter.
-          if (layers) flex.push(1 + 2 * layer + t);
+          flex.push(1 + 2 * layer + t);
           uv.push(sprayU(tile, profile, across), (Math.floor(tile / 2) + 1 - t) / 2);
         }
       }
@@ -238,7 +238,7 @@ function crownFringe(banks: readonly Lump[], count: number, aspect = 1, open = f
     }
   });
   const geometry = mesh.geometry();
-  if (layers) geometry.setAttribute('crownFlex', new THREE.Uint8BufferAttribute(flex, 1));
+  geometry.setAttribute('crownFlex', new THREE.Uint8BufferAttribute(flex, 1));
   geometry.setAttribute('crownUv', new THREE.Float32BufferAttribute(uv, 2));
   return geometry;
 }
@@ -250,11 +250,14 @@ function deciduous(habit: Habit) {
   // give way to solid clumps. Each smaller fan costs only eight triangles.
   const mantle = growth.leaves.filter((_, i) => growth.layers[i] === 1);
   const tips = mantle.slice(growth.banks.length);
-  foliage(mesh, growth.banks, 'remote', [0, 0.89, 0], 0.34, true);
-  foliage(mesh, tips, 'fan', [0, 0.89, 0], 0.28, true);
+  // Approximate the outer reach of the painted shoots, not just the
+  // volume at their base. Keep room for sky between the separate forks.
+  const banks = growth.banks.map(([x,y,z,r,h]): Lump => [0.94*x,y,0.94*z,1.16*r,1.23*h]);
+  foliage(mesh, banks, 'remote', [0, 0.89, 0], 0.51, true);
+  foliage(mesh, tips, 'fan', [0, 0.89, 0], 0.42, true);
   const profile = { oak: 0, maple: 1, spire: 3, blossom: 3 }[habit];
   return {
-    crown: crownFringe(growth.leaves, 9, 1, true, profile, growth.layers),
+    crown: crownFringe(growth.leaves, 9, 1, profile, growth.layers),
     far: mesh.geometry(),
     wood: treeWood(false, growth),
     farWood: treeWood(true, growth),
@@ -268,14 +271,14 @@ function deciduous(habit: Habit) {
  */
 const GREAT: readonly Lump[] = [
   ...Array.from({ length: 7 }, (_, i): Lump => {
-    const a = (TAU * i) / 7 + 0.3;
-    const r = 0.7 + 0.09 * Math.sin(i * 2.3);
+    const a = (TAU * i) / 7 + 0.3 + 0.17 * Math.sin(i * 2.8);
+    const r = 0.7 + 0.12 * Math.sin(i * 2.3);
     return [
       r * Math.cos(a),
-      0.55 + 0.04 * Math.sin(i * 1.7),
+      0.56 + 0.076 * Math.sin(i * 1.7),
       r * Math.sin(a),
-      0.36 + 0.04 * Math.cos(i),
-      0.12,
+      0.38 + 0.06 * Math.cos(i),
+      0.14 + 0.022 * Math.sin(i),
     ];
   }),
   ...Array.from({ length: 5 }, (_, i): Lump => {
@@ -287,10 +290,10 @@ const GREAT: readonly Lump[] = [
   [0.14, 0.94, -0.1, 0.24, 0.12],
 ];
 
-function greatCrown(distant: boolean): THREE.BufferGeometry {
+function greatCrown(): THREE.BufferGeometry {
   const mesh = new TreeMesh();
   // a great tree is seen across a whole field: even far off it keeps a rounded outline
-  foliage(mesh, GREAT, distant ? 'mid' : 'near', [0, 0.62, 0], 0.43, true);
+  foliage(mesh, GREAT, 'mid', [0, 0.62, 0], 0.53, true);
   return mesh.geometry();
 }
 
@@ -339,23 +342,24 @@ function cedarCrown(distant: boolean): THREE.BufferGeometry {
       const angle = (b / count) * TAU + tier * 2.38 + 0.13 * Math.sin(phase);
       const dx = Math.cos(angle),
         dz = Math.sin(angle);
-      const reach = spread * (1 + 0.12 * Math.sin(phase + 2));
-      const root = y + 0.12 * Math.cos(phase);
+      // Older lower branches grow out beyond the upper whorls.
+      const reach = spread * (1.18 - 0.025 * tier + 0.19 * Math.sin(phase + 2));
+      const root = y + 0.15 * Math.cos(phase);
       const lean = 0.14 * Math.sin(tier * 0.8);
       const vertex = (along: number, side: number, lift: number, nx: number, ny: number, nz: number) =>
         mesh.point(
           lean + reach * (dx * along - dz * side),
-          root - spread * (0.48 * along + 0.16 * Math.sin(Math.PI * along)) + lift,
+          root - spread * ((0.42 - 0.028 * tier) * along + 0.21 * Math.sin(Math.PI * along)) + lift,
           reach * (dz * along + dx * side),
           dx * nx - dz * nz,
           ny,
           dz * nx + dx * nz,
         );
       if (distant) {
-        outer.push(vertex(1.08, 0, 0.06, 1, 0.1, 0), vertex(0.75, 0.36, 0.03, 0.8, 0.18, 0.4));
+        outer.push(vertex(1.21, 0, -0.02, 1, 0.1, 0), vertex(0.81, 0.36, 0.03, 0.8, 0.18, 0.4));
         continue;
       }
-      const rim = sprayRim.map(([along, side]) =>
+      const rim = (tier >= 3 ? SPRAY : sprayRim).map(([along, side]) =>
         vertex(
           along,
           side * 0.84,
@@ -365,8 +369,7 @@ function cedarCrown(distant: boolean): THREE.BufferGeometry {
           side * 1.8,
         ),
       );
-      // The upper whorls project to very few pixels. Keep every notch
-      // in silhouette but collapse the two hidden interior rings.
+      // Retain the notches but skip the bevels and hidden inner rings up high.
       if (tier >= 3) {
         mesh.cap(rim, vertex(0.38, -0.04, 0.3 * spread + 0.025, 0.45, 1, -0.1), true);
         mesh.cap(rim, vertex(0.41, -0.02, -0.21 * spread, 0.1, -1, 0), false);
@@ -433,14 +436,14 @@ function cedarCrown(distant: boolean): THREE.BufferGeometry {
       // Concentrate needles on exposed tips. High whorls are short
       // enough that one spray already spans the visible end.
       for (const i of tier >= 4 ? [7] : [2, 7, 11]) {
-        const p = rim[i * 2]! * 3;
+        const p = rim[tier >= 3 ? i : i * 2]! * 3;
         cedarSprig(
           mesh,
           mesh.positions[p]! - dx * 0.045,
           mesh.positions[p + 1]!,
           mesh.positions[p + 2]! - dz * 0.045,
           angle + 1.3 * SPRAY[i]![1],
-          0.32 * spread,
+          (0.24 + 0.05*Math.sin(phase+i)) * spread,
         );
       }
     }
@@ -545,12 +548,14 @@ function roots(mesh: TreeMesh): void {
   for (let i = 0; i < 5; i++) {
     const x = Math.cos(i * 2.47),
       z = Math.sin(i * 2.47);
+    const reach = 0.49 + 0.13 * Math.sin(i * 3.72);
+    const bend = 0.12 * Math.cos(i * 2.56);
     bough(
       mesh,
       [
-        [0.05 * x, 0.24, 0.05 * z, 0.098],
-        [0.24 * x, 0.085, 0.24 * z, 0.074],
-        [0.51 * x - 0.08 * z, -0.05, 0.51 * z + 0.08 * x, 0.01],
+        [0.046 * x, 0.18 + 0.043 * Math.cos(i*1.9), 0.046 * z, 0.087],
+        [0.21 * x - bend*z*0.35, 0.071, 0.21 * z + bend*x*0.35, 0.066],
+        [reach*x - bend*z, -0.048, reach*z + bend*x, 0.012],
       ],
       5,
     );
@@ -575,12 +580,18 @@ function treeWood(distant: boolean, growth?: ReturnType<typeof growTree>): THREE
   } else {
     const spine = growth.branches[0]!.knots;
     // Retain actual fork sockets even on the simpler, tapering trunk.
-    const joints = [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13];
+    const joints = [0, 3, 4, 5, 6, 7, 8, 9, 13];
     limb(distant ? joints.map((i) => spine[i]!) : spine, distant ? 3 : 8);
     for (const { order, knots } of growth.branches) {
       if (!order) continue;
       if (distant) {
-        if (order === 1) bough(mesh, [knots[0]!, knots[knots.length - 1]!], 3);
+        if (order === 1) {
+          // Only exposed lower forks need a bend. The upper elbows are
+          // hidden under the denser crown once sprays give way to volumes.
+          const first = knots[0]!, last = knots[knots.length - 1]!;
+          const exposed = knots.length > 3 && first[1] < 0.75;
+          bough(mesh, exposed ? [first, knots[2]!, last] : [first, last], 3);
+        }
       } else {
         bough(mesh, knots, order === 1 ? 4 : 3);
       }
@@ -606,74 +617,87 @@ function greatWood(distant: boolean): THREE.BufferGeometry {
     ],
     distant ? 7 : 14,
   );
-  for (let i = 0; i < (distant ? 4 : 6); i++) {
-    const a = (TAU * i) / 6 + 0.3 + 0.2 * Math.sin(i * 1.9);
-    const up = 0.33 + 0.03 * Math.sin(i * 2.7);
-    limbOf(
+  for (let i = 0; i < 7; i++) {
+    const [x,y,z] = GREAT[i]!;
+    const up = 0.31 + 0.044 * Math.sin(i * 2.7);
+    const bend = 0.14 * Math.sin(i * 4.7);
+    const elbow: Section = [x*0.45-z*bend,up*0.54+y*0.46,x*bend+z*0.45,0.037];
+    bough(
       mesh,
-      [
-        [0.02, up, 0, 0.055],
-        [0.3 * Math.cos(a), up + 0.08, 0.3 * Math.sin(a), 0.035],
-        [0.6 * Math.cos(a), up + 0.17, 0.6 * Math.sin(a), 0.016],
-      ],
-      distant ? 4 : 8,
+      [[0.02,up,0,0.056],elbow,[x,y,z,0.012]],
+      distant ? 4 : 7,
     );
+    if (!distant) {
+      const [tx,ty,tz] = GREAT[7+Math.floor(i*5/7)]!;
+      bough(mesh,[[elbow[0],elbow[1],elbow[2],0.026],[tx,ty,tz,0.012]],4);
+      bough(mesh,[[0,0.11,0,0.083],[x*0.29,0.031,z*0.29,0.046],
+        [x*0.57+z*bend,-0.015,z*0.57-x*bend,0.009]],5);
+    }
   }
   return mesh.geometry();
 }
 
-/**
- * A clump of bamboo, in clump heights (y) and spreads (x, z): culms rising from a tight base and
- * arching outward, slender and tapering, with feathery banks of leaves strung along their upper
- * halves. Far off, fewer culms and fewer, rounder banks.
- */
-function bamboo(distant: boolean): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
-  const wood = new TreeMesh();
-  const lumps: Lump[] = [];
-  const culms = distant ? 4 : 7;
-  for (let i = 0; i < culms; i++) {
-    const a = (TAU * i) / culms + 0.7 * Math.sin(i * 2.9);
-    const dx = Math.cos(a),
-      dz = Math.sin(a);
+/** Culms and twigs share the same nodes. Each spray of narrow leaves
+ * hangs from the end of a twig rather than an independent ball of leaves. */
+function bamboo(distant: boolean) {
+  const wood = new TreeMesh(), leaves = new TreeMesh();
+  const uv: number[] = [], flex: number[] = [];
+  const clumps: Lump[] = [];
+  for (let i = 0; i < (distant ? 4 : 7); i++) {
+    const a = i * 2.4 + 0.4 * Math.sin(i * 2.9);
+    const dx = Math.cos(a), dz = Math.sin(a);
     const base = 0.1 + 0.16 * ((i * 0.618) % 1);
     const lean = 0.35 + 0.35 * ((i * 0.382 + 0.3) % 1);
     const tall = 0.78 + 0.22 * ((i * 0.727 + 0.5) % 1);
-    // out along the culm: it leans more the higher it gets, so it arches over
-    const at = (t: number): [number, number, number] => {
+    const node = (t: number): Section => {
       const out = base + lean * t * t;
-      return [dx * out, tall * t, dz * out];
+      return [dx * out, tall * t, dz * out, 0.021 * (1 - 0.61 * t)];
     };
-    limbOf(
-      wood,
-      [0, 0.25, 0.5, 0.75, 1].map((t): Section => [...at(t), 0.02 * (1 - 0.6 * t)]),
-      distant ? 3 : 6,
-    );
-    // many small, thick tufts of leaves clustered round the upper culm and out past its tip,
-    // so a clump reads as a feathery mass and not as flat discs on sticks
-    const tufts = distant ? 3 : 9;
-    for (let k = 0; k < tufts; k++) {
-      const r = (n: number) => {
-        const h = Math.sin(i * 12.9898 + k * 78.233 + n * 37.719) * 43758.5453;
-        return h - Math.floor(h);
-      };
-      const t = 0.4 + 0.62 * ((k + r(1)) / tufts);
-      const [x, y, z] = at(Math.min(1, t));
-      const side = (r(2) - 0.5) * 0.36;
-      const reach = 0.04 + 0.2 * t + (r(3) - 0.3) * 0.12;
-      const size = (distant ? 1.5 : 1) * (0.75 + 0.5 * r(4)) * (1.1 - 0.35 * (t - 0.4));
-      lumps.push([
-        x + dx * reach - dz * side,
-        y - 0.04 * t + (r(5) - 0.5) * 0.05,
-        z + dz * reach + dx * side,
-        0.16 * size,
-        0.045 * size,
-      ]);
+    const culm: Section[] = [node(0)];
+    for (let k = 1; k <= 9; k++) {
+      if (distant && k !== 3 && k !== 5 && k !== 7 && k !== 9) continue;
+      const t = k / 9;
+      const [x,y,z,r] = node(t);
+      if (!distant && k < 8) culm.push([x,y-0.009,z,r*1.3]);
+      culm.push([x,y,z,r]);
+      if (k < 4) continue;
+      const angle = a + (k % 2 ? 1 : -1) * (0.94 + 0.39 * Math.cos(i+k));
+      const size = 1 + 0.23 * Math.cos(3.7 * i + k * 2.1);
+      const tx = x + 0.22 * size * Math.cos(angle);
+      const tz = z + 0.22 * size * Math.sin(angle);
+      const ty = y + 0.047 * size;
+      bough(wood, [[x,y,z,r*0.67],[tx,ty,tz,0.003]],3);
+      if (distant) {
+        clumps.push([tx,ty-0.022,tz,0.31*size,0.063*size]);
+        continue;
+      }
+      for (const j of [-1,0,1,2]) {
+        const yaw = angle + (j === 2 ? -0.34 : j * 1.06);
+        const u = Math.cos(yaw), v = Math.sin(yaw);
+        const lift = j === 0 ? 0.068 : j === 2 ? -0.124 : -0.071 + 0.036 * Math.cos(i+2*k+j);
+        const b = leaves.positions.length / 3;
+        const tile = (i+k+j) % 4;
+        for (const end of [0,1]) {
+          for (const side of [-1,1]) {
+            const reach = end * size * 0.41;
+            const w = side * size * (end ? 0.205 : 0.046);
+            leaves.point(tx+u*reach-v*w,ty+lift*size*end+w*0.19,tz+v*reach+u*w,u,0.6+side*0.31,v);
+            uv.push(sprayU(tile,2,side), (Math.floor(tile/2)+1-end)/2);
+            flex.push(3+end);
+          }
+        }
+        leaves.indices.push(b,b+1,b+2,b+1,b+3,b+2,b,b+2,b+1,b+1,b+2,b+3);
+      }
     }
+    limbOf(wood,culm,distant ? 3 : 5);
   }
-  const leaves = new TreeMesh();
-  // the tufts are small: a handful of rings round each is as good as many
-  foliage(leaves, lumps, 'far', [0, 0.72, 0], NORMAL_TRANSFER, false);
-  return { wood: wood.geometry(), leaves: leaves.geometry() };
+  if (distant) foliage(leaves,clumps,'remote',[0,0.72,0],0.37,false);
+  const crown = leaves.geometry();
+  if (!distant) {
+    crown.setAttribute('crownUv', new THREE.Float32BufferAttribute(uv,2));
+    crown.setAttribute('crownFlex', new THREE.Uint8BufferAttribute(flex,1));
+  }
+  return { wood: wood.geometry(), leaves: crown };
 }
 
 const bamboos = { near: bamboo(false), far: bamboo(true) };
@@ -691,14 +715,15 @@ function remoteTree(kind: Habit | 'willow' | 'cedar' | 'bamboo') {
       ],
       4,
     );
-    // Overlapping whorls retain the stepped outline of the cedar, even on
-    // the next hillside. The lower whorl overlaps the top of the bole.
-    for (const [y, radius, top] of [[0.40, 1.18, 1.06], [0.88, 0.9, 1.46], [1.26, 0.61, 1.86]] as const) {
+    // Stagger the ends of the lower whorls and lift the shoulders of the
+    // leader. The low branches must still reach the width of the closer tree.
+    for (const [y, radius, top] of [[0.41, 1.54, 0.94], [0.74, 1.29, 1.33],
+      [1.08, 0.94, 1.60], [1.39, 0.61, 1.87]] as const) {
       const rim = Array.from({ length: 6 }, (_, i) => {
-        const a = i * TAU / 6 + y * 3;
+        const a = i * TAU / 6 + y * 4.6;
         const dx = Math.cos(a), dz = Math.sin(a);
-        const r = radius * (1 + 0.12 * Math.sin(5 * a));
-        return leaves.point(dx * r, y + 0.065 * Math.cos(a * 3), dz * r, dx, 0.05, dz);
+        const r = radius * (1 + 0.14 * Math.sin(5 * a));
+        return leaves.point(dx*r + 0.11*Math.sin(y*5), y + 0.074*Math.cos(3*a+i), dz*r, dx, 0.22, dz);
       });
       leaves.cap(rim, leaves.point(0.08, top, 0, 0, 1, 0), true);
       leaves.cap(rim, leaves.point(0, y + 0.05, 0, 0, -1, 0), false);
@@ -715,9 +740,9 @@ function remoteTree(kind: Habit | 'willow' | 'cedar' | 'bamboo') {
     foliage(
       leaves,
       [
-        [0.45, 0.72, 0.08, 0.5, 0.07],
-        [-0.38, 0.78, 0.3, 0.48, 0.07],
-        [0.0, 0.9, -0.42, 0.45, 0.06],
+        [0.45, 0.64, 0.19, 0.64, 0.14],
+        [-0.44, 0.82, 0.34, 0.62, 0.12],
+        [0.0, 0.92, -0.49, 0.62, 0.13],
       ],
       'far',
       [0, 0.72, 0],
@@ -727,9 +752,9 @@ function remoteTree(kind: Habit | 'willow' | 'cedar' | 'bamboo') {
   } else if (kind === 'willow') {
     limbOf(wood, [[0, 0, 0, 0.21], [0.07, 0.68, 0.04, 0.09]], 4);
     foliage(leaves, [
-      [-0.47, 0.58, 0.19, 0.70, 0.31],
-      [0.48, 0.58, -0.21, 0.71, 0.35],
-      [0.03, 0.81, 0.02, 0.89, 0.22],
+      [-0.52, 0.56, 0.26, 0.89, 0.35],
+      [0.57, 0.57, -0.29, 0.92, 0.39],
+      [0.03, 0.81, 0.02, 1.06, 0.26],
     ], 'remote', [0, 0.68, 0], NORMAL_TRANSFER, true);
   } else {
     // Reuse the same seven branch endpoints at every distance, including
@@ -742,9 +767,9 @@ function remoteTree(kind: Habit | 'willow' | 'cedar' | 'bamboo') {
       bough(wood, [joint(knots[4]!), [x, 0.6 + 0.4 * y, z, 0.019]], 3);
     }
     const masses = banks.map(([x, y, z, r, h]): Lump => [
-      x * 0.89, 0.6 + 0.4 * y, z * 0.89, r * 1.41, h * 0.50,
+      x * 0.94, 0.6 + 0.4 * y, z * 0.94, r * 1.39, h * 0.60,
     ]);
-    foliage(leaves, masses, 'fan', [0, 0.94, 0], 0.41, true);
+    foliage(leaves, masses, 'fan', [0, 0.94, 0], 0.53, true);
   }
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
@@ -764,22 +789,32 @@ function palmTree(distant: boolean): { wood: THREE.BufferGeometry; leaves: THREE
     ],
     segs,
   );
-  // 6 radiating arched palm fronds from the crown
-  const fronds = distant ? 5 : 6;
+  // Fold the fronds along a curved midrib. Opposite rows of tapered
+  // leaflets split toward their tips and merge into two fans at distance.
+  const fronds = 8;
   for (let i = 0; i < fronds; i++) {
-    const a = (i / fronds) * TAU + 0.25;
-    const dx = Math.cos(a),
-      dz = Math.sin(a);
-    limbOf(
-      leaves,
-      [
-        [0.2, 0.85, 0.06, 0.07],
-        [0.2 + dx * 0.45, 0.98, 0.06 + dz * 0.45, 0.16],
-        [0.2 + dx * 0.95, 0.92, 0.06 + dz * 0.95, 0.13],
-        [0.2 + dx * 1.32, 0.74, 0.06 + dz * 1.32, 0.03],
-      ],
-      distant ? 3 : 4,
-    );
+    const a = i * 2.4 + 0.25 + 0.12 * Math.sin(i * 4.5);
+    const dx = Math.cos(a), dz = Math.sin(a);
+    const reach = 1.63 - i * 0.074;
+    const lift = 0.51 + 0.061 * i;
+    const point = (t: number, side: number) => {
+      const width = side * (0.016 + 0.30 * Math.sin(Math.PI * t));
+      const along = t * reach + 0.78 * Math.abs(width);
+      const y = 0.85 + t * (lift - 0.83 * t) - (0.32 + side*0.13*Math.sin(3*i+t*4))*Math.abs(width);
+      const slope = (1.66 * t - lift) / reach;
+      return leaves.point(0.2 + dx * along - dz * width, y, 0.06 + dz * along + dx * width,
+        dx * slope - dz * side * 0.58, 1, dz * slope + dx * side * 0.58);
+    };
+    const segments = distant ? 2 : 10;
+    for (let j = 0; j < segments; j++) {
+      const a = j / segments, b = (j + 1) / segments;
+      const start = point(a, 0), end = point(b, 0);
+      for (const sign of [-1, 1]) {
+        const split = distant ? 0 : a * 0.02;
+        const left = point(a + split, sign), right = point(b - split, sign);
+        leaves.indices.push(start, left, end, end, left, right, start, end, left, end, right, left);
+      }
+    }
   }
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
@@ -801,7 +836,7 @@ function willowTree(distant: boolean) {
   // Separate arched boughs carry irregular curtains of drooping leaves.
   if (!distant) roots(wood);
   const puffs: [number, number, number, number, number][] = [
-    [0.06, 0.82, 0.02, 0.84, 0.2],
+    [0.06, 0.81, 0.02, 0.72, 0.16],
     [-0.45, 0.68, 0.24, 0.66, 0.18],
     [0.53, 0.74, -0.23, 0.7, 0.19],
     [0.35, 0.63, 0.56, 0.57, 0.14],
@@ -816,8 +851,8 @@ function willowTree(distant: boolean) {
     const a = (i * TAU) / 9 + 0.17,
       x = Math.cos(a),
       z = Math.sin(a);
-    const r = 0.83 + 0.17 * Math.sin(i * 1.54);
-    const y = 0.70 + 0.067 * Math.cos(i * 2.17);
+    const r = 1.01 + 0.18 * Math.sin(i * 1.54);
+    const y = 0.69 + 0.073 * Math.cos(i * 2.17);
     if (!distant)
       bough(
         wood,
@@ -836,14 +871,14 @@ function willowTree(distant: boolean) {
     // Stagger the shoulders and lengths around each bough. Each short
     // shoot gets a fresh tile, so the lanceolate leaves keep their shape
     // all the way down to the trailing tip of a metre-long curtain.
-    const length = 0.415 + 0.12 * Math.sin(i * 3.67);
+    const length = 0.54 + 0.13 * Math.sin(i * 3.67);
     for (let j = 0; j < (distant ? 1 : 7); j++) {
       const seed = i * 2.71 + j * 3.74;
       const angle = a + (distant ? 0 : 0.106 * (j - 3));
       const dx = Math.cos(angle), dz = Math.sin(angle);
-      const drop = length * (0.93 + 0.26 * Math.sin(i * 1.72 + j * 2.1));
+      const drop = Math.min(y - 0.075, length * (0.96 + 0.24 * Math.sin(i * 1.72 + j * 2.1)));
       const reach = r + 0.12 * Math.cos(j * 2.4 + i);
-      const width = 0.109 + 0.024 * Math.cos(j * 2.61 + i);
+      const width = 0.109 + 0.026 * Math.cos(j * 2.61 + i);
       const row = (t: number, side: number, v: number, tag: number) => {
         const arch = 1 - (1 - t) ** 3;
         const out = reach * (0.79 + 0.43 * arch) + 0.044 * Math.sin(seed + t * 4.9);
@@ -890,7 +925,7 @@ function willowTree(distant: boolean) {
   return {
     wood: wood.geometry(),
     leaves: curtains,
-    fringe: distant ? undefined : crownFringe(puffs, 10, 0.52, true, 2, layers),
+    fringe: distant ? undefined : crownFringe(puffs, 10, 0.18, 2, layers),
   };
 }
 
@@ -931,9 +966,8 @@ export function appendRemoteTree(
 }
 
 const great = {
-  fringe: crownFringe(GREAT, 6, 0.5),
-  crown: greatCrown(false),
-  far: greatCrown(true),
+  fringe: crownFringe(GREAT, 14, 0.14),
+  crown: greatCrown(),
   wood: greatWood(false),
   farWood: greatWood(true),
 };
@@ -1070,7 +1104,7 @@ export function appendTree(
   if (kind === 'great') {
     // drawn whole in its own units: heights up, crown radii across
     g.meshSmooth(distant ? great.farWood : great.wood, transform, color('bark'));
-    g.meshSmooth(distant ? great.far : great.crown, transform, palette, TREE_FOLIAGE);
+    g.meshSmooth(great.crown, transform, palette, TREE_FOLIAGE);
     if (!distant) g.meshSmooth(great.fringe, transform, palette, TREE_FOLIAGE);
     return;
   }

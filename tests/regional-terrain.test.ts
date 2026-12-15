@@ -12,6 +12,25 @@ import { townLayout } from '@/world/city/layout';
 import { findArenaSite } from '@/world/arena/site';
 
 describe('regional terrain and saved worlds', () => {
+  it('keeps river lanes and fractional rows independent across mutations and cache eviction', () => {
+    const world = createWilderness(2410921775);
+    const z = 1323120.875;
+    const lane = Math.round((20307.9 - RIVER_ORIGIN) / RIVER_LANE);
+    const section = world.riverAt(lane, z);
+    const expected = { ...section };
+    const climate = world.climate(section.x, z);
+    expect(world.riverAt(lane + 1, z)).not.toEqual(expected);
+    expect(world.riverAt(lane, Math.round(z))).not.toEqual(expected);
+    section.x = -999;
+    section.half = 0;
+    expect(world.riverAt(lane, z)).toEqual(expected);
+    for (let i = 1; i <= 1100; i++) world.riverAt(lane, z + i);
+    expect(world.riverAt(lane, z)).toEqual(expected);
+    for (let i = 1; i <= 12; i++) world.riverAt(lane + i, z);
+    expect(world.riverAt(lane, z)).toEqual(expected);
+    expect(world.climate(expected.x, z)).toEqual(climate);
+  });
+
   it('keeps desert town greenery beside water and preserves the saved surface layout', () => {
     const land = createWilderness(4242, [], 7);
     const town = land.townAt(-1696, 1310940)!;

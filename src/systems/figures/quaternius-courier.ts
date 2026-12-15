@@ -20,10 +20,13 @@ import { SoleSupport } from './sole-support';
 import {
   characterAlbedoMaterial,
   characterMaterial,
+  cloneCharacterGeometry,
   enableCharacterPaint,
   updateCharacterTint,
 } from '@/engine/render/character-paint';
 import { useLocalSkinning } from '@/engine/render/local-skinning';
+import { residentBounds } from './resident-bounds';
+import { finishSteps } from '@/world/math/steps';
 
 const FIXED: Record<string, ColorKey> = {
   coat: 'limewash',
@@ -104,7 +107,7 @@ const MAP = {
 type Joint = keyof typeof MAP;
 
 /** Source proportions with the same pose/IK contract as the other game characters. */
-export function courierRig(model: THREE.Object3D): Rig {
+export function courierRig(model: THREE.Object3D, seatedCrew = false): Rig {
   model.updateMatrixWorld(true);
   const at = (name: string): THREE.Vector3 => {
     const bone = model.getObjectByName(name);
@@ -150,9 +153,14 @@ export function courierRig(model: THREE.Object3D): Rig {
     shinR = joint('calf_r', legR);
   const footL = joint('foot_l', shinL),
     footR = joint('foot_r', shinR);
-  const props = buildProps(torso);
-  // The support hand sits under the receiver, within this character's shorter forearm reach.
-  for (const item of ['rifle', 'sniper', 'launcher'] as const) props[item].off!.set(-0.015, 0.035, -0.17);
+  const makeProps = () => {
+    const props = buildProps(torso);
+    // The support hand sits under the receiver, within this character's shorter forearm reach.
+    for (const item of ['rifle', 'sniper', 'launcher'] as const) props[item].off!.set(-0.015, 0.035, -0.17);
+    return props;
+  };
+  // Passing a boat should not build an entire set of unrelated handheld meshes.
+  let props = seatedCrew ? undefined : makeProps();
   return {
     root,
     hips,
@@ -173,7 +181,7 @@ export function courierRig(model: THREE.Object3D): Rig {
     hipsY: hips.position.y,
     trails: [],
     parts: [],
-    props,
+    get props() { return props ??= makeProps(); },
     armLengths: [upper, lower],
     gripOffset,
   };
@@ -181,7 +189,7 @@ export function courierRig(model: THREE.Object3D): Rig {
 
 /** Rest-world orientations retain the author's bone axes while game poses use down-facing limbs. */
 export class CourierActor {
-  private readonly soles: SoleSupport;
+  private readonly soles?: SoleSupport;
   private groundLift = 0;
   readonly model: THREE.Object3D;
   readonly rig: Rig;
@@ -229,13 +237,30 @@ export class CourierActor {
     }
   >();
 
-  constructor(source: THREE.Object3D, material: THREE.ShaderMaterial, clips: readonly THREE.AnimationClip[] = []) {
-    this.model = clone(source);
+  /** Separate skeleton cloning and joint fitting from garment setup. The rig
+   * stays detached until the pool claims the complete actor. */
+  static *prepareRower(source: THREE.Object3D, material: THREE.ShaderMaterial): Generator<void, CourierActor> {
+    const model = clone(source);
+    yield;
+    const rig = courierRig(model, true);
+    yield;
+    return new CourierActor(source, material, [], true, { model, rig });
+  }
+
+  constructor(
+    source: THREE.Object3D,
+    material: THREE.ShaderMaterial,
+    clips: readonly THREE.AnimationClip[] = [],
+    seatedCrew = false,
+    prepared?: { model: THREE.Object3D; rig: Rig },
+  ) {
+    this.model = prepared?.model ?? clone(source);
     this.motionMixer = new THREE.AnimationMixer(this.model);
     for (const clip of clips) this.motionActions.set(clip.name, this.motionMixer.clipAction(clip));
     useLocalSkinning(this.model, this.model);
-    this.soles = new SoleSupport(this.model);
-    this.rig = courierRig(this.model);
+    // River workers stay seated in their dedicated pool. Their height comes from the seat.
+    if (!seatedCrew) this.soles = new SoleSupport(this.model);
+    this.rig = prepared?.rig ?? courierRig(this.model, seatedCrew);
     this.material = material.clone();
     // Keep the live world uniforms shared; only the per-character ink threshold is private.
     this.material.uniforms = { ...material.uniforms };
@@ -278,11 +303,12 @@ export class CourierActor {
       if (!(obj instanceof THREE.Mesh)) return;
       if (Array.isArray(obj.material)) throw new Error('Courier primitives must have one paint slot each');
       const slot = obj.material.name;
-      obj.geometry = obj.geometry.clone();
+      obj.geometry = cloneCharacterGeometry(obj.geometry);
       const n = obj.geometry.getAttribute('position').count;
       const baked = obj.geometry.getAttribute('_inkcolor');
       const pigments = slot.startsWith('ResidentPigments') ? baked : undefined;
-      const colors = baked ? Float32Array.from({ length: n }, (_, i) => baked.getX(i)) : new Float32Array(n);
+      const colors = new Float32Array(n);
+      if (baked) for (let i = 0; i < n; i++) colors[i] = baked.getX(i);
       const original = pigments ? colors.slice() : undefined;
       const zones = pigments ? classifySkinnedZones(obj, pigments) : undefined;
       obj.geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 1));
@@ -296,17 +322,20 @@ export class CourierActor {
           );
         }
       } else surface.fill(characterMaterial(slot, -1));
-      obj.geometry.setAttribute('aCharacterMaterial', new THREE.Float32BufferAttribute(surface, 1));
+      obj.geometry.setAttribute('aCharacterMaterial', new THREE.BufferAttribute(surface, 1));
       obj.geometry.setAttribute(
         'aSurface',
-        new THREE.Float32BufferAttribute(new Float32Array(n).fill(-2), 1),
+        new THREE.BufferAttribute(new Float32Array(n).fill(-2), 1),
       );
-      obj.geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+      obj.geometry.setAttribute('aPane', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
       obj.material = characterAlbedoMaterial(obj, this.material);
       obj.frustumCulled = false;
       this.paints.push({ mesh: obj, slot, original, zones });
     });
     this.model.name = 'QuaterniusCourier';
+    // Three also needs a centre for render sorting. Avoid a full skinned-vertex
+    // scan on the first frame of a rower seated at a fixed rig anchor.
+    if (seatedCrew) residentBounds(this.model, this.model);
   }
 
   playBasicMotion(pose: PlayerPose): void {
@@ -457,7 +486,7 @@ export class CourierActor {
       THREE.MathUtils.lerp(relaxed, 1, this.fingerGrip),
       THREE.MathUtils.lerp(relaxed, 1, held ? (this.rig.props[held].off ? this.fingerGrip : 0) : grip),
     );
-    if (!pose.air && !pose.glide && !pose.swim && !pose.rest && !pose.flight?.blend && pose.dying < 0) {
+    if (this.soles && !pose.air && !pose.glide && !pose.swim && !pose.rest && !pose.flight?.blend && pose.dying < 0) {
       this.groundLift = this.soles.lift(pose.y, pose.ground, pose.stride < 0.01 && !pose.rowing);
       this.model.position.y += this.groundLift;
       this.rig.root.position.y += this.groundLift;
@@ -614,18 +643,25 @@ export class NativeCourierClip {
 
 /** A frame pool: each visible courier owns its skeleton and colours, even in multiplayer. */
 export class CourierFigures {
-  private readonly pools = new Map<CharacterKey, { actors: CourierActor[]; used: number }>();
+  private readonly pools = new Map<CharacterKey, {
+    actors: CourierActor[];
+    used: number;
+    prepare: () => Generator<void, CourierActor>;
+    pending?: Generator<void, CourierActor>;
+  }>();
   private readonly requested = new Set<CharacterKey>();
   constructor(
     private readonly parent: THREE.Object3D,
     private readonly material: THREE.Material,
     private readonly hideHead = false,
+    private readonly role: 'player' | 'rower' = 'player',
   ) {}
   begin(): void {
     for (const pool of this.pools.values()) pool.used = 0;
   }
-  draw(look: Look, pose: PlayerPose): Rig | null {
-    if (!characterModel(look.character) || !(this.material instanceof THREE.ShaderMaterial)) return null;
+  private poolFor(look: Look) {
+    const material = this.material;
+    if (!characterModel(look.character) || !(material instanceof THREE.ShaderMaterial)) return null;
     if (!this.requested.has(look.character) && typeof window !== 'undefined') {
       this.requested.add(look.character);
       void loadCourier(look.character).catch((error) =>
@@ -636,16 +672,51 @@ export class CourierFigures {
     if (!template) return null;
     let pool = this.pools.get(look.character);
     if (!pool) {
-      pool = { actors: [], used: 0 };
+      const rower = this.role === 'rower';
+      // Seated crew are posed from their two oar grips, with no native clip playback.
+      const clips = courierRawClips(look.character);
+      const { parent, hideHead } = this;
+      pool = {
+        actors: [],
+        used: 0,
+        *prepare(): Generator<void, CourierActor> {
+          const actor = rower
+            ? yield* CourierActor.prepareRower(template, material)
+            : new CourierActor(template, material, clips);
+          // Keep the neck/collar seam when hiding the head in first person.
+          if (hideHead) actor.retainTriangles(['Head'], (weight) => weight < 0.5, true);
+          parent.add(actor.model);
+          return actor;
+        },
+      };
       this.pools.set(look.character, pool);
     }
+    return pool;
+  }
+  /** Only the first unused slot can be prepared. Never recolour a visible rower. */
+  prepareRower(look: Look): void {
+    if (this.role !== 'rower') return;
+    const pool = this.poolFor(look);
+    if (!pool) return;
+    const spare = pool.actors[pool.used];
+    if (spare) {
+      spare.applyLook(look);
+    } else {
+      const next = (pool.pending ??= pool.prepare()).next();
+      if (next.done) {
+        pool.pending = undefined;
+        next.value.model.visible = false;
+        pool.actors.push(next.value);
+      }
+    }
+  }
+  draw(look: Look, pose: PlayerPose): Rig | null {
+    const pool = this.poolFor(look);
+    if (!pool) return null;
     let actor = pool.actors[pool.used++];
     if (!actor) {
-      actor = new CourierActor(template, this.material, courierRawClips(look.character));
-      // Keep the neck/collar seam: removing neck-weighted triangles also cuts holes into
-      // loose shirts and shoulders when the player looks down while resting.
-      if (this.hideHead) actor.retainTriangles(['Head'], (weight) => weight < 0.5, true);
-      this.parent.add(actor.model);
+      actor = finishSteps(pool.pending ?? pool.prepare());
+      pool.pending = undefined;
       pool.actors.push(actor);
     }
     if (pose.rowing) {

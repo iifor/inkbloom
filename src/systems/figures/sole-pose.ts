@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSteps } from '@/world/math/steps';
 
 const fallPoint = new THREE.Vector3();
 
@@ -37,6 +38,11 @@ export interface SolePose {
 /** Measure one pose once for both sizing and boot selection. Keep double precision at the
  * ankle threshold; scratch heights are released after SoleSupport keeps its boot indices. */
 export function sampleSolePose(model: THREE.Object3D): SolePose {
+  return finishSteps(sampleSolePoseSteps(model));
+}
+
+/** For a detached, stationary rig only. No pose may change between slices. */
+export function* sampleSolePoseSteps(model: THREE.Object3D): Generator<void, SolePose> {
   model.updateWorldMatrix(true, false);
   model.updateMatrixWorld(true);
   const bounds = new THREE.Box3();
@@ -44,6 +50,7 @@ export function sampleSolePose(model: THREE.Object3D): SolePose {
   const members = new Set<THREE.Object3D>();
   model.traverse((object) => members.add(object));
   const point = new THREE.Vector3();
+  let batch = 0;
   let weightError = 0,
     rescalable = true,
     otherGeometry = false;
@@ -62,6 +69,10 @@ export function sampleSolePose(model: THREE.Object3D): SolePose {
       rescalable = false;
     if (object instanceof THREE.InstancedMesh) otherGeometry = true;
     for (let i = 0; i < positions.count; i++) {
+      if (++batch === 512) {
+        batch = 0;
+        yield;
+      }
       object.getVertexPosition(i, point).applyMatrix4(object.matrixWorld);
       heights[i] = point.y;
       bounds.expandByPoint(point);

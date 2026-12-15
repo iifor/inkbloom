@@ -139,6 +139,7 @@ export class SceneManager implements SceneApi, System {
   private stream(): void {
     const p = this.ctx.player.position;
     const highFlight = this.isHighFlight();
+    if (this.firstStep) this.ctx.cities?.updateAerial?.(highFlight);
     if (!highFlight) {
       for (const e of this.ctx.wilderness.entrancesNear(p.x, p.z, 1)) {
         if (this.towns.has(e.cityId)) continue;

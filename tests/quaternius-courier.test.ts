@@ -36,6 +36,32 @@ beforeAll(async () => {
 });
 
 describe('imported Quaternius courier', () => {
+  it('keeps the seated crew pose identical without building unused attachments', () => {
+    const material = makeInkMaterial();
+    const regular = new CourierActor(source, material);
+    const crew = new CourierActor(source, material, [], true);
+    try {
+      const pose = {
+        ...rest, x: 7, y: 0.5, yaw: -0.4,
+        rest: { sitting: 1, lying: 0, groundPitch: 0, groundRoll: 0.05 },
+        rowing: { left: 1.3, right: -1.3 },
+      };
+      for (const actor of [regular, crew]) {
+        actor.pose(defaultLook('courier'), pose);
+        actor.model.updateMatrixWorld(true);
+      }
+      expect(crew.rig.torso.children.length).toBeLessThan(regular.rig.torso.children.length);
+      for (const name of ['Head', 'hand_l', 'hand_r', 'foot_l', 'foot_r']) {
+        const expected = regular.model.getObjectByName(name)!;
+        expect(crew.model.getObjectByName(name)!.matrixWorld.elements).toEqual(expected.matrixWorld.elements);
+      }
+    } finally {
+      regular.dispose();
+      crew.dispose();
+      material.dispose();
+    }
+  });
+
   it.each(['courier', 'mason', 'apprentice', 'ranger', 'boatman', 'gardener'] as const)(
     '%s holds the moving oars with its imported hands',
     async key => {

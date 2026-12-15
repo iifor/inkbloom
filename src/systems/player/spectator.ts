@@ -23,6 +23,11 @@ export class PlayerFollowView implements System {
   readonly camera: THREE.PerspectiveCamera;
   readonly head = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
+  private readonly viewRotation = new THREE.Euler();
+  private readonly viewOrientation = new THREE.Quaternion();
+  private readonly viewForward = new THREE.Vector3();
+  private pendingLook?: { yaw: number; pitch: number };
+  private freeLook = false;
   private readonly root = new THREE.Group();
   private readonly material = makeInkMaterial({ cloth: true });
   private readonly figures = new PlayerFigures(this.root, this.material);
@@ -37,6 +42,11 @@ export class PlayerFollowView implements System {
   private distance = 4;
   private insideBody = false;
   private readonly frames = new PoseFrames();
+  private poseApplied = false;
+  private readonly preparePose = (): void => {
+    this.poseApplied = true;
+    this.frames.apply(this.alpha);
+  };
   private readonly response: PlayerResponse;
   private alpha = 1;
   private tracking = 0;
@@ -179,6 +189,8 @@ export class PlayerFollowView implements System {
     const action = motion && player.groundSteps?.moving ? motion + '-moving' : motion;
     this.response.update(dt, busy || !!motion || !!transition?.changing, this.lastFeet ? this.gaitYaw : undefined);
     this.followFlight = player.flying && !busy && !motion;
+    this.freeLook = combat.alive && !busy && !motion && !transition?.changing &&
+      !player.resting && !player.gettingUp && !player.pilotBoat;
     if (player.flying) this.flightEye.copy(ctx.renderer.camera.position);
     const flightSpeed = player.flying ? Math.hypot(player.speed, player.body.vel.y) : 0;
     this.frames.capture(this.root, transition?.localBody, player.position, action, dt, this.response, flightSpeed);
@@ -186,6 +198,7 @@ export class PlayerFollowView implements System {
 
   interpolate(alpha: number): void {
     this.alpha = alpha;
+    this.pendingLook = this.freeLook && !this.ctx.input.suspended ? this.ctx.input.peekLook() : undefined;
   }
 
   render(): void {
@@ -217,7 +230,17 @@ export class PlayerFollowView implements System {
     this.direction.x *= 1 - spread;
     this.direction.z = THREE.MathUtils.lerp(this.direction.z, Math.max(5.1, 3.7 / camera.aspect), spread);
     this.direction.y = THREE.MathUtils.lerp(this.direction.y, -0.12, spread);
-    this.direction.applyQuaternion(eye.quaternion);
+    // On a zero-tick frame use the entire pending delta relative to the last simulated eye.
+    // Never write back to the actor, the shared aim sample or the input accumulator.
+    const look = this.pendingLook;
+    if (look) {
+      this.viewRotation.copy(eye.rotation);
+      this.viewRotation.y += look.yaw;
+      this.viewRotation.x += THREE.MathUtils.clamp(this.player.pitch + look.pitch, -1.5, 1.5) - this.player.pitch;
+      this.viewOrientation.setFromEuler(this.viewRotation);
+      this.viewForward.set(0, 0, -1).applyQuaternion(this.viewOrientation);
+    }
+    this.direction.applyQuaternion(look ? this.viewOrientation : eye.quaternion);
     const reach = this.direction.length();
     this.direction.divideScalar(reach);
     const halfHeight = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
@@ -230,7 +253,10 @@ export class PlayerFollowView implements System {
     // amount, leaving the shared interaction target untouched.
     const offset = this.flightOffset.setScalar(0);
     if (this.player.flying && this.alpha < 1) offset.subVectors(eye.position, this.flightEye);
-    this.focus.copy(playerAimPoint(this.ctx));
+    if (look) {
+      const distance = this.ctx.combat.aimDistance(this.player.eye, this.viewForward, 45);
+      this.focus.copy(this.player.eye).addScaledVector(this.viewForward, distance);
+    } else this.focus.copy(playerAimPoint(this.ctx));
     if (this.followFlight) this.focus.add(offset);
     camera.lookAt(this.focus);
     // Wall collision can push the lens down into the torso when looking up.
@@ -245,10 +271,12 @@ export class PlayerFollowView implements System {
     if (hideAlternate) alternate.visible = false;
     this.root.visible = !this.insideBody;
     try {
-      if (!this.insideBody) this.frames.apply(this.alpha);
-      this.ctx.renderer.renderFrame(this.player.position, this.camera);
+      this.ctx.renderer.renderFrame(this.player.position, this.camera, this.insideBody ? undefined : this.preparePose);
     } finally {
-      if (!this.insideBody) this.frames.restore();
+      if (this.poseApplied) {
+        this.poseApplied = false;
+        this.frames.restore();
+      }
       if (hideAlternate) alternate.visible = true;
       this.root.visible = false;
     }

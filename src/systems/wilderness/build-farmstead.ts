@@ -11,6 +11,36 @@ import { buildCountryHouse } from '@/systems/city/country-house';
 import { appendClosedFarmDoor, type FarmDoor } from './farm-door';
 
 type BoxSink = (min: Vec3Like, max: Vec3Like, data?: ColliderData) => void;
+/** The worker bakes the fixed structures. Replay the game-side effects in their
+ * original order, including the gap in the wall for each moving door. */
+export type FarmPlacement =
+  | { kind: 'box'; min: Vec3Like; max: Vec3Like; data?: ColliderData }
+  | { kind: 'door'; door: FarmDoor }
+  | { kind: 'clearing'; x: number; z: number; hw: number; hd: number };
+
+export function bakeFarmstead(g: GeometryBuilder, w: Pick<Wilderness, 'heightAt'>, farm: Farmstead): FarmPlacement[] {
+  const placements: FarmPlacement[] = [];
+  buildFarmstead(g, w, farm,
+    (min, max, data) => placements.push({ kind: 'box', min, max, data }),
+    door => placements.push({ kind: 'door', door }),
+    (x, z, hw, hd) => placements.push({ kind: 'clearing', x, z, hw, hd }),
+  );
+  return placements;
+}
+
+export function placeFarmstead(
+  placements: readonly FarmPlacement[],
+  collide: BoxSink,
+  addDoor: (door: FarmDoor) => void,
+  clear: (x: number, z: number, hw: number, hd: number) => void,
+): void {
+  for (const p of placements) {
+    if (p.kind === 'box') collide(p.min, p.max, p.data);
+    else if (p.kind === 'door') addDoor(p.door);
+    else clear(p.x, p.z, p.hw, p.hd);
+  }
+}
+
 const rock = color('rock');
 const wood = color('bark');
 const rail = color('brown');

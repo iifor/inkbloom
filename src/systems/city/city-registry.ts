@@ -1,11 +1,14 @@
 // City skeletons are deterministic, so they are generated on demand and cached for the session.
 // Cities near the player are also worked out ahead of time in a worker (layout, geometry,
 // colliders), so neither the first mention of a city's name nor walking into it stalls a frame.
+import { Mesh } from 'three';
+import { fromGeometryData } from '@/engine/render/geometry-builder';
+import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { BuiltCity, CityApi, GameContext } from '@/game/types';
 import { type CityLayout, townLayout } from '@/world/city/layout';
 import { TUNING } from '@/content/tuning';
 import { savedProgress } from '@/world/state';
-import type { Entrance } from '@/world/wilderness/generator';
+import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import type { CityJob, CityResult, OutingBatch } from './city-worker';
 import type { Outing, OutingRequest } from '@/world/city/resident-routine';
 import { cityColliders } from './city-colliders';
@@ -19,6 +22,12 @@ export class CityRegistry implements CityApi {
   /** Finished in the worker and not yet taken, oldest first. */
   private readonly built = new Map<string, BuiltCity>();
   private readonly pending = new Set<string>();
+  private readonly aerial = new Map<string, Mesh>();
+  private aerialMaterial?: ReturnType<typeof makeInkMaterial>;
+  private aerialRequest?: Entrance;
+  private aerialTargets: Entrance[] = [];
+  private surveyX = Infinity;
+  private surveyZ = Infinity;
   private worker: Worker | null = null;
   /** A worker that failed once is not tried again this session. */
   private workerFailed = false;
@@ -35,14 +44,52 @@ export class CityRegistry implements CityApi {
     if (!worker) return;
     this.entrances.set(id, entrance);
     this.pending.add(id);
-    const job: CityJob = {
+    worker.postMessage(this.job(entrance));
+  }
+
+  private job(entrance: Entrance): CityJob {
+    return {
       town: entrance,
       worldSeed: this.ctx.wilderness.seed,
       terrainVersion: this.ctx.wilderness.terrainVersion,
       circumference: this.ctx.wilderness.planet?.circumference,
       legacyTowns: this.ctx.wilderness.legacyTowns,
     };
-    worker.postMessage(job);
+  }
+
+  /** Keep only nearby silhouettes. Never queue a line of cities behind
+   * a fast flight or force a layout on the main thread on worker failure. */
+  updateAerial(highFlight: boolean): void {
+    if (!highFlight) {
+      if (this.surveyX === Infinity) return;
+      this.surveyX = this.surveyZ = Infinity;
+      this.aerialTargets = [];
+    } else {
+      const { x, z } = this.ctx.player.position;
+      if (Math.abs(x - this.surveyX) > 32 || Math.abs(z - this.surveyZ) > 32) {
+        this.surveyX = x;
+        this.surveyZ = z;
+        this.aerialTargets = this.ctx.wilderness
+          .entrancesNear(x, z, 1)
+          .filter((e) => townDistance(e, x, z) < 900)
+          .sort((a, b) => townDistance(a, x, z) - townDistance(b, x, z))
+          .slice(0, 3);
+      }
+    }
+    const near = this.aerialTargets;
+    for (const [id, mesh] of this.aerial) {
+      if (near.some((e) => e.cityId === id)) continue;
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      this.aerial.delete(id);
+    }
+    if (this.aerialRequest || this.pending.size || this.routes) return;
+    const next = near.find((e) => !this.aerial.has(e.cityId));
+    if (!next) return;
+    const worker = this.ensureWorker();
+    if (!worker) return;
+    this.aerialRequest = next;
+    worker.postMessage({ ...this.job(next), aerial: true } satisfies CityJob);
   }
 
   nameOf(entrance: Entrance): string | null {
@@ -97,6 +144,18 @@ export class CityRegistry implements CityApi {
       return null;
     }
     this.worker.addEventListener('message', (event: MessageEvent<CityResult>) => {
+      if ('aerial' in event.data) {
+        const town = this.aerialRequest;
+        this.aerialRequest = undefined;
+        if (town?.cityId !== event.data.cityId || !this.aerialTargets.some((e) => e.cityId === town.cityId)) return;
+        const mesh = new Mesh(fromGeometryData(event.data.aerial), (this.aerialMaterial ??= makeInkMaterial()));
+        mesh.position.set(town.ox, 0, town.oz);
+        mesh.layers.set(NO_SHADOW_LAYER);
+        mesh.name = 'aerial-town';
+        this.aerial.set(town.cityId, mesh);
+        this.ctx.renderer.scene.add(mesh);
+        return;
+      }
       if ('batch' in event.data) {
         if (this.routes?.batch === event.data.batch) this.routes.finish(event.data.outings);
         return;
@@ -118,12 +177,15 @@ export class CityRegistry implements CityApi {
       this.worker = null;
       this.workerFailed = true;
       this.pending.clear();
+      this.aerialRequest = undefined;
       this.routes?.finish([]);
     });
     return this.worker;
   }
 
   dispose(): void {
+    this.updateAerial(false);
+    this.aerialMaterial?.dispose();
     this.routes?.finish([]);
     this.worker?.terminate();
     this.worker = null;

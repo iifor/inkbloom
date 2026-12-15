@@ -2,6 +2,7 @@
 // carry individual leaf sprays, and trees a long way off are a few dozen triangles; switching a
 // tree moves its matrix between the three batches.
 import * as THREE from 'three';
+import { color } from '@/content/palette';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { WildChunk } from '@/world/wilderness/chunk';
@@ -15,6 +16,23 @@ const MARGIN = 6;
 /** Added to a palette to key specialized tree kinds' batches apart from ordinary trees. */
 const KIND_LOOK = { great: 1000, bamboo: 2000, palm: 3000, willow: 4000, blossom: 5000 } as const;
 const LOOK_SPAN = 1000;
+
+// The same local height and branch position produce the same bend at all
+// three distances. Bake the taper once per template, not once per tree.
+function growthWeights(geometry: THREE.BufferGeometry, strength: number): void {
+  const p = geometry.getAttribute('position');
+  const weights = new Uint8Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const tip = Math.min(1, Math.hypot(p.getX(i), p.getZ(i)) * 0.65);
+    const height = THREE.MathUtils.smoothstep(y, 0.29, 1.32);
+    const fork = THREE.MathUtils.smoothstep(y, 0.29, 0.74) * tip;
+    weights[i] = Math.round(255 * strength * (0.64 * height + 0.36 * fork));
+  }
+  geometry.setAttribute('aGrowth', new THREE.Uint8BufferAttribute(weights, 1, true));
+  // Culling uses the undeformed geometry, including in the depth pass.
+  geometry.boundingSphere!.radius += 0.58 * strength;
+}
 
 class TreeBatch {
   /** Near (leaf sprays), far, and remote (a few dozen triangles). */
@@ -172,6 +190,8 @@ export class WildTrees {
           if (tier === 2) appendRemoteTree(g, look % LOOK_SPAN, new THREE.Matrix4(), kind);
           else appendTree(g, look % LOOK_SPAN, new THREE.Matrix4(), tier === 1, kind);
           const geometry = g.build();
+          const upright = kind === 'bamboo' || look % LOOK_SPAN === color('cedar');
+          growthWeights(geometry, kind === 'great' ? 0 : upright ? 0.35 : 1);
           this.geometries.add(geometry);
           cache[tier] = geometry;
           return geometry;

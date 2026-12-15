@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { fromGeometryData, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { buildTerrainSteps } from '@/systems/wilderness/build-chunk';
+import { buildFarmstead, placeFarmstead } from '@/systems/wilderness/build-farmstead';
 import { DistantTerrain, landscapeGeometry } from '@/systems/wilderness/distant-terrain';
 import {
   buildChunkPayload,
@@ -58,6 +59,37 @@ function makeMockWorker(w: ReturnType<typeof createWilderness>) {
 }
 
 describe('wilderness-worker', () => {
+  it('transfers the same farm mesh and replays every box, opening door and cleared patch in order', () => {
+    const w = createWilderness(173);
+    const { result, transfer } = buildChunkPayload(w, 3, -12, 0, []);
+    const payload = structuredClone(result, { transfer });
+    const { chunk, farmPlacements } = payload;
+    expect(chunk.farmstead).toBeTruthy();
+    expect(farmPlacements?.some(p => p.kind === 'door')).toBe(true);
+    const expected: unknown[] = [], actual: unknown[] = [];
+    const effects = (log: unknown[]) => [
+      (min: unknown, max: unknown, data?: unknown) => log.push(['box', min, max, data]),
+      (...args: unknown[]) => log.push(['door', ...args]),
+      (...args: unknown[]) => log.push(['clearing', ...args]),
+    ] as const;
+    const builder = new GeometryBuilder();
+    const steps = buildTerrainSteps(chunk, w, builder);
+    while (!steps.next().done);
+    buildFarmstead(builder, w, chunk.farmstead!, ...effects(expected));
+    placeFarmstead(farmPlacements!, ...effects(actual));
+    expect(actual).toEqual(expected);
+    const reference = builder.build({ x: chunk.x0, z: chunk.z0 });
+    const received = fromGeometryData(payload.terrain);
+    expect(Object.keys(received.attributes)).toEqual(Object.keys(reference.attributes));
+    for (const key of Object.keys(reference.attributes))
+      expect(Buffer.from(received.getAttribute(key).array.buffer).equals(
+        Buffer.from(reference.getAttribute(key).array.buffer),
+      )).toBe(true);
+    expect(received.index?.array).toEqual(reference.index?.array);
+    received.dispose();
+    reference.dispose();
+  });
+
   it('produces bit-identical chunk data, terrain geometry, fauna and sites to main thread', () => {
     const wMain = createWilderness(4242);
     const wWorker = createWilderness(4242);

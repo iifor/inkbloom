@@ -9,7 +9,7 @@ import { CURRENT_STEP } from '@/world/wilderness/water-current';
 import type { Daylight } from './daylight';
 import { shared } from './ink-material';
 import { LAMP_COUNT } from './lamps';
-import { COAST_SAMPLES, DAB_COUNT, NOISE_SIZE, SEA_DIRECTIONS, postFrag, postVert } from './paint-shader';
+import { COAST_SAMPLES, DAB_COUNT, NOISE_SIZE, SEA_DIRECTIONS, paintVert, postFrag } from './paint-shader';
 import { RIVER_SAMPLES } from './water-paint';
 
 /** G holds a tile of irregular brush marks. The closest two cell centres blend
@@ -211,7 +211,7 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uSkyDomain: { value: 1 },
       uTime: { value: 0 },
     },
-    vertexShader: postVert,
+    vertexShader: paintVert,
     fragmentShader: postFrag,
     depthTest: false,
     depthWrite: false,

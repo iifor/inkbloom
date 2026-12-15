@@ -6,13 +6,14 @@ import type { BuiltCity, CityCollider } from '@/game/types';
 import { packCityColliders, type PackedCityColliders } from './city-colliders';
 import { type CityLayout, townLayout } from '@/world/city/layout';
 import { type Entrance, type Wilderness, createWilderness } from '@/world/wilderness/generator';
-import { type GeometryBuilder, geometryData } from '@/engine/render/geometry-builder';
-import { buildCity } from './build-city';
+import { type GeometryBuilder, type GeometryData, geometryData } from '@/engine/render/geometry-builder';
+import { buildAerialTown, buildCity } from './build-city';
 import type { TerrainVersion } from '@/world/wilderness/terrain-version';
 import { villageActivities } from '@/world/city/resident-sites';
 import { planOuting, type Neighbourhood, type Outing, type OutingRequest } from '@/world/city/resident-routine';
 
 export interface CityJob {
+  readonly aerial?: boolean;
   readonly town: Entrance;
   /** The world's seed: the town is laid out on the land, which the worker works out itself. */
   readonly worldSeed: number;
@@ -35,6 +36,7 @@ const recent = new Map<string, { layout: CityLayout; area?: Neighbourhood }>();
 
 /** Layout is sent once, before geometry, and is not cloned again with the finished city. */
 export type CityResult =
+  | { readonly cityId: string; readonly aerial: GeometryData; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly batch: number; readonly outings: Outing[]; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly layout: CityLayout; readonly built?: never }
   | {
@@ -69,6 +71,12 @@ self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) =>
   ) {
     recent.clear();
     wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion, circumference);
+  }
+  if (event.data.aerial) {
+    const layout = recent.get(town.cityId)?.layout ?? townLayout(town, wilderness);
+    const { data, transfer } = geometryData(buildAerialTown(layout));
+    (self as unknown as Worker).postMessage({ cityId: town.cityId, aerial: data } satisfies CityResult, transfer);
+    return;
   }
   const layout = townLayout(town, wilderness);
   const cityId = layout.id;

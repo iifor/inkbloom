@@ -156,9 +156,14 @@ export class Input {
     return this.fresh.has(a);
   }
 
-  /** Accumulated look delta in radians since the last call. */
+  /** A presentation frame can fall between ticks. Only the simulation consumes the delta. */
+  peekLook(): { yaw: number; pitch: number } | undefined {
+    if (this.lookX || this.lookY)
+      return { yaw: -this.lookX * this.sensitivity, pitch: -this.lookY * this.sensitivity };
+  }
+
   takeLook(): { yaw: number; pitch: number } {
-    const out = { yaw: -this.lookX * this.sensitivity, pitch: -this.lookY * this.sensitivity };
+    const out = this.peekLook() ?? { yaw: 0, pitch: 0 };
     this.lookX = 0;
     this.lookY = 0;
     return out;

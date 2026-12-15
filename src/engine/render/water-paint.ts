@@ -529,14 +529,14 @@ export const waterGLSL = /* glsl */ `
           if (clip.z <= 0.0) break;
           vec2 suv = clip.xy / clip.z * 0.5 + 0.5;
           if (suv.x <= 0.0 || suv.x >= 1.0 || suv.y <= 0.0 || suv.y >= 1.0) break;
-          float raw2 = texture2D(tDepth, suv).x;
+          float raw2 = textureLod(tDepth, suv, 0.0).x;
           if (uReversedDepth > 0.5 ? raw2 <= 0.0 : raw2 >= 0.99999) continue;
           float d2 = linDepth(raw2);
           if (d2 > clip.z - 0.05 || d2 < clip.z - (1.5 + 0.6 * gone)) continue;
           vec3 at2 = eye + (toSurface + rdir * gone) * (d2 / clip.z);
           if (at2.y < surfaceY + 0.05) continue;
           vec2 rim = min(suv, 1.0 - suv);
-          bank = bankPaint(texture2D(tScene, suv), at2);
+          bank = bankPaint(textureLod(tScene, suv, 0.0), at2);
           // paler with distance, like everything far off
           bank = mix(bank, horizonOf(rdir), 1.0 - exp(-(d + gone) * 0.00065));
           bankWeight = smoothstep(0.0, 0.055, min(rim.x, rim.y)) * mirrorRange;

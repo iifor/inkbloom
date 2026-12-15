@@ -2,6 +2,20 @@
  * trees and other geometry) never enters the animation path. */
 export const crownWindGLSL = /* glsl */ `
 attribute float aCrownFlex;
+attribute float aGrowth;
+#ifdef USE_INSTANCING
+// Static growth is separate from wind. Use the horizontal basis (invariant
+// across origin shifts and batch swaps) to bend each tree toward an opening.
+// The continuous warp carries wood and leaves together, even in still air.
+vec3 treeForm(vec3 p) {
+  vec2 seed = instanceMatrix[0].xz;
+  vec2 lean = fract(vec2(dot(seed, vec2(4.73, 1.81)), dot(seed, vec2(-2.37, 6.13)))) * 2.0 - 1.0;
+  vec2 extension = clamp(p.xz * lean, -1.0, 1.0);
+  p.xz += aGrowth * (0.245 * lean + 0.14 * extension * sign(p.xz));
+  p.y += aGrowth * 0.085 * (extension.x - extension.y);
+  return p;
+}
+#endif
 float crownLayer() {
   return floor((aCrownFlex - 1.0) * 0.5);
 }

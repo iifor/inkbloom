@@ -149,6 +149,8 @@ export interface BuiltCity {
 }
 
 export interface CityApi {
+  /** Render nearby roofs during high flight, independently of playable city scenes. */
+  updateAerial?(highFlight: boolean): void;
   layout(entrance: Entrance): CityLayout;
   /** Start working out a city in the background (layout, geometry, colliders) so entering it
    * does not stall. Cheap to call again. */

@@ -29,6 +29,7 @@ void main() {
   #include <skinning_vertex>
   vec4 world = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
+    if (aGrowth > 0.0) world.xyz = treeForm(transformed);
     world = instanceMatrix * world;
     world.xz += crownOffset(uWind, uTime);
   #endif
@@ -110,6 +111,8 @@ export class SunShadows {
   });
 
   constructor(reversed = false) {
+    // The depth material is shared with non-tree instanced geometry.
+    Object.assign(this.material.defaultAttributeValues, { aGrowth: [0] });
     this.cam.layers.enable(SHADOW_ONLY_LAYER);
     const depth = new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE);
     depth.format = THREE.DepthFormat;

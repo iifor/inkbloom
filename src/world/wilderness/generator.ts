@@ -149,36 +149,36 @@ export function createWilderness(
   const waterAt = (x: number, z: number) => Math.abs(fbm(waterN, x / 1400, z / 1400, 3));
   const wildnessAt = (x: number, z: number) =>
     smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, Math.hypot(x, z));
-  const legacyClimate = (x: number, z: number): ClimateSample => ({
-    relief: reliefAt(x, z),
-    moisture: fbm(moistN, x / 800, z / 800, 3),
-    water: waterAt(x, z),
-    wildness: wildnessAt(x, z),
-  });
   const climate = (x: number, z: number): ClimateSample => {
     const shore = planet?.shore(x, z) ?? Infinity;
     if (shore < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
-    const s = legacyClimate(x, z),
-      blend = regional(x, z);
+    // A grass patch can request hundreds of these samples. Fill just the returned
+    // object, keeping optional fields absent on legacy and inland terrain.
+    const s: { -readonly [K in keyof ClimateSample]: ClimateSample[K] } = {
+      relief: reliefAt(x, z),
+      moisture: fbm(moistN, x / 800, z / 800, 3),
+      water: waterAt(x, z),
+      wildness: wildnessAt(x, z),
+    };
+    const blend = regional(x, z);
     const beachCover = planet?.beachCover(x, z, shore) ?? 0;
-    if (!blend) return beachCover ? { ...s, beachCover } : s;
+    if (beachCover) s.beachCover = beachCover;
+    if (!blend) return s;
     const region = planet?.region(x, z);
-    let aridity = 0;
     if (region && region.moisture < -0.25) {
-      const river = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
+      // Jittered plant locations rarely share a row. Keep those one-off samples
+      // from evicting the rows used by collision and terrain generation.
+      const lane = Math.round((x - spawn - RIVER_X) / RIVER_LANE);
+      const river = Number.isInteger(z) ? riverAt(lane, z) : sampleRiver(lane, z);
       const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
       const dampReach = 32 + 12 * s.moisture;
-      aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+      const aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+      if (aridity) s.aridity = aridity;
     }
-    return {
-      ...s,
-      ...(beachCover ? { beachCover } : {}),
-      ...(aridity ? { aridity } : {}),
-      relief: lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * (region?.relief ?? 1), blend),
-      moisture: s.moisture + (region?.moisture ?? 0) * blend,
-      // Wet ground is defined by the carved channel, not unrelated noise contours.
-      water: lerp(s.water, Math.max(0.12, s.water), blend),
-    };
+    s.relief = lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * (region?.relief ?? 1), blend);
+    s.moisture += (region?.moisture ?? 0) * blend;
+    s.water = lerp(s.water, Math.max(0.12, s.water), blend);
+    return s;
   };
 
   const biomeAt = (x: number, z: number): number => {
@@ -606,14 +606,13 @@ export function createWilderness(
   };
   // Terrain rows share the same river section across hundreds of x samples. Cache
   // exact coordinates (including fractional z), with a fixed memory ceiling.
-  const riverSections = new FifoCache<string, RiverSection>(8192);
+  const riverSections = new FifoCache<number, FifoCache<number, RiverSection>>(8);
   const riverAt = (lane: number, z: number) => {
-    const key = `${lane},${z}`;
-    let river = riverSections.get(key);
-    if (!river) {
-      riverSections.set(key, (river = sampleRiver(lane, z)));
-    }
-    return { ...river };
+    let rows = riverSections.get(lane);
+    if (!rows) riverSections.set(lane, (rows = new FifoCache(1024)));
+    let river = rows.get(z);
+    if (!river) rows.set(z, (river = sampleRiver(lane, z)));
+    return river;
   };
   const world: Wilderness = {
     seed,
@@ -629,7 +628,8 @@ export function createWilderness(
     entranceInCell,
     entrancesNear,
     townAt,
-    riverAt,
+    // Keep cached rows private. External callers own the section they receive.
+    riverAt: (lane, z) => ({ ...riverAt(lane, z) }),
     waterGuidesAt(x, z) {
       if (planet && planet.shore(x,z) < 0) return { basin:0, branch:null };
       const blend = regional(x, z);

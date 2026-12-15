@@ -149,8 +149,8 @@ export class FigureRenderer {
     private readonly material: THREE.Material,
   ) {}
 
-  private make(shape: Shape, capacity: number): THREE.InstancedMesh {
-    const m = new THREE.InstancedMesh(unitGeometry(shape, true), this.material, capacity);
+  private make(shape: Shape, capacity: number, geometry = unitGeometry(shape, true)): THREE.InstancedMesh {
+    const m = new THREE.InstancedMesh(geometry, this.material, capacity);
     m.frustumCulled = false;
     m.count = 0;
     // instance colours carry the palette index of each part
@@ -162,13 +162,13 @@ export class FigureRenderer {
 
   /** Double a mesh's capacity, keeping what has been written this frame. */
   private grow(shape: Shape, old: THREE.InstancedMesh): THREE.InstancedMesh {
-    const m = this.make(shape, old.instanceMatrix.count * 2);
+    // Only the per-instance buffers grow. Transfer ownership of the unchanged unit mesh.
+    const m = this.make(shape, old.instanceMatrix.count * 2, old.geometry);
     const n = old.count;
     m.count = n;
     m.position.copy(old.position);
     m.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, n * 16));
     m.instanceColor!.array.set(old.instanceColor!.array.subarray(0, n * 3));
-    old.geometry.dispose();
     old.removeFromParent();
     old.dispose();
     return m;

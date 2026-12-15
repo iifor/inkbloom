@@ -189,6 +189,18 @@ it('continues input and simulation and draws the latest state when capacity retu
   expect(drawn).toEqual([1, 2, 3, 4, 11]);
 });
 
+it('only prepares the latest pose after a saturated queue can accept the view', () => {
+  const h = rendererFixture();
+  const prepare = vi.fn();
+  for (let i = 0; i < 4; i++) h.renderer.renderFrame();
+  expect(h.renderer.renderFrame(undefined, undefined, prepare)).toBe(false);
+  expect(prepare).not.toHaveBeenCalled();
+  h.status.set(h.fences()[0]!, h.gl.ALREADY_SIGNALED);
+  expect(h.renderer.renderFrame(undefined, undefined, prepare)).toBe(true);
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(h.draw.mock.invocationCallOrder[4]!);
+});
+
 it('keeps explicit loading/capture renders unpaced and restores the camera after errors', () => {
   const h = rendererFixture();
   for (let i = 0; i < 4; i++) h.renderer.renderFrame();

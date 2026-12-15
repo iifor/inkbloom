@@ -700,12 +700,14 @@ export class InkRenderer {
   }
 
   /** Gameplay output: keep input/world updates running when the GPU queue is full. */
-  renderFrame(playerPosition?: THREE.Vector3Like, camera = this.camera): boolean {
+  renderFrame(playerPosition?: THREE.Vector3Like, camera = this.camera, preparePose?: () => void): boolean {
     const times = this.timer.times && this.timer.submissionTimes;
     const pollStart = times ? performance.now() : 0;
     const ready = this.frameQueue.ready();
     if (times) times.set('(queue poll)', (times.get('(queue poll)') ?? 0) + performance.now() - pollStart);
     if (!ready) return false;
+    // Only prepare a pose for a view that will actually enter the GPU queue.
+    preparePose?.();
     try {
       this.render(playerPosition, camera);
     } finally {

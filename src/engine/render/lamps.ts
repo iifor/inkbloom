@@ -81,6 +81,7 @@ function marksOf(
 export class Lamps {
   private readonly sets = new Set<Marks>();
   private readonly near: { d: number; x: number; y: number; z: number; activity: number }[] = [];
+  private readonly spare: typeof this.near = [];
 
   /** Take a loaded mesh's lit windows and chimneys; returns the call that forgets them again. */
   add(
@@ -96,19 +97,37 @@ export class Lamps {
 
   private nearest(of: 'lamps' | 'chimneys', origin: THREE.Vector3Like, count: number, reach: number, meals = 0): void {
     const near = this.near;
-    near.length = 0;
+    while (near.length) this.spare.push(near.pop()!);
+    if (count <= 0) return;
+    // Only a handful of lights can be used. Keep those sorted as we go, with
+    // the same stable tie order as sorting every candidate in the neighbourhood.
+    let limit = reach;
     for (const set of this.sets) {
       const a = set[of];
       if (of === 'chimneys' && a.length && set.hearthsLit?.() === false) continue;
       for (let i = 0; i < a.length; i += 3) {
         const activity = of === 'lamps' || set.allDay[i / 3] ? 1 : meals;
         if (activity === 0) continue;
-        const d = Math.hypot(a[i]! - origin.x, a[i + 1]! - origin.y, a[i + 2]! - origin.z);
-        if (d < reach) near.push({ d, x: a[i]!, y: a[i + 1]!, z: a[i + 2]!, activity });
+        const x = a[i]!, y = a[i + 1]!, z = a[i + 2]!;
+        const dx = x - origin.x, dz = z - origin.z;
+        if (Math.abs(dx) >= limit || Math.abs(dz) >= limit) continue;
+        const d = Math.hypot(dx, y - origin.y, dz);
+        if (d >= limit) continue;
+        const entry = (near.length === count ? near.pop() : this.spare.pop()) ?? { d, x, y, z, activity };
+        entry.d = d;
+        entry.x = x;
+        entry.y = y;
+        entry.z = z;
+        entry.activity = activity;
+        let at = near.length;
+        while (at && near[at - 1]!.d > d) {
+          near[at] = near[at - 1]!;
+          at--;
+        }
+        near[at] = entry;
+        if (near.length === count) limit = near[count - 1]!.d;
       }
     }
-    near.sort((p, q) => p.d - q.d);
-    near.length = Math.min(near.length, count);
   }
 
   /** The lit windows nearest `eye`, into `out` (x, y, z, strength 0..1; strength 0 for none). */

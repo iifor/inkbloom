@@ -24,7 +24,8 @@ import { kaykitDyeRole, residentDyes } from './resident-dyes';
 import { classifySkinnedZones } from './garment-zones';
 import { SoleSupport } from './sole-support';
 import type { PlayerPose } from './player-pose';
-import { canReuseSolePose, fallenLift, sampleSolePose } from './sole-pose';
+import { finishSteps } from '@/world/math/steps';
+import { canReuseSolePose, fallenLift, sampleSolePoseSteps } from './sole-pose';
 import { residentBounds } from './resident-bounds';
 import { shareResidentSkeletons } from './resident-skeletons';
 import { AnimationCadence } from './animation-cadence';
@@ -93,7 +94,7 @@ export function loadVillager(key: VillagerModel): Promise<GLTF> {
 export class ResidentFigure {
   private readonly cadence: AnimationCadence;
   private readonly soles: SoleSupport;
-  private readonly meshes: THREE.Mesh[] = [];
+  private readonly meshes: THREE.Mesh[];
   private readonly face: ReturnType<typeof duoFace>;
   private outfit?: NativeOutfit;
   private readonly handViewHeight: number;
@@ -134,10 +135,10 @@ export class ResidentFigure {
   private settledFall?: number;
   private groundedOnce = false;
   private shadowCast = true;
-  readonly root = new THREE.Group();
+  readonly root: THREE.Group;
   readonly model: THREE.Object3D;
   readonly mixer: THREE.AnimationMixer;
-  private readonly material = makeInkMaterial({ cloth: true });
+  private readonly material: THREE.ShaderMaterial;
   private readonly clips: Map<string, THREE.AnimationClip>;
   private current?: THREE.AnimationAction;
   private footwork?: AttackFootwork;
@@ -174,36 +175,46 @@ export class ResidentFigure {
   private readonly pitchRotation = new THREE.Quaternion();
 
   private swimRig?: SwimRig;
-  constructor(
+  /** Prepare a private rig before it is needed. The caller owns the finished
+   * figure. No partial model is mounted, animated by gameplay, or sent to WebGL. */
+  static *prepare(
     source: Pick<GLTF, 'scene' | 'animations'>,
-    phase = 0,
-    private readonly motions: ResidentMotions = VILLAGER_MOTIONS,
-    identitySeed?: number,
-    private readonly ground?: (x: number, z: number) => number,
-  ) {
-    modelLoading.revision++;
-    this.cadence = new AnimationCadence(identitySeed ?? phase);
-    enableCharacterPaint(this.material);
+    phase: number,
+    identitySeed: number,
+    ground?: (x: number, z: number) => number,
+  ): Generator<void, ResidentFigure> {
+    const rig = yield* ResidentFigure.rigSteps(source, phase, identitySeed);
+    return new ResidentFigure(source, phase, VILLAGER_MOTIONS, identitySeed, ground, rig);
+  }
+
+  private static *rigSteps(source: Pick<GLTF, 'scene' | 'animations'>, phase: number, identitySeed?: number) {
+    const root = new THREE.Group();
+    const material = makeInkMaterial({ cloth: true });
+    enableCharacterPaint(material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
-    this.model = clone(source.scene);
-    this.face = duoFace(this.model);
+    const model = clone(source.scene);
+    const face = duoFace(model);
     // The unarmed rogue rests both wrists below the weapon-carrying rigs.
-    this.handViewHeight = this.model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
-    shareResidentSkeletons(this.model);
-    this.root.name = this.motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
-    this.root.add(this.model);
-    this.root.userData.characterFigure = true;
-    useLocalSkinning(this.model, this.root);
+    const handViewHeight = model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
+    shareResidentSkeletons(model);
+    root.add(model);
+    root.userData.characterFigure = true;
+    useLocalSkinning(model, root);
+    yield;
     // Exporters omit the dye attribute on entirely fixed parts, e.g. a wizard's
     // staff and face. Only infer a garment layout for models with no authored mask.
     let inferGarments = !!dyes;
-    if (inferGarments) this.model.traverse((part) => {
+    if (inferGarments) model.traverse((part) => {
       if (part instanceof THREE.Mesh && (part.geometry.hasAttribute('_inkdye') || part.geometry.hasAttribute('_swatch')))
         inferGarments = false;
     });
-    this.model.traverse((object) => {
-      if (object instanceof THREE.Bone && /^head$/i.test(object.name)) this.head = object;
-      if (!(object instanceof THREE.Mesh)) return;
+    let head: THREE.Bone | undefined;
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((object) => {
+      if (object instanceof THREE.Bone && /^head$/i.test(object.name)) head = object;
+      if (object instanceof THREE.Mesh) meshes.push(object);
+    });
+    for (const object of meshes) {
       object.geometry = cloneCharacterGeometry(object.geometry);
       const count = object.geometry.getAttribute('position').count;
       const pigment = object.geometry.getAttribute('_inkcolor');
@@ -234,11 +245,11 @@ export class ResidentFigure {
           surface[i] = 3 + 0.4 * THREE.MathUtils.smoothstep(down, 0.16, 0.85);
         }
       }
-      object.geometry.setAttribute('aColor', dyed ? new THREE.Float32BufferAttribute(dyed, 1) : pigment);
-      object.geometry.setAttribute('aCharacterMaterial', new THREE.Float32BufferAttribute(surface, 1));
+      object.geometry.setAttribute('aColor', dyed ? new THREE.BufferAttribute(dyed, 1) : pigment);
+      object.geometry.setAttribute('aCharacterMaterial', new THREE.BufferAttribute(surface, 1));
       object.geometry.setAttribute(
         'aSurface',
-        new THREE.Float32BufferAttribute(new Float32Array(count).fill(-2), 1),
+        new THREE.BufferAttribute(new Float32Array(count).fill(-2), 1),
       );
       // This cape uses a single colour swatch. Give the stitching its own
       // bind-space coordinates in the unused pane channel, above the zero
@@ -255,28 +266,58 @@ export class ResidentFigure {
         }
       }
       object.geometry.setAttribute('aPane', new THREE.BufferAttribute(pane, 2));
-      object.material = characterAlbedoMaterial(object, this.material);
+      object.material = characterAlbedoMaterial(object, material);
       object.frustumCulled = false;
-      this.meshes.push(object);
-    });
-    this.mixer = new THREE.AnimationMixer(this.model);
-    this.clips = new Map(source.animations.map((clip) => [clip.name, clip]));
-    if (this.clips.has('Idle')) {
-      this.current = this.action('Idle');
-      this.current.play();
-      this.mixer.update(phase % this.current.getClip().duration);
+      yield;
     }
-    const pose = sampleSolePose(this.model),
+    const mixer = new THREE.AnimationMixer(model);
+    const clips = new Map(source.animations.map((clip) => [clip.name, clip]));
+    const idle = clips.get('Idle');
+    const current = idle && mixer.clipAction(idle);
+    if (current) {
+      current.play();
+      mixer.update(phase % current.getClip().duration);
+    }
+    yield;
+    const pose = yield* sampleSolePoseSteps(model),
       box = pose.bounds;
     const scale = 1.65 / (box.max.y - box.min.y);
-    const reuse = canReuseSolePose(pose, scale, (1 - scale) * this.model.position.y - box.min.y * scale);
-    this.model.scale.multiplyScalar(scale);
-    this.model.position.y -= box.min.y * scale;
-    this.model.updateMatrixWorld(true);
+    const reuse = canReuseSolePose(pose, scale, (1 - scale) * model.position.y - box.min.y * scale);
+    model.scale.multiplyScalar(scale);
+    model.position.y -= box.min.y * scale;
+    model.updateMatrixWorld(true);
     // Uniform sizing preserves boot membership for attached rigs. Detached/external
     // skeletons and non-normalized skin weights need the fitted pose measured again.
-    this.soles = new SoleSupport(this.model, reuse ? pose : undefined);
-    residentBounds(this.root, this.model);
+    const fitted = reuse ? pose : yield* sampleSolePoseSteps(model);
+    yield;
+    const soles = new SoleSupport(model, fitted);
+    yield;
+    residentBounds(root, model);
+    return { root, material, model, face, handViewHeight, head, meshes, mixer, clips, current, soles };
+  }
+
+  constructor(
+    source: Pick<GLTF, 'scene' | 'animations'>,
+    phase = 0,
+    private readonly motions: ResidentMotions = VILLAGER_MOTIONS,
+    identitySeed?: number,
+    private readonly ground?: (x: number, z: number) => number,
+    rig = finishSteps(ResidentFigure.rigSteps(source, phase, identitySeed)),
+  ) {
+    modelLoading.revision++;
+    this.cadence = new AnimationCadence(identitySeed ?? phase);
+    this.root = rig.root;
+    this.root.name = motions === VILLAGER_MOTIONS ? 'kaykit-villager' : 'quaternius-villager';
+    this.material = rig.material;
+    this.model = rig.model;
+    this.face = rig.face;
+    this.handViewHeight = rig.handViewHeight;
+    this.head = rig.head;
+    this.meshes = rig.meshes;
+    this.mixer = rig.mixer;
+    this.clips = rig.clips;
+    this.current = rig.current;
+    this.soles = rig.soles;
     // The head joint can be at the neck or inside the skull, depending on the rig.
     if (this.head) this.headOffset = 1.52 - this.head.getWorldPosition(new THREE.Vector3()).y;
     this.mixer.addEventListener('finished', () => {

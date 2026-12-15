@@ -44,7 +44,7 @@ import { WildInkWells } from './ink-wells';
 import { WindFlags } from '@/engine/render/wind-flags';
 import { lookoutFlag } from './build-landmarks';
 import { DistantTerrain } from './distant-terrain';
-import { buildFarmstead, buildFeedTrough } from './build-farmstead';
+import { bakeFarmstead, buildFeedTrough, placeFarmstead } from './build-farmstead';
 import { Residents, farmPopulation } from '@/systems/city/residents';
 import { farmActivities } from '@/world/city/resident-sites';
 import type { Homecomings } from '@/world/city/homecoming';
@@ -355,7 +355,7 @@ export class WildScene implements GameScene {
     this.lastX = p.x;
     this.lastZ = p.z;
     // Catch-up steps still simulate every actor, but cannot restart the streaming budget.
-    if (this.firstStep) this.stream(p, moving, distance, vx, vz);
+    if (this.firstStep) this.stream(p, moving, distance, vx, vz, dt);
     const t = this.ctx.state.clock;
     if (!this.simulationOnly && this.firstStep) {
       this.trees.update(p);
@@ -370,7 +370,29 @@ export class WildScene implements GameScene {
     this.simulate(dt, p, t);
   }
 
-  private stream(p: THREE.Vector3, moving: boolean, distance: number, vx: number, vz: number): void {
+  // Predict at most one more ring. Only the worker prepares these chunks; geometry,
+  // colliders and actors still enter the scene at the normal load boundary.
+  private prefetchFlight(p: THREE.Vector3, pcx: number, pcz: number, vx: number, vz: number, dt: number): void {
+    if (this.worker.inFlightChunks || this.worker.inFlightLandscape || this.arrival?.size) return;
+    const lead = (v: number) => THREE.MathUtils.clamp(1.5 * v / dt, -W.chunkSize, W.chunkSize);
+    const x = p.x + lead(vx), z = p.z + lead(vz);
+    const nextX = Math.floor(x / W.chunkSize), nextZ = Math.floor(z / W.chunkSize);
+    if (nextX === pcx && nextZ === pcz) return;
+    let best = Infinity, bx = 0, bz = 0;
+    for (let cx = nextX - W.loadRadius; cx <= nextX + W.loadRadius; cx++)
+      for (let cz = nextZ - W.loadRadius; cz <= nextZ + W.loadRadius; cz++) {
+        const ring = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz));
+        if (ring <= W.loadRadius || ring > W.unloadRadius) continue;
+        const key = chunkKey(cx, cz);
+        if (this.loaded.has(key) || this.building?.key === key || this.worker.hasChunk(key)) continue;
+        const d = ((cx + 0.5) * W.chunkSize - x) ** 2 + ((cz + 0.5) * W.chunkSize - z) ** 2;
+        if (d < best) { best = d; bx = cx; bz = cz; }
+      }
+    if (best < Infinity)
+      this.worker.requestChunk(bx, bz, this.ctx.state.peacefulVillageChance, this.peacefulOverrides());
+  }
+
+  private stream(p: THREE.Vector3, moving: boolean, distance: number, vx: number, vz: number, dt: number): void {
     const pcx = Math.floor(p.x / W.chunkSize);
     const pcz = Math.floor(p.z / W.chunkSize);
     // A fast turn or teleport must not finish a chunk already outside the retained neighbourhood.
@@ -437,6 +459,9 @@ export class WildScene implements GameScene {
           if (this.loaded.has(m.key) || this.building?.key === m.key) continue;
           if (!this.worker.requestChunk(m.cx, m.cz, this.ctx.state.peacefulVillageChance, overrides)) break;
         }
+      } else if (!this.simulationOnly && this.ctx.player.flying && moving && dt > 0 &&
+          distance <= dt * TUNING.player.flyCruiseSpeed * 3 + 0.01 && performance.now() < streamUntil) {
+        this.prefetchFlight(p, pcx, pcz, vx, vz, dt);
       }
     } else {
       // then start on the nearest missing chunk
@@ -502,6 +527,12 @@ export class WildScene implements GameScene {
     this.deer.update(dt);
     this.ambientLife.update(dt, this.loaded);
     this.travellers.update(dt, this.loaded);
+    if (dt > 0 && this.firstStep && !this.simulationOnly) {
+      // Both surveys share one allowance, even on frames with extra simulation steps.
+      const until = performance.now() + 1;
+      this.travellers.prepare(until);
+      this.ambientLife.prepare(until);
+    }
     this.homecomings.update();
     for (const household of this.households) household.update(dt);
     this.wells.update(dt);
@@ -587,6 +618,7 @@ export class WildScene implements GameScene {
       fromGeometryData(prebuilt.terrain),
       new GeometryBuilder(),
       prebuilt.outings,
+      prebuilt.farmPlacements,
     );
   }
 
@@ -612,6 +644,7 @@ export class WildScene implements GameScene {
     prebuiltTerrain: THREE.BufferGeometry | null,
     g: GeometryBuilder,
     outings?: readonly LifeSite[],
+    farmPlacements?: PrebuiltChunk['farmPlacements'],
   ): Generator<void, void, void> {
     const key = chunkKey(cx, cz);
     if (this.loaded.has(key)) {
@@ -636,10 +669,12 @@ export class WildScene implements GameScene {
         bareGround(x, z, 0.85, 1.45);
       }
       if (chunk.farmstead) {
+        yield;
         for (const site of sites) {
           if (site.counter) bareGround(site.x, site.z, 1.65, 1.55);
         }
         for (const b of chunk.farmstead.buildings) bareGround(b.x, b.z, b.hw + 0.65, b.hd + 0.65);
+        yield;
         const household = new Residents(
           this.ctx,
           farmPopulation(this.ctx, chunk.farmstead, this.homecomings),
@@ -653,10 +688,8 @@ export class WildScene implements GameScene {
           household.dispose();
         });
         let index = 0;
-        buildFarmstead(
-          g,
-          this.ctx.wilderness,
-          chunk.farmstead,
+        placeFarmstead(
+          farmPlacements ?? bakeFarmstead(g, this.ctx.wilderness, chunk.farmstead),
           (min, max, data) => this.physics.addBox(group, min, max, data),
           (door) =>
             release.push(
@@ -675,9 +708,11 @@ export class WildScene implements GameScene {
       }
       release.push(this.trees.add(chunk, this.ctx.player.position));
       release.push(this.litter.add(chunk));
+      yield;
       for (const l of chunk.lookouts) release.push(this.flags.add(lookoutFlag(l, this.ctx.wilderness)));
       for (const r of chunk.ruins) buildRuin(r, g, this.physics, group);
       release.push(this.boats.addChunk(chunk, sites.filter(site => site.model.startsWith('sea_'))));
+      yield;
       release.push(
         this.countryside.add(
           sites,
@@ -693,8 +728,9 @@ export class WildScene implements GameScene {
       release.push(this.wells.add(chunk));
       yield;
       release.push(this.fish.add(chunk, this.ctx.wilderness));
+      yield;
       release.push(this.weed.add(chunk, this.ctx.wilderness));
-    release.push(this.lakeFlora.add(chunk, this.ctx.wilderness));
+      release.push(this.lakeFlora.add(chunk, this.ctx.wilderness));
       yield;
       const origin = { x: chunk.x0, z: chunk.z0 };
       const farm = chunk.farmstead;
@@ -736,6 +772,7 @@ export class WildScene implements GameScene {
         fauna,
         outings,
       });
+      if (chunk.trails.length) this.travellers.invalidateRoads();
       committed = true;
     } finally {
       if (!committed) {
@@ -761,6 +798,7 @@ export class WildScene implements GameScene {
     item.mesh.geometry.dispose();
     item.mesh.removeFromParent();
     this.loaded.delete(key);
+    if (item.trails.length) this.travellers.invalidateRoads();
   }
 
   get chunkCount(): number {

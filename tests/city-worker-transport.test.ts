@@ -21,27 +21,24 @@ it('publishes a usable early layout once, then transfers geometry and packed col
     },
   });
   await import('@/systems/city/city-worker');
-  receive(
-    new MessageEvent('message', {
-      data: {
-        town: {
-          cityId: 'worker-test',
-          ox: 0,
-          oz: 0,
-          x: 64,
-          z: 128,
-          y: 0,
-          size: 128,
-          seed: 42,
-          chunks: 1,
-          gate: 'pz',
-        },
-        worldSeed: 4242,
-        terrainVersion: 6,
-        legacyTowns: [],
-      },
-    }),
-  );
+  const job: CityJob = {
+    town: {
+      cityId: 'worker-test',
+      ox: 0,
+      oz: 0,
+      x: 64,
+      z: 128,
+      y: 0,
+      size: 128,
+      seed: 42,
+      chunks: 1,
+      gate: 'pz',
+    },
+    worldSeed: 4242,
+    terrainVersion: 6,
+    legacyTowns: [],
+  };
+  receive(new MessageEvent('message', { data: job }));
   expect(messages).toHaveLength(2);
   const early = messages[0]!,
     done = messages[1]!;
@@ -66,4 +63,13 @@ it('publishes a usable early layout once, then transfers geometry and packed col
   });
   receive(new MessageEvent('message', { data: { ...batch, batch: 2, cityId: 'evicted' } }));
   expect(messages[3]).toEqual({ cityId: 'evicted', batch: 2, outings: [] });
+  receive(new MessageEvent('message', { data: { ...job, aerial: true } }));
+  expect(messages).toHaveLength(5);
+  const flight = messages[4]!;
+  if (!('aerial' in flight)) throw Error('Expected a flight mesh');
+  expect(flight).not.toHaveProperty('built');
+  expect(flight).not.toHaveProperty('layout');
+  expect(transferred[4]).toBeGreaterThan(1);
+  expect(flight.aerial.attributes.position!.array.length).toBeGreaterThan(0);
+  expect(flight.aerial.attributes.aSurface!.array.every((s) => s === -1)).toBe(true);
 });

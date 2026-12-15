@@ -43,6 +43,34 @@ it('carries distinctive silhouettes across detail tiers without invalid normals 
   }
 });
 
+it('retains the widest boughs and top shoots when switching to cheaper silhouettes', () => {
+  for (const [pigment, kind, limits] of [
+    [color('cedar'), undefined, [4100, 260, 60]],
+    [color('leaf'), 'great', [2200, 900, 900]],
+    [color('grass'), 'willow', [2000, 250, 75]],
+    [color('green'), 'bamboo', [2100, 430, 95]],
+  ] as const) {
+    const sizes = limits.map((limit, level) => {
+      const builder = new GeometryBuilder();
+      if (level === 2) appendRemoteTree(builder, pigment, new THREE.Matrix4(), kind);
+      else appendTree(builder, pigment, new THREE.Matrix4(), level === 1, kind);
+      const geometry = builder.build();
+      try {
+        expect(geometry.index!.count / 3).toBeLessThanOrEqual(limit);
+        expect(geometry.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+        return geometry.boundingBox!.getSize(new THREE.Vector3());
+      } finally {
+        geometry.dispose();
+      }
+    });
+    for (const size of sizes.slice(1)) {
+      const ratio = size.clone().divide(sizes[0]!);
+      expect(Math.min(ratio.x, ratio.z)).toBeGreaterThan(0.70);
+      expect(Math.abs(ratio.y - 1)).toBeLessThan(0.15);
+    }
+  }
+});
+
 it('allocates just the requested geometry and reuses it until the grove is disposed', () => {
   const root = new THREE.Group();
   const forest = new WildTrees(root);

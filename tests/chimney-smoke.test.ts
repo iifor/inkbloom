@@ -1,11 +1,46 @@
 import { expect, it } from 'vitest';
-import { Matrix4 } from 'three';
+import { Matrix4, Vector3, Vector4 } from 'three';
 import { color } from '@/content/palette';
 import { appendTree } from '@/systems/wilderness/tree-geometry';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { Lamps } from '@/engine/render/lamps';
 
 const player = { x: 0, y: 4, z: 0 };
+
+it('keeps the earliest equally near windows and clears the unused tail when moving away', () => {
+  const builder = new GeometryBuilder();
+  for (const x of [40, 6, -6, 1, 20]) {
+    builder.pane(
+      { x: x - 1, y: 3, z: 0 }, { x: x + 1, y: 3, z: 0 },
+      { x: x + 1, y: 5, z: 0 }, { x: x - 1, y: 5, z: 0 },
+      { x: 0, y: 0, z: 1 }, 0, -1, 0,
+    );
+  }
+  const geometry = builder.build();
+  const lamps = new Lamps();
+  lamps.add(geometry);
+  const out = [new Vector4(), new Vector4()];
+  const eye = new Vector3(0, 4, 0.6);
+  lamps.lampsNear(eye, out);
+  expect(out.map(v => v.toArray())).toEqual([[1, 4, 0.6, 1], [6, 4, 0.6, 1]]);
+  lamps.lampsNear(eye.setX(79), out);
+  expect(out.map(v => v.toArray())).toEqual([[40, 4, 0.6, 0.5], [0, 0, 0, 0]]);
+  lamps.lampsNear(eye.setX(86), out);
+  expect(out.every(v => v.lengthSq() === 0)).toBe(true);
+  geometry.dispose();
+});
+
+it('preserves previously returned smoke positions when the next query changes the limit', () => {
+  const geometry = chimneys(12);
+  const lamps = new Lamps();
+  lamps.add(geometry);
+  const first = lamps.chimneysNear(player, 2, 12);
+  expect(lamps.chimneysNear(player, 0, 12)).toEqual([]);
+  const moved = lamps.chimneysNear({ ...player, x: 36 }, 1, 12);
+  expect(moved).toMatchObject([{ x: 36, z: 0 }]);
+  expect(first.map(({ x, z }) => [Math.round(x), z])).toEqual([[0, 0], [4, 0]]);
+  geometry.dispose();
+});
 
 it('keeps village foliage out of the smoke slots even at mealtime', () => {
   const builder = new GeometryBuilder();

@@ -35,7 +35,7 @@ it('maps short willow shoots to fresh leaves along the full drop, with no stretc
 it('keeps every close-up leaf UV in its own species strip', () => {
   for (const [pigment, kind, profile] of [
     [color('red'), undefined, 1], [color('orange'), undefined, 1],
-    [color('leaf'), undefined, 0], [color('grass'), 'willow', 2],
+    [color('leaf'), undefined, 0], [color('grass'), 'willow', 2], [color('green'), 'bamboo', 2],
     [color('pink'), 'blossom', 3],
   ] as const) {
     const mesh = new GeometryBuilder();

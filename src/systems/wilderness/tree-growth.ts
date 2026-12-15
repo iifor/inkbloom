@@ -53,9 +53,12 @@ export function growTree(habit: Habit) {
   const tall = habit === 'spire';
   const arch = habit === 'blossom';
   const shape = ([x, y, z, r, h]: Lump): Lump => {
-    if (arch) return [x + y * 0.22, y * 0.94 - 0.19 * Math.hypot(x, z), z * 0.91, r, h * 0.9];
-    if (habit === 'maple') return [1.13 * x, y * 0.84 + 0.13, z * 1.08, r * 1.05, h * 0.78];
-    return [x, y, z, r, h];
+    if (arch) return [x + y * 0.39, y * 0.89 - 0.18 * Math.hypot(x, z), z * 1.04, r * 1.12, h * 0.96];
+    // Maples spread in nearly level shelves. Offset the upper boughs
+    // from the lower ones so light can reach the interior of the crown.
+    if (habit === 'maple') return [1.21 * x - 0.24 * y, y * 0.76 + 0.09, z * 1.12, r * 1.16, h * 0.79];
+    if (tall) return [x * (1.14 - 0.13 * y), y, z, r, h * 1.05];
+    return [x + 0.16 * z, y + 0.14 * Math.sin(x * 2 + z), z * 1.06, r * 1.11, h * 1.03];
   };
   const banks = (tall ? UPRIGHT : BROADLEAF).map(shape);
   const fans = (tall ? UPRIGHT_FANS : FANS).map(shape);
@@ -63,10 +66,10 @@ export function growTree(habit: Habit) {
   const spine = [0, 0.10, 0.24, 0.42, 0.59, 0.69, 0.79, 0.91, 1.05, 1.21, 1.36, 1.57, 1.78, leader[1]]
     .map((y, i): Section => {
       const t = y / leader[1];
-      const bend = (tall ? 0.16 : arch ? 0.24 : 0.20) * Math.sin(Math.PI * t);
+      const bend = (tall ? 0.12 : arch ? 0.28 : 0.18) * Math.sin(Math.PI * t);
       return [leader[0] * t * t + bend * Math.sin(10.6 * t - 0.87),
         y, leader[2] * t + bend * Math.cos(10.6 * t - 0.87),
-        0.012 + 0.114 * (1 - t) + 0.085 * Math.exp(-i * 1.3)];
+        0.012 + 0.110 * (1 - t) + 0.089 * Math.exp(-i * 1.3)];
     });
   const branches: Branch[] = [{ order: 0, parent: -1, knots: spine }];
   // Order the banks from sheltered wrists to exposed terminal shoots.
@@ -83,14 +86,17 @@ export function growTree(habit: Habit) {
     const [x, y, z] = end;
     const curve = (t: number, radius: number): Section => {
       const arc = Math.sin(t * Math.PI);
-      const bow = arc * (i % 2 ? -0.19 : 0.14);
+      const bow = arc * (i % 2 ? -0.21 : 0.16);
+      // Rise quickly out of a fork, then flatten as the bough spreads.
+      // The last twig turns up again, except under the weight of blossoms.
+      const elbow = tall ? -0.025 : arch ? 0.14 : 0.055 + 0.052 * Math.sin(i * 4);
       return [bx + (x - bx) * t - z * bow,
-        by + (y - by) * t + arc * (arch ? 0.14 : (tall ? -0.05 : -0.084) + 0.057 * Math.sin(i * 4)),
+        by + (y - by) * t + arc * elbow + (arch ? 0 : 0.064 * Math.sin(t * Math.PI * 2)),
         bz + (z - bz) * t + x * bow, radius];
     };
     const wrist = curve(0.81, 0.019);
     const limb = fork(0, at, br * 0.77, curve(0.24, br * 0.64), curve(0.52, br * 0.49), wrist, end);
-    interior.push(tuft(wrist, 0.58, 0.30));
+    interior.push(tuft(curve(0.69, 0), 0.62, 0.31));
     fans.forEach((fan, k) => {
       if (FAN_PARENT[k] !== i) return;
       const [fx, fy, fz] = tip(fan, 0);

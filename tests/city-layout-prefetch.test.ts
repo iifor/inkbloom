@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BoxGeometry, Mesh, Scene } from 'three';
+import { geometryData } from '@/engine/render/geometry-builder';
 import { CityRegistry } from '@/systems/city/city-registry';
 import type { CityResult } from '@/systems/city/city-worker';
 import { packCityColliders } from '@/systems/city/city-colliders';
@@ -31,8 +33,40 @@ function setup() {
   const registry = new CityRegistry(ctx);
   const town = { cityId: 'cold-town', ox: 0, oz: 0, size: 128, seed: 42, chunks: 1, gate: 'pz' } as Entrance;
   registry.prefetch(town);
-  return { registry, worker: worker!, town, heightAt };
+  return { registry, worker: worker!, town, heightAt, ctx };
 }
+
+it('streams one flight mesh at a time, drops stale replies and releases roofs on descent', () => {
+  const { registry, worker, town, heightAt, ctx } = setup();
+  const scene = new Scene();
+  const position = { x: 0, z: 0 };
+  const entrancesNear = vi.fn(() => [town]);
+  Object.assign(ctx, { player: { position }, renderer: { scene } });
+  Object.assign(ctx.wilderness, { entrancesNear });
+  registry.updateAerial(true);
+  expect(worker.postMessage).toHaveBeenCalledOnce(); // The playable town takes priority.
+  worker.result({ cityId: town.cityId, built: { tiles: [], boxes: packCityColliders([]) } });
+  for (let frame = 0; frame < 30; frame++) registry.updateAerial(true);
+  expect(entrancesNear).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenCalledTimes(2);
+  expect(worker.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ aerial: true, town }));
+  const response = { cityId: town.cityId, aerial: geometryData(new BoxGeometry()).data };
+  position.x = 3000;
+  registry.updateAerial(true);
+  worker.result(response);
+  expect(scene.children).toHaveLength(0);
+  position.x = 0;
+  registry.updateAerial(true);
+  worker.result(response);
+  expect(scene.children).toHaveLength(1);
+  const release = vi.spyOn((scene.children[0] as Mesh).geometry, 'dispose');
+  registry.updateAerial(false);
+  expect(release).toHaveBeenCalledOnce();
+  expect(scene.children).toHaveLength(0);
+  expect(registry.ready(town.cityId)).toBe(true);
+  expect(heightAt).not.toHaveBeenCalled();
+  registry.dispose();
+});
 
 it('bounds route jobs and releases them on lost replies, worker errors and disposal', async () => {
   vi.useFakeTimers();

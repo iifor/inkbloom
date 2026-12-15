@@ -375,6 +375,9 @@ void main() {
       vPlantCell = floor(fract(instanceColor.b * 7.31) * ${PLANT_COLUMNS}.0);
     #else
     mat3 basis = mat3(instanceMatrix);
+    #ifdef TREE
+      transformed = treeForm(transformed);
+    #endif
     #ifdef INK_WINGS
       // Bend in wing space. Its slope rotates the normals with the vanes.
       float span = position.x * 0.49;
@@ -857,7 +860,11 @@ void main() {
       vec3 p = vTreePosition;
       // Anchor both sprays to the bough. A projection onto the eye's tangent
       // makes the cutout race across a distant trunk as the camera orbits it.
-      vec2 uv = vec2(p.x + 0.51 * p.z, p.y - 0.63 * p.z);
+      vec3 plane = cross(dFdx(p), dFdy(p));
+      vec2 faceAt = vec2(p.x + 0.51 * p.z, p.y - 0.63 * p.z);
+      vec2 sideAt = vec2(p.z - 0.45 * p.x, p.y + 0.65 * p.x);
+      vec2 uv = abs(dot(plane,vec3(-0.51,0.63,1.0))) >= abs(dot(plane,vec3(1.0,-0.65,0.45)))
+        ? faceAt : sideAt;
       vec2 sprigs = texture2D(uCanopyBrush, uv * 0.55).rg;
       float ink = floor(vCode) == ${color('cedar')}.0 ? sprigs.g : sprigs.r;
       float wash = texture2D(uCanopyBrush, vec2(p.z - 0.45 * p.x, p.y + 0.65 * p.x) * 0.81).b;

@@ -6,9 +6,12 @@ import type { HouseStyle } from '@/content/templates';
 import { NO_SURFACE, type GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { Vec3Like, ColliderData } from '@/engine/physics/world';
 import type { Face } from '@/world/city/layout';
+import { hashInts, unit } from '@/world/math/hash';
 import { appendIvy, appendWindowBox } from './house-plants';
 
 export interface House {
+  /** District meshes build every house around local zero before moving it to its plot. */
+  appearanceSeed?: number;
   x0: number;
   z0: number;
   x1: number;
@@ -39,6 +42,7 @@ const v = (x: number, y: number, z: number): Vec3Like => ({ x, y, z });
 const allFaces = (c: number) => ({ px: c, nx: c, py: c, ny: c, pz: c, nz: c });
 /** 0..1 for a house and a salt: each house its own sag, ivy and so on, the same every build. */
 const roll = (h: House, k: number): number => {
+  if (h.appearanceSeed !== undefined) return unit(hashInts(h.appearanceSeed, k));
   const r = Math.sin(h.x0 * 12.9898 + h.z0 * 78.233 + k * 37.719) * 43758.5453;
   return r - Math.floor(r);
 };
@@ -107,11 +111,11 @@ function wallPoint({ x0, x1, z0, z1, base }: House) {
 }
 
 /**
- * A country house: walls, facade, roof. `detail` false builds only its shell (walls and the
- * roof's slopes and gables), for seeing it from far off where the rest is under a pixel.
+ * A country house: walls, facade, roof. The shell keeps flat joinery and
+ * the same lit rooms while the detailed mesh is out of range or streaming.
  */
 export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, detail = true): void {
-  const { x0, x1, z0, z1, front, base, height, surfaces } = h;
+  const { x0, x1, z0, z1, base, height, surfaces } = h;
   const walls = surfaces?.walls;
   const eave = base + height;
   if (h.enterable) buildOpenShell(g, h, box);
@@ -124,15 +128,8 @@ export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, de
     );
     box(v(x0, base, z0), v(x1, eave, z1), {});
   }
-  if (detail) addFacade(g, h, box);
-  else if (h.style === 'cottage') {
-    // Even when only drawing a shell, the planter boxes must still block movement.
-    const onFace = wallPoint(h);
-    const [lo, hi] = xFace(front) ? [z0, z1] : [x0, x1];
-    for (const { u, winHalf } of windowBays(h, front, lo, hi)) {
-      appendWindowBox(null, (x, y, d) => onFace(front, x, y, d), u, winHalf, walls?.[front] ?? NO_SURFACE, () => 0, box);
-    }
-  }
+  addFacade(g, h, box, detail);
+  addPorch(g, h, detail);
   if (detail) addIvy(g, h);
   addRoof(g, h, box, detail);
 }
@@ -199,7 +196,7 @@ function* windowBays(h: House, f: Face, lo: number, hi: number) {
   }
 }
 
-function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
+function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): void {
   const { x0, x1, z0, z1, height, front, surfaces } = h;
   const walls = surfaces?.walls,
     door = surfaces?.door ?? NO_SURFACE;
@@ -227,6 +224,33 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
         pane,
       );
     const room = (k: number) => Math.floor(roll(h, 200 + faces.indexOf(f) * 10 + k) * 16);
+    const windowTop = Math.min(2.6, height - 0.38);
+    if (!detail) {
+      rect(lo, hi, height - 0.24, height, 0.06, wood);
+      for (const post of [lo + 0.15, hi - 0.15])
+        rect(post - 0.09, post + 0.09, 0, height - 0.24, 0.075, wood);
+      for (const { i, u, winHalf } of windowBays(h, f, lo, hi)) {
+        rect(u - winHalf - 0.12, u + winHalf + 0.12, 1.08, windowTop, 0.015, wood);
+        rect(u - winHalf, u + winHalf, 1.22, windowTop - 0.13, 0.025, glass, sid, room(i));
+        if (h.style === 'cottage' && f === front)
+          appendWindowBox(
+            null,
+            (x, y, d) => onFace(f, x, y, d),
+            u,
+            winHalf,
+            sid,
+            () => 0,
+            box,
+          );
+      }
+      if (f === front && !h.enterable) {
+        const u = h.doorAt;
+        rect(u - 0.95, u + 0.95, 0, DOOR_HEIGHT + 0.17, 0.02, wood);
+        rect(u - 0.8, u + 0.8, 0, DOOR_HEIGHT, 0.035, h.doorColor, door);
+        rect(u - 0.52, u + 0.52, 1.47, 2.11, 0.05, glass, door, room(9));
+      }
+      continue;
+    }
     // A piece that stands proud of the wall by `o`: its face and its four edges back to the
     // wall, so it throws a shadow and shows its thickness from the side.
     const slab = (u0: number, u1: number, y0: number, y1: number, o: number, tint: number, s = sid) => {
@@ -259,33 +283,76 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
         slab(h.doorAt + DOOR_WIDTH / 2, hi, y0, y1, depth, tint);
       } else slab(lo, hi, y0, y1, depth, tint);
     };
-    baseTrim(0, 0.48, 0.09, stone);
-    baseTrim(0.48, 0.63, 0.06, wood);
-    slab(lo, hi, height - 0.24, height, 0.06, wood);
-    for (const u of [lo + 0.15, hi - 0.15]) slab(u - 0.09, u + 0.09, 0.63, height - 0.24, 0.075, wood);
-    if (h.style === 'barn') {
-      baseTrim(0.57, 1.0, 0.023, wood);
-      // Exposed diagonal braces in the two outer bays of the timber frame.
-      for (const side of [-1, 1]) {
-        const foot = side > 0 ? lo + 0.18 : hi - 0.18;
-        const shoulder = foot + side * Math.min(1.65, (hi - lo) * 0.21);
+    // A shallow stone course with a bevel that catches the light.
+    // Stop at the jambs so the farm's hinged door can still swing freely.
+    const course = (left: number, right: number) => {
+      const count = Math.max(1, Math.round((right - left) / 1.05));
+      const width = (right - left) / count;
+      for (let i = 0; i < count; i++) {
+        const a = left + width * i,
+          b = a + width;
+        const depth = 0.105;
+        const top = 0.39 + 0.035 * roll(h, 420 + i);
+        const tint = (i + faces.indexOf(f)) % 4 === 1 ? color('stone') : stone;
+        rect(a + 0.016, b - 0.016, 0, top, depth, tint);
         panel(
           g,
           [
-            onFace(f, foot, 1.0, 0.026),
-            onFace(f, foot + side * 0.16, 1.0, 0.026),
-            onFace(f, shoulder + side * 0.16, height - 0.2, 0.026),
-            onFace(f, shoulder, height - 0.2, 0.026),
+            onFace(f, a + 0.016, top, depth),
+            onFace(f, b - 0.016, top, depth),
+            onFace(f, b - 0.016, 0.48, 0.097),
+            onFace(f, a + 0.016, 0.48, 0.097),
           ],
-          n,
-          wood,
+          up,
+          tint,
           sid,
         );
+      }
+    };
+    baseTrim(0, 0.48, 0.097, color('charcoal'));
+    if (f === front) {
+      course(lo, h.doorAt - DOOR_WIDTH / 2);
+      course(h.doorAt + DOOR_WIDTH / 2, hi);
+    } else course(lo, hi);
+    baseTrim(0.48, 0.63, 0.06, wood);
+    slab(lo, hi, height - 0.24, height, 0.06, wood);
+    for (const u of [lo + 0.15, hi - 0.15]) slab(u - 0.09, u + 0.09, 0.63, height - 0.24, 0.075, wood);
+    // Brackets seat the lintel on the posts. Only the corner bays are
+    // braced, leaving the window glass and climbing plants in front.
+    const diagonal = (from: number, to: number, foot: number, head: number, breadth: number) =>
+      panel(
+        g,
+        [
+          onFace(f, from - breadth, foot, 0.04),
+          onFace(f, from + breadth, foot, 0.04),
+          onFace(f, to + breadth, head, 0.04),
+          onFace(f, to - breadth, head, 0.04),
+        ],
+        n,
+        wood,
+        sid,
+      );
+    for (const dir of [-1, 1]) {
+      const post = dir === 1 ? lo + 0.15 : hi - 0.15;
+      slab(post - 0.145, post + 0.145, 0.48, 0.85, 0.125, stone);
+      rect(post - 0.145, post + 0.145, 0.76, 0.85, 0.135, color('stone'));
+      const reach = Math.min(0.86, (hi - lo) * 0.102);
+      diagonal(post, post + dir * reach, height - 0.24 - reach, height - 0.22, 0.09);
+    }
+    if (h.style === 'barn') {
+      baseTrim(0.57, 1.0, 0.023, wood);
+      // The long barn braces stop before the first window jamb.
+      const bays = [...windowBays(h, f, lo, hi)];
+      for (const side of [-1, 1]) {
+        const foot = side > 0 ? lo + 0.18 : hi - 0.18;
+        const bay = side > 0 ? bays[0] : bays.at(-1);
+        const span = bay ? Math.abs(bay.u - foot) - bay.winHalf - 0.22 : (hi - lo) * 0.21;
+        if (span > 0.38) diagonal(foot + side * Math.min(1.65, span), foot, 1, height - 0.22, 0.08);
       }
     }
     // Shutters, inset blue-grey panes, a single crossbar and a deep sill.
     for (const { i, u, winHalf } of windowBays(h, f, lo, hi)) {
-      const y = Math.min(2.6, height - 0.38);
+      const y = windowTop;
       // a frame standing out round the glass, which lies back in it; glazing bars over the
       // glass, and a sill deep enough to throw its shadow down the wall
       slab(u - winHalf - 0.12, u - winHalf, 1.08, y, 0.11, wood);
@@ -296,10 +363,26 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
       rect(u - 0.045, u + 0.045, 1.22, y - 0.13, 0.05, wood);
       rect(u - winHalf, u + winHalf, y - 0.55, y - 0.48, 0.05, wood);
       slab(u - winHalf - 0.18, u + winHalf + 0.18, 1.03, 1.16, 0.19, wood);
+      // A warm inner rail and a projecting drip cap catch the light.
+      rect(u - winHalf, u + winHalf, 1.21, 1.27, 0.09, color('brown'));
+      slab(u - winHalf - 0.19, u + winHalf + 0.19, y, y + 0.085, 0.16, wood);
+      if (h.style === 'shop' || (winHalf > 0.65 && roll(h, 32) < 0.5)) {
+        for (const sign of [-1, 1]) {
+          const bar = u + sign * winHalf * 0.54;
+          rect(bar - 0.026, bar + 0.026, 1.22, y - 0.13, 0.055, wood);
+        }
+      }
       if (h.style === 'cottage') {
-        const side = f === front && u > h.doorAt ? 1 : -1;
-        const shutter = u + side * (winHalf + 0.34);
-        slab(shutter - 0.2, shutter + 0.2, 1.22, y - 0.1, 0.06, h.doorColor);
+        // Leave space for corner posts and keep both leaves clear of the door.
+        for (const side of [-1, 1]) {
+          const shutter = u + side * (winHalf + 0.36);
+          if (shutter < lo + 0.44 || shutter > hi - 0.44) continue;
+          if (f === front && Math.abs(shutter - h.doorAt) < 1.17) continue;
+          const tint = roll(h, 31) < 0.36 ? color('brown') : h.doorColor;
+          slab(shutter - 0.2, shutter + 0.2, 1.22, y - 0.1, 0.06, tint);
+          for (const rail of [1.38, y - 0.34])
+            rect(shutter - 0.2, shutter + 0.2, rail, rail + 0.075, 0.074, wood);
+        }
         if (f === front) {
           appendWindowBox(
             g,
@@ -323,49 +406,174 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink): void {
       rect(u - 0.8, u + 0.8, 0, DOOR_HEIGHT, 0.035, h.doorColor, door);
       rect(u - 0.52, u + 0.52, 1.47, 2.11, 0.05, glass, door, room(9));
       rect(u - 0.035, u + 0.035, 1.47, 2.11, 0.065, wood, door);
-      rect(u + 0.54, u + 0.65, 0.97, 1.16, 0.07, wood, door);
+      const handle = u + (h.style === 'barn' ? 0.09 : 0.54);
+      rect(handle, handle + 0.11, 0.97, 1.16, 0.07, wood, door);
+      for (const offset of [-0.31, 0, 0.31])
+        rect(u + offset - 0.012, u + offset + 0.012, 0.15, 1.27, 0.048, wood, door);
+      for (const y of [0.07, 1.27, 2.12]) rect(u - 0.77, u + 0.77, y, y + 0.105, 0.059, wood, door);
+      rect(handle + 0.02, handle + 0.09, 1.05, 1.12, 0.08, color('yellow'), door);
+      if (h.style === 'barn') {
+        // Cross-brace the paired leaves below the glazing. Working farm doors
+        // are animated separately and never receive a static leaf here.
+        rect(u - 0.045, u + 0.045, 0, 2.35, 0.072, wood, door);
+        for (const s of [-1, 1]) {
+          const plank = (x: number, y: number) => onFace(f, u + s * x, y, 0.063);
+          panel(
+            g,
+            [plank(0.04, 0.17), plank(0.15, 0.17), plank(0.76, 1.17), plank(0.76, 1.35)],
+            n,
+            color('brown'),
+            door,
+          );
+          for (const y of [0.11, 1.3, 2.15]) {
+            const x = u + s * 0.64;
+            rect(x - 0.145, x + 0.145, y, y + 0.065, 0.08, color('charcoal'), door);
+          }
+        }
+      }
     }
-    // A separate little shed roof casts a shadow over the entrance. Shop curtains
-    // hang in three panels with actual gaps along the hem.
-    const aw = Math.min(h.style === 'shop' ? 2.8 : 1.7, (hi - lo) / 2 - 0.18);
-    const mid = Math.max(lo + aw, Math.min(hi - aw, u));
-    const nearY = 2.97,
-      farY = 2.69,
-      depth = h.style === 'barn' ? 0.78 : 1.22;
-    const canopy = [
-      onFace(f, mid - aw, nearY, 0),
-      onFace(f, mid + aw, nearY, 0),
-      onFace(f, mid + aw, farY, depth),
-      onFace(f, mid - aw, farY, depth),
-    ];
-    panel(g, [...canopy], up, h.tile, sid);
-    panel(g, canopy, v(0, -1, 0), wood, sid);
-    rect(mid - aw, mid + aw, farY - 0.12, farY, depth, wood);
-    for (const u of [mid - aw + 0.15, mid + aw - 0.15]) {
-      const a = onFace(f, u - 0.06, farY - 0.52, 0.02),
-        b = onFace(f, u - 0.06, farY - 0.09, depth - 0.1);
-      const outward = xFace(f) ? v(0, 0, 1) : v(1, 0, 0);
-      panel(g, [a, b, v(b.x, b.y - 0.11, b.z), v(a.x, a.y - 0.11, a.z)], outward, wood, sid);
-      panel(
-        g,
-        [v(a.x, a.y - 0.11, a.z), v(b.x, b.y - 0.11, b.z), b, a],
-        v(-outward.x, 0, -outward.z),
-        wood,
-        sid,
+    if (h.style === 'barn' && height > 3.65) {
+      // A dark, inset hayloft vent with overlapping timber louvres.
+      const y = height - 0.43;
+      slab(u - 0.82, u + 0.82, 3.04, y, 0.09, wood);
+      rect(u - 0.7, u + 0.7, 3.13, y - 0.08, 0.105, color('charcoal'));
+      for (let s = 3.18; s < y - 0.1; s += 0.155)
+        panel(
+          g,
+          [
+            onFace(f, u - 0.7, s, 0.19),
+            onFace(f, u + 0.7, s, 0.19),
+            onFace(f, u + 0.7, s + 0.09, 0.11),
+            onFace(f, u - 0.7, s + 0.09, 0.11),
+          ],
+          up,
+          color('brown'),
+          sid,
+        );
+    }
+  }
+}
+
+// The front roof and its supports are in wall coordinates. Use the same
+// profile for the distant shell, where the eaves frame the street lanterns.
+function addPorch(g: GeometryBuilder, h: House, detail: boolean): void {
+  const f = h.front,
+    n = normal(f),
+    onFace = wallPoint(h);
+  const sid = h.surfaces?.walls[f] ?? NO_SURFACE;
+  const [lo, hi] = xFace(f) ? [h.z0, h.z1] : [h.x0, h.x1];
+  const shop = h.style === 'shop',
+    cottage = h.style === 'cottage';
+  const aw = Math.min(shop ? 2.8 : 1.67, (hi - lo) / 2 - 0.18);
+  const mid = Math.max(lo + aw, Math.min(hi - aw, h.doorAt));
+  const depth = shop ? 1.32 : cottage ? 1.48 : 0.88;
+  const farY = 2.72;
+  const pitch = cottage ? 0.47 + 0.18 * roll(h, 41) : 0;
+  const fall = cottage ? 0.11 : 0.29;
+  const p = (x: number, y: number, d: number) => onFace(f, mid + x, y, d);
+  const side = (s: number) => (xFace(f) ? v(0, 0, s) : v(s, 0, 0));
+  const down = v(0, -1, 0);
+  const face = (points: Vec3Like[], out: Vec3Like, c = wood) => panel(g, points, out, c, sid);
+  const slope = (x: number, d: number, dy = 0) =>
+    p(x, farY + fall * (1 - d / depth) + pitch * (1 - Math.abs(x) / aw) + dy, d);
+  for (const s of [-1, 1]) {
+    const x = s * aw;
+    face([slope(0, 0), slope(x, 0), slope(x, depth), slope(0, depth)], up, h.tile);
+    face([slope(0, depth), slope(x, depth), slope(x, depth, -0.135), slope(0, depth, -0.135)], n);
+    if (cottage) {
+      face(
+        [slope(0, depth - 0.09, -0.12), slope(x, depth - 0.09, -0.12), p(0, farY - 0.12, depth - 0.09)],
+        n,
+        h.plaster,
       );
     }
-    if (h.style === 'shop')
-      for (let k = 0; k < 3; k++) {
-        const left = mid - aw + (2 * aw * k) / 3;
-        rect(
-          left + 0.05,
-          left + (2 * aw) / 3 - 0.05,
-          farY - 0.51 + (k % 2) * 0.05,
-          farY - 0.09,
-          depth - 0.04,
-          h.doorColor,
+    if (!detail) continue;
+    face([slope(x, 0), slope(x, depth), slope(x, depth, -0.135), slope(x, 0, -0.135)], side(s));
+    face([slope(0, 0, -0.135), slope(x, 0, -0.135), slope(x, depth, -0.135), slope(0, depth, -0.135)], down);
+    // A stripe of light wood follows the rake above the tie beam.
+    face(
+      [
+        slope(0, depth + 0.012, -0.025),
+        slope(x, depth + 0.012, -0.025),
+        slope(x, depth + 0.012, -0.067),
+        slope(0, depth + 0.012, -0.067),
+      ],
+      n,
+      color('brown'),
+    );
+    if (cottage) {
+      face(
+        [
+          p(0, farY - 0.1, depth - 0.06),
+          p(0, farY + 0.035, depth - 0.06),
+          p(x * 0.42, farY + pitch * 0.57 - 0.11, depth - 0.06),
+          p(x * 0.52, farY + pitch * 0.47 - 0.11, depth - 0.06),
+        ],
+        n,
+      );
+    }
+    // Two boxed knee braces anchored on the jambs, clear of both windows.
+    const jamb = h.doorAt - mid + s * 0.88,
+      end = shop ? 0.49 : depth - 0.23;
+    const q = (k: number, d: number, low = 0) => p(jamb + k * 0.065, 2.12 + (0.44 * d) / end - low, d);
+    for (const k of [-1, 1]) face([q(k, 0), q(k, end), q(k, end, 0.13), q(k, 0, 0.13)], side(k));
+    for (const low of [0, 0.13])
+      face([q(-1, 0, low), q(1, 0, low), q(1, end, low), q(-1, end, low)], low ? down : up);
+  }
+  const timber = (left: number, right: number, bottom: number, top: number, near: number, far: number) => {
+    const a = p(left, bottom, near),
+      b = p(right, top, far);
+    g.box(
+      v(Math.min(a.x, b.x), a.y, Math.min(a.z, b.z)),
+      v(Math.max(a.x, b.x), b.y, Math.max(a.z, b.z)),
+      allFaces(wood),
+      allFaces(sid),
+    );
+  };
+  if (detail) {
+    const d = shop ? 0.5 : depth - 0.2;
+    timber(-aw + 0.11, aw - 0.11, 2.5, shop ? 2.8 : 2.66, d - 0.13, d + (shop ? 0.01 : 0.14));
+    if (cottage) timber(-0.069, 0.069, 2.58, farY + pitch - 0.09, depth - 0.14, depth - 0.044);
+    // Seat both street lantern hooks against wood, even at the pitched entrance.
+    if (cottage) timber(-1.43, 1.43, 2.745, 2.82, 0.79, 0.93);
+    if (shop) timber(-aw + 0.05, aw - 0.05, 2.7, 2.79, 0.79, 0.93);
+  }
+  if (shop) {
+    const cloth = roll(h, 40) < 0.5 ? color('teal') : color('red');
+    const border = color('cream');
+    for (let k = 0; k < 3; k++) {
+      const x = mid + (k - 1) * ((2 * aw) / 3);
+      const half = aw / 3 - 0.055;
+      const hem = farY - (k === 1 ? 0.71 : 0.61);
+      const at = (du: number, y: number, offset = 0) =>
+        onFace(f, x + du, y, 0.56 - Math.abs(du) * 0.035 + offset);
+      const dip = 0.075;
+      if (!detail) {
+        face([at(-half, hem), at(half, hem), at(half, farY - 0.09), at(-half, farY - 0.09)], n, cloth);
+        continue;
+      }
+      for (const sign of [-1, 1]) {
+        const end = sign * half;
+        panel(g, [at(0, hem - dip), at(end, hem), at(end, farY - 0.09), at(0, farY - 0.09)], n, cloth, sid);
+        panel(
+          g,
+          [
+            at(0, hem - dip + 0.05, 0.01),
+            at(end, hem + 0.05, 0.01),
+            at(end, hem + 0.09, 0.01),
+            at(0, hem - dip + 0.09, 0.01),
+          ],
+          n,
+          border,
+          sid,
         );
       }
+      const y = (hem + farY - 0.08) / 2;
+      const badge = (r: number, depth: number, c: number) =>
+        panel(g, [at(-r, y, depth), at(0, y + r, depth), at(r, y, depth), at(0, y - r, depth)], n, c, sid);
+      badge(k === 1 ? 0.22 : 0.14, 0.015, border);
+      badge(k === 1 ? 0.145 : 0.075, 0.025, cloth);
+    }
   }
 }
 
@@ -407,8 +615,8 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     y: a.y + (b.y - a.y) * t,
     z: a.z + (b.z - a.z) * t,
   });
-  const SAG_ALONG = 6,
-    SAG_UP = 2;
+  const SAG_ALONG = detail ? 6 : 3,
+    SAG_UP = detail ? 2 : 1;
   for (const side of [-1, 1]) {
     const edgeA = axis(-end, edge, side * run),
       edgeB = axis(end, edge, side * run);
@@ -428,7 +636,38 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
         bottomB = axis(end, edge - 0.18, side * run);
       panel(g, [bottomA, bottomB, innerB, innerA], v(0, -1, 0), wood, roof);
       const outside = ridgeX ? v(0, 0, side) : v(side, 0, 0);
-      panel(g, [bottomA, bottomB, edgeB, edgeA], outside, wood, roof);
+      // Follow the roof mesh exactly, including the uneven lower row.
+      for (let i = 0; i < SAG_ALONG; i++) {
+        const a = i / SAG_ALONG,
+          b = (i + 1) / SAG_ALONG;
+        panel(
+          g,
+          [lerp3(bottomA, bottomB, a), lerp3(bottomA, bottomB, b), at(b, 0), at(a, 0)],
+          outside,
+          wood,
+          roof,
+        );
+      }
+      // Exposed rafter ends under the eaves. Keep the upper edge buried in the pitch.
+      const count = Math.floor((end * 2) / 0.86);
+      for (let i = 0; i < count; i++) {
+        const u = (((i + 0.5) * 2) / count - 1) * end;
+        const p = (x: number, y: number, inset: number) => axis(u + x, edge + y, side * (run - inset));
+        panel(
+          g,
+          [p(-0.07, -0.26, 0.03), p(0.07, -0.26, 0.03), p(0.07, -0.11, 0.03), p(-0.07, -0.11, 0.03)],
+          outside,
+          color('brown'),
+          roof,
+        );
+        panel(
+          g,
+          [p(-0.07, -0.26, 0.03), p(0.07, -0.26, 0.03), p(0.07, 0, lip), p(-0.07, 0, lip)],
+          v(0, -1, 0),
+          wood,
+          roof,
+        );
+      }
     }
     const endFace: Face = ridgeX ? (side > 0 ? 'px' : 'nx') : side > 0 ? 'pz' : 'nz';
     const sid = walls?.[endFace] ?? NO_SURFACE,
@@ -436,18 +675,71 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     const peak = axis(side * ridge, top, 0);
     const l = axis(side * end, edge, -run),
       r = axis(side * end, edge, run);
-    if (cut > 0) panel(g, [l, r, peak], endNormal, h.tile, roof);
-    else {
-      const gablePeak = axis(side * along, top - 0.1, 0);
+    if (cut > 0) {
+      panel(g, [l, r, peak], endNormal, h.tile, roof);
+      // Close the short ends too. The soffit shares its corners with the
+      // long sides so the roof cannot appear to float above the end wall.
+      const left = axis(side * end, edge - 0.18, -run);
+      const right = axis(side * end, edge - 0.18, run);
+      panel(g, [left, right, r, l], endNormal, wood, roof);
+      if (detail) {
+        panel(
+          g,
+          [left, right, axis(side * along, eave, across), axis(side * along, eave, -across)],
+          v(0, -1, 0),
+          wood,
+          roof,
+        );
+        const tailCount = Math.round((2 * run) / 0.86);
+        for (let i = 0; i < tailCount; i++) {
+          const t = run * ((2 * i + 1) / tailCount - 1);
+          const tail = (offset: number, dy: number) => axis(side * (end - 0.02), edge + dy, t + offset);
+          panel(
+            g,
+            [tail(-0.07, -0.26), tail(0.07, -0.26), tail(0.07, -0.12), tail(-0.07, -0.12)],
+            endNormal,
+            color('brown'),
+            roof,
+          );
+        }
+        // The hip seam overlaps both pitches, like a folded row of tiles.
+        for (const corner of [l, r]) {
+          const crest = v(corner.x, edge + 0.105, corner.z);
+          const apex = v(peak.x, top + 0.105, peak.z);
+          const sign = corner === l ? -1 : 1;
+          const lower = axis(side * end, edge, sign * (run - 0.13));
+          const upper = lerp3(axis(side * end, edge, -sign * run), peak, 1 - 0.065 / run);
+          panel(g, [crest, apex, upper, lower], up, h.tile, roof);
+          panel(
+            g,
+            [crest, apex, axis(side * (ridge - 0.13), top, 0), axis(side * (end - 0.13), edge, sign * run)],
+            up,
+            h.tile,
+            roof,
+          );
+        }
+      }
+    } else {
+      const gablePeak = axis(side * along, top - 0.08, 0);
       panel(
         g,
-        [axis(side * along, eave - 0.14, -across), axis(side * along, eave - 0.14, across), gablePeak],
+        [axis(side * along, eave, -across), axis(side * along, eave, across), gablePeak],
         endNormal,
         h.plaster,
         sid,
       );
       if (!detail) continue;
       const mid = ridgeX ? cz : cx;
+      // A small diamond-shaped louvre between the upper ends of the struts.
+      const vent = (r: number, offset: number, c: number) => {
+        const center = height + rise * 0.67;
+        const at = (x: number, y: number) => onFace(endFace, mid + x, center + y, offset);
+        panel(g, [at(-r, 0), at(0, r), at(r, 0), at(0, -r)], endNormal, c, sid);
+      };
+      const radius = Math.min(0.47, rise * 0.205);
+      vent(radius, 0.052, wood);
+      vent(radius * 0.78, 0.069, color('limewash'));
+      vent(radius * 0.61, 0.083, color('charcoal'));
       panel(
         g,
         [
@@ -461,6 +753,16 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
         sid,
       );
       for (const t of [-1, 1]) {
+        // A king post truss with two raking struts, sized to the gable.
+        const brace = (x: number, y: number) => onFace(endFace, mid + t * x, height + y, 0.033);
+        const foot = across * (0.48 + 0.22 * roll(h, 35));
+        panel(
+          g,
+          [brace(0.11, rise * 0.49), brace(foot, -0.03), brace(foot + 0.22, -0.03), brace(0.11, rise * 0.61)],
+          endNormal,
+          wood,
+          sid,
+        );
         const tip = axis(side * end, edge, t * run),
           below = axis(side * end, edge - 0.18, t * run);
         panel(g, [tip, peak, axis(side * end, top - 0.18, 0), below], endNormal, wood, roof);
@@ -481,19 +783,40 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
   }
   const block = (u0: number, u1: number, y0: number, y1: number, t0: number, t1: number, c: number) =>
     g.box(axis(u0, y0, t0), axis(u1, y1, t1), allFaces(c), allFaces(roof));
-  // the ridge capping follows the sag, a short length at a time
+  // Continuous folded coping. Adjacent sections meet at the same elevation.
+  const cap = (i: number, t: number, dy: number) => {
+    const f = i / SAG_ALONG;
+    return axis((2 * f - 1) * (ridge + 0.08), top - sag * Math.sin(Math.PI * f) + dy, t);
+  };
   for (let i = 0; i < SAG_ALONG; i++) {
-    const u0 = -ridge + (2 * ridge * i) / SAG_ALONG,
-      u1 = -ridge + (2 * ridge * (i + 1)) / SAG_ALONG;
-    const drop = sag * Math.sin(Math.PI * ((i + 0.5) / SAG_ALONG));
-    block(
-      i === 0 ? u0 - 0.08 : u0 - 0.02,
-      i === SAG_ALONG - 1 ? u1 + 0.08 : u1 + 0.02,
-      top - 0.1 - drop,
-      top + 0.13 - drop,
-      -0.14,
-      0.14,
-      h.tile,
+    for (const t of [-0.21, 0.21]) {
+      panel(
+        g,
+        [cap(i, t, -0.025), cap(i + 1, t, -0.025), cap(i + 1, 0, 0.15), cap(i, 0, 0.15)],
+        up,
+        h.tile,
+        roof,
+      );
+      const out = ridgeX ? v(0, 0, t) : v(t, 0, 0);
+      panel(
+        g,
+        [cap(i, t, -0.21), cap(i + 1, t, -0.21), cap(i + 1, t, -0.025), cap(i, t, -0.025)],
+        out,
+        wood,
+        roof,
+      );
+    }
+  }
+  for (const i of [0, SAG_ALONG]) {
+    const sign = i === 0 ? -1 : 1;
+    const out = ridgeX ? v(sign, 0, 0) : v(0, 0, sign);
+    panel(g, [cap(i, -0.21, -0.025), cap(i, 0, 0.15), cap(i, 0.21, -0.025)], out, h.tile, roof);
+    panel(
+      g,
+      [cap(i, -0.21, -0.21), cap(i, 0.21, -0.21), cap(i, 0.21, -0.025), cap(i, -0.21, -0.025)],
+      out,
+      wood,
+      roof,
     );
   }
   // the chimney stays in the shell: its shadow on the roof shows from far off
@@ -502,7 +825,11 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
       t = across * 0.36,
       chimney = top - rise * 0.36 + 1.33;
     block(u - 0.35, u + 0.35, chimney - 2, chimney, t - 0.31, t + 0.31, stone);
-    block(u - 0.44, u + 0.44, chimney - 0.16, chimney + 0.07, t - 0.4, t + 0.4, wood);
+    if (detail) {
+      block(u - 0.38, u + 0.38, chimney - 0.39, chimney - 0.29, t - 0.34, t + 0.34, color('stone'));
+      block(u - 0.41, u + 0.41, chimney - 0.25, chimney - 0.15, t - 0.37, t + 0.37, wood);
+    }
+    block(u - 0.44, u + 0.44, chimney - 0.16, chimney + 0.07, t - 0.4, t + 0.4, h.tile);
     // its sooty mouth, where the smoke comes from
     const y = chimney + 0.075;
     g.chimney(
@@ -519,16 +846,37 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     // into the roof and its own eaves cast a shadow over the glazing.
     const side = front === 'px' || front === 'pz' ? 1 : -1;
     const t = side * across * 0.72,
-      u = along * 0.24,
-      back = side * across * 0.19;
+      u = along * (0.1 + 0.26 * roll(h, 36));
     const bottom = top + ((edge - top) * Math.abs(t)) / run - 0.1;
+    // A shallow pitch cannot swallow the back of a tall dormer. Give it a
+    // wide shed window, also used on a share of the deeper cottages.
+    const shed = top - bottom < 1.6 || roll(h, 43) < 0.37;
     const sill = bottom + 0.1,
-      ledge = sill + 0.94,
-      peak = ledge + 0.56;
+      ledge = Math.min(sill + (shed ? 0.84 : 0.94), top - 0.26),
+      peak = shed ? ledge : ledge + 0.38 + 0.29 * roll(h, 37);
+    const width = shed ? Math.min(1.45, (along - u) / 1.05) : 1;
+    const rear = Math.min(top - 0.17, peak + (shed ? 0.44 : 0.08));
+    const rearSide = shed ? rear : ledge - 0.07;
+    const brow = shed ? ledge + 0.08 : ledge - 0.07;
     const n = normal(front),
-      p = (du: number, y: number, dt = 0) => axis(u + du, y, t + dt * side);
+      p = (du: number, y: number, dt = 0) => axis(u + du * width, y, t + dt * side),
+      back = (du: number, y: number) => axis(u + du * width, y, 0);
     panel(g, [p(-0.87, bottom), p(0.87, bottom), p(0.87, ledge), p(-0.87, ledge)], n, h.plaster, roof);
-    panel(g, [p(-0.87, ledge), p(0.87, ledge), p(0, peak)], n, h.plaster, roof);
+    if (!shed) panel(g, [p(-0.87, ledge), p(0.87, ledge), p(0, peak)], n, h.plaster, roof);
+    const trim = (left: number, right: number, low: number, high: number, offset: number, c = wood) =>
+      panel(
+        g,
+        [p(left, low, offset), p(right, low, offset), p(right, high, offset), p(left, high, offset)],
+        n,
+        c,
+        roof,
+      );
+    trim(-0.87, 0.87, ledge - 0.1, ledge + 0.015, 0.032);
+    trim(-0.68, 0.68, sill - 0.025, sill + 0.07, 0.09, color('brown'));
+    trim(-0.47, 0.47, ledge - 0.43, ledge - 0.375, 0.058);
+    if (shed) {
+      for (const x of [-0.25, 0.25]) trim(x - 0.018, x + 0.018, sill + 0.11, ledge - 0.19, 0.06);
+    } else trim(-0.048, 0.048, ledge, peak - 0.045, 0.044);
     panel(
       g,
       [p(-0.57, sill, 0.02), p(0.57, sill, 0.02), p(0.57, ledge - 0.09, 0.02), p(-0.57, ledge - 0.09, 0.02)],
@@ -536,46 +884,60 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
       wood,
       roof,
     );
+    // One room behind the mullion, so the two halves do not double
+    // the light falling across the dormer and bleach the plaster.
+    panel(
+      g,
+      [
+        p(-0.47, sill + 0.11, 0.04),
+        p(0.47, sill + 0.11, 0.04),
+        p(0.47, ledge - 0.19, 0.04),
+        p(-0.47, ledge - 0.19, 0.04),
+      ],
+      n,
+      glass,
+      roof,
+      Math.floor(roll(h, 260) * 16),
+    );
+    panel(
+      g,
+      [
+        p(-0.05, sill + 0.11, 0.065),
+        p(0.05, sill + 0.11, 0.065),
+        p(0.05, ledge - 0.19, 0.065),
+        p(-0.05, ledge - 0.19, 0.065),
+      ],
+      n,
+      wood,
+      roof,
+    );
     for (const k of [-1, 1]) {
-      const a = k * 0.065,
-        b = k * 0.47;
+      trim(k * 0.72, k * 0.87, bottom, ledge, 0.029);
+      // Board under the verge connects the overhanging roof to the cheek.
+      const tip = (dy: number) => p(k * 1.05, brow + dy, 0.2);
+      const heel = (dy: number) => back(k * 1.05, rearSide + dy);
+      panel(g, [tip(0), heel(0), heel(-0.135), tip(-0.135)], ridgeX ? v(k, 0, 0) : v(0, 0, k), wood, roof);
+      panel(g, [tip(0), p(0, peak + 0.08, 0.2), p(0, peak - 0.055, 0.2), tip(-0.135)], n, wood, roof);
       panel(
         g,
-        [
-          p(a, sill + 0.11, 0.04),
-          p(b, sill + 0.11, 0.04),
-          p(b, ledge - 0.19, 0.04),
-          p(a, ledge - 0.19, 0.04),
-        ],
-        n,
-        glass,
-        roof,
-        Math.floor(roll(h, 260) * 16),
-      );
-      panel(
-        g,
-        [
-          p(k * 0.87, bottom),
-          p(k * 0.87, ledge),
-          axis(u + k * 0.87, ledge, back),
-          axis(u + k * 0.87, bottom, back),
-        ],
-        ridgeX ? v(k, 0, 0) : v(0, 0, k),
+        [tip(-0.135), p(0, peak - 0.055, 0.2), p(0, peak - 0.055), p(k * 1.05, brow - 0.135)],
+        v(0, -1, 0),
         wood,
         roof,
       );
       panel(
         g,
         [
-          p(k * 1.05, ledge - 0.07, 0.2),
-          p(0, peak + 0.08, 0.2),
-          axis(u, peak + 0.08, back),
-          axis(u + k * 1.05, ledge - 0.07, back),
+          p(k * 0.87, bottom),
+          p(k * 0.87, ledge),
+          back(k * 0.87, shed ? rearSide : ledge),
+          back(k * 0.87, bottom),
         ],
-        up,
-        h.tile,
+        ridgeX ? v(k, 0, 0) : v(0, 0, k),
+        wood,
         roof,
       );
+      panel(g, [tip(0), p(0, peak + 0.08, 0.2), back(0, rear), heel(0)], up, h.tile, roof);
     }
   }
   const roofBox = (u0: number, u1: number, y0: number, y1: number, t0: number, t1: number) => {

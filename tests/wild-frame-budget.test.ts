@@ -1,8 +1,45 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { WildScene } from '@/systems/wilderness/wild-scene';
 import { SceneManager } from '@/systems/scenes/scene-manager';
+import { Vector3 } from 'three';
+import { TUNING } from '@/content/tuning';
+import { chunkKey } from '@/world/wilderness/chunk';
 
 afterEach(() => vi.restoreAllMocks());
+
+it('prepares the leading flight edge only in an idle worker and commits it after crossing', () => {
+  vi.spyOn(performance, 'now').mockReturnValue(0);
+  const size = TUNING.world.chunkSize, radius = TUNING.world.loadRadius;
+  const loaded = new Map();
+  for (let x = -radius; x <= radius; x++)
+    for (let z = -radius; z <= radius; z++) loaded.set(chunkKey(x, z), { cx: x, cz: z });
+  const key = chunkKey(0, radius + 1);
+  const ready = new Set<string>();
+  const worker = {
+    available: true, inFlightChunks: 0, inFlightLandscape: 1, pruneChunks: vi.fn(),
+    hasChunk: (k: string) => ready.has(k),
+    requestChunk: vi.fn(() => true),
+    takeChunk: vi.fn((k: string) => ready.delete(k) ? { key: k } : undefined),
+  };
+  const commitPrebuiltSteps = vi.fn(function* () { loaded.set(key, { cx: 0, cz: radius + 1 }); });
+  const scene: WildScene = Object.assign(Object.create(WildScene.prototype), {
+    ctx: { player: { flying: true }, state: { cities: new Map(), peacefulVillageChance: 0.4 } },
+    worker, loaded, commitPrebuiltSteps, landscape: { update: vi.fn() }, updateGrass: vi.fn(),
+  });
+  const fly = (z: number, dz: number) => scene['stream'](new Vector3(size / 2, 30, z), true, Math.abs(dz), 0, dz, 1/60);
+  fly(size - 12, 0.5);
+  expect(worker.requestChunk).not.toHaveBeenCalled();
+  worker.inFlightLandscape = 0;
+  fly(size - 12, 0.5);
+  expect(worker.requestChunk).toHaveBeenCalledExactlyOnceWith(0, radius + 1, 0.4, []);
+  ready.add(key);
+  fly(size - 11, -0.5);
+  expect(worker.takeChunk).not.toHaveBeenCalled();
+  expect(loaded.has(key)).toBe(false);
+  fly(size + 0.1, 0.5);
+  expect(commitPrebuiltSteps).toHaveBeenCalledExactlyOnceWith({ key });
+  expect(loaded.has(key)).toBe(true);
+});
 
 it('builds and streams town details once per frame without skipping simulation or losing fade time', () => {
   const town = { ready: false, build: vi.fn(), updateDetail: vi.fn(), updateResidents: vi.fn(), update: vi.fn() };

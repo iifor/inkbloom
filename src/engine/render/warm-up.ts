@@ -37,6 +37,8 @@ export async function warmShaders(
 ): Promise<void> {
   const group = new THREE.Group();
   const geometry = triangle();
+  geometry.setAttribute('_inkcolor', geometry.getAttribute('aColor'));
+  geometry.setAttribute('aCharacterTint', new THREE.Float32BufferAttribute(new Float32Array(9).fill(1), 3));
   const byteSkin = geometry.clone();
   byteSkin.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(12), 4));
   const materials = keep;
@@ -71,29 +73,27 @@ export async function warmShaders(
   group.add(new THREE.Mesh(geometry, inkPool));
   const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   wind.needsUpdate = true;
-  // Residents use CLOTH, but river crews inherit the wilderness's plain material.
-  // CHARACTER_PAINT without CLOTH is a separate program, even for the same imported rig.
-  for (const cloth of [false, true]) {
-    const character = makeInkMaterial({ cloth });
-    enableCharacterPaint(character);
+  // A single rig can mix rigid accessories with skinned limbs. Both programs
+  // must stay referenced after the last wearer leaves the streamed area.
+  const source = new THREE.MeshBasicMaterial({ map: wind });
+  const textured = new THREE.Mesh(geometry, source);
+  for (const kind of ['wild', 'crew', 'resident'] as const) {
+    const character = makeInkMaterial({ cloth: kind === 'resident' });
     materials.push(character);
-    group.add(new THREE.Mesh(geometry, character));
-    skinned(character);
-    if (!cloth) {
-      // Textured rigs around large town altars first appear after the dissolve.
-      // Exercise the real albedo material factory and both joint index widths.
-      geometry.setAttribute('_inkcolor', geometry.getAttribute('aColor'));
-      const source = new THREE.MeshBasicMaterial({ map: wind });
-      const albedo = characterAlbedoMaterial(new THREE.Mesh(geometry, source), character);
-      source.dispose();
-      materials.push(albedo);
-      skinned(albedo);
+    if (kind !== 'wild') {
+      enableCharacterPaint(character);
+      group.add(new THREE.Mesh(geometry, character));
+      skinned(character);
     }
+    const albedo = characterAlbedoMaterial(textured, character);
+    materials.push(albedo);
+    group.add(new THREE.Mesh(geometry, albedo));
+    skinned(albedo);
   }
+  source.dispose();
   // First takeoff should not compile the double-sided wing variant.
   const wing = makeWingMaterial();
   materials.push(wing);
-  geometry.setAttribute('aCharacterTint', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
   const wings = new THREE.InstancedMesh(geometry, wing, 1);
   wings.setMatrixAt(0, new THREE.Matrix4());
   wings.setColorAt(0, new THREE.Color(0, 0, 0));
