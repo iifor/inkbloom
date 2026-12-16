@@ -1,6 +1,6 @@
-// The paint pass's shader: one full-screen pass that reads the G-buffer (see ink-material.ts)
-// and depth and paints the frame (see renderer.ts for the look). The sky and the water come in
-// as chunks from sky-paint.ts and water-paint.ts.
+// Three full-screen draws read the same G-buffer and write disjoint pixels of the painted frame.
+// The default program handles ordinary surfaces, PAINT_SKY the background, PAINT_WATER the
+// water and its margins. Keep the classification and the final canvas grain shared.
 import { LANTERN_BASE, MAX_COLORS, PALETTE, color } from '@/content/palette';
 import { INFECTION_RADIUS } from '@/world/infection';
 import { TUNING } from '@/content/tuning';
@@ -193,14 +193,17 @@ float linDepth(float z) {
 // palette lookups index the uniform arrays directly (WebGL 2 allows it): one read, not a scan
 int indexOf(float code) { return clamp(int(floor(code + 0.0005)), 0, ${MAX_COLORS} - 1); }
 vec3 paletteColor(float code) { return uColors[indexOf(code)]; }
-float solidOf(float code) { return uSolid[indexOf(code)]; }
-float textureOf(float code) { return uTexture[indexOf(code)]; }
-/** 0 unchanged by the seasons, 1 meadow (ground, grass), 2 broadleaf crowns. */
-float seasonKindOf(float code) { return uSeasonKind[indexOf(code)]; }
 /** target, taking most of c's lightness, so dark woods stay darker than sunny meadows. */
 vec3 atLightness(vec3 target, vec3 c) {
   float l = dot(c, vec3(0.3, 0.59, 0.11)) / max(dot(target, vec3(0.3, 0.59, 0.11)), 0.01);
   return target * mix(1.0, l, 0.7);
+}
+/** Only the two seasons bracketing the local date contribute to this pixel. */
+vec3 seasonColour(vec3 c, float kind, int k, float pick) {
+  vec4 key = kind < 1.5 ? uMeadow[k] : uLeaf[k];
+  vec3 rgb = key.rgb;
+  if (kind > 1.5) rgb = mix(rgb, uLeafAlt[k].rgb, step(1.0 - uLeafAlt[k].a, pick));
+  return mix(c, atLightness(rgb, c), key.a);
 }
 /** A plant colour at this time of year (content/seasons.ts). Each place runs a little ahead of
  * or behind the calendar, so woods turn patch by patch; some take the season's other colour. */
@@ -210,17 +213,8 @@ vec3 seasonal(vec3 c, float kind, vec2 xz) {
   int a = int(floor(p));
   int b = a == 3 ? 0 : a + 1;
   float t = smoothstep(0.0, 1.0, fract(p));
-  float pick = vnoise(xz * 0.17 + 31.0);
-  vec3 ca = c, cb = c;
-  for (int k = 0; k < 4; k++) {
-    vec4 key = kind < 1.5 ? uMeadow[k] : uLeaf[k];
-    vec3 rgb = key.rgb;
-    if (kind > 1.5) rgb = mix(rgb, uLeafAlt[k].rgb, step(1.0 - uLeafAlt[k].a, pick));
-    vec3 look = mix(c, atLightness(rgb, c), key.a);
-    if (k == a) ca = look;
-    if (k == b) cb = look;
-  }
-  return mix(ca, cb, t);
+  float pick = kind > 1.5 ? vnoise(xz * 0.17 + 31.0) : 0.0;
+  return mix(seasonColour(c, kind, a, pick), seasonColour(c, kind, b, pick), t);
 }
 /** A single bilinear read of the seamless, precomputed wet brush marks. */
 float dabs(vec2 p) {
@@ -296,11 +290,11 @@ float localShore(vec2 surface, float fallback) {
   return mix(shore, fallback, smoothstep(3.5, 4.0, edge));
 }
 
-vec3 deepSeaBase(vec3 rd, float altitude) {
+vec3 deepSeaBase(vec3 rd, float altitude, vec3 haze) {
   float horizon = -sqrt(4.0 * max(0.0, altitude) * uPlanetBend);
   vec3 sea = uHorizon * mix(vec3(0.28, 0.54, 0.68), vec3(0.62, 0.80, 0.88),
                             smoothstep(horizon - 0.14, horizon, rd.y));
-  return mix(sea, horizonOf(rd), uFog * 0.8);
+  return mix(sea, haze, uFog * 0.8);
 }
 
 ${oceanGLSL}
@@ -327,16 +321,26 @@ float shaftLight(vec3 viewPosition, float reach, float jitter) {
 void main() {
   vec2 px = 1.0 / uRes;
   vec4 s = textureLod(tScene, vUv, 0.0);
+  // Self-lit marks take priority over depth and are written by the surface draw alone.
   if (s.r >= 3.0) {
+#if defined(PAINT_SKY) || defined(PAINT_WATER)
+    discard;
+#else
     vec3 pigment = mix(paletteColor(s.g), vec3(1.0), 0.16);
     gl_FragColor = vec4(pigment * (1.02 + 0.20 * (s.r - 3.0)), 0.90);
     return;
+#endif
   }
   float raw = textureLod(tDepth, vUv, 0.0).x;
   // (what the G-buffer held, before it is read apart below: the pen's outlines compare it)
   vec4 original = s;
   float d = linDepth(raw);
   bool sky = uReversedDepth > 0.5 ? raw <= 0.0 : raw >= 1.0;
+#ifdef PAINT_SKY
+  if (!sky) discard;
+#else
+  if (sky) discard;
+#endif
   vec2 pp = gl_FragCoord.xy;
   // the view ray through this pixel, then out along it to the linear depth: unprojecting the
   // stored depth instead would round far off, and the brushwork keyed to world positions
@@ -344,11 +348,14 @@ void main() {
   vec4 cn = uInvProj * vec4(vUv * 2.0 - 1.0, -1.0, 1.0);
   vec3 ray = cn.xyz / cn.w;
   vec3 vpos = sky ? ray : ray * (d / -ray.z);
-  vec3 rd = normalize(mat3(uInvView) * vpos);
+  vec3 worldRay = mat3(uInvView) * vpos;
+  vec3 rd = normalize(worldRay);
+  float viewDistance = length(vpos);
   float skySat = uSkyDomain;
   float altitude = uInvView[3].y - (${WATER_LEVEL});
   float cruise = uPlanetBend > 0.0 ? smoothstep(550.0, 1800.0, altitude) : 0.0;
-  vec3 aerial = horizonOf(rd);
+  vec3 horizonLight = horizonOf(rd);
+  vec3 aerial = horizonLight;
   float seaDistance = 0.0;
   float seaVisibility = 0.0;
   vec3 contactRing = vec3(0.0);
@@ -385,13 +392,14 @@ void main() {
   float paintAlpha = 1.0;
   // Planet terrain already supplies its own ridges. The painted backdrop is
   // for flat legacy worlds whose terrain has no planetary horizon.
-  float outer = smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, length(vpos));
+  float outer = smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, viewDistance);
   vec4 ranges = vec4(0.0);
   if (uPlanetBend <= 0.0 && (sky || outer > 0.0)) {
-    ranges = farRanges(rd);
+    ranges = farRanges(rd, horizonLight);
     ranges.w *= (1.0 - uNight * 0.5) * (1.0 - seaward);
   }
-  if (sky) {
+#ifdef PAINT_SKY
+  {
     // The sky is already soft gradients and painted clouds: skip the heavy Kuwahara filter in brush-pass.
     paintAlpha = 0.90;
     // Keep the sky lighter than the layered ink washes on the ground.
@@ -401,13 +409,13 @@ void main() {
       pageGrain = tileOf(${surfaceLayer('paper')}, skyAt * 1.7);
       pageWeight = 0.8;
     }
-    vec3 painted = ranges.w >= 1.0 ? ranges.rgb : skyPaint(rd);
+    vec3 painted = ranges.w >= 1.0 ? ranges.rgb : skyPaint(rd, horizonLight);
     painted = mix(painted, ranges.rgb, ranges.w);
     if (seaward > 0.0) {
       float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
       float horizon = -sqrt(4.0 * altitude * uPlanetBend);
       float ocean = 1.0 - smoothstep(horizon - 0.001, horizon + 0.001, rd.y);
-      painted = mix(painted, deepSeaBase(rd, altitude), ocean * seaward);
+      painted = mix(painted, deepSeaBase(rd, altitude, horizonLight), ocean * seaward);
     }
     if (rd.y < 0.0) painted = mix(painted, aerial, cruise * smoothstep(0.0,0.12,-rd.y));
     if (uRainbow > 0.0) painted = withRainbow(painted, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow));
@@ -421,9 +429,11 @@ void main() {
       col = mix(skyInk, painted, skySat);
     }
     seaVisibility = max(seaward, cruise);
-  } else {
+  }
+#else
+  {
     vec3 lpos = (uInvViewLocal * vec4(vpos, 1.0)).xyz;
-    vec2 radial = (mat3(uInvView) * vpos).xz;
+    vec2 radial = worldRay.xz;
     lpos.y += dot(radial, radial) * uPlanetBend;
     vec3 wpos = lpos + vec3(uOrigin.x, 0.0, uOrigin.y);
     // the swimmer's own arms under the surface waver as the water moves over them: read the
@@ -515,16 +525,23 @@ void main() {
     float meadow = clamp(-1.0 - s.g, 0.0, 1.0);
     float sat = (ground || meadowPetal || propPaint) ? domainInfluence(wpos) * uDomainMix : domainOf(s.g);
     if (ground) s.g = float(uGrass);
-    float tex = fish ? 0.0 : textureOf(s.g);
-    float seasonKind = seasonKindOf(s.g);
-    vec3 base = seasonal(propPaint ? albedo : paletteColor(s.g), seasonKind, lpos.xz);
     int pigment = indexOf(s.g);
+    // Classify only after refraction and packed pigment decoding. Raised pools have
+    // their own water pigment, and a wave can wash over dry terrain above sea level.
+    const float swashHeight = 0.58;
+    float meanDepth = ${WATER_LEVEL} - wpos.y;
+    bool waterPixel = pigment == uWater || (uWildWater && meanDepth > -swashHeight);
+#ifdef PAINT_WATER
+    if (!waterPixel) discard;
+#else
+    if (waterPixel) discard;
+#endif
+    float seasonKind = uSeasonKind[pigment];
+    float tex = (fish || authored) ? 0.0 : uTexture[pigment];
+    vec3 base = authored ? albedo : seasonal(propPaint ? albedo : uColors[pigment], seasonKind, lpos.xz);
     bool skinPigment = pigment == ${color('skinLight')} || pigment == ${color('skinWarm')} || pigment == ${color('skinDeep')};
     if (figure && skinPigment) tex = 0.0;
-    if (authored) {
-      base = albedo;
-      tex = 0.0;
-    } else if (figure && !skinPigment) {
+    if (!authored && figure && !skinPigment) {
       // Clothes use sun-faded pigments and warm paper whites. Palette/save data
       // remains unchanged; the environment keeps its existing painted colours.
       float luminance = dot(base, vec3(0.3, 0.59, 0.11));
@@ -534,7 +551,7 @@ void main() {
     }
     // At first-person distance the skin needs a broad warm shading ramp; the
     // world's cel-shadow threshold otherwise turns small joints into purple blocks.
-    bool nearSkin = figure && d < 0.85 && (pigment == ${color('skinLight')} || pigment == ${color('skinWarm')} || pigment == ${color('skinDeep')});
+    bool nearSkin = figure && d < 0.85 && skinPigment;
     bool cedar = pigment == uCedar;
     bool crown = foliage || cedar || seasonKind > 1.5;
     if (foliage) tex = max(tex, 0.72);
@@ -585,7 +602,7 @@ void main() {
     if (tilled) base *= 1.0 + laid * 1.6;
     float brush = fish ? 0.0 : tileOf(${surfaceLayer('drybrush')}, bp / 2.7);
     // The paper grain also runs through the reflection of a bank.
-    if (skySat < 1.0 || sat < 1.0 || pigment == uWater || (uWildWater && wpos.y < ${WATER_LEVEL} + 0.58)) {
+    if (skySat < 1.0 || sat < 1.0 || waterPixel) {
       pageHatch = tileOf(${surfaceLayer('hatching')}, bp / 2.4) + 0.5;
       pageGrain = tileOf(${surfaceLayer('paper')}, bp / 1.9);
       pageWeight = mix(1.0, 0.45, smoothstep(35.0, 150.0, d));
@@ -754,7 +771,7 @@ void main() {
         sand *= mix(vec3(1.0), dryEarth, drySoil);
         sand = mix(sand, paletteColor(float(uRock)) * vec3(1.05,0.88,0.74), steep * drySoil);
         base = mix(sand, base, meadow);
-        tex = mix(textureOf(float(uSand)), tex, meadow);
+        tex = mix(uTexture[uSand], tex, meadow);
       }
     }
     // a flower sea: close by its flowers stand on their own over the meadow; further off they
@@ -808,7 +825,7 @@ void main() {
     }
     // hoar frost: a pale rime on what faces up, in a fine broken film; it lasts in the shade
     // after the sunlit ground has thawed
-    if (exposedSurface && uFrost > 0.0) {
+    if (exposedSurface && uFrost > 0.0 && wn.y > 0.25 && cover < 1.0) {
       float sunny = smoothstep(-0.1, 0.4, s.r * 2.0 - 1.0);
       float rime = uFrost * mix(1.0, 0.3, sunny) * (1.0 - cover) * smoothstep(0.25, 0.7, wn.y);
       rime *= smoothstep(0.25, 0.6, leaf + (big - 0.5) * 0.6) * (crown ? 0.55 : 1.0);
@@ -821,14 +838,16 @@ void main() {
     if (exposedSurface && uWet > 0.0) {
       float soaked = uWet * smoothstep(0.3, 0.8, wn.y) * (1.0 - cover);
       base *= 1.0 - 0.24 * soaked;
-      float bare = ground ? 1.0 - meadow : (seasonKindOf(s.g) < 0.5 ? 1.0 : 0.0);
+      float bare = ground ? 1.0 - meadow : (seasonKind < 0.5 ? 1.0 : 0.0);
       if (ground && uWildWater && d < 66.0 && uWet > 0.14) {
         // Rain collects first in the deepest parts of broad, gently sloping hollows.
         float shelter = smoothstep(0.22, 0.46, wpos.y - (${WATER_LEVEL})) *
                         (1.0 - smoothstep(0.32, 0.55, uDryClimate));
-        puddle = rainPool(lpos.xz, uWet) * shelter * smoothstep(0.956, 0.996, wn.y)
-               * (1.0 - smoothstep(0.04, 0.18, cover)) * (1.0 - smoothstep(41.0, 66.0, d));
-        base *= 1.0 - 0.18 * puddle;
+        if (shelter > 0.0 && wn.y > 0.956 && cover < 0.18) {
+          puddle = rainPool(lpos.xz, uWet) * shelter * smoothstep(0.956, 0.996, wn.y)
+                 * (1.0 - smoothstep(0.04, 0.18, cover)) * (1.0 - smoothstep(41.0, 66.0, d));
+          base *= 1.0 - 0.18 * puddle;
+        }
       } else if (paving || deck || (ground && !uWildWater)) {
         puddle = bare * soaked * smoothstep(0.96, 0.99, wn.y) * smoothstep(0.53, 0.7, big + (leaf - 0.5) * 0.18) * near;
       }
@@ -928,7 +947,7 @@ void main() {
     // Close-range tactile micro-detail & sun-directional relief on ground and boulders (10-30 cm scale):
     // fades smoothly at grazing angles so forward-looking ground stays silky and noise-free.
     float microRelief = 0.0;
-    if ((ground || boulder) && d < 24.0) {
+    if ((ground || boulder) && d < 24.0 && (!ground || grazing > 0.0)) {
       float medFade = (1.0 - smoothstep(8.0, 24.0, d)) * (ground ? grazing : 1.0);
       float fineFade = (1.0 - smoothstep(3.5, 16.0, d)) * (ground ? grazing : 1.0);
       float hMed = vnoise(bp * 4.8 + vec2(big * 1.2));
@@ -943,12 +962,11 @@ void main() {
       microRelief = clamp((hHere - hSun) * 2.0, -0.3, 0.3) * medFade;
     }
 
-    if (dune > 0.001 && d < 51.0) {
-      float distanceToEye = length(vpos);
-      float detail = (1.0 - smoothstep(5.0, 23.0, distanceToEye)) * grazing;
+    if (dune > 0.001 && viewDistance < 51.0) {
+      float detail = (1.0 - smoothstep(5.0, 23.0, viewDistance)) * grazing;
       if (detail > 0.0) base = mix(base, sandBed(base, lpos.xz, detail), dune);
-      if (uSandLift > 0.001 && distanceToEye < 51.0) {
-        float loose = dune * (1.0 - smoothstep(32.0, 51.0, distanceToEye));
+      if (uSandLift > 0.001) {
+        float loose = dune * (1.0 - smoothstep(32.0, 51.0, viewDistance));
         base = mix(base, windblownSand(base, lpos.xz, detail), loose);
       }
     }
@@ -989,7 +1007,7 @@ void main() {
       full = 0.0;
     }
     // shade is the sky's blue leaning to violet, and deeper by day than the fill light alone
-    float byDay = 1.0 - 0.6 * uNight;
+    float byDay = vSunPhase.z;
     vec3 shadowTint = uShade * mix(vec3(1.0), vec3(0.82, 0.79, 0.96), byDay) * mix(0.9, 1.08, 0.5 + 0.5 * wn.y);
     // leaves and grass go deeper and blue-green in shade
     shadowTint = mix(shadowTint, uShade * mix(vec3(0.76, 0.88, 0.8), vec3(0.52, 0.8, 0.78), byDay), tex * 0.7);
@@ -1039,7 +1057,7 @@ void main() {
     vec3 aoTint = mix(vec3(0.88, 0.91, 1.0), vec3(1.0), ao);
     vec3 painted = base * light * ao * aoTint;
     // Coloured skylight lifts shadow detail without bleaching the dark linework.
-    float daylight = (1.0 - uNight) * (1.0 - uOvercast * 0.78);
+    float daylight = vSunPhase.w;
     float skyFillWeight = (1.0 - lit) * ao * (0.48 + 0.52 * max(wn.y, 0.0));
     vec3 skylight = mix(vec3(0.078, 0.112, 0.164), vec3(0.05, 0.072, 0.14), uNight);
     painted += skylight * skyFillWeight * (0.42 + 0.58 * tex);
@@ -1219,7 +1237,7 @@ void main() {
       }
       vec2 tilt = 0.18 * waves.xy + vec2(big - 0.5, leaf - 0.5) * 0.047;
       vec3 mirrorDir = reflect(rd, normalize(vec3(tilt.x, 1.0, tilt.y)));
-      vec3 reflectedSky = skyPaint(mirrorDir);
+      vec3 reflectedSky = skyPaint(mirrorDir, horizonOf(mirrorDir));
       float glancing = 0.18 + 0.46 * edgeOn;
       if (ground && uWildWater) {
         // Keep the narrow, damp margin dark. Resolve nearby trees and the
@@ -1262,11 +1280,11 @@ void main() {
     }
     // Rich sculptural wet ink: soft half-Lambert + cool indigo sky fill so 3D forms
     // stay readable even in shade or at night, framed by a crisp cool-violet rim light.
-    float solid = figure ? 0.0 : solidOf(s.g) * sat;
+    float solid = figure ? 0.0 : uSolid[pigment] * sat;
     if (solid > 0.0) {
       float halfNdl = ndl * 0.5 + 0.5;
       float skyFill = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 inkBase = paletteColor(s.g) + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
+      vec3 inkBase = uColors[pigment] + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
       vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55);
       float rim = pow(max(0.0, 1.0 - abs(dot(wn, -rd))), 2.2);
       wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit);
@@ -1329,17 +1347,18 @@ void main() {
     }
 
 ${waterGLSL}
-    if (!figure && !fish && pigment != ${color('ink')} && uWildOccupationCount > 0) {
+    if (!figure && !fish && pigment != ${color('ink')} && uWildOccupationCount > 0 && sat > 0.0) {
       float occupation = 0.0;
+      float fringe = vnoise(lpos.xz * 0.27) - 0.5;
       for (int i = 0; i < 12; i++) {
         if (i >= uWildOccupationCount) break;
         vec4 a = uWildOccupations[i];
-        float edge = length(wpos.xz - a.xy) + (vnoise(lpos.xz * 0.27) - 0.5) * min(3.0, a.z * 0.12);
+        float edge = length(wpos.xz - a.xy) + fringe * min(3.0, a.z * 0.12);
         occupation = max(occupation, (1.0 - smoothstep(a.z * 0.78, a.z, edge)) * a.w);
       }
-      col = mix(col, domainWash(col), occupation * sat);
+      if (occupation > 0.0) col = mix(col, domainWash(col), occupation * sat);
     }
-    if (!figure && !fish && pigment != ${color('ink')} && uInkAreaCount > 0) {
+    if (!figure && !fish && pigment != ${color('ink')} && uInkAreaCount > 0 && sat > 0.0) {
       float ink = 0.0;
       float fringe = (vnoise(lpos.xz*0.27)-0.5)*3.0;
       for (int i=0;i<12;i++) {
@@ -1348,31 +1367,33 @@ ${waterGLSL}
         float edge = length(wpos.xz-uInkAreas[i])+fringe+(1.0-strength)*${INFECTION_RADIUS}.0;
         ink=max(ink,strength*(1.0-smoothstep(${INFECTION_RADIUS-5}.0,${INFECTION_RADIUS+3}.0,edge)));
       }
-      col = mix(col, domainWash(col) * vec3(0.81, 0.94, 1.0), ink * sat);
+      if (ink > 0.0) col = mix(col, domainWash(col) * vec3(0.81, 0.94, 1.0), ink * sat);
     }
     if (lantern) {
       float breathe = 0.06 * sin(1.7 * uTime + wpos.x * 0.4 + wpos.z * 0.27);
       col = mix(col, base, 0.38) + base * (0.21 + (0.79 + breathe) * uNight);
     }
     // aerial perspective: far things melt into blue-white haze
-    vec3 haze = mix(horizonOf(rd), ranges.rgb, ranges.w * outer);
+    vec3 haze = mix(horizonLight, ranges.rgb, ranges.w * outer);
     haze = mix(haze, aerial, cruise);
+#ifdef PAINT_WATER
     if (submerged && ground && uOpenSea > 0.0) {
       float marine = uOpenSea * smoothstep(0.6, 5.0, waterDepth) * (1.0 - uFog * 0.8);
       haze = mix(haze, uHorizon * vec3(0.65,0.83,0.89), marine);
     }
+#endif
     if (skySat < 1.0) haze = mix(domainWash(haze), haze, skySat);
     // In clear air a steep view crosses much less low haze than a grazing
     // view. Keep the full path for weather fog and the landscape edge fade.
     float horizontal = length(radial);
-    float airDistance = mix(length(vpos), horizontal + 0.045 * length(vpos), cruise);
+    float airDistance = mix(viewDistance, horizontal + 0.045 * viewDistance, cruise);
     float clearPath = mix(airDistance, 0.58 * horizontal + 0.30 * airDistance, uFlightMist);
     float depthInAir = max(0.0, clearPath - 35.0) * 0.00078
                      + max(0.0, airDistance - 35.0) * uFog * 0.012;
     float air = 1.0 - exp(-depthInAir);
     // Cooler foothills, then the horizon wash.
     float foothills = (1.0 - cruise) * smoothstep(6.0, 75.0, airDistance);
-    vec3 valley = mix(uZenith, uHorizon, 0.46) * vec3(0.84, 0.94, 1.05);
+    vec3 valley = vValleyLight.rgb;
     col = mix(col, valley, foothills * (0.14 + 0.14 * uRainfall) * skySat * sat);
     // Retain dark foreground trunks. Separate receding stands with a cool
     // low mist that thins toward the sunlit tops of the crowns.
@@ -1387,7 +1408,8 @@ ${waterGLSL}
     // Lift a cool wash behind the foreground trees. At long distances the
     // horizon can be nearly white; retain the facing of individual ridges
     // until the last band of terrain dissolves into the sky.
-    if (ground && airDistance > 125.0 && wpos.y > 2.0 && cruise < 1.0) {
+    if (ground && airDistance > 125.0 && airDistance < 2900.0 && wpos.y > 2.0 && cruise < 1.0 &&
+        uFog < 1.0 && uOpenSea < 1.0 && skySat > 0.0 && sat > 0.0) {
       float ridge = smoothstep(125.0, 460.0, airDistance) * smoothstep(2.0, 25.0, wpos.y);
       ridge *= (1.0 - cruise) * (1.0 - uFog) * (1.0 - uOpenSea) * skySat * sat;
       // Broken descending folds change direction with the slope. Use the
@@ -1404,13 +1426,15 @@ ${waterGLSL}
     }
     // Only rays crossing the low cloud deck see wisps. Sample at the
     // crossing in world space so they drift independently of terrain LOD.
-    float lowCloud = uFlightMist * smoothstep(0.18, 0.85, uCloud) * smoothstep(180.0, 250.0, altitude);
+    float lowCloud = uFlightMist * vValleyLight.w * smoothstep(180.0, 250.0, altitude);
     if (lowCloud > 0.0 && rd.y < -0.01) {
       float crossing = (altitude - 180.0) / -rd.y;
-      float behind = smoothstep(0.0, 65.0, length(vpos) - crossing);
-      vec2 cloudAt = uInvView[3].xz + rd.xz * crossing - uDrift;
-      float wisps = smoothstep(0.43, 0.71, fbm2(cloudAt * 0.003 + 5.3));
-      col = mix(col, uHorizon, 0.58 * lowCloud * behind * wisps);
+      if (viewDistance > crossing) {
+        float behind = smoothstep(0.0, 65.0, viewDistance - crossing);
+        vec2 cloudAt = uInvView[3].xz + rd.xz * crossing - uDrift;
+        float wisps = smoothstep(0.43, 0.71, fbm2(cloudAt * 0.003 + 5.3));
+        col = mix(col, uHorizon, 0.58 * lowCloud * behind * wisps);
+      }
     }
     // Beyond the landscape's readable layers, blend its outer edge into the sky.
     air = max(air, smoothstep(${TUNING.world.landscape.hazeStart.toFixed(1)}, ${TUNING.world.landscape.hazeEnd.toFixed(1)}, airDistance));
@@ -1428,6 +1452,7 @@ ${waterGLSL}
         col += vec3(1.0, 0.83, 0.50) * glow * (0.205 + 0.11 * uFog);
       }
     }
+#ifdef PAINT_WATER
     if (submerged && ground && !fish && !figure) {
       // Thin tidal shelves still catch a breaking wave. Keep the separate
       // depth fade for the deep-sea base below.
@@ -1438,14 +1463,17 @@ ${waterGLSL}
       if (uOpenSea > 0.0) {
         float deepBlend = max(smoothstep(3.0, 26.0, waterDepth), smoothstep(70.0, 240.0, d))
                         * smoothstep(0.3, 2.5, waterDepth) * uOpenSea;
-        vec3 openBase = deepSeaBase(rd, altitude);
+        vec3 openBase = deepSeaBase(rd, altitude, horizonLight);
         if (skySat < 1.0) openBase = mix(domainWash(openBase), openBase, skySat);
         col = mix(col, openBase, deepBlend);
       }
     }
+#endif
     // a rainbow stands in the rain between here and far hills, not on what is close by
-    if (uRainbow > 0.0) col = withRainbow(col, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow * smoothstep(60.0, 300.0, d) * skySat));
+    if (uRainbow > 0.0 && d > 60.0 && skySat > 0.0) col = withRainbow(col, rainbowOf(rd) * vec4(1.0, 1.0, 1.0, uRainbow * smoothstep(60.0, 300.0, d) * skySat));
   }
+#endif
+#if defined(PAINT_SKY) || defined(PAINT_WATER)
   if (seaVisibility > 0.0 && seaDistance > 0.0 && seaDistance < 30000.0) {
     vec2 at = uInvView[3].xz + rd.xz * seaDistance;
     vec2 lat = uInvViewLocal[3].xz + rd.xz * seaDistance;
@@ -1464,6 +1492,7 @@ ${waterGLSL}
     vec3 tip = mix(vec3(0.84, 0.98, 0.97), vec3(0.40, 0.62, 0.79), uNight);
     col = mix(col * (1.0 - contactRing.y), mix(domainWash(tip), tip, contactRing.z), contactRing.x);
   }
+#endif
   // a faint canvas grain so flat colour reads as paint
   col *= 0.985 + 0.03 * vnoise(pp * 0.7);
   gl_FragColor = vec4(col, paintAlpha);

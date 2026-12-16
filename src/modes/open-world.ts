@@ -33,6 +33,7 @@ import { PlayerSystem } from '@/systems/player/player';
 import { PlayerFollowView } from '@/systems/player/spectator';
 import { SaveSystem } from '@/systems/save/save-system';
 import { SceneManager } from '@/systems/scenes/scene-manager';
+import { Dungeons } from '@/systems/dungeon/dungeons';
 import { WeaponSlot } from '@/systems/tools/weapons';
 import { Marker } from '@/systems/tools/marker';
 import { InfectionSystem } from '@/systems/combat/infection';
@@ -186,6 +187,7 @@ export async function startOpenWorld(opts: {
   ctx.interactions = interactions;
   const player = new PlayerSystem(ctx, opts.spectate, true);
   ctx.player = player;
+  if (!opts.aiPlayer && !opts.spectate) ctx.dungeons = new Dungeons(ctx, opts.hudRoot);
   const homecomings = new Homecomings(ctx.wilderness, ctx.state);
   const wild = new WildScene(ctx, homecomings, opts.spawnSeed);
   const scenes = new SceneManager(
@@ -339,6 +341,10 @@ export async function startOpenWorld(opts: {
   window.addEventListener('resize', resize, { signal: lifetime.signal });
 
   const streaming = new ModelStreaming();
+  // Keep the connection alive at the entrance. Instance coordinates and
+  // interaction state must never reach the world save or motion packets.
+  const local = ctx.dungeons;
+  const instanceSystems = local && (net ? [net, local] : [local]);
   const loop = new Loop(
     systems,
     (first, simulationOnly) => {
@@ -347,6 +353,10 @@ export async function startOpenWorld(opts: {
       ctx.input.update();
     },
     () => {
+      if (local?.active) {
+        local.render();
+        return;
+      }
       const p = ctx.player.position;
       ctx.renderer.flightAltitude = ctx.player.flying
         ? Math.max(0, p.y - Math.max(0, ctx.wilderness.heightAt(p.x, p.z)))
@@ -360,6 +370,7 @@ export async function startOpenWorld(opts: {
       streaming.frame();
     },
     opts.onError,
+    () => local?.active ? instanceSystems : undefined,
   );
   return {
     clock,
@@ -401,6 +412,7 @@ export async function startOpenWorld(opts: {
       loop.stop();
       void save.flush();
       lifetime.abort();
+      local?.dispose();
       for (const s of [...systems].reverse()) s.dispose?.();
       ctx.events.clear();
       cities.dispose();

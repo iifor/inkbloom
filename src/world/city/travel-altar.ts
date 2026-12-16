@@ -1,6 +1,8 @@
 import { hashAt, unit } from '../math/hash';
 import { WATER_LEVEL } from '../wilderness/water-level';
-import { type CityLayout, groundAt } from './layout';
+import type { CityLayout } from './layout';
+import { groundAt } from './site';
+import { onCathedralPlot } from './cathedral';
 
 export const ALTAR_RADIUS = 2.3;
 export const ALTAR_SURFACE = 0.21;
@@ -37,6 +39,7 @@ export function travelAltar(l: CityLayout): AltarSite | null {
       const x = l.square.x + Math.cos(a) * radius;
       const z = l.square.z + Math.sin(a) * radius;
       const clear = ALTAR_RADIUS + 0.8;
+      if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear)) continue;
       if (
         l.buildings.some((b) => {
           const dx = x - b.x,

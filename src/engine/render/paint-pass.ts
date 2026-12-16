@@ -217,3 +217,27 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
     depthWrite: false,
   });
 }
+
+/** One target and one set of live uniforms for all three programs. In particular,
+ * a camera or weather update must reach every draw before the brush pass reads it.
+ * Keeping them in one scene also precompiles all three during the existing warm-up. */
+export function makePaintScene(surface: THREE.ShaderMaterial): THREE.Scene {
+  const scene = new THREE.Scene();
+  const quad = new THREE.PlaneGeometry(2, 2);
+  const variant = (define: 'PAINT_SKY' | 'PAINT_WATER') =>
+    new THREE.ShaderMaterial({
+      defines: { [define]: 1 },
+      uniforms: surface.uniforms,
+      vertexShader: surface.vertexShader,
+      fragmentShader: surface.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+  const layers = [variant('PAINT_SKY'), surface, variant('PAINT_WATER')];
+  for (const [order, material] of layers.entries()) {
+    const mesh = new THREE.Mesh(quad, material);
+    mesh.renderOrder = order;
+    scene.add(mesh);
+  }
+  return scene;
+}

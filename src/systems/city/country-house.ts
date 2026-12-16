@@ -372,6 +372,19 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
           rect(bar - 0.026, bar + 0.026, 1.22, y - 0.13, 0.055, wood);
         }
       }
+      if (f === front && h.style !== 'barn') {
+        // Slim leaded diamonds in the transom. The glass keeps one room id.
+        const dy = y - 0.305;
+        for (const sign of [-1, 1]) {
+          const mid = u + sign * winHalf * 0.5;
+          const diamond = (size: number, depth: number, tint: number) => {
+            const p = (x: number, z: number) => onFace(f, mid + x * size, dy + z * size, depth);
+            panel(g, [p(0, 1), p(1, 0), p(0, -1), p(-1, 0)], n, tint, sid);
+          };
+          diamond(0.157, 0.064, wood);
+          diamond(0.105, 0.071, h.style === 'shop' ? color('yellow') : color('sky'));
+        }
+      }
       if (h.style === 'cottage') {
         // Leave space for corner posts and keep both leaves clear of the door.
         for (const side of [-1, 1]) {
@@ -380,6 +393,16 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
           if (f === front && Math.abs(shutter - h.doorAt) < 1.17) continue;
           const tint = roll(h, 31) < 0.36 ? color('brown') : h.doorColor;
           slab(shutter - 0.2, shutter + 0.2, 1.22, y - 0.1, 0.06, tint);
+          if (f === front) {
+            for (let row = 0; row < 5; row++) {
+              const at = 1.55 + row * 0.123;
+              rect(shutter - 0.152, shutter + 0.152, at, at + 0.031, 0.071, wood);
+            }
+            for (const at of [1.38, y - 0.34]) {
+              const end = shutter - side * 0.148;
+              rect(end - 0.044, end + 0.044, at - 0.034, at + 0.108, 0.083, color('charcoal'));
+            }
+          }
           for (const rail of [1.38, y - 0.34])
             rect(shutter - 0.2, shutter + 0.2, rail, rail + 0.075, 0.074, wood);
         }
@@ -402,6 +425,14 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
     slab(u - 0.95, u - 0.8, 0, DOOR_HEIGHT + 0.17, 0.13, wood);
     slab(u + 0.8, u + 0.95, 0, DOOR_HEIGHT + 0.17, 0.13, wood);
     slab(u - 0.8, u + 0.8, DOOR_HEIGHT, DOOR_HEIGHT + 0.17, 0.13, wood);
+    // Pegged, stepped stone thresholds and carved jambs stop at the clear opening.
+    for (const sign of [-1, 1]) {
+      const edge = u + sign * 0.925;
+      slab(edge - 0.121, edge + 0.121, 0.035, 0.36, 0.187, stone);
+      slab(edge - 0.124, edge + 0.124, 0.36, 0.438, 0.205, color('stone'));
+      rect(edge - 0.025, edge + 0.025, 0.438, 2.25, 0.145, color('brown'));
+      rect(edge - 0.034, edge + 0.034, 2.25, 2.337, 0.151, color('yellow'));
+    }
     if (!h.enterable) {
       rect(u - 0.8, u + 0.8, 0, DOOR_HEIGHT, 0.035, h.doorColor, door);
       rect(u - 0.52, u + 0.52, 1.47, 2.11, 0.05, glass, door, room(9));
@@ -541,6 +572,36 @@ function addPorch(g: GeometryBuilder, h: House, detail: boolean): void {
   if (shop) {
     const cloth = roll(h, 40) < 0.5 ? color('teal') : color('red');
     const border = color('cream');
+    if (detail) {
+      // A projecting merchant's sign under the outer eave, painted on both sides.
+      const u = roll(h, 42) < 0.5 ? -aw + 0.21 : aw - 0.21;
+      timber(u - 0.057, u + 0.057, 2.48, 2.59, 0.02, 1.27);
+      for (const d of [0.49, 1.08]) timber(u - 0.027, u + 0.027, 2.22, 2.48, d - 0.024, d + 0.024);
+      timber(u - 0.066, u + 0.066, 1.62, 2.27, 0.32, 1.25);
+      for (const s of [-1, 1]) {
+        const mark = (d: number, y: number, o: number) => p(u + s * o, y, d);
+        face(
+          [mark(0.37, 1.68, 0.071), mark(1.2, 1.68, 0.071), mark(1.2, 2.21, 0.071), mark(0.37, 2.21, 0.071)],
+          side(s),
+          cloth,
+        );
+        for (const [r, o, c] of [
+          [0.23, 0.077, border],
+          [0.14, 0.083, color('orange')],
+        ] as const) {
+          face(
+            [
+              mark(0.785 - r, 1.945, o),
+              mark(0.785, 1.945 - r, o),
+              mark(0.785 + r, 1.945, o),
+              mark(0.785, 1.945 + r, o),
+            ],
+            side(s),
+            c,
+          );
+        }
+      }
+    }
     for (let k = 0; k < 3; k++) {
       const x = mid + (k - 1) * ((2 * aw) / 3);
       const half = aw / 3 - 0.055;
@@ -636,6 +697,28 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
         bottomB = axis(end, edge - 0.18, side * run);
       panel(g, [bottomA, bottomB, innerB, innerA], v(0, -1, 0), wood, roof);
       const outside = ridgeX ? v(0, 0, side) : v(side, 0, 0);
+      // Each overlapping tile course follows the same sag as the roof, rather than
+      // crossing it on a straight line. The underlip catches the evening shadow.
+      const rows = h.style === 'barn' ? 4 : 6;
+      for (let j = 1; j < rows; j++) {
+        const z = j / rows;
+        for (let i = 0; i < SAG_ALONG; i++) {
+          const edgeAt = (k: number, dy: number) => {
+            const p = at(k / SAG_ALONG, z);
+            return v(p.x, p.y + dy, p.z);
+          };
+          const a = edgeAt(i, 0.047),
+            b = edgeAt(i + 1, 0.047);
+          panel(g, [edgeAt(i, -0.014), edgeAt(i + 1, -0.014), b, a], outside, wood, roof);
+          panel(
+            g,
+            [a, b, at((i + 1) / SAG_ALONG, z + 0.058), at(i / SAG_ALONG, z + 0.058)],
+            up,
+            h.tile,
+            roof,
+          );
+        }
+      }
       // Follow the roof mesh exactly, including the uneven lower row.
       for (let i = 0; i < SAG_ALONG; i++) {
         const a = i / SAG_ALONG,
@@ -690,6 +773,33 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
           wood,
           roof,
         );
+        // Continue the stepped courses around the hip. Narrow raised seams
+        // run down a barn's broad end, converging on its short ridge.
+        const hip = (u: number, t: number, lift = 0) => {
+          const a = lerp3(lerp3(l, r, u), peak, t);
+          return v(a.x, a.y + lift, a.z);
+        };
+        const rows = h.style === 'barn' ? 4 : 6;
+        for (let j = 1; j < rows; j++) {
+          const t = j / rows;
+          const a = hip(0, t, 0.047),
+            b = hip(1, t, 0.047);
+          panel(g, [hip(0, t), hip(1, t), b, a], endNormal, wood, roof);
+          panel(g, [a, b, hip(1, t + 0.058), hip(0, t + 0.058)], up, h.tile, roof);
+        }
+        if (h.style === 'barn') {
+          for (const u of [0.2, 0.4, 0.6, 0.8]) {
+            for (const k of [-1, 1]) {
+              panel(
+                g,
+                [hip(u, 0, 0.111), hip(u, 0.96, 0.08), hip(u + k * 0.014, 0.96), hip(u + k * 0.014, 0)],
+                up,
+                h.tile,
+                roof,
+              );
+            }
+          }
+        }
         const tailCount = Math.round((2 * run) / 0.86);
         for (let i = 0; i < tailCount; i++) {
           const t = run * ((2 * i + 1) / tailCount - 1);

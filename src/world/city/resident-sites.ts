@@ -124,6 +124,10 @@ export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): G
   }
   yield;
   block(l.square.x, l.square.z, 1.5, 1.5);
+  if (l.cathedral) {
+    const h = l.cathedral;
+    block(h.x, h.z, 7.5 * h.scale, 11.4 * h.scale, h.angle);
+  }
   const square = { x: l.square.x + 3.5, z: l.square.z };
   const homes = l.buildings.map((b) => doorFront(b, b.garden + 2));
   const gates = l.gates.map((g) => ({ x: l.ox + (g.ix + 0.5) * l.cell, z: l.oz + (g.iz + 0.5) * l.cell }));

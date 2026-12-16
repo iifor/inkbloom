@@ -4,6 +4,7 @@ import { ROAD_NONE, type CityLayout } from '../city/layout';
 import { WATER_LEVEL } from '../wilderness/generator';
 import type { NavGrid } from './path';
 import { boundarySpans } from '../city/boundary';
+import { onCathedralPlot } from '../city/cathedral';
 
 /** City: roads and courtyards inside the wall; buildings and the wall ring are blocked. */
 export function cityNav(l: CityLayout): NavGrid {
@@ -27,6 +28,7 @@ export function cityNav(l: CityLayout): NavGrid {
       if (blocked.has(i)) return false;
       if (l.roads[i] !== ROAD_NONE) return true; // river crossings on roads have bridge decks
       if (l.water[i] || l.buildingOf[i] !== 0) return false;
+      if (l.cathedral && onCathedralPlot(l.cathedral, { x: l.ox + (ix + .5) * l.cell, z: l.oz + (iz + .5) * l.cell })) return false;
       return ix === 0 || iz === 0 || ix === l.n - 1 || iz === l.n - 1 || l.blockOf[i] !== 0;
     },
   };

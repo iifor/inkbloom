@@ -97,6 +97,7 @@ interface Rig {
 
 interface Brute {
   readonly type: 'brute';
+  readonly tail?: THREE.Object3D;
   readonly armL: THREE.Object3D;
   readonly armR: THREE.Object3D;
   readonly foreL: THREE.Object3D;
@@ -156,23 +157,32 @@ function buildBrute(key: string): Rig {
   const body = b.joint(hips, 0, 0, 0);
   const giant = key === 'giant';
   const fast = key === 'weasel';
-  b.stroke(body, [0, -0.072, 0.015], [0, 0.976, 0.054], fast ? 0.411 : 0.483, 0.421, 'ink');
+  b.stroke(body, [0, -0.072, 0.015], [0, 0.976, 0.054], fast ? 0.35 : giant ? 0.53 : 0.463, 0.421, 'ink');
   const glow = b.joint(body, 0, 0.312, -0.377);
   b.stroke(glow, [0, 0.156, 0.036], [0, -0.203, 0.019], 0.135, 0.077, 'gold');
   b.stroke(glow, [0, 0.13, 0], [0, -0.157, -0.028], 0.108, 0.067, 'a');
   b.blob(glow, -0.038, 0.067, -0.064, 0.018, 0.032, 0.01, 'light');
   const topY = 0.652;
   const top = b.joint(hips, 0, topY, 0);
-  b.blob(top, 0, 0, -0.027, 0.387, 0.314, 0.387, 'ink');
+  b.blob(top, 0, 0, -0.027, fast ? 0.33 : 0.387, fast ? 0.254 : 0.314, 0.387, 'ink');
   const eyes = [-1, 1].map((s) => {
-    const ear = giant ? 0.47 : fast ? 0.275 : 0.394;
-    const sweep = fast ? 0.49 : 0.096;
-    b.stroke(top, [s * 0.153, 0.062, -0.06], [s * 0.409, ear, sweep], 0.142, 0.145, 'ink');
-    b.stroke(top, [s * 0.224, 0.128, -0.126], [s * 0.401, ear, sweep], 0.078, 0.076, giant ? 'gold' : 'slate');
+    const ear = giant ? 0.42 : fast ? 0.26 : 0.394;
+    const sweep = fast ? 0.59 : 0.096;
+    const span = giant ? 0.56 : fast ? 0.31 : 0.409;
+    b.stroke(top, [s * 0.153, 0.062, -0.06], [s * span, ear, sweep], 0.142, 0.145, 'ink');
+    b.stroke(top, [s * 0.224, 0.128, -0.126], [s * span, ear, sweep], 0.078, 0.076, giant ? 'gold' : 'slate');
     b.stroke(top, [s * 0.16, -0.061, -0.202], [s * 0.531, 0.102, 0.179], 0.172, 0.137, 'ink');
     b.stroke(top, [s * 0.213, -0.057, -0.197], [s * 0.493, -0.266, 0.159], 0.125, 0.133, 'slate');
     b.stroke(top, [s * 0.056, -0.006, -0.391], [s * 0.393, 0.19, -0.152], 0.04, 0.048, 'gold');
-    if (giant) b.stroke(top, [s * 0.231, -0.184, -0.237], [s * 0.356, 0.003, -0.336], 0.064, 0.067, 'light');
+    if (giant) {
+      // Inward hook above the temple, with a broad mantle under the jaw.
+      b.stroke(top,[s*.425,.28,.043],[s*.392,.56,-.085],.087,.076,'gold');
+      b.stroke(top,[s*.18,-.285,-.05],[s*.7,-.073,.12],.2,.196,'ink');
+      b.stroke(top,[s*.32,-.26,-.212],[s*.628,-.117,-.028],.051,.044,'gold');
+      b.stroke(top, [s * 0.231, -0.184, -0.237], [s * 0.356, 0.003, -0.336], 0.064, 0.067, 'light');
+    } else if (fast) {
+      b.stroke(top,[s*.105,-.109,-.348],[s*.46,-.134,.185],.068,.052,'b');
+    }
     const eye = b.joint(top, s * 0.153, -0.031, -0.377);
     eye.rotation.set(0, -s * 0.42, s * 0.39, 'YXZ');
     b.blob(eye, 0, 0, 0, 0.096, 0.045, 0.03, 'a');
@@ -180,7 +190,15 @@ function buildBrute(key: string): Rig {
     return eye;
   });
   b.stroke(top, [0, 0.052, -0.423], [0, 0.281, -0.234], 0.046, 0.046, 'b');
-  if (fast) b.stroke(body, [0, 0.175, 0.265], [0, 0.74, 1.245], 0.148, 0.161, 'ink');
+  let tail: THREE.Object3D | undefined;
+  if (fast) {
+    b.blob(top,0,-.113,-.343,.135,.087,.166,'ink');
+    b.blob(top,0,-.089,-.49,.047,.032,.036,'slate');
+    tail=b.joint(body,0,.175,.265);
+    b.stroke(tail,[0,0,-.12],[.28,.24,.77],.142,.15,'ink');
+    b.stroke(tail,[.19,.14,.49],[.34,.68,.96],.15,.135,'ink');
+    b.stroke(tail,[.296,.41,.736],[.25,.701,.954],.093,.1,'b');
+  }
   const arm = (sx: number): [THREE.Object3D, THREE.Object3D] => {
     const up = b.joint(top, sx * 0.29, -0.088, 0);
     const fore = b.joint(up, 0, -0.36, 0);
@@ -200,7 +218,7 @@ function buildBrute(key: string): Rig {
   return {
     root, hips, body, top, ...feet, glow, eyes,
     drips: d, hipsY, topY, parts: b.parts,
-    kind: { type: 'brute', armL, armR, foreL, foreR },
+    kind: { type: 'brute', armL, armR, foreL, foreR, tail },
     fit: 1, lunge: false,
   };
 }
@@ -219,6 +237,7 @@ function buildSpitter(): Rig {
 
   const wings = [-1, 1].map((s) => {
     b.stroke(tail, [s * 0.076, 0, -0.07], [s * 0.255, -0.106, 0.625], 0.104, 0.066, 'ink', 'y');
+    b.stroke(tail,[s*.028,.059,.052],[s*.164,.045,.725],.06,.043,'slate','y');
     const wing = b.joint(body, s * 0.206, 0.492, -0.054);
     // The tips separate as the wing lifts, while the coverts stay buried in the shoulder.
     b.stroke(wing, [0, 0.016, -0.044], [s * 0.16, -0.557, 0.443], 0.158, 0.08, 'ink', 'x');
@@ -228,6 +247,7 @@ function buildSpitter(): Rig {
     b.stroke(wing, [s * 0.124, 0.058, -0.056], [s * 0.218, -0.235, 0.28], 0.063, 0.053, 'ink', 'x');
     b.stroke(wing, [s * 0.109, 0.031, -0.097], [s * 0.201, -0.157, 0.26], 0.038, 0.038, 'gold', 'x');
     b.stroke(wing, [0, 0.149, -0.062], [s * 0.219, -0.066, 0.324], 0.109, 0.114, 'ink', 'x');
+    b.stroke(wing,[s*.23,-.14,.185],[s*.274,-.422,.58],.048,.032,'b','x');
     // The bib sweeps behind the breast, framing the glowing throat.
     b.stroke(body, [s * 0.156, 0.657, -0.137], [s * 0.107, 0.15, -0.298], 0.108, 0.087, 'slate');
     b.stroke(body, [s * 0.195, 0.582, -0.209], [0, 0.257, -0.319], 0.024, 0.036, 'gold');
@@ -317,6 +337,8 @@ function pose(r: Rig, p: Pose, fit = r.fit): void {
       reach = a < 0.42 ? 0 : Math.max(0, 1 - Math.max(0, a - 0.75) / 0.25);
     }
     sy *= 1 - 0.35 * crouch - 0.3 * reach;
+    if (k.tail) k.tail.rotation.set(.12*breath-.35*crouch+.53*reach,
+      .51+.26*Math.sin(p.t*2.8+p.x)+.32*s*w, .09*breath);
     sxz *= 1 + 0.18 * crouch;
     r.body.rotation.x += -0.25 * crouch - 0.85 * reach;
     glow = 1 + 0.5 * crouch;

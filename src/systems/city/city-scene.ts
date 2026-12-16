@@ -194,6 +194,11 @@ export class CityScene implements GameScene {
       }),
     );
     if (travelAltar(layout)) this.altar = new TravelAltar(ctx, layout, this.physics, this.root);
+    if (ctx.dungeons) {
+      const { x, z } = layout.square;
+      this.release.push(ctx.dungeons.mount(this.root, this.ref, layout.seed,
+        new THREE.Vector3(x, groundAt(layout, x, z), z)));
+    }
   }
 
   get startupCharactersReady(): boolean {

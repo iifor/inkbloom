@@ -1,10 +1,35 @@
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { makeWindMap } from '@/engine/render/wind-map';
+import { setBatchOrigin } from '@/systems/wilderness/batch-origin';
 import { GrassField } from '@/systems/wilderness/grass';
 import { makeBladeClump } from '@/systems/wilderness/grass-card';
 import { grassCoverAt } from '@/world/climate/calendar';
 import { createWilderness } from '@/world/wilderness/generator';
+
+it('keeps a fixed local matrix between placements while following the parent and recycled patch origin', () => {
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  root.add(mesh);
+  const compose = vi.spyOn(mesh, 'updateMatrix');
+  try {
+    setBatchOrigin(mesh, 20352, 1323392);
+    root.updateMatrixWorld();
+    expect(mesh.matrixWorld.elements.slice(12, 15)).toEqual([20352, 0, 1323392]);
+    root.position.set(4, 1, -3);
+    root.updateMatrixWorld();
+    expect(mesh.matrixWorld.elements.slice(12, 15)).toEqual([20356, 1, 1323389]);
+    expect(compose).toHaveBeenCalledTimes(1);
+    setBatchOrigin(mesh, -512, 1024);
+    mesh.updateWorldMatrix(true, false);
+    expect(mesh.matrixWorld.elements.slice(12, 15)).toEqual([-508, 1, 1021]);
+    expect(compose).toHaveBeenCalledTimes(2);
+  } finally {
+    compose.mockRestore();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+});
 
 it('adds only fine offshoots near the eye and keeps all distant blades in place', () => {
   const near = makeBladeClump(true), far = makeBladeClump();
@@ -94,6 +119,7 @@ it('switches to simple grass from above without rebuilding the field or uploadin
     });
     expect(detailed.length).toBeGreaterThan(0);
     const patch = detailed[0]!;
+    expect(patch.matrixAutoUpdate).toBe(false);
     const original = patch.geometry;
     const version = patch.instanceMatrix.version, before = samples;
     camera.position.y = 40;

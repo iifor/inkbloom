@@ -26,6 +26,7 @@ export const ACTIONS = [
   'pause',
   'character',
   'goal',
+  'dismissTrail',
   'debugFly',
   'debugPanel',
 ] as const;
@@ -63,6 +64,7 @@ export const KEYS: Readonly<Record<string, Action>> = {
   KeyP: 'pause',
   Tab: 'character',
   KeyJ: 'goal',
+  KeyH: 'dismissTrail',
   F2: 'debugFly',
   F3: 'debugPanel',
 };

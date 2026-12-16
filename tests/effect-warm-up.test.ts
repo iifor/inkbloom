@@ -6,6 +6,9 @@ import { warmShaders } from '@/engine/render/warm-up';
 import { SunShadows } from '@/engine/render/sun-shadows';
 import { shared } from '@/engine/render/ink-material';
 import { InkRenderer } from '@/engine/render/renderer';
+import { makePaintScene } from '@/engine/render/paint-pass';
+import { paintVert, postFrag } from '@/engine/render/paint-shader';
+import { disposeTree } from '@/engine/resources';
 
 it('reuses only one recent shadow map and redraws after a jump, light change or interruption', () => {
   const previous = [shared.uShadowMap.value, shared.uShadowTexel.value, shared.uShadowOn.value] as const;
@@ -179,21 +182,43 @@ it('prepares the ripple target without adding a wake or changing the render targ
 });
 
 it.each([false, true])(
-  'prepares one paint program without changing the selected quality cheap=%s',
+  'warms sky, ordinary surfaces and water in one scene at the selected quality cheap=%s',
   async (cheap) => {
-    const material = new THREE.ShaderMaterial({ defines: { OTHER: 1 }, uniforms: { uCheapPaint: { value: cheap } } });
+    const material = new THREE.ShaderMaterial({
+      defines: { OTHER: 1 },
+      uniforms: { uCheapPaint: { value: cheap } },
+      vertexShader: paintVert,
+      fragmentShader: postFrag,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const postScene = makePaintScene(material);
+    const layers = postScene.children as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[];
+    expect(layers).toHaveLength(3);
+    expect(layers[0]!.material.defines.PAINT_SKY).toBe(1);
+    expect(layers[1]!.material).toBe(material);
+    expect(layers[2]!.material.defines.PAINT_WATER).toBe(1);
+    for (const layer of layers) {
+      expect(layer.geometry).toBe(layers[0]!.geometry);
+      expect(layer.material.uniforms).toBe(material.uniforms);
+      expect(layer.material.fragmentShader).toBe(postFrag);
+      expect(layer.material.vertexShader).toBe(paintVert);
+      expect(layer.material.depthTest || layer.material.depthWrite).toBe(false);
+    }
     const target = new THREE.WebGLRenderTarget(2, 2);
     const order: string[] = [];
     const setRenderTarget = vi.fn();
     const renderer = {
       getRenderTarget: () => target,
       setRenderTarget,
-      async compileAsync() {
+      async compileAsync(scene: THREE.Scene) {
+        expect(scene).toBe(postScene);
         order.push(`compile:${material.uniforms.uCheapPaint!.value}`);
         await Promise.resolve();
         order.push('compiled');
       },
-      render() {
+      render(scene: THREE.Scene) {
+        expect(scene).toBe(postScene);
         order.push(`draw:${material.uniforms.uCheapPaint!.value}`);
       },
     };
@@ -201,7 +226,7 @@ it.each([false, true])(
       renderer,
       post: material,
       paintRt: {},
-      postScene: {},
+      postScene,
       postCam: {},
       async waitForFrame(yieldFrame: () => Promise<void>) {
         await yieldFrame();
@@ -221,7 +246,11 @@ it.each([false, true])(
     expect(material.uniforms.uCheapPaint!.value).toBe(cheap);
     expect(material.defines.OTHER).toBe(1);
     expect(setRenderTarget).toHaveBeenLastCalledWith(target);
-    material.dispose();
+    const freeQuad = vi.spyOn(layers[0]!.geometry, 'dispose');
+    const freeMaterials = layers.map((layer) => vi.spyOn(layer.material, 'dispose'));
+    disposeTree(postScene);
+    expect(freeQuad).toHaveBeenCalledTimes(1);
+    for (const free of freeMaterials) expect(free).toHaveBeenCalledTimes(1);
     target.dispose();
   },
 );

@@ -8,6 +8,7 @@ export function cityFlightClearance(city: CityLayout): number {
   for (const height of city.heights) ground = Math.max(ground, height);
   // Boundaries, bridges, wells and the altar are all below this allowance.
   let top = ground + 12;
+  if (city.cathedral) top = Math.max(top, city.cathedral.base + 29 * city.cathedral.scale);
   for (const b of city.buildings) top = Math.max(top, b.base + b.height + 2 * Math.max(b.hw, b.hd) + 4);
   for (const tree of city.trees) top = Math.max(top, tree.y + tree.height * 2);
   if (city.wheel) top = Math.max(top, city.wheel.y + city.wheel.r * 2 + 4);

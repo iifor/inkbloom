@@ -51,6 +51,37 @@ it('publishes complete current fields atomically and reuses the overlapping samp
   table.dispose();
 });
 
+it('moves an unchanged still-water grid without uploading it and notices a change at its last texel', () => {
+  const table = new RiverTable();
+  const span = RIVER_SAMPLES * CURRENT_STEP;
+  const sample = (x: number, z: number) => ({
+    x: 0,
+    z: x === 3 * span - CURRENT_STEP && z === span - CURRENT_STEP ? 0.5 : 0,
+  });
+  try {
+    table.request(0, 0, sample);
+    finish(table);
+    const version = table.texture.version;
+    expect(version).toBeGreaterThan(0);
+    table.request(span, 0, sample);
+    finish(table);
+    expect(table.grid.x).toBe(span);
+    expect(table.texture.version).toBe(version);
+    table.request(2 * span, 0, sample);
+    finish(table);
+    expect(table.texture.version).toBe(version + 1);
+    expect(table.texture.image.data.at(-1)).toBe(DataUtils.toHalfFloat(0.5));
+    // The new column is still water. A copied texel moved within the grid.
+    table.request(2 * span + CURRENT_STEP, 0, sample);
+    finish(table);
+    expect(table.texture.version).toBe(version + 2);
+    expect(table.texture.image.data.at(-3)).toBe(DataUtils.toHalfFloat(0.5));
+    expect(table.texture.image.data.at(-1)).toBe(0);
+  } finally {
+    table.dispose();
+  }
+});
+
 it('copies the right part of each row when travelling west and resamples off-grid moves', () => {
   const table = new RiverTable();
   let calls = 0;

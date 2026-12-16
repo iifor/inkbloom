@@ -25,6 +25,8 @@ import { type Face, type Point, ROAD_MAIN, ROAD_NONE, type Site, surveySite } fr
 import { type Street, layStreets } from './streets';
 import { fillYards, plantYardTrees } from './yards';
 import { villageGroundEdge } from './outline';
+import { cathedralSite, onCathedralPlot, type CathedralSite } from './cathedral';
+import { travelAltar } from './travel-altar';
 
 export {
   GATE_HALF,
@@ -74,6 +76,7 @@ export interface CityLayout extends CitySkeleton {
   readonly gates: readonly Gate[];
   readonly streets: readonly Street[];
   readonly square: Square;
+  readonly cathedral?: CathedralSite | null;
   /** Trees in the yards (as the wilderness's trees: ground height, size, leaf colour). */
   readonly trees: readonly Tree[];
   /** A mill's waterwheel in the river beside a house, turning on an axle along x; null when
@@ -119,7 +122,7 @@ export function generateCity(
   const wheel = placeWheel(site, roads, buildings, square);
   const spawn = spawnPoint(streets, square);
   const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
-  return {
+  const city: CityLayout = {
     id,
     boundary: settlementBoundary(seed, chunks),
     ox: 0,
@@ -146,6 +149,9 @@ export function generateCity(
     spawn,
     ...placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }),
   };
+  const cathedral = chunks >= 3 ? cathedralSite(city, travelAltar(city)) : null;
+  if (!cathedral) return city;
+  return { ...city, cathedral, trees: trees.filter(t => !onCathedralPlot(cathedral, t, 3.2)) };
 }
 
 /** A waterwheel beside the riverside house nearest the square, where the river is deep enough
@@ -224,6 +230,7 @@ export function placeCity(c: CityLayout, at: Point): CityLayout {
     oz: c.oz + at.z,
     streets: c.streets.map((s) => ({ ...s, points: s.points.map(move) })),
     square: move(c.square),
+    cathedral: c.cathedral && move(c.cathedral),
     wheel: c.wheel && move(c.wheel),
     trees: c.trees.map(move),
     buildings: c.buildings.map(move),

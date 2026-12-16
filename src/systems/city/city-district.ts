@@ -15,6 +15,7 @@ export class CityDistrict {
   readonly root = new THREE.Group();
   private readonly near = new THREE.Group();
   private readonly shell: THREE.Mesh;
+  private readonly landmark?: THREE.Vector3;
   private houses?: THREE.Mesh[];
   private building?: ReturnType<typeof buildDistrictHouses>;
   private unlight: () => void;
@@ -29,6 +30,14 @@ export class CityDistrict {
     private readonly light: (geometry: THREE.BufferGeometry) => () => void,
   ) {
     this.root.position.set(center.x, 0, center.z);
+    const h = city.cathedral;
+    if (h) {
+      const half = city.size / city.chunks / 2;
+      if (h.x >= center.x - half && h.x < center.x + half &&
+          h.z >= center.z - half && h.z < center.z + half) {
+        this.landmark = new THREE.Vector3(h.x, h.base, h.z);
+      }
+    }
     this.near.add(new THREE.Mesh(base, material));
     this.near.visible = false;
     this.shell = new THREE.Mesh(far, material);
@@ -42,7 +51,9 @@ export class CityDistrict {
 
   /** Return the priority distance for work that remains, or Infinity if none. */
   select(position: THREE.Vector3, zoom: number): number {
-    const distance = this.center.distanceTo(position) / zoom;
+    // The nave can cross into a neighbouring district. Keep its furnishings
+    // loaded while standing at either end, even if the tile centre is behind us.
+    const distance = Math.min(this.center.distanceTo(position), this.landmark?.distanceTo(position) ?? Infinity) / zoom;
     if (distance > RELEASE) {
       this.building = undefined;
       if (this.houses) {

@@ -69,19 +69,31 @@ function lantern(g: GeometryBuilder, x: number, z: number, h: number) {
     column(g, red, x + rib.x, z + rib.z, h - 0.41, h - 0.06, 0.02, 0.02, 4);
   }
   column(g, gold, x, z, h - 0.06, h - 0.02, 0.34);
-  column(g, red, x, z, h - 0.02, h + 0.1, 0.34, 0.1);
+  column(g, red, x, z, h - 0.02, h + 0.02, 0.34, 0.234);
+  column(g, red, x, z, h + 0.02, h + 0.1, 0.234, 0.1);
+  for (let i=0;i<4;i++) {
+    const rim=polar(.293,Math.PI*i/2+Math.PI/4,0);
+    column(g,gold,x+rim.x,z+rim.z,h-.26,h-.053,.017,.012,4);
+    column(g,red,x+rim.x,z+rim.z,h-.4,h-.24,.045,.025,5);
+  }
   column(g, gold, x, z, h + 0.1, h + 0.15, 0.085, 0.05);
 }
 
 /** A small suspended sun, facing the square from above the back lantern. */
 function sunWheel(g: GeometryBuilder) {
-  const hoop = new THREE.TorusGeometry(0.38, 0.027, 5, 32);
+  const hoop = new THREE.TorusGeometry(0.38, 0.027, 4, 28);
   g.meshSmooth(hoop, new THREE.Matrix4(), gold, ALWAYS_COLOR);
   hoop.dispose();
-  const sun = new THREE.SphereGeometry(0.2, 12, 8);
+  const sun = new THREE.SphereGeometry(0.17, 12, 6);
   g.meshSmooth(sun, new THREE.Matrix4().makeScale(1, 1, 0.4), color('orange'), ALWAYS_COLOR);
   sun.dispose();
   const ray = new THREE.OctahedronGeometry(1);
+  for(let i=0;i<8;i++){
+    const a=i*TAU/8;
+    const m=new THREE.Matrix4().makeRotationZ(a+.27)
+      .scale(new THREE.Vector3(.107,.047,.035)).setPosition(.254*Math.cos(a),.254*Math.sin(a),0);
+    g.mesh(ray,m,i%2?ivory:gold,ALWAYS_COLOR);
+  }
   for (let i = 0; i < 12; i++) {
     const a = i * TAU / 12;
     const m = new THREE.Matrix4().makeRotationZ(a)
@@ -96,10 +108,17 @@ function sunWheel(g: GeometryBuilder) {
 function petals(g: GeometryBuilder, x: number, y: number, z: number, n: number,
   reach: number, rise: number, phase: number, a: number, b: number) {
   const petal = new THREE.BufferGeometry();
-  petal.setAttribute('position', new THREE.Float32BufferAttribute([
-    0, 0, 0, -0.31, 0.21, 0.56, 0, 1, 1, 0.31, 0.21, 0.56, 0, 0.47, 0.53,
-  ], 3));
-  petal.setIndex([0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 0, 2, 1, 0, 3, 2]);
+  // Curl the outer half of the large petals back up around the pearl.
+  // Keep the twelve floor rosettes shallow and cheap.
+  const large=reach>0.32;
+  petal.setAttribute('position', new THREE.Float32BufferAttribute(large ? [
+    0,0,0, -.29,.13,.48, -.22,.49,.83, 0,1,1, .22,.49,.83, .29,.13,.48,
+    0,.29,.52, 0,.61,.82,
+  ] : [0, 0, 0, -0.31, 0.21, 0.56, 0, 1, 1, 0.31, 0.21, 0.56, 0, 0.47, 0.53], 3));
+  petal.setIndex(large ? [
+    0,1,6, 1,2,6, 6,2,7, 2,3,7, 7,3,4, 7,4,6, 6,4,5, 6,5,0,
+    0,5,1, 1,5,4, 1,4,2, 2,4,3,
+  ] : [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 0, 2, 1, 0, 3, 2]);
   for (let i = 0; i < n; i++) {
     const m = new THREE.Matrix4().makeRotationY(i * TAU / n + phase)
       .scale(new THREE.Vector3(reach, rise, reach)).setPosition(x, y, z);
@@ -115,6 +134,9 @@ function inkCourt(g: GeometryBuilder) {
   for (let i = 0; i < 12; i++) {
     const a = i * TAU / 12;
     const r = polar(1.48, a, DECK);
+    const y=DECK+.006;
+    g.quad(polar(1.65,a+.25,y),polar(1.78,a+.19,y),polar(1.99,a+.25,y),polar(1.78,a+.31,y),
+      up, i%3 ? sky : ivory, ALWAYS_COLOR);
     petals(g, r.x, r.y, r.z, 5, 0.31, 0.063, a, i % 2 ? blue : violet, teal);
   }
 }

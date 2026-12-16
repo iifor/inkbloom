@@ -1,4 +1,5 @@
 import { color } from '@/content/palette';
+import { onCathedralPlot, PLINTH_FRONT, STAIR_TREAD } from './cathedral';
 import type { CityLayout } from './layout';
 import { villageGroundEdge } from './outline';
 import { villageFields } from './fields';
@@ -51,6 +52,12 @@ function pavingOf(l: CityLayout): Uint8Array {
     }
   }
   const sq = l.square;
+  const h = l.cathedral;
+  if (h) {
+    const radius = Math.hypot(7.5 * h.scale + 1, PLINTH_FRONT * h.scale + h.steps * STAIR_TREAD + 1);
+    stamp(h.x - l.ox, h.z - l.oz, radius, (x, z) =>
+      onCathedralPlot(h, { x: x + l.ox, z: z + l.oz }, .83));
+  }
   for (const f of villageFields(l)) {
     const x=f.x-l.ox, z=f.z-l.oz;
     stamp(x,z,f.length/2+1.8,(px,pz)=>Math.abs(px-x)<f.rows*0.6+0.9 && Math.abs(pz-z)<f.length/2+1.4);

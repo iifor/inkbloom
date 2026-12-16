@@ -26,6 +26,8 @@ export class Loop {
     private readonly before: (first: boolean, simulationOnly: boolean) => void,
     private readonly after: () => void,
     private readonly onError: (e: unknown) => void,
+    /** A local instance owns simulation and presentation until the player returns. */
+    private readonly overrideSystems?: () => readonly System[] | undefined,
   ) {}
 
   get isRunning(): boolean {
@@ -79,13 +81,14 @@ export class Loop {
     const profile = this.profile;
     const start = profile ? performance.now() : 0;
     this.before(first, this.simulationOnly);
+    const systems = this.overrideSystems?.() ?? this.systems;
     if (!profile) {
-      for (const s of this.systems) {
+      for (const s of systems) {
         if (!this.simulationOnly || !s.presentationOnly) s.update?.(dt);
       }
     } else {
       profile.set('(before)', (profile.get('(before)') ?? 0) + performance.now() - start);
-      for (const s of this.systems) {
+      for (const s of systems) {
         if (this.simulationOnly && s.presentationOnly) continue;
         const t = performance.now();
         s.update?.(dt);
@@ -124,7 +127,7 @@ export class Loop {
     if (!this.simulationOnly) {
       const t = profile ? performance.now() : 0;
       if (!this.paused || dtOverride !== undefined)
-        for (const s of this.systems) s.interpolate?.(alpha);
+        for (const s of this.overrideSystems?.() ?? this.systems) s.interpolate?.(alpha);
       const draw = profile ? performance.now() : 0;
       this.after();
       if (profile) {

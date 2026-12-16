@@ -17,6 +17,7 @@ import { isDesert, treelineFactor } from '@/world/wilderness/ecology-rules';
 import { bloomOf, type FlowerSea, patchMask, SEA_FLOWERS, seasNearSteps } from '@/world/wilderness/groves';
 import { springsNearSteps } from '@/world/wilderness/landmarks';
 import { pathsOf } from '@/world/wilderness/paths';
+import { setBatchOrigin } from './batch-origin';
 import { makeBladeClump, makePlantCard } from './grass-card';
 import { meadowFlower } from './meadow-flower';
 
@@ -368,7 +369,7 @@ export class GrassField {
     // Keep centimetre-sized blades in patch-local floats, even millions of metres away.
     const originX = Math.floor((pi * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
     const originZ = Math.floor((pk * width) / ORIGIN_SPAN) * ORIGIN_SPAN;
-    mesh.position.set(originX, 0, originZ);
+    setBatchOrigin(mesh, originX, originZ);
     // A height query also shapes the road beneath it. Prepare every terrain corner
     // the jittered plants and their slope samples can touch before sampling them;
     // otherwise a cold path search drains synchronously inside one planting step.

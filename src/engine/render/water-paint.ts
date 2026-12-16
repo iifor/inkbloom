@@ -194,7 +194,8 @@ vec3 bankPaint(vec4 sampleData, vec3 at) {
   vec4 g = unpackSurface(sampleData);
   float code = g.g < 0.0 ? float(uGrass) : g.g;
   if (code >= ${MAX_COLORS}.0) code = mod(floor(code), ${MAX_COLORS}.0) + 0.9;
-  vec3 pigment = seasonal(authored ? authoredAlbedo(sampleData) : paletteColor(code), seasonKindOf(code), at.xz);
+  int i = indexOf(code);
+  vec3 pigment = seasonal(authored ? authoredAlbedo(sampleData) : uColors[i], uSeasonKind[i], at.xz);
   float inSun = smoothstep(0.0, 0.15, g.r * 2.0 - 1.0);
   vec3 c = pigment * mix(uShade * vec3(0.8, 0.8, 0.95), uSunColor, inSun);
   return mix(domainWash(c), c, prop || g.g < 0.0 ? domainInfluence(at) * uDomainMix : domainOf(code));
@@ -282,18 +283,18 @@ vec3 rainRings(vec2 p, vec2 current, float density) {
 }`;
 
 export const waterGLSL = /* glsl */ `
+    float washReach = 0.0, sinceCrest = 0.0;
+#ifdef PAINT_WATER
     vec3 eye = uInvView[3].xyz;
-    float meanDepth = ${WATER_LEVEL} - wpos.y;
     float bankRange = 0.0;
     float tide = 0.0;
     float bankStrength = 0.0;
     float lapPhase = 0.0;
     float runup = 0.0;
-    float washReach = 0.0, sinceCrest = 0.0;
     // Sample the same swash under a boot as on the adjacent sand.
-    bool tidalFigure = figure && uOpenSea > 0.0 && d < 42.0 && abs(meanDepth) < 0.58 &&
+    bool tidalFigure = figure && uOpenSea > 0.0 && d < 42.0 && abs(meanDepth) < swashHeight &&
                        localShore(wpos.xz, distantShore) < 4.0;
-    if (uWildWater && ((ground || boulder) && !figure || tidalFigure) && !fish && abs(meanDepth) < 0.58 &&
+    if (uWildWater && ((ground || boulder) && !figure || tidalFigure) && !fish && abs(meanDepth) < swashHeight &&
         d < 110.0 && eye.y > ${WATER_LEVEL}) {
       float bankSpeed = length(riverFlow(wpos.xz).xy);
       // The last shallow pixels can fall between current samples. Look just downslope.
@@ -338,11 +339,14 @@ export const waterGLSL = /* glsl */ `
       float sheen = pow(max(0.0, dot(reflect(rd, vec3(0.0, 1.0, 0.0)), uSun)), 36.0);
       col = col * (1.0 - wetness * 0.23) + uSunColor * sheen * wetness * 0.17 * (1.0 - uNight);
       washReach = 1.0 - smoothstep(runup * 0.85, runup + 0.012, -meanDepth);
-      runup *= crest * (1.0 - smoothstep(0.26, 0.58, abs(meanDepth)));
+      runup *= crest * (1.0 - smoothstep(0.26, swashHeight, abs(meanDepth)));
     }
+#endif
+    // Dry sand and wet shores both carry footprints. Only surf washes them away.
     if (ground && uSoleCount > 0 && snowLayer < 0.5 && uWildWater) {
       col = footPrints(col, lpos.xz, d, true, washReach, sinceCrest);
     }
+#ifdef PAINT_WATER
     // The rendered waterline moves where this wave height intersects the terrain.
     float waterDepth = meanDepth + runup;
     bool submerged = uWildWater && waterDepth > 0.0;
@@ -367,8 +371,6 @@ export const waterGLSL = /* glsl */ `
       vec2 wp = waterCoord(lrp);
       // Wind roughens patches of open water independently of the current.
       vec2 airAt = windAtLocal(lrp);
-      float windBand = windFront(airAt, uWind);
-      float gust = windBand * detailRange;
       float still = vnoise(wp * 0.65625 + vec2(uTime * 0.06, 0.0));
       if (detailRange > 0.0) still = mix(still, vnoise(wp * 2.3125 - uTime * 0.09), 0.4 * detailRange);
       // A spring is a raised water mesh with its own level. Constrain the
@@ -389,10 +391,14 @@ export const waterGLSL = /* glsl */ `
       float riverWaves = (1.0 - pond) * (1.0 - marine);
       float breeze = smoothstep(0.12, 4.8, length(uWind));
       float exposure = smoothstep(0.025, 0.82, waterDepth);
+      // Pond slopes can still reflect wind beyond the capillary detail range.
+      bool pondWaves = pond > 0.0 && breeze > 0.0 && exposure > 0.0 && pixel < 0.81 && !fish && !figure;
+      float windBand = detailRange > 0.0 || pondWaves ? windFront(airAt, uWind) : 0.0;
+      float gust = windBand * detailRange;
       float currentDetail = flow.z * (1.0 - pond);
       float rapids = smoothstep(0.68, 2.3, speed);
       float sediment = 0.0;
-      if (submerged && speed > 0.07) {
+      if (submerged && speed > 0.07 && pond < 1.0) {
         // Stable in world space, with broad stretches that stay clear between silty reaches.
         float siltReach = smoothstep(0.52, 0.74, vnoise(wp * 0.03125 + vec2(43.4, 17.2)));
         sediment = siltReach * smoothstep(0.07, 0.31, speed) * mix(1.0, 0.45, rapids) * (1.0 - pond);
@@ -479,11 +485,11 @@ export const waterGLSL = /* glsl */ `
       vec2 pondSlope = vec2(0.0);
       vec4 wave = vec4(0.0);
       float energy = 0.0;
-      if (submerged && eye.y > surfaceY && !fish && !figure && pixel < 3.7 && (pond > 0.0 || riverWaves > 0.0)) {
+      if (submerged && eye.y > surfaceY && !fish && !figure && pixel < 3.7 && (pondWaves || riverWaves > 0.0)) {
         vec2 packet = vec2(vnoise(wp * 0.09375 - vec2(0.032, 0.075) * uTime),
                            vnoise(wp * 0.15625 + vec2(0.055 * uTime, 8.7))) - 0.5;
         float patchWind = vnoise(wp * 0.03125 - vec2(0.029, 0.016) * uTime);
-        if (pond > 0.0 && breeze > 0.0 && pixel < 0.82) {
+        if (pondWaves) {
           // Alternating wind lanes and sheltered patches, fading into the shallows.
           float fetch = mix(0.19, 0.78, smoothstep(0.26, 0.78, patchWind + packet.x * 0.33)) + 0.46 * windBand;
           roughness = pond * breeze * exposure * fetch * (1.0 - smoothstep(0.26, 0.81, pixel));
@@ -502,6 +508,7 @@ export const waterGLSL = /* glsl */ `
       }
       vec3 surfaceNormal = normalize(vec3(surfaceSlope.x, 1.0, surfaceSlope.y));
       vec3 rdir = reflect(rd, surfaceNormal);
+      vec3 reflectedHaze = horizonOf(rdir);
       float grazing = 1.0 - clamp(-rd.y, 0.0, 1.0);
       vec3 bank = vec3(0.0);
       float bankWeight = 0.0;
@@ -518,7 +525,7 @@ export const waterGLSL = /* glsl */ `
         vec3 startClip = vec3(vUv * 2.0 - 1.0, 1.0) * (submerged ? d * t : d);
         vec3 deltaClip = (uViewProj * vec4(rdir, 0.0)).xyw;
         // Reuse the surface point instead of unprojecting each candidate.
-        vec3 toSurface = mat3(uInvView) * vpos * (submerged ? t : 1.0);
+        vec3 toSurface = worldRay * (submerged ? t : 1.0);
         float stride = uCheapPaint ? 1.15 : 0.54;
         float gone = 0.0;
         for (int k = 0; k < 10; k++) {
@@ -538,7 +545,7 @@ export const waterGLSL = /* glsl */ `
           vec2 rim = min(suv, 1.0 - suv);
           bank = bankPaint(textureLod(tScene, suv, 0.0), at2);
           // paler with distance, like everything far off
-          bank = mix(bank, horizonOf(rdir), 1.0 - exp(-(d + gone) * 0.00065));
+          bank = mix(bank, reflectedHaze, 1.0 - exp(-(d + gone) * 0.00065));
           bankWeight = smoothstep(0.0, 0.055, min(rim.x, rim.y)) * mirrorRange;
           break;
         }
@@ -546,9 +553,9 @@ export const waterGLSL = /* glsl */ `
       // Only misses and feathered edges need sky shading.
       vec3 reflected = bank;
       if (bankWeight < 1.0) {
-        vec3 skyLight = uCheapPaint ? mix(horizonOf(rdir), uZenith, smoothstep(0.0, 0.72, rdir.y)) : skyPaint(rdir);
+        vec3 skyLight = uCheapPaint ? mix(reflectedHaze, uZenith, smoothstep(0.0, 0.72, rdir.y)) : skyPaint(rdir, reflectedHaze);
         if (!uCheapPaint && rdir.y < 0.16 && seaward < 1.0) {
-          vec4 hills = farRanges(rdir);
+          vec4 hills = farRanges(rdir, reflectedHaze);
           skyLight = mix(skyLight, hills.rgb, hills.a * (1.0 - seaward) * (1.0 - 0.5 * uNight));
         }
         reflected = mix(submerged ? naturalWaterSky(skyLight) : skyLight, bank, bankWeight);
@@ -732,7 +739,11 @@ export const waterGLSL = /* glsl */ `
       float width = tidalFigure ? clamp(d / uRes.y * 2.1, 0.009, 0.033) : 0.007;
       float meniscus = 1.0 - smoothstep(0.002, width, abs(waterDepth));
       col = mix(col, vec3(0.94, 0.97, 1.0) * mix(light, vec3(1.0), 0.5), meniscus * 0.45 * (1.0 - 0.6 * uNight));
-    }`;
+    }
+#else
+    const bool submerged = false;
+#endif
+`;
 
 /** The surface velocity field around the player, as a texture for the paint pass. */
 export class RiverTable {
@@ -740,7 +751,7 @@ export class RiverTable {
   private readonly scratch = new Uint16Array(this.data.length);
   readonly grid = new THREE.Vector4(0, 0, CURRENT_STEP, RIVER_SAMPLES);
   private published = false;
-  private pending: { x: number; z: number; steps: Generator<void, Uint16Array> } | null = null;
+  private pending: { x: number; z: number; steps: Generator<void, boolean> } | null = null;
   readonly texture = Object.assign(
     new THREE.DataTexture(this.data, RIVER_SAMPLES, RIVER_SAMPLES, THREE.RGFormat, THREE.HalfFloatType),
     { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter },
@@ -749,7 +760,7 @@ export class RiverTable {
   /** Keep the last complete field visible while preparing a new one. */
   request(x0: number, z0: number, at: (x: number, z: number) => { x: number; z: number }): void {
     if (this.pending?.x === x0 && this.pending.z === z0) return;
-    this.pending?.steps.return(this.data);
+    this.pending?.steps.return(false);
     this.pending = null;
     if (this.published && this.grid.x === x0 && this.grid.y === z0) return;
     this.pending = { x: x0, z: z0, steps: this.sample(x0, z0, at) };
@@ -762,9 +773,13 @@ export class RiverTable {
     do {
       const next = job.steps.next();
       if (next.done) {
-        this.data.set(next.value);
+        // Two stretches of still water can have the same RG16F field. Advance
+        // its world origin even when no texels need to be sent to the GPU.
+        if (next.value) {
+          this.data.set(this.scratch);
+          this.texture.needsUpdate = true;
+        }
         this.grid.set(job.x, job.z, CURRENT_STEP, RIVER_SAMPLES);
-        this.texture.needsUpdate = true;
         this.published = true;
         this.pending = null;
         return;
@@ -780,10 +795,11 @@ export class RiverTable {
     x0: number,
     z0: number,
     at: (x: number, z: number) => { x: number; z: number },
-  ): Generator<void, Uint16Array> {
+  ): Generator<void, boolean> {
     // Only the current job may write the staging buffer. Cancellation closes
     // its generator, and every new job overwrites all rows before publication.
     const next = this.scratch;
+    let changed = !this.published;
     const dx = (x0 - this.grid.x) / CURRENT_STEP;
     const dz = (z0 - this.grid.y) / CURRENT_STEP;
     const reuse = this.published && Number.isInteger(dx) && Number.isInteger(dz);
@@ -805,13 +821,24 @@ export class RiverTable {
         }
         if (column % 32 === 31) yield;
       }
+      // Compare the packed row inside the streaming budget, including any
+      // samples copied from a different position in the previous grid.
+      if (!changed) {
+        const end = (row + 1) * RIVER_SAMPLES * 2;
+        for (let i = row * RIVER_SAMPLES * 2; i < end; i++) {
+          if (next[i] !== this.data[i]) {
+            changed = true;
+            break;
+          }
+        }
+      }
       yield;
     }
-    return next;
+    return changed;
   }
 
   dispose(): void {
-    this.pending?.steps.return(this.data);
+    this.pending?.steps.return(false);
     this.pending = null;
     this.texture.dispose();
   }

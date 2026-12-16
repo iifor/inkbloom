@@ -57,6 +57,17 @@ it('keeps tiny feather segments in local space even on a distant continent', () 
     }
     expect(mesh.geometry.getAttribute('uv').count).toBe(mesh.geometry.getAttribute('position').count);
     expect(mesh.geometry.index!.count / 3).toBeLessThan(5760);
+    // Each flight feather narrows to one vertex. No collapsed triangles at either end.
+    const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index!;
+    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    let smallest = Infinity;
+    for (let j = 0; j < idx.count; j += 3) {
+      a.fromBufferAttribute(pos, idx.getX(j));
+      b.fromBufferAttribute(pos, idx.getX(j + 1)).sub(a);
+      c.fromBufferAttribute(pos, idx.getX(j + 2)).sub(a);
+      smallest = Math.min(smallest, b.cross(c).lengthSq());
+    }
+    expect(smallest).toBeGreaterThan(0);
   } finally { rig.dispose(); }
 });
 

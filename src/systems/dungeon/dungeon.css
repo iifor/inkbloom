@@ -1,0 +1,435 @@
+.realm {
+  --mist: #70ecdd;
+  --ink: #0c2430;
+  position: absolute;
+  inset: 0;
+  color: #fff2cd;
+  pointer-events: none;
+  font:
+    16px/1.6 'ZCOOL XiaoWei',
+    'Microsoft YaHei',
+    serif;
+}
+.realm[data-theme='1'] {
+  --mist: #ffb96a;
+  --ink: #381b29;
+}
+.realm[data-theme='2'] {
+  --mist: #dfbafa;
+  --ink: #21173e;
+}
+.realm[hidden],
+.realm[data-stage='inside'] .realm-load,
+.realm[data-stage='loading'] .realm-play,
+.realm-tip:empty {
+  display: none;
+}
+.realm-load,
+.realm-play {
+  position: absolute;
+  inset: 0;
+}
+.realm-load {
+  background: radial-gradient(ellipse at 50% 68%, var(--ink) 21%, #050c19 88%);
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.realm-hills {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 72%;
+  z-index: -1;
+  color: var(--mist);
+}
+.realm-load:before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  z-index: -2;
+  opacity: 0.44;
+  background:
+    radial-gradient(ellipse closest-side at 50% 85%, var(--ink), transparent),
+    radial-gradient(circle at 15% 34%, var(--mist) 0.8px, transparent 1.6px) 0 0/213px 187px,
+    radial-gradient(circle at 28% 66%, #fff1bc 0.9px, transparent 1.5px) 0 0/137px 191px;
+  animation: realm-breeze 14s linear infinite;
+}
+@keyframes realm-breeze {
+  to {
+    background-position:
+      0 0,
+      213px -187px,
+      137px -191px;
+  }
+}
+.realm-play::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: var(--ink);
+  animation: realm-arrive 0.42s ease-out both;
+}
+@keyframes realm-arrive {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .realm-load:before {
+    animation: none;
+  }
+  .realm-play::after {
+    display: none;
+  }
+}
+.realm-load h2 {
+  font:
+    400 clamp(36px, 7vh, 74px) 'Ma Shan Zheng',
+    KaiTi,
+    serif;
+  letter-spacing: 0.15em;
+  margin: 8px 0 0;
+}
+.realm-load small,
+.realm-load span,
+.realm-load em {
+  color: var(--mist);
+  letter-spacing: 0.15em;
+  font-size: 14px;
+  font-style: normal;
+}
+.realm-load em {
+  position: absolute;
+  bottom: 4%;
+  opacity: 0.85;
+}
+.realm-load p {
+  text-align: center;
+  margin: 18px 15px 26px;
+}
+.realm-load progress {
+  appearance: none;
+  width: min(360px, 70vw);
+  height: 3px;
+  border: 0;
+  background: #ffffff21;
+  margin-bottom: 14px;
+}
+.realm-load progress::-webkit-progress-bar {
+  background: #ffffff21;
+}
+.realm-load progress::-webkit-progress-value {
+  background: var(--mist);
+  transition: width 0.14s ease-out;
+}
+.realm-seal {
+  width: clamp(62px, 15vh, 160px);
+  aspect-ratio: 1;
+  border: 2px solid var(--mist);
+  border-radius: 50%;
+  margin-bottom: 3vh;
+  position: relative;
+  box-shadow:
+    0 0 36px #97ffe32b,
+    inset 0 0 36px #97ffe32b;
+}
+.realm-seal:before,
+.realm-seal:after,
+.realm-seal i {
+  content: '';
+  position: absolute;
+  inset: 9%;
+  border: 1px solid currentColor;
+  border-radius: 50% 0;
+  animation: realm-spin 2.6s linear infinite;
+}
+.realm-seal:after {
+  inset: 17%;
+  animation-direction: reverse;
+  color: var(--mist);
+}
+.realm-seal i {
+  inset: 35%;
+  background: var(--mist);
+  border-radius: 55% 0 55% 55%;
+}
+@keyframes realm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.realm-play {
+  background:
+    linear-gradient(#05081a70, transparent 19%),
+    radial-gradient(ellipse at center, transparent 54%, #00061747);
+  text-shadow: 0 2px 4px #000b;
+}
+.realm-goal,
+.realm-back {
+  position: absolute;
+  top: clamp(20px, 4.5vh, 66px);
+}
+.realm-goal {
+  left: 3.2%;
+  padding: 5px 38px 12px 0;
+  background: radial-gradient(ellipse at left, #06111e80, transparent 72%);
+}
+.realm-name,
+.realm-track,
+.realm-back {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.realm-name small {
+  writing-mode: vertical-rl;
+  color: #ffecd0;
+  background: #932c20;
+  border: 1px solid #ffdab166;
+  border-radius: 4px;
+  padding: 3px 2px;
+  font:
+    14px KaiTi,
+    serif;
+  letter-spacing: 2px;
+}
+.realm-name strong {
+  font:
+    normal clamp(26px, 2.1vw, 38px) 'Ma Shan Zheng',
+    KaiTi,
+    serif;
+  letter-spacing: 0.18em;
+}
+.realm-track {
+  margin-top: 10px;
+  gap: 10px;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+}
+.realm-track span {
+  margin-right: 3px;
+}
+.realm-track i {
+  width: 9px;
+  height: 12px;
+  transform: rotate(38deg);
+  border: 1px solid #ffe2a6;
+  background: #03091877;
+  border-radius: 70% 12% 70% 45%;
+  transition: background 0.34s;
+}
+.realm-track i.lit {
+  background: var(--mist);
+  border-color: white;
+  box-shadow: 0 0 9px var(--mist);
+}
+.realm-track b {
+  font:
+    normal 14px system-ui,
+    sans-serif;
+  color: var(--mist);
+  margin-left: 4px;
+  border-left: 1px solid #fff4;
+  padding-left: 13px;
+}
+.realm-back {
+  right: 3.2%;
+  font-size: 14px;
+  color: #ffefd7;
+  gap: 9px;
+  letter-spacing: 0.12em;
+}
+.realm-play kbd {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid #fae7bf99;
+  border-radius: 4px;
+  font:
+    13px/1.65 system-ui,
+    sans-serif;
+  color: #fff3cb;
+  background: #0004;
+}
+.realm-tip,
+.realm-play footer {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+.realm-tip {
+  bottom: 19%;
+  padding: 10px 64px;
+  background: linear-gradient(90deg, transparent, #04101ce6 25% 75%, transparent);
+  color: #fff5d6;
+  letter-spacing: 0.13em;
+  font-size: 18px;
+  max-width: 85%;
+  width: max-content;
+}
+.realm-tip:before,
+.realm-tip:after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e5c890, transparent);
+}
+.realm-tip:before {
+  top: 0;
+}
+.realm-tip:after {
+  bottom: 0;
+}
+.realm-play footer {
+  bottom: 5%;
+  font-size: 14px;
+  width: 94%;
+  color: white;
+  animation: realm-guide 1s ease 5s forwards;
+}
+@keyframes realm-guide {
+  to {
+    opacity: 0;
+  }
+}
+@media (max-width: 600px) {
+  .realm-track {
+    font-size: 12px;
+    gap: 7px;
+  }
+  .realm-tip {
+    padding-inline: 26px;
+    font-size: 15px;
+  }
+  .realm-play footer {
+    font-size: 12px;
+  }
+  .realm-back {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .realm-seal:before,
+  .realm-seal:after,
+  .realm-seal i,
+  .realm-play footer {
+    animation: none;
+  }
+}
+.realm-map {
+  position: absolute;
+  right: 3.1%;
+  top: calc(5% + 40px);
+  background: linear-gradient(145deg, #031523cf, #0a1925a8);
+  padding: 6px;
+  border: 1px solid #f4d89c54;
+  box-shadow: 0 3px 17px #04152333;
+  border-radius: 6px;
+  margin: 0;
+}
+.realm-map canvas {
+  display: block;
+  width: clamp(114px, 15vh, 172px);
+  height: auto;
+}
+.realm-map div {
+  color: #dfcbff;
+  font:
+    13px/1.8 system-ui,
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-align: center;
+  border-top: 1px solid #ffe2bb33;
+}
+.realm-tip {
+  width: max-content;
+  box-sizing: border-box;
+}
+@media (max-width: 620px), (max-height: 540px) {
+  .realm-map {
+    top: 58px;
+    padding: 3px;
+  }
+  .realm-map canvas {
+    width: 88px;
+  }
+  .realm-map div {
+    font-size: 11px;
+  }
+}
+.realm-trail {
+  --seal: #98f8d9;
+  position: absolute;
+  top: clamp(52px, 9%, 90px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 36px;
+  gap: 14px;
+  color: #fff2cd;
+  background: linear-gradient(90deg, transparent, #101c2be3 13% 87%, transparent);
+  pointer-events: none;
+  text-shadow: 0 1px 4px #000;
+  font:
+    15px/1.5 'ZCOOL XiaoWei',
+    'Microsoft YaHei',
+    serif;
+}
+.realm-trail[hidden] {
+  display: none;
+}
+.realm-trail[data-realm='1'] {
+  --seal: #ffbd75;
+}
+.realm-trail[data-realm='2'] {
+  --seal: #ebbbff;
+}
+.realm-trail i {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--seal);
+  color: var(--seal);
+  width: 30px;
+  height: 30px;
+  font: normal 22px/1 sans-serif;
+  border-radius: 50%;
+  flex: none;
+}
+.realm-trail strong {
+  font-weight: normal;
+  letter-spacing: 0.12em;
+}
+.realm-trail small {
+  display: block;
+  color: var(--seal);
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.realm-trail kbd {
+  font:
+    12px system-ui,
+    sans-serif;
+  color: #d3cfbe;
+}
+@media (max-width: 670px) {
+  .realm-trail {
+    top: 18%;
+    width: max-content;
+    max-width: 100%;
+    padding: 5px 16px;
+    gap: 8px;
+    font-size: 13px;
+  }
+}

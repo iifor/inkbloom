@@ -187,7 +187,8 @@ export class WildRuins {
       if (Math.hypot(p.x - ruin.x, p.z - ruin.z) > TUNING.structures.ruinRadius) continue;
       if (!this.ctx.apply({ kind: 'discover', ruin: ruin.id }).ok) continue;
       this.unvisited.delete(ruin.id);
-      this.ctx.events.emit('toast', { text: `发现遗迹 · ${RUINS[ruin.template]!.name}`, seconds: 5 });
+      const guide = this.ctx.dungeons?.trail.hasEntrance(ruin.id) ? '　靠近光环按 E 进入墨境' : '';
+      this.ctx.events.emit('toast', { text: `发现遗迹 · ${RUINS[ruin.template]!.name}${guide}`, seconds: 5 });
     }
   }
 }

@@ -261,6 +261,7 @@ export interface CombatApi {
 }
 
 export interface GameContext {
+  readonly dungeons?: import('@/systems/dungeon/dungeons').Dungeons;
   readonly renderer: InkRenderer;
   readonly input: Input;
   readonly events: EventBus<GameEvents>;

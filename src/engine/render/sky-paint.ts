@@ -8,12 +8,14 @@
 // The sky and its reflections share the same light. Evaluate the uniform-only
 // expressions at the four corners of the paint quad, with no interpolation.
 export const skyLightingVertex = /* glsl */ `
-uniform vec3 uSun, uSunColor, uShade, uZenith;
+uniform vec3 uSun, uSunColor, uShade, uZenith, uHorizon;
 uniform float uNight, uOvercast, uCloud;
 uniform vec2 uDrift;
 flat out vec4 vCloudLight;
 flat out vec4 vCloudShade;
 flat out vec4 vSkyPhase;
+flat out vec4 vValleyLight;
+flat out vec4 vSunPhase;
 void skyLighting() {
   float openSky = (1.0 - uNight) * (1.0 - uOvercast);
   float amber = openSky * (1.0 - smoothstep(0.05, 0.54, uSun.y));
@@ -32,16 +34,23 @@ void skyLighting() {
   float storm = smoothstep(0.36, 0.85, uCloud);
   float starClear = (1.0 - smoothstep(0.28, 0.62, uCloud)) * (1.0 - smoothstep(0.05, 0.30, uOvercast));
   vSkyPhase = vec4(sunTurn, sail, storm, starClear);
+  // Horizontal sun direction, diffuse light and haze are shared by all materials.
+  float byDay = 1.0 - 0.6 * uNight;
+  float daylight = (1.0 - uNight) * (1.0 - uOvercast * 0.78);
+  vSunPhase = vec4(normalize(uSun.xz + 1e-5), byDay, daylight);
+  vValleyLight = vec4(mix(uZenith, uHorizon, 0.46) * vec3(0.84, 0.94, 1.05), smoothstep(0.18, 0.85, uCloud));
 }`;
 
 export const skyGLSL = /* glsl */ `
 flat in vec4 vCloudLight;
 flat in vec4 vCloudShade;
 flat in vec4 vSkyPhase;
+flat in vec4 vValleyLight;
+flat in vec4 vSunPhase;
 /** Sky colour near the horizon, which is also the colour of distant haze. */
 vec3 horizonOf(vec3 rd) {
   // warmer towards the sun
-  float toward = pow(max(0.0, dot(normalize(rd.xz + 1e-5), normalize(uSun.xz + 1e-5))), 3.0);
+  float toward = pow(max(0.0, dot(normalize(rd.xz + 1e-5), vSunPhase.xy)), 3.0);
   return uHorizon + (uSunColor - vec3(0.9)) * 0.12 * toward * (1.0 - uNight);
 }
 
@@ -79,12 +88,11 @@ vec2 cumulusRing(float turn, float el, float count, float base, float seed, floa
 
 /** Painted sky along a world-space ray: a deep turquoise overhead fading to a pale horizon,
  * with big cumulus clouds, white on the sunny side and blue-violet underneath. */
-vec3 skyPaint(vec3 rd) {
+vec3 skyPaint(vec3 rd, vec3 haze) {
   float e = rd.y;
   // High cirrus is a broken, wind-swept wash behind the painted cumulus.
   // Only build an opaque low ceiling in unsettled weather. The same ray is
   // used for the sky and its reflection, including the changing cloud edges.
-  vec3 haze = horizonOf(rd);
   if (e <= -0.01) return haze;
   float above = smoothstep(-0.01, 0.1, e);
   float storm = vSkyPhase.z;
@@ -121,7 +129,7 @@ vec3 skyPaint(vec3 rd) {
     c = mix(c, cloudLit, veil * openSky * (1.0 - storm) * smoothstep(0.08, 0.36, e) * 0.42);
   }
   // stars, only on clear nights (hidden by thick cloud cover, rain and thunderstorms)
-  if (uNight > 0.0 && vSkyPhase.w > 0.0) {
+  if (uNight > 0.0 && vSkyPhase.w > 0.0 && e > 0.02) {
     vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
     float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight * vSkyPhase.w;
     c += vec3(star * 0.8);
@@ -129,7 +137,8 @@ vec3 skyPaint(vec3 rd) {
   // The painted cumulus: three rings round the horizon, the far ones small, low and pale with
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck
   // covers them. They sail round with the wind, the near ones fastest.
-  if (e >= 0.92) return mix(c, cloud, body);
+  // Every ring starts above the lowest possible cloud foot (0.035 * 0.75 radians).
+  if (e <= 0.026 || e >= 0.92) return mix(c, cloud, body);
   float turn = atan(rd.z, rd.x) / 6.2832;
   float sunTurn = vSkyPhase.x;
   float el = asin(clamp(e, -1.0, 1.0));
@@ -140,10 +149,11 @@ vec3 skyPaint(vec3 rd) {
     float far = 1.0 - float(ring) * 0.5;
     float count = ring == 0 ? 19.0 : ring == 1 ? 11.0 : 6.0;
     float base = ring == 0 ? 0.035 : ring == 1 ? 0.085 : 0.17;
-    if (el > base * 1.25 + 4.192 / count) continue;
+    if (el <= base * 0.75 || el > base * 1.25 + 4.192 / count) continue;
     float amount = (ring == 0 ? 0.65 : ring == 1 ? 0.49 : 0.34) + uCloud * 0.79;
     float moved = fract(sail * (1.0 + float(ring)));
     vec2 k = cumulusRing(turn + moved, el, count, base, 17.0 + 9.0 * float(ring), amount, sunTurn + moved);
+    if (k.y <= 0.0) continue;
     // A pearl midtone separates the cool foot from the sunny cap. Backlit
     // edges catch warm light just inside the atlas silhouette.
     float cap = 0.70 * smoothstep(0.47, 0.99, k.x) + 0.30 * smoothstep(0.77, 0.90, k.x);
@@ -193,11 +203,10 @@ vec3 withRainbow(vec3 c, vec4 bow) {
  * far one pale and hazy, the near one bluer and darker. Sampled around a circle so there is no
  * seam. Returns the colour and, in w, how much of it covers the sky here.
  */
-vec4 farRanges(vec3 rd) {
+vec4 farRanges(vec3 rd, vec3 haze) {
   if (rd.y > 0.16) return vec4(0.0);
   vec2 dir = normalize(rd.xz + 1e-5);
   float e = rd.y;
-  vec3 haze = horizonOf(rd);
   vec3 far = mix(haze, mix(uZenith, uShade, 0.4), 0.48);
   vec3 near = mix(haze, mix(uShade * vec3(0.7, 0.92, 0.91), uZenith, 0.35), 0.68);
   float fold = vnoise(dir * 38.0 + 4.2);

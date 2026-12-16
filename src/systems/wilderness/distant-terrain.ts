@@ -7,6 +7,7 @@ import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { riverbedMeadow, type Wilderness } from '@/world/wilderness/generator';
 import { landscapeTiles, type LandscapeTile } from '@/world/wilderness/landscape';
 import { MAX_EARTHWORK } from '@/world/wilderness/paths';
+import { setBatchOrigin } from './batch-origin';
 import type { WildernessWorkerClient } from './wilderness-worker-client';
 
 /** Tile boundaries sample the same 4 m edge as detailed terrain, including between LODs.
@@ -210,6 +211,7 @@ class LandscapeBatch {
     geometry: THREE.BufferGeometry,
   ) {
     this.mesh = new THREE.Mesh(geometry, material);
+    setBatchOrigin(this.mesh, 0, 0);
     this.mesh.name = 'landscape-batch';
     this.mesh.layers.set(NO_SHADOW_LAYER);
     this.mesh.visible = false;
@@ -329,6 +331,7 @@ export class DistantTerrain {
     }
     const installTile = (tile: LandscapeTile, geometry: THREE.BufferGeometry): void => {
       const mesh = new THREE.Mesh(geometry, this.material);
+      setBatchOrigin(mesh, 0, 0);
       mesh.name = `landscape:${tile.key}`;
       mesh.layers.set(NO_SHADOW_LAYER);
       mesh.visible = false;

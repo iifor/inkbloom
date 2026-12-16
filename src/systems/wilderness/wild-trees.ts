@@ -6,6 +6,7 @@ import { color } from '@/content/palette';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { WildChunk } from '@/world/wilderness/chunk';
+import { setBatchOrigin } from './batch-origin';
 import { appendRemoteTree, appendTree, treeMatrix, treePalette } from './tree-geometry';
 
 const ENTER = 31,
@@ -68,7 +69,7 @@ class TreeBatch {
   private create(tier: number): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(this.template(tier), this.material, this.transforms.length);
     mesh.name = ['tree-sprays', 'distant-trees', 'remote-trees'][tier]!;
-    mesh.position.set(this.originX, 0, this.originZ);
+    setBatchOrigin(mesh, this.originX, this.originZ);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     if (tier === 2) mesh.layers.set(NO_SHADOW_LAYER);

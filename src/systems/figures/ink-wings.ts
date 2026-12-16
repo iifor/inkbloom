@@ -29,33 +29,42 @@ function plumage() {
     const nx = -(ey - y) / length,
       ny = (ex - x) / length;
     const lanes = [-1, -0.88, -0.08, 0, 0.08, 0.88, 1];
-    for (let j = 0; j <= 20; j++) {
-      const t = j / 20,
+    const steps = layer === 0 ? 22 : length > 1.1 ? 16 : 12;
+    const phase = ex * 19 + ey * 9;
+    const notch = Math.round(steps * (0.7 + 0.09 * Math.sin(phase)));
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps,
         arc = Math.sin(Math.PI * t);
-      const w = width * Math.pow(arc, 0.72) * (1.28 - 0.63 * t);
+      const w = width * Math.pow(arc, 0.67) * (1.23 - 0.46 * t);
+      const tip = j === 0 || j === steps;
       for (let k = 0; k < lanes.length; k++) {
+        if (tip && k !== 3) continue;
         const u = lanes[k]!;
-        const d = bow * arc + w * u;
+        // Narrow leading vane, broad trailing edge. A small split on the
+        // outer flights breaks the repeated silhouette without alpha cards.
+        const split = layer === 0 && j === notch && u < -0.8 ? 0.32 : 0;
+        const d = (bow + 0.05 * (t - 0.5)) * arc + w * u * (1 - 0.17 * u - split);
         uv.push(u, t);
         vertices.push(
           x + (ex - x) * t + nx * d,
           y + (ey - y) * t + ny * d,
-          z + (ez - z) * t + 0.07 * arc + 0.32 * w * (1 - Math.abs(u)),
+          z + (ez - z) * t + 0.07 * arc + w * (0.34 * (1 - Math.abs(u)) + u * (0.34 - 0.62 * t)),
         );
-        const c = dark.clone().lerp(jade, (0.025 + 0.065 * layer + 0.67 * t * t * t) * (u < 0 ? 0.58 : 1));
+        const c = dark.clone().lerp(jade, (0.025 + 0.085 * layer + 0.67 * t * t * t) * (u < 0 ? 0.58 : 1));
         if (t > 0.84) c.lerp(pale, (t - 0.84) * 4.6);
         if (k === 3 && t < 0.84) c.lerp(layer === 2 ? gold : jade, 0.57);
         if (k === 6 && layer === 2) c.copy(gold);
+        if (layer === 0 && k === 3 && j === notch) c.lerp(gold, 0.68);
         if (k === 0) c.lerp(dark, 0.45);
         colors.push(c.r, c.g, c.b);
-        if (j && k) {
-          const i = start + j * lanes.length + k;
-          // Each end converges to a single point. Emit only the live half
-          // of the end quad and keep its normal well defined.
-          const row = lanes.length;
-          if (j > 1) indices.push(i - row - 1, i - row, i);
-          if (j < 20) indices.push(i - row - 1, i, i - 1);
-        }
+      }
+      if (!j) continue;
+      const row = start + 1 + (j - 1) * lanes.length;
+      for (let k = 1; k < lanes.length; k++) {
+        const i = row + k,
+          prev = i - lanes.length;
+        if (j > 1) indices.push(prev - 1, prev, tip ? row : i);
+        if (!tip) indices.push(j === 1 ? start : prev - 1, i, i - 1);
       }
     }
   }
@@ -65,11 +74,11 @@ function plumage() {
       0.52 - 0.47 * s,
       0.29 - 0.26 * s,
       0.13,
-      2.04 - 1.54 * s ** 1.48,
-      0.77 - 1.37 * s,
-      0.39 + 0.46 * s,
+      2.07 - 1.55 * s ** 1.35 + 0.046 * Math.sin(i * 2.3),
+      0.87 - 1.46 * s - 0.1 * Math.sin(Math.PI * s),
+      0.38 + 0.46 * s + 0.03 * Math.cos(i * 2.1),
       0.165 - 0.062 * s,
-      0.12 - 0.24 * s,
+      0.18 - 0.37 * s,
       0,
     );
   }
@@ -92,6 +101,10 @@ function plumage() {
     quill(0, 0, 0, 1.12 - 0.78 * s, 0.59 - 0.73 * s, 0.51 + 0.06 * s, 0.105, -0.09, 2);
   }
   quill(0, 0, 0, 1.71, 0.86, 0.53, 0.062, -0.095, 2);
+  for (let i = 0; i < 4; i++) {
+    const s = i / 3;
+    quill(0.015, 0, 0.075, 0.61 - 0.36 * s, 0.32 - 0.46 * s, 0.46, 0.083, -0.047, 2);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

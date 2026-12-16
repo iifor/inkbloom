@@ -40,7 +40,7 @@ import { NO_SHADOW_LAYER, shared } from './ink-material';
 import { makeBrushMaterial } from './brush-pass';
 import { GlowPass } from './glow';
 import { Lamps } from './lamps';
-import { makeNoise, makePaintMaterial } from './paint-pass';
+import { makeNoise, makePaintMaterial, makePaintScene } from './paint-pass';
 import { PaintedTextures } from './painted-textures';
 import { COAST_SAMPLES, COAST_STEP, SEA_DIRECTIONS, SEA_SLOTS } from './paint-shader';
 import { PassTimer } from './pass-timer';
@@ -89,7 +89,7 @@ export class InkRenderer {
   private readonly paintRt: THREE.WebGLRenderTarget;
   private readonly post: THREE.ShaderMaterial;
   private readonly fxaa: THREE.ShaderMaterial;
-  private readonly postScene = new THREE.Scene();
+  private readonly postScene: THREE.Scene;
   private readonly fxaaScene = new THREE.Scene();
   /** Soft glow: bright parts at a quarter of the resolution, blurred both ways, added on top. */
   private readonly glow = new GlowPass();
@@ -285,7 +285,7 @@ export class InkRenderer {
       seas: this.flowerSeas,
       seaLobes: this.flowerSeaLobes,
     });
-    this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post));
+    this.postScene = makePaintScene(this.post);
     this.post.uniforms.uRiverGrid!.value = this.rivers.grid;
     this.post.uniforms.uSurfGrid!.value = this.surfSurvey.grid;
     this.post.uniforms.uSurfShore!.value = this.surfSurvey.texture;
@@ -617,7 +617,7 @@ export class InkRenderer {
     this.wakes.warmUp(this.renderer);
   }
 
-  /** Both paint qualities share one program, including the first real draw. */
+  /** Warm all three layers together. Both quality settings use the same programs. */
   private async preparePaint(yieldFrame: () => Promise<void>): Promise<void> {
     const r = this.renderer;
     const target = r.getRenderTarget();

@@ -3,7 +3,8 @@
 import type { Trail } from '@/world/wilderness/paths';
 import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
 import { springsNear } from '@/world/wilderness/landmarks';
-import { inkWellsNear, WELL_POOL_RADIUS } from '@/world/wilderness/ink-wells';
+import { landingFor } from '@/systems/dungeon/trail';
+import { inkWellInChunk, inkWellsNear, WELL_POOL_RADIUS } from '@/world/wilderness/ink-wells';
 import * as THREE from 'three';
 import { SEASONS } from '@/content/seasons';
 import { TUNING } from '@/content/tuning';
@@ -22,6 +23,7 @@ import { waterCurrentsOf } from '@/world/wilderness/water-current';
 import { buildTerrainSteps, addChunkColliders } from './build-chunk';
 import { spawnWalkSurface } from './build-spawn-circle';
 import { WildTrees } from './wild-trees';
+import { setBatchOrigin } from './batch-origin';
 import { WildScenery } from './wild-scenery';
 import { WildMonsterCamps } from './wild-monster-camps';
 import { WildRuins, buildRuin } from './ruins';
@@ -523,6 +525,7 @@ export class WildScene implements GameScene {
       this.flags.update(dt, camera.position, camera.zoom);
     }
     this.monsters.update(dt);
+    if (this.firstStep && !this.simulationOnly) this.ctx.dungeons?.updateOverworld();
     this.ruins.update(dt);
     this.deer.update(dt);
     this.ambientLife.update(dt, this.loaded);
@@ -723,6 +726,17 @@ export class WildScene implements GameScene {
       );
       yield;
       release.push(this.ruins.add(chunk.ruins));
+      const realms = this.ctx.dungeons;
+      if (realms) {
+        const site = yield* realms.trail.atlas.chunk(cx, cz);
+        if (site) {
+          const pos = landingFor(site, chunk, this.physics, inkWellInChunk(this.ctx.wilderness, cx, cz));
+          if (pos) {
+            bareGround(pos.x, pos.z, 2.55, 1.55);
+            release.push(realms.mount(this.root, this.ref, site.seed, pos, site));
+          } else realms.trail.unavailable(site);
+        }
+      }
       release.push(this.scenery.add(chunk.sources));
       release.push(this.monsters.add(chunk));
       release.push(this.wells.add(chunk));
@@ -747,13 +761,13 @@ export class WildScene implements GameScene {
           }
         : undefined;
       mesh = new THREE.Mesh(prebuiltTerrain ?? g.build(origin), this.material);
-      mesh.position.set(chunk.x0, 0, chunk.z0);
+      setBatchOrigin(mesh, chunk.x0, chunk.z0);
       release.push(this.ctx.renderer.lamps.add(mesh.geometry, farmHearthsLit, origin));
       mesh.name = group;
       this.root.add(mesh);
       if (prebuiltTerrain && g.vertexCount > 0) {
         extrasMesh = new THREE.Mesh(g.build(origin), this.material);
-        extrasMesh.position.set(chunk.x0, 0, chunk.z0);
+        setBatchOrigin(extrasMesh, chunk.x0, chunk.z0);
         release.push(this.ctx.renderer.lamps.add(extrasMesh.geometry, farmHearthsLit, origin));
         extrasMesh.name = `${group}:props`;
         this.root.add(extrasMesh);

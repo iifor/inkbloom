@@ -12,6 +12,7 @@ import { ROAD_MAIN, ROAD_NONE, WET, groundAt, type Building, type CityLayout } f
 import { addTrunk } from '../wilderness/build-chunk';
 import { appendTree, treeMatrix, treePalette } from '../wilderness/tree-geometry';
 import { buildCountryHouse } from './country-house';
+import { buildCathedral } from './cathedral';
 import { buildBoundarySteps } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
 import { villageFields } from '@/world/city/fields';
@@ -287,6 +288,14 @@ export function* buildCitySteps(
     yield;
   }
 
+  if (city.cathedral) {
+    const site = city.cathedral, tile = tileAt(site.x, site.z);
+    buildCathedral(tile.far, site, city.seed, false, physics, group);
+    yield;
+    buildCathedral(tile.full, site, city.seed, true);
+    yield;
+  }
+
   for (const b of city.buildings) {
     const t = tileAt(b.x, b.z);
     buildHouse(streamed ? null : t.full, t.far, city, b, group, physics);
@@ -340,6 +349,7 @@ export function buildAerialTown(city: CityLayout): THREE.BufferGeometry {
     g.quad(point(x + 1, z), point(x, z), point(x, z + 1), point(x + 1, z + 1), UP, tint);
   }
   for (const b of city.buildings) buildHouse(null, g, city, b, cityGroup(city.id), null);
+  if (city.cathedral) buildCathedral(g, city.cathedral, city.seed, false);
   const mesh = g.build({ x: ox, z: oz });
   mesh.getAttribute('aSurface').array.fill(NO_SURFACE);
   return mesh;
