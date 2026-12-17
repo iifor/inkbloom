@@ -14,7 +14,7 @@ import { COUNTERATTACK } from '@/world/counterattack';
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each([0, 0.99])('assembles at most three existing villagers, defeats a monster and never repeats (%s)', roll => {
+it.each([0, 0.99])('assembles at most three existing villagers, defeats a monster and does not go out again before the village cooldown (%s)', roll => {
   vi.spyOn(Math, 'random').mockReturnValue(roll);
   const layout = generateCity('v', 42, 3);
   const h = headless({ cities: { v: layout } });
@@ -39,14 +39,15 @@ it.each([0, 0.99])('assembles at most three existing villagers, defeats a monste
     alive: () => hp > 0, damage: n => { hp -= n; } });
   const party = new VillageExpedition(village, battles);
   const recruit = (_: { x: number; z: number }, n: number) => ({ rally, party: people.slice(0, n) });
-  party.update(0, false, rally, recruit);
+  party.update(0, false, rally, 5, recruit);
   expect(people.filter(p => p.expedition)).toHaveLength(0);
   h.ctx.state.clock = COUNTERATTACK.warmup;
-  party.update(h.ctx.state.clock, true, rally, recruit);
-  party.update(h.ctx.state.clock, true, rally, recruit);
-  expect(people.filter(p => p.expedition)).toHaveLength(3);
+  party.update(h.ctx.state.clock, true, rally, 5, recruit);
+  party.update(h.ctx.state.clock, true, rally, 5, recruit);
+  // a village that can spare five sends five
+  expect(people.filter(p => p.expedition)).toHaveLength(5);
   h.run(150, dt => {
-    party.update(h.ctx.state.clock, true, rally, recruit);
+    party.update(h.ctx.state.clock, true, rally, 5, recruit);
     for (const p of people) p.update(dt);
     battles.alarms.update();
   });
@@ -55,11 +56,11 @@ it.each([0, 0.99])('assembles at most three existing villagers, defeats a monste
   expect(h.count('npc:alarm')).toBeGreaterThan(0);
   hp = 26;
   h.ctx.state.clock += COUNTERATTACK.cooldown;
-  party.update(h.ctx.state.clock, true, rally, recruit);
+  party.update(h.ctx.state.clock, true, rally, 5, recruit);
   expect(people.filter(p => p.expedition)).toHaveLength(0);
   const reloaded = new VillageExpedition(village, battles);
   h.ctx.state.clock += COUNTERATTACK.cooldown;
-  reloaded.update(h.ctx.state.clock, true, rally, recruit);
+  reloaded.update(h.ctx.state.clock, true, rally, 5, recruit);
   expect(people.filter(p => p.expedition)).toHaveLength(0);
   party.dispose(); reloaded.dispose(); people.forEach(p => p.dispose());
 });
@@ -282,7 +283,7 @@ function setup(random = 0, wall = false) {
 it('requires a close unobstructed frontal sighting even when the witness takes damage', () => {
   const s = setup();
   const witness = s.people[0]!;
-  for (const [dx, dz] of [[9, 0], [-2, 0], [1, 3]]) {
+  for (const [dx, dz] of [[21, 0], [-2, 0], [1, 3]]) {
     s.enemy.position.set(80 + dx!, 0, dz!);
     expect(s.battles.alarms.sighted(witness, s.enemy)).toBe(false);
     witness.damage(1, s.enemy);

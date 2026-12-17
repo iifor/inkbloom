@@ -10,6 +10,8 @@ import { ruinById } from '../wilderness/ruins';
 import { inkWellById, wellGuards, wellSeeping } from '../wilderness/ink-wells';
 import { chunkMinglanInfluence, wildMonsterById, occupiedMonsterById } from '../wilderness/wild-monsters';
 import { travelAltar } from '../city/travel-altar';
+import { seepingWellsNear, wildReturnDelay } from '../wilderness/ink-spread';
+import { COUNTERATTACK } from '../counterattack';
 
 /** A town's entrance from its id ("c<cx>_<cz>", the chunk its tower stands in). */
 export function entranceById(wilderness: Wilderness, id: string): Entrance | null {
@@ -31,6 +33,11 @@ export function worldPatchContext(
 ): PatchContext {
   return {
     canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
+    wildReturnDelay: (id, state) => wildReturnDelay(wilderness, state, id, progressOf),
+    villageThreat: (city, state) => {
+      const e = entranceById(wilderness, city);
+      return e ? seepingWellsNear(wilderness, state, e.x, e.z, COUNTERATTACK.threatChunks, progressOf).length : 0;
+    },
     springNear: (site, state) => {
       const size = TUNING.world.chunkSize;
       const cx = Math.floor(site.x / size), cz = Math.floor(site.z / size);

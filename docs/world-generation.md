@@ -116,7 +116,7 @@ Minecraft 村庄的做法：把世界分成大格子，每格用哈希决定有�
 - 旅人或明澜玩家进入涌动且未封锁的墨泉，在**泉心按 E** 触发 `enterInkWell`，加入玄墨。
 - 明澜玩家击败全部守卫后，在**岸边按 E** 触发 `cleanse`，直接获得墨和经验。净化影响这处墨泉和周边环境，村庄归属保持不变。
 - 明澜 NPC 击败最后一名守卫时，明澜会派人驻防并**封锁墨泉**。封锁后无法洗礼或净化。
-- 联机时，`cleansed` 记录净化时间，`heldWells` 记录封锁的墨泉。服务器验证距离和泉况，分别通过 `Fix.cleansed` 与 `Fix.heldWell` 同步状态。
+- 联机时，`cleansed` 记录净化时间，`heldWells` 记录封锁的墨泉。服务器验证距离和泉况，分别通过 `Fix.cleansed` 与 `Fix.heldWell` 同步状态。守泉人战死记在 `garrisonLosses`（`Fix.garrisonLosses`），`combat.wells.relief` 秒后补岗；全部战死则墨泉失守。
 
 ## 2. 早期城市副本原型
 

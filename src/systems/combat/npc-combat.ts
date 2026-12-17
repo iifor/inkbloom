@@ -7,7 +7,7 @@ import type { PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import { walkNpc } from '@/systems/figures/npc-walking';
 import { VillageAlarms } from './village-alarm';
 import type { ExpeditionOrder } from './village-expedition';
-import { NPC_JOBS, NPC_SWINGS, combatJobForModel, type NpcJob, type NpcJobKey } from '@/content/npc-jobs';
+import { NPC_JOBS, NPC_NERVE, NPC_SWINGS, combatJobForModel, type NpcJob, type NpcJobKey } from '@/content/npc-jobs';
 import { ROLE_ATTACKS, type ModelKey } from '@/content/role-combat';
 import { NpcProjectiles, npcTargetPoint } from './npc-projectiles';
 import { TUNING } from '@/content/tuning';
@@ -22,8 +22,20 @@ export interface NpcEnemy {
   readonly height?: number;
   readonly physics: PhysicsWorld;
   alive(): boolean;
-  damage(amount: number, from: Vector3): void;
+  /** `by` names the NPC who dealt it, so the enemy can hold a grudge. */
+  damage(amount: number, from: Vector3, by?: NpcFighter): void;
 }
+
+/** An elite counts as this many ordinary fighters when either side weighs up a fight. */
+const ELITE_WEIGHT = 3;
+/** Someone falling back keeps watching, and keeps going, out to this distance, metres. */
+export const FALL_BACK_RANGE = 18;
+/** A wounded NPC keeps running while an enemy is this close, metres. */
+const FLEE_RANGE = 20;
+/** Closer than this with nowhere to run, it turns and fights. */
+const CORNERED = 3;
+/** A sentry shot from beyond its post answers that attacker for this long, seconds. */
+const SALLY_TIME = 10;
 
 /** Reassess at combat cadence. Distant allies are rally points until they are close enough to fight. */
 export class Regroup {
@@ -48,9 +60,9 @@ export class Regroup {
       battles.visible(self.physics, pos, p);
     let opponents = 0, allies = 1;
     const away = new Vector3();
-    const threat = (p: Vector3) => {
-      if (!near(p, this.goal ? 18 : 10)) return;
-      opponents++;
+    const threat = (p: Vector3, weight = 1) => {
+      if (!near(p, this.goal ? FALL_BACK_RANGE : 10)) return;
+      opponents += weight;
       away.x += pos.x - p.x;
       away.z += pos.z - p.z;
     };
@@ -59,7 +71,9 @@ export class Regroup {
       if (enemy instanceof NpcFighter) {
         if (enemy.alive && (enemy === target || enemy.attacking === self)) threat(enemy.position);
       } else if (enemy.alive() && (enemy === target || enemy.attacking === self ||
-          (enemy.localPlayer && battles.ctx && battles.ctx.state.clock < this.playerHitUntil))) threat(enemy.position);
+          (enemy.localPlayer && battles.ctx && battles.ctx.state.clock < this.playerHitUntil)))
+        // Posted sentries hold their ground together whoever comes.
+        threat(enemy.position, enemy.elite && !(human && self.defends) ? ELITE_WEIGHT : 1);
     }
     const ctx = battles.ctx;
     const playerHere = ctx && !ctx.state.observing && ctx.scenes.active.physics === self.physics && ctx.combat.alive && !ctx.combat.infected;
@@ -70,10 +84,10 @@ export class Regroup {
     }
     let rally: Vector3 | undefined;
     let best = Infinity;
-    const friend = (p: Vector3) => {
+    const friend = (p: Vector3, weight = 1) => {
       if (!near(p, 18)) return;
       const d = pos.distanceToSquared(p);
-      if (d <= 7 ** 2) allies++;
+      if (d <= 7 ** 2) allies += weight;
       if (d > 7 ** 2 && d < best && (p.x - pos.x) * away.x + (p.z - pos.z) * away.z >= 0) {
         rally = p;
         best = d;
@@ -81,8 +95,9 @@ export class Regroup {
     };
     for (const ally of human ? battles.people : battles.enemies) {
       if (ally === self || ally.physics !== self.physics) continue;
-      if (ally instanceof NpcFighter ? ally.alive && ally.alarmRole !== 'report' && !battles.alarms.waking(ally) : ally.alive())
-        friend(ally.position);
+      if (ally instanceof NpcFighter) {
+        if (ally.alive && !ally.fleeing && ally.alarmRole !== 'report' && !battles.alarms.waking(ally)) friend(ally.position);
+      } else if (ally.alive()) friend(ally.position, ally.elite ? ELITE_WEIGHT : 1);
     }
     if (human && playerHere) friend(ctx.player.position);
     if (allies > opponents || (allies === opponents && !this.goal)) {
@@ -164,14 +179,14 @@ export class NpcBattles {
   }
 
   strike(owner: NpcFighter, target: NpcEnemy, damage: number, at: Vector3, splash?: number): void {
-    target.damage(damage, owner.position);
+    target.damage(damage, owner.position, owner);
     this.strikeCue(owner, target, 'impact', owner.job.projectile ? at : undefined);
     if (!splash) return;
     let extra = 0;
     for (const enemy of this.enemies) {
       if (enemy === target || enemy.physics !== owner.physics || !enemy.alive() ||
           enemy.position.distanceTo(at) > splash || !this.visible(owner.physics, at, enemy.position)) continue;
-      enemy.damage(damage * 0.5, owner.position);
+      enemy.damage(damage * 0.5, owner.position, owner);
       this.strikeCue(owner, enemy, 'impact');
       if (++extra >= 3) break;
     }
@@ -240,7 +255,11 @@ export class NpcFighter {
   private retryRefuge = 0;
   get sheltered(): boolean { return this.insideRefuge; }
 
-  seekShelter(): boolean {
+  /** Badly hurt and getting away; holds until health recovers. */
+  fleeing = false;
+
+  /** With `danger`, only a house this person can reach before it. */
+  seekShelter(danger?: Vector3): boolean {
     if (this.refuge) return true;
     if (this.retryRefuge > 0) return false;
     this.retryRefuge = 3;
@@ -248,6 +267,7 @@ export class NpcFighter {
     for (const house of this.battles.shelters) {
       if (house.physics !== this.physics) continue;
       const d = this.position.distanceToSquared(house.entrance);
+      if (danger && danger.distanceToSquared(house.entrance) <= d) continue;
       if (d < best) { this.refuge = house; best = d; }
     }
     if (!this.refuge) return false;
@@ -261,6 +281,12 @@ export class NpcFighter {
   expedition?: ExpeditionOrder;
   /** Posted sentries only pursue enemies inside their perimeter. */
   defends?: (position: Vector3) => boolean;
+  /** How far beyond the perimeter a sentry will go after someone attacking it from outside. */
+  sallies?: (position: Vector3) => boolean;
+  private provokedBy?: { enemy: NpcEnemy; until: number };
+  /** Not called to fight, but an alarm is on nearby: the enemy it is keeping an eye on. */
+  alert?: NpcEnemy;
+  get hiding(): boolean { return !!this.refuge; }
   private readonly regroup = new Regroup();
   readonly eye = new Vector3();
   private static nextBar = 1;
@@ -283,6 +309,8 @@ export class NpcFighter {
   private cooldown = 0;
   private searchIn = 0;
   private quiet = 0;
+  /** While backing off, the body faces away but the eyes stay on the enemy. */
+  private backingOff = 0;
   private disposed = false;
   private landed = false;
   private readonly guardSpot = new Vector3();
@@ -309,14 +337,16 @@ export class NpcFighter {
   }
   get attacking(): NpcEnemy | undefined { return this.regroup.goal || this.searching ? undefined : this.target; }
   get busy(): boolean {
-    return !!this.refuge || !!this.expedition || this.down > 0 || !!this.target || !!this.alarmRole || !!this.patient || this.healing > 0;
+    return !!this.refuge || this.fleeing || !!this.alert || !!this.expedition || this.down > 0 || !!this.target || !!this.alarmRole || !!this.patient || this.healing > 0;
   }
   get alarmRole(): 'report' | 'help' | undefined { return this.battles.alarms.role(this); }
-  get running(): boolean { return (!!this.refuge || !!this.alarmRole || !!this.regroup.goal) && this.approachHeading !== undefined; }
+  get running(): boolean { return (!!this.refuge || this.fleeing || !!this.alarmRole || !!this.regroup.goal) && this.approachHeading !== undefined; }
   get attackDamage(): number { return this.job.damage * (1 + (this.encouraged > 0 ? this.encouragement : 0)); }
   damage(amount: number, attacker?: NpcEnemy): void {
     if (!this.alive || amount <= 0 || (this.sheltered && !attacker?.elite)) return;
     if (attacker?.localPlayer && this.battles.ctx) this.regroup.hitByPlayer(this.battles.ctx.state.clock);
+    if (attacker && this.defends && !this.defends(attacker.position))
+      this.provokedBy = { enemy: attacker, until: (this.battles.ctx?.state.clock ?? 0) + SALLY_TIME };
     this.battles.alarms.attacked(this, attacker);
     const reduction = Math.max(attacker ? this.job.shield ?? 0 : 0, this.protected > 0 ? this.protection : 0);
     const taken = amount * (1 - reduction);
@@ -333,6 +363,7 @@ export class NpcFighter {
       this.battles.paths.remove(this);
       this.onDefeated?.(attacker);
       this.down = 18;
+      this.fleeing = false;
       this.target = undefined;
       this.patient = undefined;
       this.healing = 0;
@@ -343,6 +374,7 @@ export class NpcFighter {
   update(dt: number, ground = this.physics.ground, visitors: readonly Vec3Like[] = []): void {
     if (this.disposed) return;
     this.approachHeading = undefined;
+    this.alert = undefined;
     this.eye.copy(this.position).y += 1.35;
     this.cooldown -= dt;
     this.hurt = Math.max(0, this.hurt - dt);
@@ -353,16 +385,18 @@ export class NpcFighter {
     this.protected = Math.max(0, this.protected - dt);
     this.battles.update(dt);
     this.retryRefuge -= dt;
+    this.backingOff = Math.max(0, this.backingOff - dt);
     const house = this.refuge;
     if (house) {
       if (this.alive && this.battles.shelters.has(house)) {
         if (this.insideRefuge) {
           this.refugeQuiet += dt;
+          this.hp = Math.min(this.maxHp, this.hp + dt * 6);
           if (this.refugeQuiet >= 3) {
             if ([...this.battles.enemies].some(e => e.physics === this.physics && e.alive() &&
-                e.position.distanceToSquared(house.entrance) < 22 ** 2)) this.refugeQuiet = 0;
+                e.position.distanceToSquared(house.entrance) < 22 ** 2) || this.battles.alarms.danger(this)) this.refugeQuiet = 0;
           }
-          if (this.refugeQuiet < 3) return;
+          if (this.refugeQuiet < 3 || (this.fleeing && this.hp < this.maxHp * NPC_NERVE.recovered)) return;
         } else if ((this.refugeTravel += dt) < 40) {
           this.approachHeading = walkNpc(this, house.entrance, ground ?? (() => this.position.y), visitors, dt, 4.4);
           if (this.position.distanceToSquared(house.entrance) < 0.75 ** 2) {
@@ -386,7 +420,9 @@ export class NpcFighter {
       this.battles.alarms.report(this, dt, ground ?? (() => this.position.y), visitors);
       return;
     }
-    if (this.target && (!this.target.alive() || (this.defends && !this.defends(this.target.position)) || this.battles.alarms.standsDown(this, this.target))) {
+    if (this.escape(dt, ground, visitors)) return;
+    if (!this.target && !response && this.bystand(dt, ground, visitors)) return;
+    if (this.target && (!this.target.alive() || !this.answers(this.target) || this.battles.alarms.standsDown(this, this.target))) {
       this.target = undefined;
       this.swing = -1;
     }
@@ -400,7 +436,7 @@ export class NpcFighter {
       for (const enemy of this.battles.enemies) {
         const d = enemy.position.distanceToSquared(this.position);
         if (
-          (!this.defends || this.defends(enemy.position)) &&
+          this.answers(enemy) &&
           enemy.physics === this.physics &&
           enemy.alive() &&
           d < best &&
@@ -414,12 +450,17 @@ export class NpcFighter {
         }
       }
       this.target ??= this.battles.alarms.fieldThreat(this);
+      const shooter = this.provokedBy?.enemy;
+      if (!this.target && shooter?.alive() && shooter.physics === this.physics && this.answers(shooter)) this.target = shooter;
     }
     if (this.alive && this.target) {
       const enemy = this.target;
       const alarms = this.battles.alarms;
-      const seen = this.position.distanceToSquared(enemy.position) <= this.job.notice ** 2 &&
-        alarms.canNotice(this, enemy, true);
+      // Someone being shot at knows where the shots come from.
+      const lookout = this.sallying(enemy) ? Infinity
+        : this.backingOff > 0 ? Math.max(this.job.notice, FALL_BACK_RANGE) : this.job.notice;
+      const seen = this.position.distanceToSquared(enemy.position) <= lookout ** 2 &&
+        alarms.canNotice(this, enemy, true, this.backingOff > 0 ? lookout : undefined);
       if (this.trail?.enemy !== enemy) {
         this.guardSpot.copy(this.position);
         const last = seen ? enemy.position : alarms.lastReport(this, enemy)?.position ?? this.position;
@@ -469,6 +510,7 @@ export class NpcFighter {
     if (this.regroup.goal) {
       this.swing = -1;
       this.patient = undefined;
+      this.backingOff = 0.75;
       this.approachHeading = walkNpc(this, this.regroup.goal, ground ?? (() => this.position.y), visitors, dt, this.job.speed * 1.35);
       return;
     }
@@ -476,7 +518,7 @@ export class NpcFighter {
       this.guardSpot.copy(this.position);
       this.searchIn = 0.75;
       for (const ally of this.battles.people) {
-        if (ally === this || ally.physics !== this.physics || !ally.alive || ally.target || ally.alarmRole ||
+        if (ally === this || ally.physics !== this.physics || !ally.alive || ally.target || ally.fleeing || ally.alarmRole ||
             (this.expedition && ally.expedition?.village !== this.expedition.village) ||
             ally.position.distanceToSquared(this.position) > 7 ** 2 ||
             this.battles.alarms.standsDown(ally, this.target) || !this.battles.alarms.canNotice(ally, this.target)) continue;
@@ -520,6 +562,7 @@ export class NpcFighter {
     if (this.job.standOff && distance < this.job.standOff * 0.55 && this.swing < 0) {
       const retreat = this.position.clone().sub(target.position).setY(0).normalize().multiplyScalar(3).add(this.position);
       this.approachHeading = walkNpc(this, retreat, ground ?? (() => this.position.y), visitors, dt, this.job.speed);
+      this.backingOff = 0.75;
       if (this.approachHeading !== undefined) return;
     }
     if (this.swing >= 0) {
@@ -546,6 +589,101 @@ export class NpcFighter {
     } else if (!visible || distance >= (this.job.projectile ? range * 0.9 : this.job.standOff ?? range)) {
       this.move(target.position, dt, ground, visitors);
     }
+  }
+
+  private sallying(enemy: NpcEnemy): boolean {
+    const p = this.provokedBy;
+    return !!p && p.enemy === enemy && p.until > (this.battles.ctx?.state.clock ?? 0) && !!this.sallies?.(enemy.position);
+  }
+
+  /** A sentry fights inside its perimeter, and goes a little way out after whoever is shooting at it. */
+  private answers(enemy: NpcEnemy): boolean {
+    return !this.defends || this.defends(enemy.position) || this.sallying(enemy);
+  }
+
+  /** Not called up, but the village is under attack nearby: civilians get indoors or away, fighters stand ready. */
+  private bystand(dt: number, ground: ((x: number, z: number) => number) | null | undefined, visitors: readonly Vec3Like[]): boolean {
+    if (!this.alive || this.down > 0) return false;
+    const danger = this.battles.alarms.danger(this);
+    if (!danger) return false;
+    this.alert = danger.enemy;
+    this.patient = undefined;
+    if (!this.job.civilian) return false;
+    if (this.seekShelter(danger.position)) return true;
+    const away = this.position.clone().sub(danger.position).setY(0);
+    if (away.lengthSq() < 1e-6) away.set(Math.sin(this.facing), 0, Math.cos(this.facing));
+    const goal = away.normalize().multiplyScalar(6).add(this.position);
+    this.approachHeading = walkNpc(this, goal, ground ?? (() => this.position.y), visitors, dt, TUNING.villageAlarm.helpSpeed);
+    if (this.approachHeading !== undefined) this.facing = this.approachHeading;
+    return true;
+  }
+
+  /** Badly hurt people stop fighting: into a house, towards a healer, or simply away. */
+  private escape(dt: number, ground: ((x: number, z: number) => number) | null | undefined, visitors: readonly Vec3Like[]): boolean {
+    // Sentries die at their post.
+    if (!this.alive || this.defends) return false;
+    if (this.fleeing && this.hp >= this.maxHp * NPC_NERVE.recovered) {
+      this.fleeing = false;
+      this.battles.alarms.rejoin(this);
+    }
+    if (!this.fleeing && this.hp > this.maxHp * (this.job.civilian ? NPC_NERVE.civilian : NPC_NERVE.fighter)) return false;
+    let threat: NpcEnemy | undefined;
+    let nearest = FLEE_RANGE ** 2;
+    const away = new Vector3();
+    for (const enemy of this.battles.enemies) {
+      if (enemy.thrown || enemy.physics !== this.physics || !enemy.alive()) continue;
+      const d = this.position.distanceToSquared(enemy.position);
+      if (d >= FLEE_RANGE ** 2) continue;
+      // The closest pursuer matters most, but do not run into the arms of another.
+      away.addScaledVector(this.position.clone().sub(enemy.position).setY(0), 1 / Math.max(0.1, d));
+      if (d < nearest) { nearest = d; threat = enemy; }
+    }
+    if (!this.fleeing) {
+      if (!threat) return false;
+      this.fleeing = true;
+      this.battles.alarms.withdraw(this);
+      this.target = undefined;
+      this.trail = undefined;
+      this.patient = undefined;
+      this.swing = -1;
+    }
+    if (!threat) {
+      this.target = undefined;
+      this.swing = -1;
+      this.quiet += dt;
+      if (this.quiet > 8) this.hp = Math.min(this.maxHp, this.hp + dt * 6);
+      return true;
+    }
+    if (this.seekShelter(threat.position)) return true;
+    if (away.lengthSq() < 1e-6) away.set(Math.sin(this.facing), 0, Math.cos(this.facing));
+    away.normalize();
+    let goal = away.clone().multiplyScalar(6).add(this.position);
+    let best = 30 ** 2;
+    for (const healer of this.battles.people) {
+      if (healer === this || healer.job.support !== 'heal' || !healer.alive || healer.fleeing || healer.physics !== this.physics) continue;
+      const to = healer.position.clone().sub(this.position).setY(0);
+      const d = to.lengthSq();
+      if (d < 3 ** 2 || d >= best || to.dot(away) < 0) continue;
+      best = d;
+      goal = healer.position.clone();
+    }
+    const from = this.position.clone();
+    this.approachHeading = walkNpc(this, goal, ground ?? (() => this.position.y), visitors, dt, TUNING.villageAlarm.runSpeed);
+    // The only way out leads past the enemy: that is cornered, not an escape.
+    if (nearest <= CORNERED ** 2 && this.position.distanceToSquared(threat.position) < nearest) {
+      this.position.copy(from);
+      this.approachHeading = undefined;
+    }
+    if (this.approachHeading !== undefined) {
+      this.facing = this.approachHeading;
+      this.target = undefined;
+      this.swing = -1;
+      return true;
+    }
+    if (nearest > CORNERED ** 2) return true;
+    this.target = threat;
+    this.facing = Math.atan2(threat.position.x - this.position.x, threat.position.z - this.position.z);
+    return false;
   }
 
   private move(goal: { x: number; z: number }, dt: number, ground: ((x: number, z: number) => number) | null | undefined, visitors: readonly Vec3Like[]): void {

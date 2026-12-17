@@ -1,5 +1,6 @@
-import { npcInfected } from '@/world/infection';
+import { NEWCOMER_SETTLE_SECONDS, npcInfected } from '@/world/infection';
 import { startsPeaceful } from '@/world/city/origin';
+import { partySize } from '@/world/counterattack';
 import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import { combatJobForModel } from '@/content/npc-jobs';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -32,6 +33,7 @@ import { modelResources } from '@/engine/render/resource-stream';
 import {
   loadResident,
   modelForResident,
+  successorSeed,
   residentInfo,
   residentMotions,
 } from '@/systems/figures/resident-models';
@@ -468,7 +470,14 @@ export class Residents {
   }
 
   private recovery(spot: ResidentSpot) {
-    return this.ctx.state.infectedPeople.get(residentId(spot))?.returnFrom;
+    const id = residentId(spot);
+    const record = this.ctx.state.infectedPeople.get(id);
+    // Nobody watched the newcomer's walk in: by now they have long since arrived.
+    if (record?.movedIn && record.returnFrom && this.ctx.state.clock - record.returnedAt! > NEWCOMER_SETTLE_SECONDS &&
+        !this.fighters.get(spot)?.busy && !this.actors.has(spot) &&
+        this.ctx.apply({ kind: 'residentArrived', person: id, returnedAt: record.returnedAt! }).ok)
+      return this.ctx.state.infectedPeople.get(id)?.returnFrom;
+    return record?.returnFrom;
   }
 
   private walkHome(spot: ResidentSpot, fighter: NpcFighter, dt: number) {
@@ -487,8 +496,18 @@ export class Residents {
     return heading;
   }
 
+  /** The seed of whoever lives at `spot` now: a newcomer after a death looks and sounds new. */
+  private face(spot: ResidentSpot): number {
+    return successorSeed(spot.seed, this.ctx.state.infectedPeople.get(residentId(spot))?.generation);
+  }
+
+  private nameOf(spot: ResidentSpot): string {
+    const face = this.face(spot);
+    return face === spot.seed ? spot.name : RESIDENT_NAMES[hashInts(face, 7) % RESIDENT_NAMES.length]!;
+  }
+
   private modelFor(spot: ResidentSpot) {
-    return modelForResident(spot.seed, this.ctx.wilderness?.planet?.region(spot.x, spot.z)?.name);
+    return modelForResident(this.face(spot), this.ctx.wilderness?.planet?.region(spot.x, spot.z)?.name);
   }
 
   private fighterFor(spot: ResidentSpot): NpcFighter {
@@ -498,7 +517,7 @@ export class Residents {
     const ground = this.requireArea().ground;
     const position = npcSpawnPosition(this.physics, this.recovery(spot) ?? pose, ground);
     fighter = inkFighter(this.ctx, this.physics, position, residentId(spot), undefined, this.modelFor(spot));
-    fighter.voiceSeed = spot.seed;
+    fighter.voiceSeed = this.face(spot);
     fighter.facing = pose.angle;
     this.fighters.set(spot, fighter);
     if (this.alarmVillage) npcBattles(this.ctx).alarms.enrol(fighter, this.alarmVillage, !!this.recovery(spot));
@@ -556,7 +575,8 @@ export class Residents {
           !this.sheltering &&
           this.calendar.hour >= 12 - this.daylight / 2 &&
           this.calendar.hour < 12 + this.daylight / 2;
-        this.expedition.update(clock, active && !this.ctx.arena?.inside, centre, (at, count) => {
+        const living = spots.reduce((n, s) => npcInfected(this.ctx.state.infectedPeople, residentId(s)) ? n : n + 1, 0);
+        this.expedition.update(clock, active && !this.ctx.arena?.inside, centre, partySize(living), (at, count) => {
           const eligible = spots.filter(s => {
             const fighter = this.fighters.get(s);
             return this.schedule(s).activity === 'day' && !npcInfected(this.ctx.state.infectedPeople, residentId(s)) &&
@@ -566,12 +586,13 @@ export class Residents {
             return { spot, pos, distance: Math.hypot(pos.x - at.x, pos.z - at.z) };
           }).sort((a, b) => a.distance - b.distance);
           // Keep at least two available villagers at home; never create replacements for the party.
-          if (eligible.length < count + 2) return;
+          const take = Math.min(count, eligible.length - 2);
+          if (take < 1) return;
           const leader = eligible[0]!;
           const neighbours = eligible.slice(1).sort((a, b) =>
             Math.hypot(a.pos.x - leader.pos.x, a.pos.z - leader.pos.z) -
             Math.hypot(b.pos.x - leader.pos.x, b.pos.z - leader.pos.z));
-          return { party: [leader, ...neighbours.slice(0, count - 1)].map(({ spot }) => this.fighterFor(spot)),
+          return { party: [leader, ...neighbours.slice(0, take - 1)].map(({ spot }) => this.fighterFor(spot)),
             rally: leader.spot };
         });
       }
@@ -669,17 +690,18 @@ export class Residents {
       void loadResident(variant)
         .then((source) => {
           if (!this.wanted.has(spot)) return;
+          const face = this.face(spot);
           const actor = new ResidentFigure(
             source,
-            (spot.seed % 100) * 0.37,
+            (face % 100) * 0.37,
             residentMotions(variant),
-            spot.seed,
+            face,
             this.visibleGround ?? ((x, z) => this.physics.ground?.(x, z) ?? -Infinity),
           );
           actor.root.position.copy(this.fighterFor(spot).position);
           actor.root.rotation.y = spot.angle;
           Object.assign(actor.root.userData, {
-            resident: spot.name,
+            resident: this.nameOf(spot),
             variant,
             profession: residentInfo(variant).profession,
             combatJob: combatJobForModel(variant),
@@ -720,7 +742,8 @@ export class Residents {
         this.fighters.get(spot)?.dispose(); this.fighters.delete(spot);
         continue;
       }
-      actor.showInfection(recoveryMelt(this.ctx, id, spot.id ? spot.since : undefined));
+      // A newcomer is simply a person walking in: no ink to melt off.
+      actor.showInfection(this.ctx.state.infectedPeople.get(id)?.movedIn ? 0 : recoveryMelt(this.ctx, id, spot.id ? spot.since : undefined));
       let attention = this.attention.get(spot);
       if (!attention) this.attention.set(spot, (attention = new NpcAttention()));
       const time = this.schedule(spot);
@@ -739,7 +762,7 @@ export class Residents {
       if (fighter.busy) {
         actor.workPose(undefined, clock);
         attention.hold(clock);
-        const facing = fighter.searching ? undefined : fighter.target ?? fighter.patient;
+        const facing = fighter.searching ? undefined : fighter.target ?? fighter.patient ?? fighter.alert;
         if ((facing || fighter.approachHeading !== undefined) && !fighter.down)
           actor.root.rotation.y = attentionYaw(
             actor.root.rotation.y,

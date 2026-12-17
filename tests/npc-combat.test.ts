@@ -27,7 +27,7 @@ it('ordinary NPCs and monsters exchange real damage without involving the distan
   expect(npc.hp).toBeLessThan(npc.maxHp);
   expect(h.count('monster:hit')).toBeGreaterThan(0);
   expect(h.count('player:hurt')).toBe(0);
-  expect(npc.target).toBeDefined();
+  expect(npc.busy).toBe(true);
   npc.dispose();
   group.dispose();
   expect(npcBattles(h.ctx).people.size).toBe(0);

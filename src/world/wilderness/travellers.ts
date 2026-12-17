@@ -77,11 +77,22 @@ export class TravellerRoutine {
   private source?: TravelLeg;
   private leg?: TravelLeg;
   private initialized = false;
+  /** Seconds spent camped or lodging (night, storms); they do not advance the journey. */
+  private rested = 0;
+  private restClock?: number;
 
   constructor(private readonly journey: Journey) {}
 
+  /** Call regularly with whether travellers are resting now. A long gap, while the road
+   * was not loaded, is not counted either way. */
+  rest(clock: number, resting: boolean): void {
+    const gap = this.restClock === undefined ? 0 : clock - this.restClock;
+    if (resting && gap > 0 && gap < 5) this.rested += gap;
+    if (this.restClock === undefined || clock > this.restClock) this.restClock = clock;
+  }
+
   pose(clock: number, plan?: TravelLeg) {
-    const time = this.attention.time(clock);
+    const time = this.attention.time(clock) - this.rested;
     if (!this.initialized) {
       this.initialized = true;
       this.source = this.leg = plan;

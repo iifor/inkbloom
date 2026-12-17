@@ -11,10 +11,13 @@ import { cityNav } from '@/world/nav/grids';
 import { monsterAccents } from '@/world/monster-accents';
 import { ALTAR_GUARDS, liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
-import { COUNTERATTACK, type Counterattack } from '@/world/counterattack';
+import { COUNTERATTACK, livingPopulation, partySize, type Counterattack } from '@/world/counterattack';
 import { CounterattackTrial, safeCounterattackSpawn } from '@/systems/combat/counterattack-trial';
 import { findPath } from '@/world/nav/path';
 import { worded } from '@/world/wording';
+
+/** Every third raider is a weasel, the rest blots: the old three-strong raid, repeated. */
+const raiderType = (slot: number): number => enemyIndex(slot % 3 === 1 ? 'weasel' : 'blot');
 
 export class CityMonsters {
   private reinforceIn = 0;
@@ -95,20 +98,29 @@ export class CityMonsters {
       this.ctx.events.emit('toast', { text: '村里的墨怪打退一半了，去祭坛，那里还守着几只', seconds: 5 });
   }
 
-  private raidSpots(gateIndex: number): THREE.Vector3[] {
+  /** The raid this village would face now; the world fixes the real number when it starts. */
+  private expectedRaid(): number {
+    const w = this.ctx.wilderness;
+    return partySize(livingPopulation(this.ctx.state, this.layout.id, this.layout.residents.length,
+      w && ((x, z) => w.townAt(x, z, 8)?.cityId)));
+  }
+
+  /** Raiders stand in rows of three across the gate. */
+  private raidSpots(gateIndex: number, size: number): THREE.Vector3[] {
     const { layout } = this, gate = layout.gates[gateIndex];
     if (!gate) return [];
     const x = layout.ox + (gate.ix + 0.5) * layout.cell, z = layout.oz + (gate.iz + 0.5) * layout.cell;
-    return Array.from({ length: COUNTERATTACK.size }, (_, i) => {
-      const offset = (i - 1) * 1.1;
-      const px = x + (gate.dir % 2 ? offset : 0), pz = z + (gate.dir % 2 ? 0 : offset);
+    const rows = Math.ceil(size / 3);
+    return Array.from({ length: size }, (_, i) => {
+      const across = (i % 3 - 1) * 1.1, along = (Math.floor(i / 3) - (rows - 1) / 2) * 1.4;
+      const px = x + (gate.dir % 2 ? across : along), pz = z + (gate.dir % 2 ? along : across);
       return new THREE.Vector3(px, groundAt(layout, px, pz) + 0.05, pz);
     });
   }
 
-  private safeRaidSpots(spots: THREE.Vector3[]): boolean {
-    return spots.length === COUNTERATTACK.size && spots.every((p, i) => {
-      const enemy = ENEMIES[enemyIndex(i === 1 ? 'weasel' : 'blot')]!;
+  private safeRaidSpots(spots: THREE.Vector3[], size: number): boolean {
+    return spots.length === size && spots.every((p, i) => {
+      const enemy = ENEMIES[raiderType(i)]!;
       return safeCounterattackSpawn(this.ctx, p) && !this.physics.overlapsBody(makeBody(p, enemy.halfWidth, enemy.height));
     });
   }
@@ -141,9 +153,10 @@ export class CityMonsters {
     const { layout } = this;
     if (!this.raid && this.trial.ready && !this.ctx.state.infectedAt) {
       const first = hashInts(layout.seed, 17) % layout.gates.length;
+      const size = this.expectedRaid();
       for (let n = 0; n < layout.gates.length; n++) {
-        const gate = (first + n) % layout.gates.length, spots = this.raidSpots(gate);
-        if (this.safeRaidSpots(spots) &&
+        const gate = (first + n) % layout.gates.length, spots = this.raidSpots(gate, size);
+        if (this.safeRaidSpots(spots, size) &&
           findPath(this.group.nav!, spots[0]!, layout.square, 1500)) {
           this.trial.request('raid', gate);
           break;
@@ -156,13 +169,14 @@ export class CityMonsters {
     if (now - this.raid.at >= 30 || this.trial.record?.finished) {
       this.trial.finish(); this.raid = undefined; return;
     }
-    const spots = this.raidSpots(this.raid.gate);
-    if (!this.safeRaidSpots(spots)) return;
+    const size = this.raid.size ?? COUNTERATTACK.size;
+    const spots = this.raidSpots(this.raid.gate, size);
+    if (!this.safeRaidSpots(spots, size)) return;
     const waveStart = Math.floor(this.raid.at);
     for (let i = 0; i < spots.length; i++) {
       const fallen = `${layout.id}:raid:${i}:${waveStart}`;
       if (this.ctx.state.inkPools.has(fallen) || this.ctx.state.rescueHomes.has(fallen)) continue;
-      this.group.spawn(enemyIndex(i === 1 ? 'weasel' : 'blot'), spots[i]!, {
+      this.group.spawn(raiderType(i), spots[i]!, {
         tag: 'raid', key: `raid:${i}`,
         onDefeat: (_, at) => this.ctx.apply({ kind: 'rescueInvader', fall: { ...at, scene: { kind: 'city', id: layout.id } },
           city: layout.id, wave: 'raid', waveStart, slot: i }),

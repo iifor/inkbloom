@@ -12,7 +12,7 @@ import { humanCombatModel, humanPlayerModel, inkPlayerModel, pairedInk, inkComba
 // Phase 1 of multiplayer (docs/game-design.md section 10): monsters still live on each client.
 // Clients may act only near their location. Failed patches roll back all state changes.
 import { ALTAR_RADIUS } from '../city/travel-altar';
-import { inWellPool, wellOfGuard } from '../wilderness/ink-wells';
+import { inWellPool, wellGarrisonSize, wellOfGuard } from '../wilderness/ink-wells';
 import clips from '@/content/ink-clips';
 
 
@@ -32,6 +32,7 @@ import {
   type SceneRef,
   type WorldState,
   deserializeWorld,
+  garrisonPost,
   savedProgress,
   serializeWorld,
 } from '../state';
@@ -420,6 +421,14 @@ export class WorldHost {
     if (patch.kind === 'hunt') {
       const well = wellOfGuard(patch.monster);
       if (well) fix.heldWell = [well, this.state.heldWells.has(well)];
+    }
+    if (patch.kind === 'wellGuardFell') {
+      fix.heldWell = [patch.well, this.state.heldWells.has(patch.well)];
+      const found = this.patchContext.inkWellOf?.(patch.well);
+      fix.garrisonLosses = found ? Array.from({ length: wellGarrisonSize(found.well) }, (_, i) => {
+        const post = garrisonPost(patch.well, i);
+        return [post, this.state.garrisonLosses.get(post) ?? null] as [string, number | null];
+      }) : [];
     }
     if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];

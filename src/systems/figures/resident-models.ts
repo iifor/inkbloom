@@ -90,6 +90,14 @@ const families = VILLAGER_MODELS.map((key) =>
   ),
 );
 
+/** Whoever lives in a house after `generation` occupants have died there: a different face,
+ * voice and name, but the same trade (the family decides it), so the village keeps its jobs. */
+export function successorSeed(seed: number, generation = 0): number {
+  if (!(generation > 0)) return seed;
+  const n = families.length, base = seed % n, rows = Math.floor(0xffffffff / n);
+  return ((Math.floor(seed / n) + 1 + (hashAt(seed, 'successor:' + generation) % 4093)) % rows) * n + base;
+}
+
 /** Continent-themed resident pools (~85% local style + ~15% travellers from other continents/packs). */
 const CONTINENT_MODELS: Readonly<Record<string, ReadonlySet<ResidentModel>>> = {
   // 洄禾（河谷与平原）：KayKit 村民 + 乡村/街坊基调

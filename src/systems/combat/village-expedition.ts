@@ -29,7 +29,9 @@ export class VillageExpedition {
     if (battles.ctx) this.trial = new CounterattackTrial(battles.ctx, village.id);
   }
 
-  update(now: number, daytime: boolean, centre: Waypoint,
+  /** `size`: the party the village can spare (`partySize` of its living residents). `recruit`
+   * gives at most `count`, nearest the quarry first, always leaving two at home. */
+  update(now: number, daytime: boolean, centre: Waypoint, size: number,
     recruit: (at: Waypoint, count: number) => { party: NpcFighter[]; rally: Waypoint } | undefined): void {
     this.members = this.members.filter(p => {
       if (p.alive && !p.alarmRole) return true;
@@ -37,7 +39,12 @@ export class VillageExpedition {
       return false;
     });
     if (!this.members.length) {
-      if (this.used) { this.trial?.finish(); return; }
+      if (this.used) {
+        // The village may go out again once its trial is over and its cooldown has passed.
+        this.trial?.finish();
+        if (!this.trial?.record?.finished) return;
+        this.used = false;
+      }
       this.pending ??= this.trial?.take('expedition');
       const started = this.pending;
       if (started && (started.finished || now - started.at >= 30)) {
@@ -59,15 +66,16 @@ export class VillageExpedition {
         this.quarry = enemy;
       }
       if (!this.quarry) return;
-      const recruits = recruit(this.quarry.position, COUNTERATTACK.size);
-      if (!recruits || recruits.party.length < COUNTERATTACK.size) return;
+      // A big village sends more; short-handed, it still goes if it can find the old three.
+      const recruits = recruit(this.quarry.position, size);
+      if (!recruits || recruits.party.length < Math.min(size, COUNTERATTACK.size)) return;
       if (!findPath(this.village.area().grid, recruits.party[0]!.position, this.quarry.position, 600)) return;
       if (this.trial && !started) {
         this.trial.request('expedition');
         this.next = now;
         return;
       }
-      this.members = recruits.party.slice(0, COUNTERATTACK.size);
+      this.members = recruits.party.slice(0, size);
       this.pending = undefined;
       this.used = true;
       this.startedAt = now;

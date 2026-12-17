@@ -12,6 +12,8 @@ import { ResidentPreload, type ResidentRequest } from './resident-preload';
 import { NpcVisitors } from '@/systems/figures/npc-visitors';
 import { npcSpawnPosition, walkNpc } from '@/systems/figures/npc-walking';
 import { attentionYaw } from '@/world/npc-attention';
+import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { dayHours } from '@/engine/render/daylight';
 import { hashAt, hashString } from '@/world/math/hash';
 import { rememberedSightings } from '@/world/wilderness/traveller-memory';
 import { chunkKey } from '@/world/wilderness/chunk';
@@ -43,6 +45,23 @@ function bedroll(material: THREE.Material) {
   return new THREE.Mesh(g.build(), material);
 }
 
+/** A bedroll spread out on the ground for the night. */
+function spreadBed(material: THREE.Material) {
+  const g = new GeometryBuilder();
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  g.mesh(box, new THREE.Matrix4().compose(new THREE.Vector3(0, 0.03, 0), new THREE.Quaternion(),
+    new THREE.Vector3(0.72, 0.06, 1.85)), color('sand'), ALWAYS_COLOR);
+  g.mesh(box, new THREE.Matrix4().compose(new THREE.Vector3(0, 0.09, 0.72), new THREE.Quaternion(),
+    new THREE.Vector3(0.6, 0.12, 0.3)), color('bark'), ALWAYS_COLOR);
+  box.dispose();
+  return new THREE.Mesh(g.build(), material);
+}
+
+/** Beside the road, on the traveller's right, facing back across it. */
+function campSpot(p: { x: number; z: number; angle: number }) {
+  return { x: p.x + Math.cos(p.angle) * 2.4, z: p.z - Math.sin(p.angle) * 2.4, facing: p.angle - Math.PI / 2 };
+}
+
 /** A worker sends a separate copy of a road with each chunk it crosses. Keep
  * the same pair of walkers until the last chunk with that road goes away. */
 export function loadedJourneys(
@@ -65,6 +84,10 @@ export class WildTravellers {
   private readonly fighters = new Map<Journey, NpcFighter>();
   private journeys = new Map<string, Journey[]>();
   private readonly actors = new Map<Journey, KayKitVillager>();
+  /** The pack on each traveller's back, and the bed it becomes at a camp. */
+  private readonly packs = new Map<Journey, { pack: THREE.Object3D; bed: THREE.Mesh }>();
+  /** Travellers stop for the night and for storms: camping by the road, or lodging in a town. */
+  private resting = false;
   private visible = new Set<Journey>();
   private readonly removePrompt = new Map<Journey, () => void>();
   private readonly attempted = new WeakMap<Journey, number>();
@@ -123,6 +146,7 @@ export class WildTravellers {
     this.refreshIn = dt === 0 ? 0 : this.refreshIn - dt;
     if (this.refreshIn <= 0) {
       this.refreshIn = 0.4;
+      this.resting = this.restTime();
       if (this.roadsChanged || dt === 0) {
         this.journeys = loadedJourneys(this.ctx.wilderness.seed, loaded.values(), this.journeys);
         this.roadsChanged = false;
@@ -131,10 +155,14 @@ export class WildTravellers {
       const approaching: { j: Journey; d: number }[] = [];
       for (const pair of this.journeys.values()) {
         for (const j of pair) {
-          const p = this.routine(j).pose(clock, activeTravelLeg(this.ctx.state, j));
+          const routine = this.routine(j);
+          routine.rest(clock, this.resting);
+          const p = routine.pose(clock, activeTravelLeg(this.ctx.state, j));
           const d = (p.x - player.x) ** 2 + (p.z - player.z) ** 2;
           const size = TUNING.world.chunkSize;
           if (d >= 260 ** 2 || !loaded.has(chunkKey(Math.floor(p.x / size), Math.floor(p.z / size)))) continue;
+          // Lodging in a town overnight: indoors, unless someone is close enough to watch them go.
+          if (this.resting && this.ctx.wilderness.townAt(p.x, p.z, 40) && !(this.actors.has(j) && d < 50 ** 2)) continue;
           if (d < 140 ** 2) nearby.push({ j, d });
           if (dt > 0 && !this.actors.has(j)) approaching.push({ j, d });
         }
@@ -157,6 +185,7 @@ export class WildTravellers {
           this.fighters.delete(j);
           actor.dispose();
           this.actors.delete(j);
+          this.dropPack(j);
         }
     }
     if (!this.visible.size) return;
@@ -181,7 +210,12 @@ export class WildTravellers {
         actor = this.preload.take(this.request(j));
         if (!actor) return;
         constructed = true;
-        actor.model.getObjectByName('chest')?.add(bedroll(this.material));
+        const pack = bedroll(this.material);
+        actor.model.getObjectByName('chest')?.add(pack);
+        const bed = spreadBed(this.material);
+        bed.visible = false;
+        this.root.add(bed);
+        this.packs.set(j, { pack, bed });
         actor.root.name = '野外旅行者';
         actor.root.userData.trail = j.trail.id;
         this.root.add(actor.root);
@@ -231,21 +265,34 @@ export class WildTravellers {
       fighter.update(dt, ground, this.visitors.people);
       if (fighter.busy) {
         routine.attention.hold(clock);
-        if (fighter.target && !fighter.down && (!fighter.searching || fighter.approachHeading !== undefined))
+        if ((fighter.target || fighter.approachHeading !== undefined) && !fighter.down && (!fighter.searching || fighter.approachHeading !== undefined))
           actor.root.rotation.y = attentionYaw(
             actor.root.rotation.y,
             fighter.approachHeading ?? Math.atan2(
-              fighter.target.position.x - fighter.position.x,
-              fighter.target.position.z - fighter.position.z,
+              fighter.target!.position.x - fighter.position.x,
+              fighter.target!.position.z - fighter.position.z,
             ),
             dt,
           );
         actor.combatPose(dt, fighter, fighter.position.distanceToSquared(player));
         continue;
       }
+      const camp = this.resting ? campSpot(p) : undefined;
       const heading = routine.attention.target
         ? undefined
-        : walkNpc(fighter, p, ground, this.visitors.people, dt);
+        : walkNpc(fighter, camp ?? p, ground, this.visitors.people, dt);
+      const kit = this.packs.get(j);
+      const camped = !!camp && heading === undefined &&
+        Math.hypot(fighter.position.x - camp.x, fighter.position.z - camp.z) < 0.8;
+      if (kit) {
+        kit.pack.visible = !camped;
+        kit.bed.visible = camped;
+        if (camped) {
+          const bx = camp.x + Math.cos(p.angle) * 1.0, bz = camp.z - Math.sin(p.angle) * 1.0;
+          kit.bed.position.set(bx, ground(bx, bz), bz);
+          kit.bed.rotation.y = p.angle;
+        }
+      }
       routine.attention.update(
         clock,
         dt,
@@ -257,20 +304,38 @@ export class WildTravellers {
       const target = routine.attention.target;
       const desired = target
         ? Math.atan2(target.x - fighter.position.x, target.z - fighter.position.z)
-        : (heading ?? p.angle);
+        : (heading ?? camp?.facing ?? p.angle);
       actor.root.rotation.y = attentionYaw(actor.root.rotation.y, desired, dt);
       actor.update(
         dt,
         !!target,
-        heading !== undefined ? 'walk' : p.motion === 'walk' ? 'idle' : p.motion,
+        heading !== undefined ? 'walk' : camp || p.motion === 'walk' ? 'idle' : p.motion,
         target ? { x: target.x, y: target.eyeY, z: target.z } : undefined,
         fighter.position.distanceToSquared(player),
       );
     }
   }
 
+  /** After dark, and in rain, snow or a thunderstorm heavy enough to send villagers indoors. */
+  private restTime(): boolean {
+    const cal = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net));
+    if (Math.abs(cal.hour - 12) > dayHours(cal.declination) / 2) return true;
+    const weather = this.ctx.renderer?.atmosphere?.weather;
+    return !!weather && (weather.rain > 0.28 || weather.snowfall > 0.35 || weather.flash > 0.15);
+  }
+
+  private dropPack(j: Journey): void {
+    const kit = this.packs.get(j);
+    if (!kit) return;
+    kit.bed.removeFromParent();
+    kit.bed.geometry.dispose();
+    kit.pack.removeFromParent();
+    (kit.pack as THREE.Mesh).geometry?.dispose();
+    this.packs.delete(j);
+  }
+
   private considerNextStop(clock: number): void {
-    if (!this.plannerAvailable || this.pending || clock < this.nextThink) return;
+    if (this.resting || !this.plannerAvailable || this.pending || clock < this.nextThink) return;
     const state = this.ctx.state;
     for (const j of this.visible) {
       if (npcInfected(this.ctx.state.infectedPeople, 'traveller:'+hashString(j.trail.id)) || this.routine(j).attention.target || this.fighters.get(j)?.busy) continue;
@@ -337,6 +402,7 @@ export class WildTravellers {
     for (const off of this.removePrompt.values()) off();
     this.removePrompt.clear();
     for (const actor of this.actors.values()) actor.dispose();
+    for (const j of [...this.packs.keys()]) this.dropPack(j);
     this.actors.clear();
     this.journeys.clear();
     this.visible.clear();

@@ -29,10 +29,18 @@ export interface InfectedPerson extends InkSite {
   readonly returnFrom?: InkSite;
   readonly lost?: true;
   readonly since?: number;
+  /** How many times this home has been taken by someone new: 0 (absent) is the first occupant. */
+  readonly generation?: number;
+  /** Set when a newcomer moved in at `returnedAt` (no ink to melt off; they walk in from the road). */
+  readonly movedIn?: true;
 }
 
 export const NPC_REPLENISH_SECONDS = 900;
 export const NPC_REPLENISH_DISTANCE = 60;
+/** A newcomer starts this far from the house at most (from the village edge). */
+export const NEWCOMER_REACH = 160;
+/** Unwatched, a newcomer has settled in after this long, wherever they were on the road. */
+export const NEWCOMER_SETTLE_SECONDS = 180;
 
 export function npcInfected(people: ReadonlyMap<string, InfectedPerson>, id: string): boolean {
   const record = people.get(id);

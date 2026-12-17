@@ -55,7 +55,8 @@ export const TUNING = {
   },
   /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
   villageAlarm: {
-    sightDistance: 8,
+    /** 村民在村里看见墨怪的距离，米：白天、雨雪天、夜里。战斗职业按自身 notice 同比缩放，但不少于此值。 */
+    sight: { day: 20, storm: 14, night: 10 },
     sightHalfAngle: Math.PI / 4,
       searchSeconds: 20,
       pursuitBeyondVillage: 120,
@@ -221,8 +222,12 @@ export const TUNING = {
     wild: { coreBelow: 0.35, frontierBelow: 0.75, core: [4, 7], frontier: [1, 3] },
     /** Seconds of play before a defeated ink well guard can return. */
     wildRespawnSeconds: 900,
+    /** 普通野怪被打败后，只有附近（`chunks` 个地块内）还有未净化的墨泉时才会回来：
+     * 等待 `base` 秒，离最近的墨泉每远 1 米多等 `perMetre` 秒。墨泉全部净化后不再回来。 */
+    wildReturn: { chunks: 2, base: 1200, perMetre: 2 },
     /** Ink well placement, guard count, rewards and the radius of the visual effect. */
-    wells: { chance: 0.16, guards: [2, 3], ink: 20, bloom: 45, reach: 4, spawnSafeRadius: 60 },
+    /** relief: seconds until a fallen well guard (a Minglan person) is replaced from the villages. */
+    wells: { chance: 0.16, guards: [2, 3], ink: 20, bloom: 45, reach: 4, spawnSafeRadius: 60, relief: 600 },
     /** How hits feel. design: docs/game-design.md section 8 */
     feel: {
       /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */

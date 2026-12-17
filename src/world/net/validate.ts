@@ -61,7 +61,7 @@ export function placeOf(patch: Patch): { x: number; z: number } | null {
     const m = /^(-?\d+),(-?\d+):/.exec(wild);
     return m ? chunk(m[1]!, m[2]!) : null;
   }
-  if (patch.kind === 'cleanse' || patch.kind === 'enterInkWell') {
+  if (patch.kind === 'cleanse' || patch.kind === 'enterInkWell' || patch.kind === 'wellGuardFell') {
     const m = /^w(-?\d+)_(-?\d+)$/.exec(patch.well);
     return m ? chunk(m[1]!, m[2]!) : null;
   }
@@ -131,14 +131,19 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return typeof p.monster === 'string' && WILD_ID.test(p.monster)
         ? { kind: 'hunt', monster: p.monster, ...(p.npc === true ? { npc: true as const } : {}) }
         : null;
+    case 'wellGuardFell':
+      return typeof p.well === 'string' && WELL_ID.test(p.well) && typeof p.guard === 'number' && Number.isInteger(p.guard) && p.guard >= 0 && p.guard < 100
+        ? { kind: 'wellGuardFell', well: p.well, guard: p.guard, ...(p.byPlayer === true ? { byPlayer: true as const } : {}) } : null;
     case 'enterInkWell':
     case 'cleanse':
       return typeof p.well === 'string' && WELL_ID.test(p.well) ? { kind: p.kind, well: p.well } : null;
     case 'discover':
       return typeof p.ruin === 'string' && RUIN_ID.test(p.ruin) ? { kind: 'discover', ruin: p.ruin } : null;
     case 'replenishNpc':
-      return typeof p.person === 'string' && PERSON_ID.test(p.person)
-        ? { kind: 'replenishNpc', person: p.person } : null;
+      if (typeof p.person !== 'string' || !PERSON_ID.test(p.person)) return null;
+      if (p.from === undefined) return { kind: 'replenishNpc', person: p.person };
+      return validInkSite(p.from) && validScene(p.from.scene) ? { kind: 'replenishNpc', person: p.person,
+        from: { scene: validScene(p.from.scene)!, x: p.from.x, y: p.from.y, z: p.from.z } } : null;
     case 'residentArrived':
       return typeof p.person === 'string' && PERSON_ID.test(p.person) && p.person.startsWith('resident:') &&
         typeof p.returnedAt === 'number' && Number.isFinite(p.returnedAt)

@@ -257,7 +257,8 @@ var Rules = (() => {
     },
     /** 村民遇袭呼救、跑向祭坛报信，再召集全村增援。 */
     villageAlarm: {
-      sightDistance: 8,
+      /** 村民在村里看见墨怪的距离，米：白天、雨雪天、夜里。战斗职业按自身 notice 同比缩放，但不少于此值。 */
+      sight: { day: 20, storm: 14, night: 10 },
       sightHalfAngle: Math.PI / 4,
       searchSeconds: 20,
       pursuitBeyondVillage: 120,
@@ -423,8 +424,12 @@ var Rules = (() => {
       wild: { coreBelow: 0.35, frontierBelow: 0.75, core: [4, 7], frontier: [1, 3] },
       /** Seconds of play before a defeated ink well guard can return. */
       wildRespawnSeconds: 900,
+      /** 普通野怪被打败后，只有附近（`chunks` 个地块内）还有未净化的墨泉时才会回来：
+       * 等待 `base` 秒，离最近的墨泉每远 1 米多等 `perMetre` 秒。墨泉全部净化后不再回来。 */
+      wildReturn: { chunks: 2, base: 1200, perMetre: 2 },
       /** Ink well placement, guard count, rewards and the radius of the visual effect. */
-      wells: { chance: 0.16, guards: [2, 3], ink: 20, bloom: 45, reach: 4, spawnSafeRadius: 60 },
+      /** relief: seconds until a fallen well guard (a Minglan person) is replaced from the villages. */
+      wells: { chance: 0.16, guards: [2, 3], ink: 20, bloom: 45, reach: 4, spawnSafeRadius: 60, relief: 600 },
       /** How hits feel. design: docs/game-design.md section 8 */
       feel: {
         /** Player ink form: damage lands during the visible strike; recovery stays at 0.85 s. */
@@ -1407,6 +1412,11 @@ var Rules = (() => {
   // src/world/infection.ts
   var NPC_REPLENISH_SECONDS = 900;
   var NPC_REPLENISH_DISTANCE = 60;
+  var NEWCOMER_REACH = 160;
+  function npcInfected(people, id) {
+    const record = people.get(id);
+    return !!record && (!record.defeated || !!record.lost);
+  }
   function infectionCount(form) {
     var _a2;
     const count = (_a2 = form == null ? void 0 : form.infections) != null ? _a2 : 0;
@@ -4556,6 +4566,7 @@ var Rules = (() => {
 
   // src/world/wilderness/ink-wells.ts
   var WELL_POOL_RADIUS = 1.7;
+  var wellGarrisonSize = (well) => 5 + (well.seed >>> 0) % 6;
   function inWellPool(well, x, y, z) {
     return Math.hypot(x - well.x, z - well.z) <= WELL_POOL_RADIUS && Math.abs(y - well.y) < 1.5;
   }
@@ -4955,15 +4966,42 @@ var Rules = (() => {
   }
 
   // src/world/counterattack.ts
-  var COUNTERATTACK = { size: 3, cooldown: 900, warmup: 180, lifetime: 360, spawnDistance: 60 };
+  var COUNTERATTACK = {
+    size: 3,
+    cooldown: 900,
+    warmup: 180,
+    lifetime: 360,
+    spawnDistance: 60,
+    village: 3600,
+    threatChunks: 4,
+    /** Raid and expedition parties: `perRoot` × √(living residents), between `min` and `max`. */
+    party: { min: 2, max: 8, perRoot: 0.4 }
+  };
+  function partySize(living) {
+    const { min, max, perRoot } = COUNTERATTACK.party;
+    return Math.max(min, Math.min(max, Math.round(Math.sqrt(Math.max(0, living)) * perRoot)));
+  }
+  function livingPopulation(state, city, residents, villageOf) {
+    var _a2;
+    let gone = 0;
+    for (const [id, record] of state.infectedPeople) {
+      if (!id.startsWith("resident:") || !npcInfected(state.infectedPeople, id)) continue;
+      const home = (_a2 = record.home) != null ? _a2 : record;
+      if (home.scene.kind === "city" ? home.scene.id === city : (villageOf == null ? void 0 : villageOf(home.x, home.z)) === city) gone++;
+    }
+    return Math.max(0, residents - gone);
+  }
+  var villageCooldown = (threat) => COUNTERATTACK.village / (1 + Math.min(3, Math.max(0, threat)));
   function validCounterattack(value) {
     if (!value || typeof value !== "object") return false;
     const v2 = value;
-    return Number.isFinite(v2.at) && v2.at >= 0 && (v2.mode === "raid" || v2.mode === "expedition") && Number.isInteger(v2.gate) && v2.gate >= 0 && v2.gate < 16 && (v2.finished === void 0 || typeof v2.finished === "boolean");
+    return Number.isFinite(v2.at) && v2.at >= 0 && (v2.mode === "raid" || v2.mode === "expedition") && Number.isInteger(v2.gate) && v2.gate >= 0 && v2.gate < 16 && (v2.finished === void 0 || typeof v2.finished === "boolean") && (v2.size === void 0 || Number.isInteger(v2.size) && v2.size >= 1 && v2.size <= COUNTERATTACK.party.max);
   }
-  function canStartCounterattack(state, city) {
+  function canStartCounterattack(state, city, threat = 0) {
     const saved = state.cities.get(city);
-    if (!saved || saved.counterattack || !(saved.peaceful || saved.completed) || state.clock < COUNTERATTACK.warmup) return false;
+    if (!saved || !(saved.peaceful || saved.completed) || state.clock < COUNTERATTACK.warmup) return false;
+    const own = saved.counterattack;
+    if (own && state.clock - own.at < villageCooldown(threat)) return false;
     for (const other of state.cities.values()) {
       const trial = other.counterattack;
       if (trial && (state.clock - trial.at < COUNTERATTACK.cooldown || !trial.finished && state.clock - trial.at < COUNTERATTACK.lifetime)) return false;
@@ -5005,6 +5043,7 @@ var Rules = (() => {
       hunted: /* @__PURE__ */ new Map(),
       cleansed: /* @__PURE__ */ new Map(),
       heldWells: /* @__PURE__ */ new Set(),
+      garrisonLosses: /* @__PURE__ */ new Map(),
       growth: createGrowth(),
       discovered: [],
       explored: /* @__PURE__ */ new Set(),
@@ -5058,10 +5097,19 @@ var Rules = (() => {
       reset
     };
   }
-  function wildMonsterBack(state, id) {
+  var GARRISON_POST = /^w-?\d+_-?\d+:\d{1,2}$/;
+  var garrisonPost = (well, guard) => `${well}:${guard}`;
+  function wellGuardStanding(state, post) {
+    const t = state.garrisonLosses.get(post);
+    return t === void 0 || state.clock - t >= TUNING.combat.wells.relief;
+  }
+  function wildMonsterBack(state, id, returnDelay) {
     if (state.rescueHomes.has("wild:" + id)) return false;
     const t = state.hunted.get(id);
-    return t === void 0 || !!wellOfGuard(id) && state.clock - t >= TUNING.combat.wildRespawnSeconds;
+    if (t === void 0) return true;
+    if (wellOfGuard(id)) return state.clock - t >= TUNING.combat.wildRespawnSeconds;
+    const delay = returnDelay == null ? void 0 : returnDelay(id);
+    return delay != null && state.clock - t >= delay;
   }
   function peacefulVillage(state, cityId) {
     var _a2, _b;
@@ -5083,7 +5131,7 @@ var Rules = (() => {
     return out;
   };
   function serializeWorld(state) {
-    const json = __spreadProps(__spreadValues({
+    const json = __spreadProps(__spreadValues(__spreadValues({
       version: state.version,
       terrainVersion: state.terrainVersion,
       circumference: state.circumference,
@@ -5121,7 +5169,7 @@ var Rules = (() => {
       rescueHomes: Object.fromEntries(state.rescueHomes),
       wildOccupations: Object.fromEntries([...state.wildOccupations].filter(([, a]) => a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0)),
       hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id)))
-    }, state.heldWells.size ? { heldWells: [...state.heldWells] } : {}), {
+    }, state.heldWells.size ? { heldWells: [...state.heldWells] } : {}), state.garrisonLosses.size ? { garrisonLosses: Object.fromEntries([...state.garrisonLosses].filter(([key]) => !wellGuardStanding(state, key))) } : {}), {
       cleansed: Object.fromEntries(state.cleansed),
       growth: state.growth,
       discovered: state.discovered,
@@ -5134,7 +5182,7 @@ var Rules = (() => {
   var SaveError = class extends Error {
   };
   function deserializeWorld(text) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v;
     let json;
     try {
       json = JSON.parse(text);
@@ -5226,8 +5274,9 @@ var Rules = (() => {
         Object.entries((_t = json.hunted) != null ? _t : {}).filter((e) => Number.isFinite(e[1]))
       ),
       heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter((id) => /^w-?\d+_-?\d+$/.test(id))),
+      garrisonLosses: new Map(Object.entries((_u = json.garrisonLosses) != null ? _u : {}).filter((e) => GARRISON_POST.test(e[0]) && Number.isFinite(e[1]))),
       cleansed: new Map(
-        Object.entries((_u = json.cleansed) != null ? _u : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_v = json.cleansed) != null ? _v : {}).filter((e) => Number.isFinite(e[1]))
       ),
       drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
     });
@@ -6097,6 +6146,7 @@ var Rules = (() => {
         return true;
       case "infectNpc":
       case "defeatNpc":
+      case "wellGuardFell":
         return !patch.byPlayer;
       case "defeat":
       case "defeatAltarGuard":
@@ -6161,7 +6211,7 @@ var Rules = (() => {
     return fresh;
   }
   function applyRules(state, patch, ctx) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _u, _v, _w, _x, _y, _z, _A, _B, _C, _D, _E;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _w, _x, _y, _z, _A, _B, _C, _D, _E, _F, _G, _H;
     const inv = state.inventory;
     switch (patch.kind) {
       case "chooseFaction": {
@@ -6227,14 +6277,16 @@ var Rules = (() => {
       case "hunt": {
         const m = ctx.wildMonsterOf(patch.monster);
         if (!m) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
-        if (!wildMonsterBack(state, m.id)) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        if (!wildMonsterBack(state, m.id, ctx.wildReturnDelay && ((id) => ctx.wildReturnDelay(id, state)))) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         const kept = wellOfGuard(m.id);
         if (kept && (state.cleansed.has(kept) || state.heldWells.has(kept))) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u602A");
         state.hunted.set(m.id, state.clock);
         if (kept && patch.npc) {
           const site = (_h = ctx.inkWellOf) == null ? void 0 : _h.call(ctx, kept);
-          if ((site == null ? void 0 : site.seeping) && site.guards.some((g) => g.id === m.id) && site.guards.every((g) => !wildMonsterBack(state, g.id)))
+          if ((site == null ? void 0 : site.seeping) && site.guards.some((g) => g.id === m.id) && site.guards.every((g) => !wildMonsterBack(state, g.id))) {
             state.heldWells.add(kept);
+            for (let i = 0; i < wellGarrisonSize(site.well); i++) state.garrisonLosses.delete(garrisonPost(kept, i));
+          }
         }
         for (const [id, a] of state.wildOccupations) {
           if (!a.members.includes(m.id)) continue;
@@ -6271,45 +6323,66 @@ var Rules = (() => {
         state.growth.xp += XP.wellCleansed;
         return OK;
       }
+      case "wellGuardFell": {
+        if (!state.heldWells.has(patch.well)) return fail("\u8FD9\u53E3\u58A8\u6CC9\u6CA1\u6709\u4EBA\u5B88");
+        const found2 = (_m = ctx.inkWellOf) == null ? void 0 : _m.call(ctx, patch.well);
+        if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
+        const size = wellGarrisonSize(found2.well);
+        if (!Number.isInteger(patch.guard) || patch.guard < 0 || patch.guard >= size) return fail("\u6CA1\u6709\u8FD9\u540D\u5B88\u6CC9\u4EBA");
+        const post = garrisonPost(patch.well, patch.guard);
+        if (!wellGuardStanding(state, post)) return fail("\u8FD9\u540D\u5B88\u6CC9\u4EBA\u5DF2\u7ECF\u5012\u4E0B");
+        state.garrisonLosses.set(post, state.clock);
+        let standing = 0;
+        for (let i = 0; i < size; i++) if (wellGuardStanding(state, garrisonPost(patch.well, i))) standing++;
+        if (!standing) {
+          state.heldWells.delete(patch.well);
+          for (let i = 0; i < size; i++) state.garrisonLosses.delete(garrisonPost(patch.well, i));
+        }
+        return OK;
+      }
       case "infectNpc":
       case "defeatNpc": {
         const previous = state.infectedPeople.get(patch.person);
         if (previous == null ? void 0 : previous.lost) return fail("\u8FD9\u540D\u611F\u67D3\u8005\u5DF2\u88AB\u51FB\u8D25");
-        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_m = previous.returnedAt) != null ? _m : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
+        if ((previous == null ? void 0 : previous.defeated) && state.clock - ((_n = previous.returnedAt) != null ? _n : 0) < 3) return fail("\u6751\u6C11\u6B63\u5728\u6062\u590D");
         if (!previous || previous.defeated) {
-          state.infectedPeople.set(patch.person, __spreadValues(__spreadProps(__spreadValues({}, patch.site), {
+          state.infectedPeople.set(patch.person, __spreadValues(__spreadValues(__spreadProps(__spreadValues({}, patch.site), {
             since: state.clock
-          }), patch.kind === "defeatNpc" ? { fallenHuman: true, home: (_n = patch.home) != null ? _n : patch.site, defeated: true, lost: true } : {}));
+          }), (previous == null ? void 0 : previous.generation) ? { generation: previous.generation } : {}), patch.kind === "defeatNpc" ? { fallenHuman: true, home: (_o = patch.home) != null ? _o : patch.site, defeated: true, lost: true } : {}));
           if (patch.byPlayer && state.infectedAt)
-            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_o = state.infectedAt.kills) != null ? _o : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
+            state.infectedAt = __spreadProps(__spreadValues({}, state.infectedAt), { kills: ((_p = state.infectedAt.kills) != null ? _p : 0) + 1, infections: infectionCount(state.infectedAt) + 1 });
         }
         return OK;
       }
       case "replenishNpc": {
         const slot = state.infectedPeople.get(patch.person);
-        if (!(slot == null ? void 0 : slot.fallenHuman) || !slot.lost || state.clock - ((_p = slot.since) != null ? _p : state.clock) < NPC_REPLENISH_SECONDS)
+        if (!(slot == null ? void 0 : slot.fallenHuman) || !slot.lost || state.clock - ((_q = slot.since) != null ? _q : state.clock) < NPC_REPLENISH_SECONDS)
           return fail("\u4EBA\u53E3\u8865\u5145\u5C1A\u672A\u5C31\u7EEA");
-        const home = (_q = slot.home) != null ? _q : slot;
-        const city = home.scene.kind === "city" ? home.scene.id : (_r = ctx.villageNear) == null ? void 0 : _r.call(ctx, home.x, home.z);
+        const home = (_r = slot.home) != null ? _r : slot;
+        const city = home.scene.kind === "city" ? home.scene.id : (_s = ctx.villageNear) == null ? void 0 : _s.call(ctx, home.x, home.z);
         const saved = city ? state.cities.get(city) : void 0;
         if (!saved || !(saved.peaceful || saved.completed)) return fail("\u6B64\u5904\u4E0D\u7531\u660E\u6F9C\u63A7\u5236");
         if (state.player && Math.hypot(state.player.x - home.x, state.player.z - home.z) < NPC_REPLENISH_DISTANCE)
           return fail("\u73A9\u5BB6\u9644\u8FD1\u4E0D\u8865\u5145\u4EBA\u53E3");
-        state.infectedPeople.set(patch.person, {
+        const from = patch.from;
+        const walksIn = !!from && sameScene(from.scene, home.scene) && Math.hypot(from.x - home.x, from.z - home.z) <= NEWCOMER_REACH;
+        state.infectedPeople.set(patch.person, __spreadValues({
           x: home.x,
           y: home.y,
           z: home.z,
           scene: home.scene,
           defeated: true,
-          returnedAt: state.clock
-        });
+          returnedAt: state.clock,
+          generation: ((_t = slot.generation) != null ? _t : 0) + 1,
+          movedIn: true
+        }, walksIn ? { returnFrom: { scene: from.scene, x: from.x, y: from.y, z: from.z } } : {}));
         return OK;
       }
       case "residentArrived": {
         const record = state.infectedPeople.get(patch.person);
         if (!(record == null ? void 0 : record.defeated) || record.lost || record.returnedAt !== patch.returnedAt) return fail("\u65E0\u6548\u7684\u5F52\u5BB6\u8BB0\u5F55");
         if (record.returnFrom) {
-          const _s = record, { returnFrom } = _s, arrived = __objRest(_s, ["returnFrom"]);
+          const _u = record, { returnFrom } = _u, arrived = __objRest(_u, ["returnFrom"]);
           state.infectedPeople.set(patch.person, arrived);
         }
         return OK;
@@ -6318,12 +6391,12 @@ var Rules = (() => {
         const person = state.infectedPeople.get(patch.person);
         if (!person) return fail("\u6CA1\u6709\u8FD9\u540D\u611F\u67D3\u8005");
         if (person.defeated) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        const _t = person, { returnedAt, returnFrom } = _t, fallen = __objRest(_t, ["returnedAt", "returnFrom"]);
+        const _v = person, { returnedAt, returnFrom } = _v, fallen = __objRest(_v, ["returnedAt", "returnFrom"]);
         state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, fallen), { defeated: true, lost: true }));
         return OK;
       }
       case "overrun": {
-        if (patch.person !== "player" && ((_u = state.infectedPeople.get(patch.person)) == null ? void 0 : _u.defeated) && !((_v = state.infectedPeople.get(patch.person)) == null ? void 0 : _v.fallenHuman))
+        if (patch.person !== "player" && ((_w = state.infectedPeople.get(patch.person)) == null ? void 0 : _w.defeated) && !((_x = state.infectedPeople.get(patch.person)) == null ? void 0 : _x.fallenHuman))
           return fail("\u611F\u67D3\u6E90\u5DF2\u88AB\u6253\u8D25");
         const site = patch.person === "player" ? state.infectedAt : state.infectedPeople.get(patch.person);
         if (!site || !sameScene(site.scene, patch.site.scene) || site.x !== patch.site.x || site.z !== patch.site.z) return fail("\u6B64\u5904\u6CA1\u6709\u611F\u67D3\u6E90");
@@ -6391,14 +6464,18 @@ var Rules = (() => {
       return fail("\u8FD9\u5EA7\u6751\u5E84\u7684\u796D\u575B\u4E00\u76F4\u4EAE\u7740\uFF0C\u4E0D\u7528\u4FEE");
     switch (patch.kind) {
       case "rescueInvader": {
-        if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === "raid" ? 3 : skel.chunks ** 2 * 16))
+        if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === "raid" ? COUNTERATTACK.party.max : skel.chunks ** 2 * 16))
           return fail("\u6CA1\u6709\u8FD9\u540D\u6765\u8005");
         return OK;
       }
       case "startCounterattack": {
-        if (!canStartCounterattack(state, patch.city)) return fail("\u672C\u6B21\u53CD\u653B\u672A\u5C31\u7EEA");
+        if (!canStartCounterattack(state, patch.city, (_y = ctx.villageThreat) == null ? void 0 : _y.call(ctx, patch.city, state))) return fail("\u672C\u6B21\u53CD\u653B\u672A\u5C31\u7EEA");
         if (!Number.isInteger(patch.gate) || patch.gate < 0 || patch.gate >= 16) return fail("\u65E0\u6548\u7684\u51FA\u5F81\u5165\u53E3");
-        state.cities.get(patch.city).counterattack = { at: state.clock, mode: patch.mode, gate: patch.gate };
+        state.cities.get(patch.city).counterattack = __spreadValues({
+          at: state.clock,
+          mode: patch.mode,
+          gate: patch.gate
+        }, patch.mode === "raid" ? { size: partySize(livingPopulation(state, patch.city, skel.residents.length, ctx.villageNear)) } : {});
         return OK;
       }
       case "finishCounterattack": {
@@ -6410,8 +6487,8 @@ var Rules = (() => {
       case "captureVillage": {
         const saved = state.cities.get(patch.city);
         const site = state.infectedPeople.get(patch.person);
-        const altar = (_w = ctx.altarOf) == null ? void 0 : _w.call(ctx, patch.city);
-        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.occupationClaimed || site.defeated && !site.fallenHuman || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_x = saved.restoredAt) != null ? _x : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
+        const altar = (_z = ctx.altarOf) == null ? void 0 : _z.call(ctx, patch.city);
+        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.occupationClaimed || site.defeated && !site.fallenHuman || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_A = saved.restoredAt) != null ? _A : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
           return fail("\u796D\u575B\u8FB9\u8FD8\u6709\u4EBA\u5B88\u7740");
         state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, site), { occupationClaimed: true }));
         saved.peaceful = false;
@@ -6424,13 +6501,13 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_y = ctx.altarOf) == null ? void 0 : _y.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
+        if (!((_B = ctx.altarOf) == null ? void 0 : _B.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
         const type = ALTAR_GUARDS[patch.guard];
         if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u796D\u575B\u8FB9\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (!liberation(skel, saved).unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
         const bit = 1 << patch.guard;
-        if (((_z = saved.altarGuards) != null ? _z : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        saved.altarGuards = ((_A = saved.altarGuards) != null ? _A : 0) | bit;
+        if (((_C = saved.altarGuards) != null ? _C : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        saved.altarGuards = ((_D = saved.altarGuards) != null ? _D : 0) | bit;
         if (!patch.npc) {
           inv.ink += ENEMIES[type].ink;
           state.growth.xp += XP.monster;
@@ -6446,12 +6523,12 @@ var Rules = (() => {
         if (saved.completed && previouslyRewarded) return fail("\u4FEE\u597D\u8FD9\u5EA7\u796D\u575B\u7684\u5956\u52B1\u5DF2\u7ECF\u9886\u8FC7\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_B = ctx.altarOf) == null ? void 0 : _B.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
+          if (!((_E = ctx.altarOf) == null ? void 0 : _E.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
           const progress = liberation(skel, saved);
           if (!progress.unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
           if (!progress.captured) return fail("\u5148\u6253\u9000\u5B88\u5728\u796D\u575B\u8FB9\u7684\u5168\u90E8\u58A8\u602A");
           saved.completed = true;
-          (_C = saved.restoredAt) != null ? _C : saved.restoredAt = state.clock;
+          (_F = saved.restoredAt) != null ? _F : saved.restoredAt = state.clock;
           states.fill(MINGLAN_SURFACE);
           defeated.fill(1);
         } else if (!saved.completed) {
@@ -6469,7 +6546,7 @@ var Rules = (() => {
         if (!m) return fail("\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (defeated[patch.monster]) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         defeated[patch.monster] = 1;
-        if (!patch.npc) inv.ink += (_E = (_D = ENEMIES[m.type]) == null ? void 0 : _D.ink) != null ? _E : 0;
+        if (!patch.npc) inv.ink += (_H = (_G = ENEMIES[m.type]) == null ? void 0 : _G.ink) != null ? _H : 0;
         if (!patch.npc) state.growth.xp += XP.monster;
         return OK;
       }
@@ -8021,7 +8098,7 @@ var Rules = (() => {
       const m = /^(-?\d+),(-?\d+):/.exec(wild);
       return m ? chunk(m[1], m[2]) : null;
     }
-    if (patch.kind === "cleanse" || patch.kind === "enterInkWell") {
+    if (patch.kind === "cleanse" || patch.kind === "enterInkWell" || patch.kind === "wellGuardFell") {
       const m = /^w(-?\d+)_(-?\d+)$/.exec(patch.well);
       return m ? chunk(m[1], m[2]) : null;
     }
@@ -8071,13 +8148,21 @@ var Rules = (() => {
         return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
       case "hunt":
         return typeof p.monster === "string" && WILD_ID.test(p.monster) ? __spreadValues({ kind: "hunt", monster: p.monster }, p.npc === true ? { npc: true } : {}) : null;
+      case "wellGuardFell":
+        return typeof p.well === "string" && WELL_ID.test(p.well) && typeof p.guard === "number" && Number.isInteger(p.guard) && p.guard >= 0 && p.guard < 100 ? __spreadValues({ kind: "wellGuardFell", well: p.well, guard: p.guard }, p.byPlayer === true ? { byPlayer: true } : {}) : null;
       case "enterInkWell":
       case "cleanse":
         return typeof p.well === "string" && WELL_ID.test(p.well) ? { kind: p.kind, well: p.well } : null;
       case "discover":
         return typeof p.ruin === "string" && RUIN_ID.test(p.ruin) ? { kind: "discover", ruin: p.ruin } : null;
       case "replenishNpc":
-        return typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "replenishNpc", person: p.person } : null;
+        if (typeof p.person !== "string" || !PERSON_ID.test(p.person)) return null;
+        if (p.from === void 0) return { kind: "replenishNpc", person: p.person };
+        return validInkSite(p.from) && validScene(p.from.scene) ? {
+          kind: "replenishNpc",
+          person: p.person,
+          from: { scene: validScene(p.from.scene), x: p.from.x, y: p.from.y, z: p.from.z }
+        } : null;
       case "residentArrived":
         return typeof p.person === "string" && PERSON_ID.test(p.person) && p.person.startsWith("resident:") && typeof p.returnedAt === "number" && Number.isFinite(p.returnedAt) ? { kind: "residentArrived", person: p.person, returnedAt: p.returnedAt } : null;
       case "defeatInfected":
@@ -8114,7 +8199,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 26;
+  var PROTOCOL = 27;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GROUNDED = 1;
@@ -8784,6 +8869,27 @@ var Rules = (() => {
     return city;
   }
 
+  // src/world/wilderness/ink-spread.ts
+  function seepingWellsNear(w, state, x, z, chunks, progressOf) {
+    const size = TUNING.world.chunkSize;
+    const cx = Math.floor(x / size), cz = Math.floor(z / size);
+    const out = [];
+    for (let dx = -chunks; dx <= chunks; dx++)
+      for (let dz = -chunks; dz <= chunks; dz++) {
+        const well = inkWellById(w, `w${cx + dx}_${cz + dz}`);
+        if (!well || state.cleansed.has(well.id) || state.heldWells.has(well.id) || !wellSeeping(chunkMinglanInfluence(w, well.cx, well.cz, progressOf))) continue;
+        out.push(Math.hypot(well.x - x, well.z - z));
+      }
+    return out.sort((a, b) => a - b);
+  }
+  function wildReturnDelay(w, state, id, progressOf) {
+    const m = /^(-?\d+),(-?\d+):/.exec(id);
+    if (!m) return null;
+    const size = TUNING.world.chunkSize, rule = TUNING.combat.wildReturn;
+    const nearest = seepingWellsNear(w, state, (Number(m[1]) + 0.5) * size, (Number(m[2]) + 0.5) * size, rule.chunks, progressOf)[0];
+    return nearest === void 0 ? null : rule.base + rule.perMetre * nearest;
+  }
+
   // src/world/net/patch-context.ts
   function entranceById(wilderness, id) {
     var _a2;
@@ -8795,6 +8901,11 @@ var Rules = (() => {
   function worldPatchContext(wilderness, layoutOf, progressOf, occupied = () => false) {
     return {
       canOccupyWild: (x, z, radius) => wilderness.townAt(x, z, radius + 4) === null,
+      wildReturnDelay: (id, state) => wildReturnDelay(wilderness, state, id, progressOf),
+      villageThreat: (city, state) => {
+        const e = entranceById(wilderness, city);
+        return e ? seepingWellsNear(wilderness, state, e.x, e.z, COUNTERATTACK.threatChunks, progressOf).length : 0;
+      },
       springNear: (site, state) => {
         const size = TUNING.world.chunkSize;
         const cx = Math.floor(site.x / size), cz = Math.floor(site.z / size);
@@ -9178,7 +9289,7 @@ var Rules = (() => {
     }
     /** The true state of whatever this patch touches in the shared world. */
     truth(patch, cityBefore) {
-      var _a2, _b, _c, _d, _e, _f;
+      var _a2, _b, _c, _d, _e, _f, _g, _h;
       const city = "city" in patch ? this.state.cities.get(patch.city) : void 0;
       const fix = {};
       const poolId = fallenId(patch);
@@ -9190,16 +9301,25 @@ var Rules = (() => {
         const well = wellOfGuard(patch.monster);
         if (well) fix.heldWell = [well, this.state.heldWells.has(well)];
       }
+      if (patch.kind === "wellGuardFell") {
+        fix.heldWell = [patch.well, this.state.heldWells.has(patch.well)];
+        const found2 = (_d = (_c = this.patchContext).inkWellOf) == null ? void 0 : _d.call(_c, patch.well);
+        fix.garrisonLosses = found2 ? Array.from({ length: wellGarrisonSize(found2.well) }, (_, i) => {
+          var _a3;
+          const post = garrisonPost(patch.well, i);
+          return [post, (_a3 = this.state.garrisonLosses.get(post)) != null ? _a3 : null];
+        }) : [];
+      }
       if (patch.kind === "hunt") fix.wildOccupations = [...this.state.wildOccupations];
-      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_c = this.state.inkAreas.get(areaKey(patch.site))) != null ? _c : null];
+      if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_e = this.state.inkAreas.get(areaKey(patch.site))) != null ? _e : null];
       if (patch.kind === "infectNpc" || patch.kind === "defeatNpc" || patch.kind === "defeatInfected" || (patch.kind === "residentArrived" || patch.kind === "replenishNpc"))
-        fix.infectedPerson = [patch.person, (_d = this.state.infectedPeople.get(patch.person)) != null ? _d : null];
+        fix.infectedPerson = [patch.person, (_f = this.state.infectedPeople.get(patch.person)) != null ? _f : null];
       if (city && "city" in patch) {
         const delta = cityFix(patch.city, cityBefore, city);
         if (delta) fix.city = delta;
       }
-      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_e = this.state.hunted.get(patch.monster)) != null ? _e : null]];
-      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_f = this.state.cleansed.get(patch.well)) != null ? _f : null]];
+      if (patch.kind === "hunt") fix.hunted = [[patch.monster, (_g = this.state.hunted.get(patch.monster)) != null ? _g : null]];
+      if (patch.kind === "cleanse") fix.cleansed = [[patch.well, (_h = this.state.cleansed.get(patch.well)) != null ? _h : null]];
       return Object.keys(fix).length ? fix : null;
     }
     joinArena(id) {

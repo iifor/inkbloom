@@ -7,6 +7,11 @@ import type { Neighbourhood } from '@/world/city/resident-routine';
 import { findPathSteps, type Waypoint } from '@/world/nav/path';
 import { npcDetourSteps, walkNpc } from '@/systems/figures/npc-walking';
 import type { NpcBattles, NpcEnemy, NpcFighter } from './npc-combat';
+import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { dayHours } from '@/engine/render/daylight';
+
+/** Residents not called to fight keep clear of a reported enemy this close, metres. */
+const BYSTANDER_RANGE = 30;
 
 export interface AlarmVillage {
   readonly id: string;
@@ -49,6 +54,9 @@ interface Response extends Movement {
   goal?: Waypoint;
   readyAt: number;
 }
+
+/** An untrained helper is called up as if this many metres further away. */
+const CIVILIAN_PENALTY = 30;
 
 /** Local NPC simulation, like ordinary NPC fights. Hearing is independent of audio mute. */
 export class VillageAlarms {
@@ -96,7 +104,9 @@ export class VillageAlarms {
 
   standsDown(person: NpcFighter, enemy: NpcEnemy): boolean {
     const village = this.villages.get(person);
-    return !!village && !!this.incidents.get(village)?.threats.has(enemy) && !this.orders.has(person);
+    // Anyone the enemy goes for fights back, called up or not.
+    return !person.fleeing && enemy.attacking !== person && !!village &&
+      !!this.incidents.get(village)?.threats.has(enemy) && !this.orders.has(person);
   }
 
   withinPursuit(person: NpcFighter, p: Waypoint, start: Waypoint): boolean {
@@ -138,6 +148,51 @@ export class VillageAlarms {
     if (this.villages.has(person)) this.returning.set(person, { repath: 0, blocked: 0 });
   }
 
+  /** The nearest reported enemy of an alarm this resident was not called to. */
+  danger(person: NpcFighter): { enemy: NpcEnemy; position: Vector3 } | undefined {
+    const village = this.villages.get(person);
+    const incident = village && this.incidents.get(village);
+    if (!incident || this.orders.has(person) || person.fleeing) return;
+    let found: { enemy: NpcEnemy; position: Vector3 } | undefined;
+    let best = BYSTANDER_RANGE ** 2;
+    for (const enemy of incident.threats) {
+      const seen = incident.sightings.get(enemy);
+      if (!seen || !enemy.alive()) continue;
+      const d = person.position.distanceToSquared(seen.position);
+      if (d < best) { best = d; found = { enemy, position: seen.position }; }
+    }
+    return found;
+  }
+
+  private sightAt = NaN;
+  private sight: number = TUNING.villageAlarm.sight.day;
+  /** How far residents can see: less at night and in heavy rain or snow. */
+  private lookout(): number {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state.clock === this.sightAt) return this.sight;
+    this.sightAt = ctx.state.clock;
+    const range = TUNING.villageAlarm.sight;
+    const cal = calendarAt(calendarClock(ctx.state, !!ctx.net));
+    const weather = ctx.renderer?.atmosphere?.weather;
+    this.sight = Math.abs(cal.hour - 12) > dayHours(cal.declination) / 2 ? range.night
+      : weather && (weather.rain > 0.25 || weather.snowfall > 0.35) ? range.storm : range.day;
+    return this.sight;
+  }
+
+  /** A wounded defender leaves the fight; reopening the quota calls up a replacement. */
+  withdraw(person: NpcFighter): void {
+    const order = this.orders.get(person);
+    if (!order) return;
+    order.incident.quotas.delete(order.threat);
+    this.stopPursuit(person);
+  }
+
+  /** Recovered: count the defenders again, so this person can be called back. */
+  rejoin(person: NpcFighter): void {
+    const village = this.villages.get(person);
+    if (village) this.incidents.get(village)?.quotas.clear();
+  }
+
   searchStep(person: NpcFighter, from: Vector3, direction: Vector3): Vector3 {
     const options: Vector3[] = [];
     for (const road of this.villages.get(person)?.area().roadsNear?.(from) ?? []) {
@@ -162,15 +217,20 @@ export class VillageAlarms {
     return options[Math.floor(Math.random() * options.length)] ?? from.clone().addScaledVector(direction, 5);
   }
 
-  canNotice(person: NpcFighter, enemy: NpcEnemy, tracking = false): boolean {
+  canNotice(person: NpcFighter, enemy: NpcEnemy, tracking = false, backingOff?: number): boolean {
     const village = this.villages.get(person);
     if (village) {
       if (!tracking && enemy.localPlayer && village.contains?.(enemy.position) === false &&
           (this.returning.has(person) || village.contains(person.position))) return false;
       const dx = enemy.position.x - person.position.x, dz = enemy.position.z - person.position.z;
       const forward = dx * Math.sin(person.facing) + dz * Math.cos(person.facing);
-      if (person.position.distanceToSquared(enemy.position) > TUNING.villageAlarm.sightDistance ** 2 ||
-          forward < Math.hypot(dx, dz) * Math.cos(TUNING.villageAlarm.sightHalfAngle)) return false;
+      // Fighters keep a professional lookout: an archer must see as far as they can shoot.
+      // Anyone backing off keeps track of the enemy over their shoulder.
+      const sight = this.lookout();
+      const range = backingOff ?? (person.job.civilian ? sight
+        : Math.max(sight, person.job.notice * sight / TUNING.villageAlarm.sight.day));
+      if (person.position.distanceToSquared(enemy.position) > range ** 2 ||
+          (backingOff === undefined && forward < Math.hypot(dx, dz) * Math.cos(TUNING.villageAlarm.sightHalfAngle))) return false;
     }
     return this.battles.visible(person.physics, person.position, enemy.position);
   }
@@ -203,10 +263,10 @@ export class VillageAlarms {
       const heard = [...this.battles.people].filter(p => p !== person && p.alive && p.physics === person.physics &&
         (!person.expedition || p.expedition?.village === person.expedition.village) &&
         p.position.distanceToSquared(person.position) <= radiusSq);
-      if (!heard.length && !playerHears) return person.seekShelter();
+      if (!heard.length && !playerHears) return person.seekShelter(enemy.position);
       this.fieldCalls.set(enemy, { time: now, at: person.position.clone() });
       this.shout(person, 'attack');
-      const responders = heard.filter(p => (!p.target || p.target === enemy) && !p.alarmRole &&
+      const responders = heard.filter(p => (!p.target || p.target === enemy) && !p.alarmRole && !p.fleeing && !p.hiding &&
         (!p.defends || p.defends(enemy.position))).sort((a, b) =>
           Number(!!person.expedition && b.expedition?.village === person.expedition.village) -
           Number(!!person.expedition && a.expedition?.village === person.expedition.village) ||
@@ -229,7 +289,7 @@ export class VillageAlarms {
           p.position.distanceToSquared(person.position) <= radiusSq) &&
         !village.gather(person.position, TUNING.villageAlarm.shoutRadius, 2).some(p => p !== person && p.alive) &&
         !village.gatherPending?.() &&
-        person.seekShelter()) return true;
+        person.seekShelter(enemy.position)) return true;
     incident = {
       village,
       centre: person.position.clone(),
@@ -299,17 +359,19 @@ export class VillageAlarms {
       if (this.villages.get(p) !== village && p.physics === village.physics && !p.busy &&
           Math.hypot(p.position.x - at.x, p.position.z - at.z) <= radius) heard.push(p);
     }
-    const free = new Set([incident.caller, ...heard].filter(p => p.alive && !this.orders.has(p)));
+    const free = new Set([incident.caller, ...heard].filter(p => p.alive && !p.fleeing && !p.hiding && !this.orders.has(p)));
     for (const threat of incident.threats) {
       const assigned = [...this.orders.values()].filter(o => o.incident === incident && o.threat === threat).length;
       let quota = incident.quotas.get(threat);
       if (quota === undefined) {
         const nearby = heard.filter(p => p.alive && p.position.distanceToSquared(threat.position) <= 18 ** 2).length;
-        quota = 3 + Math.floor(Math.random() * 3) + Number(nearby >= 10);
+        quota = 3 + Math.floor(Math.random() * 3) + Number(nearby >= 10) + (threat.elite ? 2 : 0);
         incident.quotas.set(threat, quota);
       }
+      // Trained fighters go first, unless an untrained neighbour is much closer.
+      const cost = (p: NpcFighter) => p.position.distanceTo(threat.position) + (p.job.civilian ? CIVILIAN_PENALTY : 0);
       const nearest = [...free].filter(p => !p.defends || p.defends(threat.position)).sort((a, b) => Number(b === incident.caller) - Number(a === incident.caller) ||
-        a.position.distanceToSquared(threat.position) - b.position.distanceToSquared(threat.position));
+        cost(a) - cost(b));
       for (const p of nearest.slice(0, Math.max(0, quota - assigned))) {
         this.assign(p, incident, threat, 'help', p === incident.caller);
         free.delete(p);

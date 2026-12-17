@@ -25,7 +25,7 @@ import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
 import { TUNING } from '@/content/tuning';
 import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import type { GameContext, GameScene, System } from '@/game/types';
-import { areaKey, inInfectionArea, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
+import { areaKey, inInfectionArea, NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
 import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
@@ -161,6 +161,21 @@ export class InfectionSystem implements System {
           seconds: 5,
         });
     }
+  }
+
+  /** Where someone moving into a village house comes from: the edge of the village on that
+   * side, so they arrive along the road rather than appearing on the doorstep. */
+  private newcomerFrom(home: InkSite): { from?: InkSite } {
+    const w = this.ctx.wilderness;
+    const town = home.scene.kind === 'wild' ? w?.townAt(home.x, home.z, 8) : null;
+    if (!w || !town) return {};
+    let dx = home.x - town.x, dz = home.z - town.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) [dx, dz] = [Math.cos(town.seed), Math.sin(town.seed)];
+    else [dx, dz] = [dx / len, dz / len];
+    const out = Math.min(town.size * 0.5 + 8, len + NEWCOMER_REACH - 10);
+    const x = town.x + dx * out, z = town.z + dz * out;
+    return { from: { scene: home.scene, x, y: w.heightAt(x, z), z } };
   }
 
   private syncScene(): void {
@@ -382,7 +397,7 @@ export class InfectionSystem implements System {
             Math.hypot(player.position.x - home.x, player.position.z - home.z) < NPC_REPLENISH_DISTANCE ||
             (this.ctx.net && !this.ctx.net.spawnAreaClear?.(home.x, home.z, NPC_REPLENISH_DISTANCE))) continue;
         // At most one vacant slot is refilled per check, and only in a friendly settlement.
-        if (this.ctx.apply({ kind: 'replenishNpc', person }).ok) break;
+        if (this.ctx.apply({ kind: 'replenishNpc', person, ...this.newcomerFrom(home) }).ok) break;
       }
       this.syncScene();
       this.recovered.sync();

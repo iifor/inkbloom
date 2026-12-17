@@ -4,20 +4,20 @@
 import { TUNING } from '@/content/tuning';
 import type { CitySkeleton } from './city/features';
 import { XUANMO_SURFACE, MINGLAN_SURFACE } from './city/surfaces';
-import { type SceneRef, type WorldState, cityStates, wildMonsterBack } from './state';
+import { type SceneRef, type WorldState, cityStates, garrisonPost, wellGuardStanding, wildMonsterBack } from './state';
 import { ENEMIES } from '@/content/enemies';
 import { ATTRIBUTES, MILESTONES, XP, type Attribute } from '@/content/progression';
 import { levelOf, loseHumanGrowth, milestone } from './progression';
 import { WEAPONS } from '@/content/weapons';
 import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
-import { type InkWell, wellOfGuard } from './wilderness/ink-wells';
+import { type InkWell, wellGarrisonSize, wellOfGuard } from './wilderness/ink-wells';
 
-import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
+import { NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import { atTravelAltar, type AltarSite } from './city/travel-altar';
-import { canStartCounterattack } from './counterattack';
+import { COUNTERATTACK, canStartCounterattack, livingPopulation, partySize } from './counterattack';
 
 export type Faction = 'villager' | 'ink';
 export type FactionPatch = { readonly kind: 'chooseFaction'; readonly faction: Faction; readonly altar?: string };
@@ -39,7 +39,8 @@ export type Patch = { readonly fall?: InkSite } & (
   | FactionPatch
   | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
   | { readonly kind: 'defeatNpc'; readonly person: string; readonly site: InkSite; readonly home?: InkSite; readonly byPlayer?: true; readonly thrown?: true }
-  | { readonly kind: 'replenishNpc'; readonly person: string }
+  /** A vacant home is taken by someone new, walking in from `from` (the village edge). */
+  | { readonly kind: 'replenishNpc'; readonly person: string; readonly from?: InkSite }
   | { readonly kind: 'residentArrived'; readonly person: string; readonly returnedAt: number }
   | { readonly kind: 'overrun'; readonly person: string; readonly site: InkSite }
   | { readonly kind: 'defeatInfected'; readonly npc?: true; readonly person: string; readonly site?: InkSite }
@@ -52,6 +53,8 @@ export type Patch = { readonly fall?: InkSite } & (
   /** Cleanse an ink well whose guards are down: it runs clear for good. */
   | { readonly kind: 'enterInkWell'; readonly well: string }
   | { readonly kind: 'cleanse'; readonly well: string }
+  /** A person guarding a held well fell. When the last one does, the well is lost again. */
+  | { readonly kind: 'wellGuardFell'; readonly well: string; readonly guard: number; readonly byPlayer?: true }
   /** The player died here: drop a share of held ink at this spot. */
   | {
       readonly kind: 'death';
@@ -88,6 +91,10 @@ export interface PatchContext {
   altarOf?(city: string): AltarSite | null;
   /** A wilderness monster by id as the land is now, or null. */
   wildMonsterOf(id: string): WildMonster | null;
+  /** Seconds before a defeated wild monster returns, or null while no seeping well is near it. */
+  wildReturnDelay?(id: string, state: WorldState): number | null;
+  /** Seeping ink wells near a village, which bring its raids and expeditions sooner. */
+  villageThreat?(city: string, state: WorldState): number;
   /** A ruin by id, or null. */
   ruinOf(id: string): Ruin | null;
   /** An ink well by id as the land is now: whether it seeps, and its guards; null if none.
@@ -107,7 +114,7 @@ function observerAction(patch: Patch): boolean {
     case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
     case 'startCounterattack': case 'finishCounterattack':
       return true;
-    case 'infectNpc': case 'defeatNpc': return !patch.byPlayer;
+    case 'infectNpc': case 'defeatNpc': case 'wellGuardFell': return !patch.byPlayer;
     case 'defeat': case 'defeatAltarGuard': case 'hunt': case 'defeatInfected': case 'defeatReborn': return !!patch.npc;
     default: return false;
   }
@@ -231,15 +238,17 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     case 'hunt': {
       const m = ctx.wildMonsterOf(patch.monster);
       if (!m) return fail('这里没有墨怪');
-      if (!wildMonsterBack(state, m.id)) return fail('已经打败了');
+      if (!wildMonsterBack(state, m.id, ctx.wildReturnDelay && (id => ctx.wildReturnDelay!(id, state)))) return fail('已经打败了');
       // a cleansed well has no guards any more
       const kept = wellOfGuard(m.id);
       if (kept && (state.cleansed.has(kept) || state.heldWells.has(kept))) return fail('这里没有墨怪');
       state.hunted.set(m.id, state.clock);
       if (kept && patch.npc) {
         const site = ctx.inkWellOf?.(kept);
-        if (site?.seeping && site.guards.some(g => g.id === m.id) && site.guards.every(g => !wildMonsterBack(state, g.id)))
+        if (site?.seeping && site.guards.some(g => g.id === m.id) && site.guards.every(g => !wildMonsterBack(state, g.id))) {
           state.heldWells.add(kept);
+          for (let i = 0; i < wellGarrisonSize(site.well); i++) state.garrisonLosses.delete(garrisonPost(kept, i));
+        }
       }
       for (const [id, a] of state.wildOccupations) {
         if (!a.members.includes(m.id)) continue;
@@ -276,14 +285,34 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       state.growth.xp += XP.wellCleansed;
       return OK;
     }
+    case 'wellGuardFell': {
+      if (!state.heldWells.has(patch.well)) return fail('这口墨泉没有人守');
+      const found = ctx.inkWellOf?.(patch.well);
+      if (!found) return fail('这里没有墨泉');
+      const size = wellGarrisonSize(found.well);
+      if (!Number.isInteger(patch.guard) || patch.guard < 0 || patch.guard >= size) return fail('没有这名守泉人');
+      const post = garrisonPost(patch.well, patch.guard);
+      if (!wellGuardStanding(state, post)) return fail('这名守泉人已经倒下');
+      state.garrisonLosses.set(post, state.clock);
+      let standing = 0;
+      for (let i = 0; i < size; i++) if (wellGuardStanding(state, garrisonPost(patch.well, i))) standing++;
+      if (!standing) {
+        // Nobody left at the well: it seeps again, and its monsters come back to it.
+        state.heldWells.delete(patch.well);
+        for (let i = 0; i < size; i++) state.garrisonLosses.delete(garrisonPost(patch.well, i));
+      }
+      return OK;
+    }
     case 'infectNpc':
     case 'defeatNpc': {
       const previous = state.infectedPeople.get(patch.person);
       if (previous?.lost) return fail('这名感染者已被击败');
       if (previous?.defeated && state.clock - (previous.returnedAt ?? 0) < 3) return fail('村民正在恢复');
       if (!previous || previous.defeated) {
-        // Explicit infection remains distinct from a combat death.
+        // Explicit infection remains distinct from a combat death. The home's count of
+        // occupants carries over, so whoever moves in next is someone new.
         state.infectedPeople.set(patch.person, { ...patch.site, since: state.clock,
+          ...(previous?.generation ? { generation: previous.generation } : {}),
           ...(patch.kind === 'defeatNpc' ? { fallenHuman: true as const, home: patch.home ?? patch.site, defeated: true, lost: true as const } : {}) });
         if (patch.byPlayer && state.infectedAt)
           state.infectedAt = { ...state.infectedAt, kills: (state.infectedAt.kills ?? 0) + 1, infections: infectionCount(state.infectedAt) + 1 };
@@ -300,8 +329,14 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (!saved || !(saved.peaceful || saved.completed)) return fail('此处不由明澜控制');
       if (state.player && Math.hypot(state.player.x - home.x, state.player.z - home.z) < NPC_REPLENISH_DISTANCE)
         return fail('玩家附近不补充人口');
+      const from = patch.from;
+      const walksIn = !!from && sameScene(from.scene, home.scene) &&
+        Math.hypot(from.x - home.x, from.z - home.z) <= NEWCOMER_REACH;
+      // The dead stay dead: the house goes to a newcomer, who walks in from the road.
       state.infectedPeople.set(patch.person, { x: home.x, y: home.y, z: home.z,
-        scene: home.scene, defeated: true, returnedAt: state.clock });
+        scene: home.scene, defeated: true, returnedAt: state.clock,
+        generation: (slot.generation ?? 0) + 1, movedIn: true,
+        ...(walksIn ? { returnFrom: { scene: from.scene, x: from.x, y: from.y, z: from.z } } : {}) });
       return OK;
     }
     case 'residentArrived': {
@@ -396,14 +431,16 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
 
   switch (patch.kind) {
     case 'rescueInvader': {
-      if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === 'raid' ? 3 : skel.chunks ** 2 * 16))
+      if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === 'raid' ? COUNTERATTACK.party.max : skel.chunks ** 2 * 16))
         return fail('没有这名来者');
       return OK;
     }
     case 'startCounterattack': {
-      if (!canStartCounterattack(state, patch.city)) return fail('本次反攻未就绪');
+      if (!canStartCounterattack(state, patch.city, ctx.villageThreat?.(patch.city, state))) return fail('本次反攻未就绪');
       if (!Number.isInteger(patch.gate) || patch.gate < 0 || patch.gate >= 16) return fail('无效的出征入口');
-      state.cities.get(patch.city)!.counterattack = { at: state.clock, mode: patch.mode, gate: patch.gate };
+      // A raid is as big as the village it falls on is populous.
+      state.cities.get(patch.city)!.counterattack = { at: state.clock, mode: patch.mode, gate: patch.gate,
+        ...(patch.mode === 'raid' ? { size: partySize(livingPopulation(state, patch.city, skel.residents.length, ctx.villageNear)) } : {}) };
       return OK;
     }
     case 'finishCounterattack': {

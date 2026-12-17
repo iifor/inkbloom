@@ -79,6 +79,19 @@ const LEDGE_PROBE = 0.35;
 const DROWN_TIME = 1.3;
 const KNOCK_TIME = 0.3;
 const ROAM_RADIUS = 6;
+/** Seconds after a hit that a monster keeps after its attacker, however far away. */
+const PROVOKED_TIME = 12;
+/** A grudge fades with this time constant, seconds. */
+const GRUDGE_FADE = 6;
+/** Its current target counts as this many metres closer, so it does not switch on every blow. */
+const STICK = 3;
+/** Furthest an attacker can draw it from its post, metres. */
+const PROVOKED_LEASH = 150;
+/** Out of a fight this long, it recovers this share of its health a second. */
+const RECOVER_AFTER = 8;
+const RECOVER_RATE = 0.1;
+
+const grudgeHeat = (g: { heat: number; at: number }, now: number) => g.heat * Math.exp(-(now - g.at) / GRUDGE_FADE);
 
 /** Ids are unique across every group, so overlays can track one monster. */
 let nextId = 1;
@@ -89,6 +102,10 @@ interface Monster {
   readonly regroup: Regroup;
   victim?: NpcFighter;
   foe?: NpcEnemy;
+  /** Damage taken from each attacker lately, and when it last came. */
+  readonly grudges: Map<NpcFighter | 'player', { heat: number; at: number }>;
+  /** Seconds since it was last hit. */
+  calmT: number;
   readonly id: number;
   readonly def: EnemyDef;
   readonly hitCenterHeight: number;
@@ -260,6 +277,8 @@ export class MonsterGroup implements TargetSource {
       hurtT: 0,
       knockT: 0,
       waterT: 0,
+      calmT: 0,
+      grudges: new Map(),
       stunT: 0,
       freezeT: 0,
       pose: null,
@@ -285,7 +304,10 @@ export class MonsterGroup implements TargetSource {
       height: def.height,
       physics: this.physics,
       alive: () => !m.dead,
-      damage: (amount, from) => this.hitOn(m, 0).damage(amount, from, { byNpc: true }),
+      damage: (amount, from, by) => {
+        if (by) this.hurtBy(m, by, amount);
+        this.hitOn(m, 0).damage(amount, from, { byNpc: true });
+      },
     };
     npcBattles(this.ctx).enemies.add(m.foe);
   }
@@ -350,7 +372,11 @@ export class MonsterGroup implements TargetSource {
       fieldPoint,
       damage: (amount, from, opts: HitOptions = {}) => {
         if (m.dead) return false;
-          if (!opts.byNpc && amount > 0) m.regroup.hitByPlayer(this.ctx.state.clock);
+        if (!opts.byNpc && amount > 0) {
+          m.regroup.hitByPlayer(this.ctx.state.clock);
+          this.hurtBy(m, 'player', amount);
+        }
+        m.calmT = 0;
         // caught winding up (the blow has not landed, the ink not left): the attack breaks
         const broke = m.act !== null && !m.act.done && amount >= (m.def.poise ?? FEEL.interruptMin);
         if (broke) {
@@ -393,6 +419,13 @@ export class MonsterGroup implements TargetSource {
         return true;
       },
     };
+  }
+
+  private hurtBy(m: Monster, by: NpcFighter | 'player', amount: number): void {
+    const now = this.ctx.state.clock;
+    const held = m.grudges.get(by);
+    m.grudges.set(by, { heat: (held ? grudgeHeat(held, now) : 0) + amount, at: now });
+    m.seeT = 0;
   }
 
   inArc(o: THREE.Vector3, d: THREE.Vector3, range: number, halfAngle: number): TargetHit[] {
@@ -739,6 +772,7 @@ export class MonsterGroup implements TargetSource {
         !m.aggro &&
         !m.act &&
         !m.victim &&
+        m.hp >= def.hp &&
         playerDistSq > DRAW_RANGE ** 2 &&
         (b.onGround || m.fresh) &&
         m.knockT <= 0 &&
@@ -787,20 +821,37 @@ export class MonsterGroup implements TargetSource {
       m.repathT -= stepDt;
       m.seeT -= stepDt;
       m.jumpT -= stepDt;
+      m.calmT += stepDt;
+      if (!m.aggro && m.hp < def.hp && m.calmT > RECOVER_AFTER) m.hp = Math.min(def.hp, m.hp + def.hp * RECOVER_RATE * stepDt);
       if (this.sinkInWater(m, stepDt)) continue;
       const rhythm = this.nocturnal();
       const aggroRange = def.aggro * rhythm.aggro;
+      const now = this.ctx.state.clock;
+      for (const [by, g] of m.grudges)
+        if (now - g.at > PROVOKED_TIME || (by !== 'player' && (!by.alive || by.physics !== this.physics))) m.grudges.delete(by);
       if (m.seeT <= 0 || (m.victim && (!m.victim.alive || (m.victim.sheltered && !def.elite)))) {
-        const playerRange = !this.ctx.state.observing && combat.alive && !combat.infected ? Math.sqrt(playerDistSq) : Infinity;
-        // Skip expensive O(villagers) sight scan if our existing victim is still alive and close.
-        const keepVictim =
-          m.victim &&
-          m.victim.alive &&
-          (!m.victim.sheltered || def.elite) &&
-          m.victim.position.distanceToSquared(b.pos) < Math.min(aggroRange, playerRange) ** 2;
-        const victim = keepVictim
-          ? m.victim
-          : npcBattles(this.ctx).victim(this.physics, b.pos, Math.min(aggroRange, playerRange), def.elite);
+        // Whoever hurts it most, unless someone else is much closer:
+        // recent damage in points weighed against distance in metres.
+        const current = m.victim ?? 'player';
+        const score = (who: NpcFighter | 'player', distance: number) => {
+          const g = m.grudges.get(who);
+          return (g ? grudgeHeat(g, now) : 0) - distance + (who === current ? STICK : 0);
+        };
+        const playerDist = Math.sqrt(playerDistSq);
+        // An unnoticed player who has not attacked is only the fallback target.
+        let best = !this.ctx.state.observing && combat.alive && !combat.infected &&
+          (m.grudges.has('player') || playerDist < aggroRange) ? score('player', playerDist) : -Infinity;
+        let victim: NpcFighter | undefined;
+        const consider = (p: NpcFighter | undefined, noticed: boolean) => {
+          if (!p?.alive || p.physics !== this.physics || (p.sheltered && !def.elite)) return;
+          const distance = p.position.distanceTo(b.pos);
+          if (!noticed && !m.grudges.has(p) && distance >= aggroRange) return;
+          const s = score(p, distance);
+          if (s > best) { best = s; victim = p; }
+        };
+        consider(npcBattles(this.ctx).victim(this.physics, b.pos, aggroRange, def.elite), true);
+        consider(m.victim, false);
+        for (const by of m.grudges.keys()) if (by !== 'player') consider(by, true);
         if (victim !== m.victim) {
           this.cancelPlan(this.pathPlans, m);
           this.cancelPlan(this.detourPlans, m);
@@ -814,6 +865,8 @@ export class MonsterGroup implements TargetSource {
       const pp = m.victim?.position ?? playerPos;
       const eye = m.victim?.eye ?? player.eye;
       const targetAlive = m.victim ? m.victim.alive : !this.ctx.state.observing && combat.alive && !combat.infected;
+      const angry = m.grudges.has(m.victim ?? 'player');
+      const reach = angry ? Infinity : aggroRange * 2.5;
       const damageTarget = (amount: number) =>
         m.victim
           ? m.victim.damage(amount, m.foe)
@@ -823,14 +876,14 @@ export class MonsterGroup implements TargetSource {
       if (dist > 1e-3) _to.divideScalar(dist);
       if (m.seeT <= 0) {
         m.seeT = SIGHT_INTERVAL;
-        m.canSee = targetAlive && dist < aggroRange * 2.5 && this.sees(m, eye);
+        m.canSee = targetAlive && dist < reach && this.sees(m, eye);
       }
 
       const wasAggro = m.aggro;
       if (!m.aggro && m.canSee && dist < aggroRange) m.aggro = true;
       if (
         m.aggro &&
-        (!targetAlive || (m.tag !== 'raid' && b.pos.distanceTo(m.home) > Math.max(TUNING.combat.leash, m.roamRadius + aggroRange)) || dist > aggroRange * 2.5)
+        (!targetAlive || (m.tag !== 'raid' && b.pos.distanceTo(m.home) > (angry ? PROVOKED_LEASH : Math.max(TUNING.combat.leash, m.roamRadius + aggroRange))) || dist > reach)
       )
         m.aggro = false;
       if (m.aggro !== wasAggro) {
@@ -912,7 +965,9 @@ export class MonsterGroup implements TargetSource {
         }
       } else if (!reeling) {
         this.roam(m, stepDt);
-        speed = Math.min(1.5, speed * 0.4);
+        // A long chase ends with a brisk walk back, not a stroll.
+        speed = m.returning && m.tag !== 'raid' && b.pos.distanceTo(m.home) > TUNING.combat.leash
+          ? speed * 0.8 : Math.min(1.5, speed * 0.4);
       }
       const att = def.attack;
       if (m.act?.t === 0) this.attackCue(m, 'ready', _to);

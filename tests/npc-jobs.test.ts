@@ -70,7 +70,7 @@ it('shields reduce each enemy hit and swords deal higher timed melee damage', ()
   s.h.run(0.25, s.tick);
   expect(e.damage).not.toHaveBeenCalled();
   s.h.run(0.2, s.tick);
-  expect(e.damage).toHaveBeenCalledWith(26, sword.position);
+  expect(e.damage).toHaveBeenCalledWith(26, sword.position, sword);
 });
 
 it('fires arrows at long range and applies damage only after actual flight', () => {
@@ -83,7 +83,7 @@ it('fires arrows at long range and applies damage only after actual flight', () 
   expect(s.battles.projectiles.shots.size).toBe(1);
   expect(e.damage).not.toHaveBeenCalled();
   s.h.run(1, s.tick);
-  expect(e.damage).toHaveBeenCalledWith(18, archer.position);
+  expect(e.damage).toHaveBeenCalledWith(18, archer.position, archer);
   const cues = s.h.log.filter(e => e.type === 'npc:strike').map(e => e.payload as {stage: string; target: Vector3});
   expect(cues.map(c => c.stage)).toEqual(['ready', 'release', 'impact']);
   expect(cues[2]!.target.distanceTo(e.position)).toBeLessThan(1.3);
@@ -199,14 +199,14 @@ it('mages splash nearby monsters while an axe swing cleaves several close enemie
     direct = s.enemy(0, 18),
     nearby = s.enemy(1.5, 18);
   s.h.run(1.6, s.tick);
-  expect(direct.damage).toHaveBeenCalledWith(20, mage.position);
-  expect(nearby.damage).toHaveBeenCalledWith(10, mage.position);
+  expect(direct.damage).toHaveBeenCalledWith(20, mage.position, mage);
+  expect(nearby.damage).toHaveBeenCalledWith(10, mage.position, mage);
   const axe = s.person('woodcutter', 40),
     first = s.enemy(40, 1),
     second = s.enemy(41.5, 1);
   s.h.run(0.5, s.tick);
-  expect(first.damage).toHaveBeenCalledWith(28, axe.position);
-  expect(second.damage).toHaveBeenCalledWith(14, axe.position);
+  expect(first.damage).toHaveBeenCalledWith(28, axe.position, axe);
+  expect(second.damage).toHaveBeenCalledWith(14, axe.position, axe);
 });
 
 it('cooks and smiths support allies without stacking copies, and buffs expire away from them', () => {

@@ -1,6 +1,7 @@
 // Deer grazing at the woods' edge (world/wilderness/wildlife.ts says where each herd lives).
 // They wander a little round their meadow with their heads down, look up when someone comes
-// near, and when the player comes too close (or runs at them) the whole herd bounds away and
+// near, and when the player comes too close (or runs at them), an ink monster prowls up or a
+// fight breaks out nearby, the whole herd bounds away and
 // settles to graze wherever it stops. Scenery only: no colliders, nothing synced; each client
 // sees its own deer. A herd is put out while the player is still well away from it, and taken
 // in again once far behind, so none appear or vanish in plain sight.
@@ -10,13 +11,14 @@ import type { GameContext } from '@/game/types';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { type Herd, herdsNearSteps } from '@/world/wilderness/wildlife';
 import { pathsOf } from '@/world/wilderness/paths';
+import { nearestDanger, wildlifeDangers, type Danger } from './wildlife-danger';
 
 /** Include close herds on initial load/teleport; never leave a populated meadow empty. */
 const SHOW = 150;
 const HIDE = 190;
 /** A herd taken in comes back out no further than this from its own meadow. */
 const ROAM = 60;
-/** Closer than this they look up; closer than BOLT (or RUN_BOLT at a run) they flee. */
+/** Closer than this they look up; closer than BOLT (RUN_BOLT for a running player or a monster) they flee. */
 const WARY = 32;
 const BOLT = 17;
 const RUN_BOLT = 28;
@@ -164,8 +166,9 @@ export class WildDeer {
       if (this.survey.steps.next().done) this.survey = null;
       if (performance.now() >= until) break;
     }
-    const running = player.speed > 5;
-    for (const o of this.out.values()) this.move(o, dt, p, running);
+    if (!this.out.size) return;
+    const dangers = wildlifeDangers(this.ctx);
+    for (const o of this.out.values()) this.move(o, dt, dangers);
   }
 
   private *discover(x: number, z: number): Generator<void, void> {
@@ -262,17 +265,22 @@ export class WildDeer {
     else this.spots.delete(herd.id);
   }
 
-  private move(o: Out, dt: number, p: THREE.Vector3, running: boolean): void {
+  private move(o: Out, dt: number, dangers: readonly Danger[]): void {
     const w = this.ctx.wilderness;
-    const close = Math.min(...o.deer.map((d) => Math.hypot(d.x - p.x, d.z - p.z)));
-    // one bolts, they all bolt, away from the player
-    if (close < (running ? RUN_BOLT : BOLT) && o.deer.every((d) => d.flee <= 0.5))
+    let startle: Danger | undefined;
+    for (const d of o.deer) {
+      startle = dangers.find(k => Math.hypot(d.x - k.x, d.z - k.z) < (k.fierce ? RUN_BOLT : BOLT));
+      if (startle) break;
+    }
+    // one bolts, they all bolt, away from whatever startled them
+    if (startle && o.deer.every((d) => d.flee <= 0.5))
       for (const d of o.deer) {
         d.flee = FLEE_TIME * (0.85 + 0.3 * Math.random());
-        d.away = Math.atan2(d.z - p.z, d.x - p.x) + (Math.random() - 0.5) * 0.6;
+        d.away = Math.atan2(d.z - startle.z, d.x - startle.x) + (Math.random() - 0.5) * 0.6;
       }
     let sx = 0;
     let sz = 0;
+    let watched: ReturnType<typeof nearestDanger>;
     for (const d of o.deer) {
       let speed = 0;
       let face = d.yaw;
@@ -293,9 +301,9 @@ export class WildDeer {
           d.tz = d.z;
           d.next = 3 + Math.random() * 4;
         }
-      } else if (Math.hypot(d.x - p.x, d.z - p.z) < WARY) {
+      } else if ((watched = nearestDanger(dangers, d.x, d.z, WARY))) {
         // heads up, watching
-        face = Math.atan2(p.z - d.z, p.x - d.x);
+        face = Math.atan2(watched.danger.z - d.z, watched.danger.x - d.x);
       } else {
         d.next -= dt;
         if (d.next <= 0) {

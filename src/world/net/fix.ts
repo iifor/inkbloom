@@ -1,7 +1,7 @@
 // A player can finish a local action while the server is already resolving
 // a takeover in the same village. Reconcile everyone, including the sender,
 // with the authoritative state in server order.
-import type { CitySave, RescueHome, WorldState } from '../state';
+import { GARRISON_POST, type CitySave, type RescueHome, type WorldState } from '../state';
 import { validInkPool, type InkSite, type InkPool, type InfectedPerson } from '../infection';
 import { type WildOccupation, validOccupation, wildId } from '../wilderness/occupation';
 import { validCounterattack, type Counterattack } from '../counterattack';
@@ -32,6 +32,8 @@ export interface Fix {
   /** Ink well id -> clock time it was cleansed, or null: not cleansed (a refused cleanse is
    * taken back). Wells, unlike sources and monsters, never come back by themselves. */
   readonly heldWell?: [string, boolean];
+  /** Well guard posts (`garrisonPost`) -> clock time the guard fell, or null: standing. */
+  readonly garrisonLosses?: [string, number | null][];
   readonly cleansed?: [string, number | null][];
 }
 
@@ -140,6 +142,10 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
     if (held) state.heldWells.add(id);
     else state.heldWells.delete(id);
   }
+  for (const [k, t] of fix.garrisonLosses ?? [])
+    if (typeof k !== 'string' || !GARRISON_POST.test(k)) continue;
+    else if (t === null) state.garrisonLosses.delete(k);
+    else if (Number.isFinite(t)) state.garrisonLosses.set(k, t);
   for (const [k, t] of fix.cleansed ?? [])
     if (typeof k !== 'string') continue;
     else if (t === null) state.cleansed.delete(k);

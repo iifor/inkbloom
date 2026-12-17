@@ -72,8 +72,8 @@ export class RecoveredTravellers {
       if (melt <= 0) fighter.update(dt, (x, z) => this.ctx.wilderness.heightAt(x, z));
       if (melt <= 0 && fighter.busy) {
         model.root.position.copy(fighter.position);
-        if (fighter.target) model.root.rotation.y = fighter.approachHeading ??
-          Math.atan2(fighter.target.position.x - fighter.position.x, fighter.target.position.z - fighter.position.z);
+        if (fighter.target || fighter.approachHeading !== undefined) model.root.rotation.y = fighter.approachHeading ??
+          Math.atan2(fighter.target!.position.x - fighter.position.x, fighter.target!.position.z - fighter.position.z);
         model.showInfection(melt);
         model.combatPose(dt, fighter);
         continue;

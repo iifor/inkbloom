@@ -16,11 +16,17 @@ export interface NpcJob {
   readonly support?: 'heal' | 'encourage' | 'armour';
   readonly supportRadius?: number;
   readonly supportPower?: number;
+  /** Not a trained fighter: breaks off earlier, and answers an alarm after nearby fighters. */
+  readonly civilian?: true;
 }
+
+/** Share of health below which an NPC runs for safety, and at which it dares come back. */
+export const NPC_NERVE = { civilian: 0.5, fighter: 0.25, recovered: 0.6 } as const;
 
 export const NPC_JOBS = {
   villager: {
     name: '村民',
+    civilian: true,
     hp: 60,
     damage: 8,
     cooldown: 1.4,
@@ -65,6 +71,7 @@ export const NPC_JOBS = {
   },
   doctor: {
     name: '医师',
+    civilian: true,
     hp: 60,
     damage: 4,
     cooldown: 1.7,
@@ -114,6 +121,7 @@ export const NPC_JOBS = {
   },
   cook: {
     name: '厨师',
+    civilian: true,
     hp: 65,
     damage: 6,
     cooldown: 1.5,

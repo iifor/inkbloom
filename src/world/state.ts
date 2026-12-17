@@ -84,6 +84,9 @@ export interface WorldState {
   /** Ink well id -> clock time it was cleansed (for good: it never seeps again). */
   cleansed: Map<string, number>;
   heldWells: Set<string>;
+  /** `${well}:${guard}` -> clock time that well guard (a person, not a monster) fell. The dead
+   * stay dead; the post is filled by someone sent from the villages after `wells.relief`. */
+  garrisonLosses: Map<string, number>;
   growth: Growth;
   /** Ruins already found, by id. */
   discovered: string[];
@@ -154,6 +157,7 @@ export function createWorldState(id: string, seed: number, name = '新世界'): 
     hunted: new Map(),
     cleansed: new Map(),
     heldWells: new Set(),
+    garrisonLosses: new Map(),
     growth: createGrowth(),
     discovered: [],
     explored: new Set(),
@@ -228,11 +232,25 @@ export function cityStates(
   };
 }
 
-/** Whether a defeated wilderness monster has come back. */
-export function wildMonsterBack(state: WorldState, id: string): boolean {
+export const GARRISON_POST = /^w-?\d+_-?\d+:\d{1,2}$/;
+export const garrisonPost = (well: string, guard: number): string => `${well}:${guard}`;
+
+/** Whether the person at a held well's post (`garrisonPost`) is there: never fell, or has
+ * since been replaced by someone sent from the villages. */
+export function wellGuardStanding(state: Pick<WorldState, 'garrisonLosses' | 'clock'>, post: string): boolean {
+  const t = state.garrisonLosses.get(post);
+  return t === undefined || state.clock - t >= TUNING.combat.wells.relief;
+}
+
+/** Whether a defeated wilderness monster has come back. Well guards return on a fixed timer;
+ * others only as `returnDelay` allows (see `wildReturnDelay`), and never without it. */
+export function wildMonsterBack(state: WorldState, id: string, returnDelay?: (id: string) => number | null): boolean {
   if (state.rescueHomes.has('wild:' + id)) return false;
   const t = state.hunted.get(id);
-  return t === undefined || (!!wellOfGuard(id) && state.clock - t >= TUNING.combat.wildRespawnSeconds);
+  if (t === undefined) return true;
+  if (wellOfGuard(id)) return state.clock - t >= TUNING.combat.wildRespawnSeconds;
+  const delay = returnDelay?.(id);
+  return delay != null && state.clock - t >= delay;
 }
 
 /** A saved origin takes precedence, including an old village's explicit non-peaceful origin. */
@@ -289,6 +307,7 @@ interface WorldJson {
   hunted?: Record<string, number>;
   cleansed?: Record<string, number>;
   heldWells?: string[];
+  garrisonLosses?: Record<string, number>;
   growth?: Growth;
   discovered?: string[];
   explored?: number[];
@@ -355,6 +374,8 @@ export function serializeWorld(state: WorldState): string {
       a.clearedAt === undefined || occupationAmount(a, state.clock) > 0)),
     hunted: Object.fromEntries([...state.hunted].filter(([id]) => !wildMonsterBack(state, id))),
     ...(state.heldWells.size ? { heldWells: [...state.heldWells] } : {}),
+    ...(state.garrisonLosses.size ? { garrisonLosses: Object.fromEntries([...state.garrisonLosses]
+      .filter(([key]) => !wellGuardStanding(state, key))) } : {}),
     cleansed: Object.fromEntries(state.cleansed),
     growth: state.growth,
     discovered: state.discovered,
@@ -496,6 +517,8 @@ export function deserializeWorld(text: string): WorldState {
       Object.entries(json.hunted ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),
     heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter(id => /^w-?\d+_-?\d+$/.test(id))),
+    garrisonLosses: new Map(Object.entries(json.garrisonLosses ?? {})
+      .filter((e): e is [string, number] => GARRISON_POST.test(e[0]) && Number.isFinite(e[1]))),
     cleansed: new Map(
       Object.entries(json.cleansed ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),

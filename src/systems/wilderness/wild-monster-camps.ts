@@ -1,5 +1,6 @@
 // Wilderness camps follow loaded terrain chunks. Trees and towers block their routes.
-// Ordinary defeats persist. Ink well guards can return while their chunk stays loaded.
+// Well guards return on a timer; other defeated monsters only while an uncleansed well seeps
+// nearby. Either can come back while its chunk stays loaded, out of the players' sight.
 import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import type { PhysicsWorld } from '@/engine/physics/world';
@@ -21,11 +22,14 @@ import {
   occupiedMonsterById,
 } from '@/world/wilderness/wild-monsters';
 import { worded } from '@/world/wording';
+import { wildReturnDelay } from '@/world/wilderness/ink-spread';
 
 export class WildMonsterCamps {
   readonly group: MonsterGroup;
   private readonly release: () => void;
   private readonly chunks = new Map<string, WildChunk>();
+  /** Each loaded chunk's monsters, living or not, so the defeated can come back. */
+  private readonly natives = new Map<string, WildMonster[]>();
   /** Marking palettes cached by habitat while each chunk is loaded. */
   private readonly colors = new Map<string, readonly number[]>();
   private guardT = 0;
@@ -105,25 +109,41 @@ export class WildMonsterCamps {
     this.colors.set(key, accents);
     const minglan = chunkMinglanInfluence(this.ctx.wilderness, chunk.cx, chunk.cz, (c) => this.ctx.cities.progress(c));
     const cleansed = this.ctx.state.cleansed.has(`w${chunk.cx}_${chunk.cz}`) || this.ctx.state.heldWells.has(`w${chunk.cx}_${chunk.cz}`);
-    for (const m of wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, minglan, cleansed))
-      if (wildMonsterBack(this.ctx.state, m.id)) this.spawn(m, key);
+    const natives = wildMonstersInChunk(this.ctx.wilderness, chunk.cx, chunk.cz, minglan, cleansed);
+    this.natives.set(key, natives);
+    const back = this.returning();
+    for (const m of natives) if (back(m.id)) this.spawn(m, key);
     for (const a of this.ctx.state.wildOccupations.values())
       for (const id of a.members) {
-        if (!id.startsWith(`${key}:`) || this.group.has(id) || !wildMonsterBack(this.ctx.state, id)) continue;
+        if (!id.startsWith(`${key}:`) || this.group.has(id) || !back(id)) continue;
         const m = occupiedMonsterById(this.ctx.wilderness, id);
         if (m) this.spawn(m, key);
       }
     return () => {
       this.group.clear(key);
       this.chunks.delete(key);
+      this.natives.delete(key);
       this.colors.delete(key);
       for (const k of mine) this.blocked.delete(k);
       this.navigation.invalidate();
     };
   }
 
+  /** Whether a monster is back, with one well survey per chunk for this pass. */
+  private returning(): (id: string) => boolean {
+    const { state, wilderness } = this.ctx;
+    const delays = new Map<string, number | null>();
+    const delay = (id: string) => {
+      const chunk = id.slice(0, id.indexOf(':'));
+      if (!delays.has(chunk)) delays.set(chunk, wildReturnDelay(wilderness, state, id, c => this.ctx.cities.progress(c)));
+      return delays.get(chunk)!;
+    };
+    return id => wildMonsterBack(state, id, delay);
+  }
+
   private spawn(m: WildMonster, key: string): void {
-    if (wellOfGuard(m.id)) {
+    // Guards and returning monsters appear only where no player can watch them do it.
+    if (wellOfGuard(m.id) || this.ctx.state.hunted.has(m.id)) {
       const radius = TUNING.combat.wells.spawnSafeRadius;
       const p = this.ctx.player.position;
       if (Math.hypot(p.x - m.x, p.z - m.z) < radius ||
@@ -145,9 +165,12 @@ export class WildMonsterCamps {
     });
   }
 
-  /** Guards whose time away is up come back to their well. */
+  /** Guards whose time away is up come back to their well, and the ink refills the land near seeping wells. */
   private returnGuards(): void {
+    const back = this.returning();
     for (const [key, chunk] of this.chunks) {
+      for (const m of this.natives.get(key) ?? [])
+        if (this.ctx.state.hunted.has(m.id) && !this.group.has(m.id) && back(m.id)) this.spawn(m, key);
       const well = inkWellInChunk(this.ctx.wilderness, chunk.cx, chunk.cz);
       if (!well || this.ctx.state.cleansed.has(well.id) || this.ctx.state.heldWells.has(well.id)) continue;
       const minglan = chunkMinglanInfluence(this.ctx.wilderness, chunk.cx, chunk.cz, (c) =>

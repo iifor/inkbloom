@@ -23,6 +23,7 @@ import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
 import { spiderWeb } from './spider-web';
 import { feedSurfaceY } from './build-farmstead';
+import { nearestDanger, wildlifeDangers } from './wildlife-danger';
 import type { Box } from '@/engine/physics/world';
 
 const ANIMALS: Record<string, { key: InkAnimalKey; height: number; speed: number }> = {
@@ -321,6 +322,8 @@ export class WildAmbientLife {
       if (this.actors.has(candidate.id)) continue;
       if (this.spawn(candidate.id, candidate.site, candidate.index)) break;
     }
+    // Surveyed only once an animal needs it.
+    let dangers: ReturnType<typeof wildlifeDangers> | undefined;
     for (const [id, a] of this.actors) {
       a.elapsed += dt;
       const distance = Math.hypot(a.at.x - player.position.x, a.at.z - player.position.z);
@@ -348,11 +351,11 @@ export class WildAmbientLife {
         if (a.fighter.busy) {
           a.attention.hold(clock);
           a.next += step;
-          if (a.fighter.target && !a.fighter.down && (!a.fighter.searching || a.fighter.approachHeading !== undefined))
+          if ((a.fighter.target || a.fighter.approachHeading !== undefined) && !a.fighter.down && (!a.fighter.searching || a.fighter.approachHeading !== undefined))
             a.yaw = attentionYaw(
               a.yaw,
               a.fighter.approachHeading ??
-                Math.atan2(a.fighter.target.position.x - a.at.x, a.fighter.target.position.z - a.at.z),
+                Math.atan2(a.fighter.target!.position.x - a.at.x, a.fighter.target!.position.z - a.at.z),
               step,
             );
           a.person.root.position.copy(a.at);
@@ -379,17 +382,12 @@ export class WildAmbientLife {
       const stock = isLivestock(a.site.kind) ? a.site.kind : undefined;
       const forager = a.site.kind === 'chick' || a.site.kind === 'berrybird';
       const burrowing = a.site.kind === 'fieldMouse' || a.site.kind === 'grassSnake';
-      const flee =
-        !!a.animal &&
-        !dog &&
-        !stock &&
-        !panda &&
-        distance < (crab || penguin ? 3 :
-          ['fieldMouse', 'rabbit', 'frog', 'bird', 'berrybird'].includes(a.site.kind)
-            ? player.speed > 5 ? 5 : 2.5
-            : player.speed > 5 ? 13 : 7) &&
-        !player.flying &&
-        !player.gliding;
+      // Startled by a player on foot or flying low, an ink monster, or a fight nearby.
+      const small = ['fieldMouse', 'rabbit', 'frog', 'bird', 'berrybird'].includes(a.site.kind);
+      const scare = !!a.animal && !dog && !stock && !panda
+        ? nearestDanger(dangers ??= wildlifeDangers(this.ctx), a.at.x, a.at.z, crab || penguin ? 3 : small ? 5 : 13) : undefined;
+      const flee = !!scare &&
+        scare.distance < (crab || penguin ? 3 : small ? scare.danger.fierce ? 5 : 2.5 : scare.danger.fierce ? 13 : 7);
       let speed = 0;
       if (watching) {
         a.yaw = attentionYaw(a.yaw, Math.atan2(player.position.x - a.at.x, player.position.z - a.at.z), step);
@@ -417,7 +415,7 @@ export class WildAmbientLife {
           // Return to the sunning spot when the reeds are quiet again.
           a.target.set(a.site.x, w.heightAt(a.site.x, a.site.z), a.site.z);
         } else if (flee) {
-          const angle = Math.atan2(a.at.x - player.position.x, a.at.z - player.position.z);
+          const angle = Math.atan2(a.at.x - scare!.danger.x, a.at.z - scare!.danger.z);
           // Keep the encounter local, so scared wildlife cannot run into unloaded terrain.
           const x = a.at.x + Math.sin(angle) * 3,
             z = a.at.z + Math.cos(angle) * 3;

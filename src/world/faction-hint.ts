@@ -3,7 +3,8 @@
 // being closer to human settlements or players recommends joining ink to ambush.
 import { TUNING } from '@/content/tuning';
 import type { Faction } from './patch';
-import { savedProgress, type SceneRef, type WorldState } from './state';
+import { savedProgress, wildMonsterBack, type SceneRef, type WorldState } from './state';
+import { wildReturnDelay } from './wilderness/ink-spread';
 import { influenceOf, minglanInfluenceAt } from './wilderness/influence';
 import { townDistance, type Entrance, type Wilderness } from './wilderness/generator';
 import { cleansedNear, inkWellInChunk, wellSeeping } from './wilderness/ink-wells';
@@ -139,7 +140,7 @@ export function recommendFaction(
           consider('ink', planarDistance(wilderness, pos, well), '墨泉');
         }
         for (const monster of wildMonstersInChunk(wilderness, cx, cz, minglan, cleansed)) {
-          if (state.hunted.has(monster.id)) continue;
+          if (!wildMonsterBack(state, monster.id, id => wildReturnDelay(wilderness, state, id, c => savedProgress(state, c)))) continue;
           consider('ink', planarDistance(wilderness, pos, monster), '野生墨怪');
         }
       }
