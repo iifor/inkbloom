@@ -19,7 +19,7 @@ import { loadCourier } from '@/systems/figures/quaternius-courier';
 import { loadResident, residentModelForCharacter } from '@/systems/figures/resident-models';
 import type { GLTF } from '@/engine/render/gltf-loader';
 import { modelLoading, prepareModelFrame } from '@/engine/render/model-loading';
-import { preloadAnimal } from '@/systems/combat/ink-animal';
+import { animalModelUrl, preloadAnimal } from '@/systems/combat/ink-animal';
 import { type WildModelKey } from '@/content/wild-models';
 import { pairedInk } from '@/content/player-model-roster';
 import { CombatOverlay } from '@/shell/combat-overlay';
@@ -106,20 +106,31 @@ export async function startOpenWorld(opts: {
   quality: 'high' | 'low';
 }): Promise<OpenWorld> {
   const loading = opts.loading;
-  // Resolve the saved form before starting any world assets. Both loaders cache the
-  // template for gameplay, while the loading portrait owns a separate skeleton.
-  loading.focus('character');
+  // The player's model is by far the largest download, so it runs alongside the world build
+  // rather than ahead of it. Both loaders cache the template for gameplay, while the loading
+  // portrait owns a separate skeleton and appears as soon as the saved form is parsed.
   const nativeCharacter = residentModelForCharacter(opts.look.character);
   const ink = pairedInk(opts.look.character);
-  const loadHuman = async () => {
-    if (characterModel(opts.look.character)) {
-      await loadCourier(opts.look.character, (fraction) => loading.report('character', fraction));
-    }
-    return nativeCharacter ? loadResident(nativeCharacter) : undefined;
+  // An infected player needs the creature first and the person they can return to after it.
+  const inkShare = opts.state.infectedAt ? 0.3 : 0;
+  const humanProgress = (fraction: number): void =>
+    loading.report('character', inkShare + (1 - inkShare) * 0.95 * fraction);
+  const downloaded = (report: (fraction: number) => void) => (event: ProgressEvent): void => {
+    if (event.total > 0) report(Math.min(1, event.loaded / event.total));
   };
-  const source = opts.state.infectedAt ? await preloadAnimal(ink) : await loadHuman();
-  opts.onHeroReady(source);
-  loading.report('character', 1);
+  const loadHuman = async () => {
+    if (characterModel(opts.look.character)) await loadCourier(opts.look.character, humanProgress);
+    return nativeCharacter ? loadResident(nativeCharacter, downloaded(humanProgress)) : undefined;
+  };
+  const character = (async () => {
+    if (opts.state.infectedAt) {
+      opts.onHeroReady(await preloadAnimal(ink, downloaded((f) => loading.report('character', inkShare * f))));
+      await loadHuman();
+    } else opts.onHeroReady(await loadHuman());
+    loading.report('character', 1);
+  })();
+  // Awaited once the world is ready; a failure before then must not count as unhandled.
+  character.catch(() => {});
   loading.focus('world');
   await loadingFrame();
   const lifetime = new AbortController();
@@ -306,7 +317,6 @@ export async function startOpenWorld(opts: {
   // Every asset reports immediately, including while terrain is being generated.
   const assets = Promise.all([
     ctx.renderer.texturesReady,
-    opts.state.infectedAt ? loadHuman() : undefined,
     audio.preloadEffects(loading.track('sounds')).catch((e) => {
       console.warn('使用备用音效：', e);
       loading.report('sounds', 1);
@@ -336,11 +346,15 @@ export async function startOpenWorld(opts: {
   await nextFrame();
   // Compile the variants a city or effect will need before they are drawn.
   await warmShaders(ctx.renderer, loading.track('shaders'), loadingFrame);
+  // Nothing above needs the player's model. prepareFirstFrame compiles its own materials.
+  loading.waitingFor(['character']);
+  await character;
 
   const resize = (): void => ctx.renderer.resize();
   window.addEventListener('resize', resize, { signal: lifetime.signal });
 
-  const streaming = new ModelStreaming();
+  // Turning into ink is one hit or one menu choice away: have that form ready first.
+  const streaming = new ModelStreaming([animalModelUrl(ink)]);
   // Keep the connection alive at the entrance. Instance coordinates and
   // interaction state must never reach the world save or motion packets.
   const local = ctx.dungeons;

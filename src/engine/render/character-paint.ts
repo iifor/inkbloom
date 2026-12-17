@@ -158,30 +158,33 @@ export const characterPaintUniforms = {
   uCharacterPaint: { value: neutral as THREE.Texture },
   uCharacterPaintReady: { value: 0 },
 };
-let requested = false;
+let atlas: Promise<void> | undefined;
+/** Load the shared atlas once. A failure keeps the plain paint and lets a later caller retry. */
+export function loadCharacterPaint(): Promise<void> {
+  if (typeof document === 'undefined') return Promise.resolve();
+  return (atlas ??= new THREE.TextureLoader()
+    .loadAsync(`${import.meta.env.BASE_URL}textures/characters/painted-materials-v1.png`)
+    .then(
+      (texture) => {
+        texture.colorSpace = THREE.NoColorSpace; // Atlas channels encode pigment variation, not lighting.
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.anisotropy = 4;
+        characterPaintUniforms.uCharacterPaint.value = texture;
+        characterPaintUniforms.uCharacterPaintReady.value = 1;
+      },
+      (error) => {
+        atlas = undefined;
+        console.warn('人物材质贴图未加载，暂用基础绘画材质。', error);
+      },
+    ));
+}
 export function enableCharacterPaint(material: THREE.ShaderMaterial): void {
   material.uniforms.uInfectionHeight = { value: -1e8 };
   material.defines.CHARACTER_PAINT = '';
   Object.assign(material.uniforms, characterPaintUniforms);
   material.needsUpdate = true;
-  if (requested || typeof document === 'undefined') return;
-  requested = true;
-  new THREE.TextureLoader().load(
-    `${import.meta.env.BASE_URL}textures/characters/painted-materials-v1.png`,
-    (texture) => {
-      texture.colorSpace = THREE.NoColorSpace; // Atlas channels encode pigment variation, not lighting.
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.magFilter = THREE.LinearFilter;
-      texture.anisotropy = 4;
-      characterPaintUniforms.uCharacterPaint.value = texture;
-      characterPaintUniforms.uCharacterPaintReady.value = 1;
-    },
-    undefined,
-    (error) => {
-      requested = false;
-      console.warn('人物材质贴图未加载，暂用基础绘画材质。', error);
-    },
-  );
+  void loadCharacterPaint();
 }
 
 export function characterMaterial(slot: string, pigment: number): number {

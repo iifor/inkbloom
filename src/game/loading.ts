@@ -2,12 +2,12 @@
 const TASKS = {
   world: [4, '正在准备世界'],
   textures: [12, '正在加载纹理'],
-  character: [6, '正在准备玩家角色'],
+  character: [26, '正在准备玩家角色'],
   sounds: [8, '正在准备音效'],
-  terrain: [32, '正在生成附近地形'],
-  landscape: [12, '正在准备远景'],
-  grass: [12, '正在铺设草地与花丛'],
-  shaders: [8, '正在预热画面效果'],
+  terrain: [22, '正在生成附近地形'],
+  landscape: [8, '正在准备远景'],
+  grass: [8, '正在铺设草地与花丛'],
+  shaders: [6, '正在预热画面效果'],
   frame: [6, '正在准备首屏角色与画面'],
 } as const;
 

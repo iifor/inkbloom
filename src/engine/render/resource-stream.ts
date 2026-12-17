@@ -1,15 +1,17 @@
+export type ByteProgress = (loaded: number, total: number) => void;
+
 /** Speculative downloads only: decoding and GPU uploads remain demand-driven. */
 export class ResourceStream {
   private queued = new Map<string, number>();
   private cache = new Map<string, ArrayBuffer>();
-  private flights = new Map<string, Promise<ArrayBuffer>>();
+  private flights = new Map<string, { request: Promise<ArrayBuffer>; listeners: Set<ByteProgress> }>();
   private consumed = new Set<string>();
   private retryAfter = new Map<string, number>();
   private bytes = 0;
   private demanding = 0;
   private background = false;
   constructor(
-    private readonly fetchBytes: (url: string) => Promise<ArrayBuffer>,
+    private readonly fetchBytes: (url: string, progress: ByteProgress) => Promise<ArrayBuffer>,
     private readonly budget = 32 * 1024 * 1024,
   ) {}
 
@@ -23,11 +25,11 @@ export class ResourceStream {
     }
   }
 
-  async demand(url: string): Promise<ArrayBuffer> {
+  async demand(url: string, progress?: ByteProgress): Promise<ArrayBuffer> {
     this.queued.delete(url);
     this.demanding++;
     try {
-      const bytes = this.cache.get(url) ?? await this.download(url);
+      const bytes = this.cache.get(url) ?? await this.download(url, progress);
       this.consumed.add(url);
       const cached = this.cache.get(url);
       if (cached) { this.bytes -= cached.byteLength; this.cache.delete(url); }
@@ -59,18 +61,53 @@ export class ResourceStream {
 
   clearQueue(): void { this.queued.clear(); }
 
-  private download(url: string): Promise<ArrayBuffer> {
-    let request = this.flights.get(url);
-    if (!request) {
-      request = this.fetchBytes(url).finally(() => { this.flights.delete(url); });
-      this.flights.set(url, request);
+  private download(url: string, progress?: ByteProgress): Promise<ArrayBuffer> {
+    let flight = this.flights.get(url);
+    if (!flight) {
+      const listeners = new Set<ByteProgress>();
+      const request = this.fetchBytes(url, (loaded, total) => {
+        for (const listener of listeners) listener(loaded, total);
+      }).finally(() => { this.flights.delete(url); });
+      flight = { request, listeners };
+      this.flights.set(url, flight);
     }
-    return request;
+    if (progress) flight.listeners.add(progress);
+    return flight.request;
   }
 }
 
-export const modelResources = new ResourceStream(async url => {
-  const response = await fetch(url);
+/** Read a response as it arrives, so a large model can report real progress. */
+export async function readBytes(response: Response, progress: ByteProgress): Promise<ArrayBuffer> {
+  // A compressed response's Content-Length counts encoded bytes, not the ones read here.
+  const total = response.headers.get('Content-Encoding') ? 0 : Number(response.headers.get('Content-Length'));
+  if (!response.body || !(total > 0)) return response.arrayBuffer();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    progress(loaded, total);
+  }
+  const bytes = new Uint8Array(loaded);
+  let at = 0;
+  for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
+  return bytes.buffer;
+}
+
+/** Undo the release build's lossless gzip; the result is the original file, byte for byte. */
+export function unpack(bytes: ArrayBuffer): Promise<ArrayBuffer> {
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+// Only a release build has packed models (scripts/compress-models.ts).
+const packed = import.meta.env.PROD && typeof DecompressionStream !== 'undefined';
+
+export const modelResources = new ResourceStream(async (url, progress) => {
+  const response = await fetch(packed ? `${url}z` : url);
   if (!response.ok) throw new Error(`Model download failed (${response.status}): ${url}`);
-  return response.arrayBuffer();
+  const bytes = await readBytes(response, progress);
+  return packed ? unpack(bytes) : bytes;
 });

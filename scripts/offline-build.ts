@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { compressModels } from './compress-models';
 
 export function offlineBuild(): Plugin {
   return {
@@ -12,11 +13,14 @@ export function offlineBuild(): Plugin {
     async writeBundle({ dir }) {
       if (!dir) throw new Error('Offline packaging requires an output directory');
       const output = dir;
+      await compressModels(output);
       const files: { path: string; size: number; integrity: string }[] = [];
       async function walk(prefix: string) {
         for (const entry of await readdir(resolve(output, prefix), { withFileTypes: true })) {
           const path = prefix + entry.name;
           if (entry.name.startsWith('.') || path === 'admin' || path.startsWith('assets/admin-')) continue;
+          // The game downloads the packed copy; caching both would double the offline size.
+          if (path.endsWith('.glb')) continue;
           if (entry.isDirectory()) await walk(path + '/');
           else if (entry.isFile() && path !== 'offline-worker.js') {
             const bytes = await readFile(resolve(output, path));

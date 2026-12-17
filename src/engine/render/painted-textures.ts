@@ -3,6 +3,7 @@
 // and load during startup. A missing image leaves a neutral placeholder.
 import * as THREE from 'three';
 import { repaintCanopy } from './canopy-brush';
+import { loadCharacterPaint } from './character-paint';
 import type { WorkProgress } from '@/game/loading';
 
 /** The grey tiles of brushwork, one layer each of the paint pass's texture array. Mid-grey is
@@ -185,6 +186,8 @@ export class PaintedTextures {
         this.interiors.needsUpdate = true;
       })(),
     );
+    // The characters' atlas counts too, or people visibly change material after the reveal.
+    jobs.push(loadCharacterPaint());
     let done = 0;
     progress?.(0, jobs.length);
     // A settled failure has the existing neutral placeholder ready to render.

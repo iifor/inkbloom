@@ -319,7 +319,6 @@ async function boot(): Promise<void> {
     onHeroReady(source) {
       if (source && !aiEmbedded) startupScreen.showHero(source, look, !!state.infectedAt);
       startupScreen.startMusic(settings);
-      prepareOffline(persistent);
     },
     quality: settings.quality,
   });
@@ -651,6 +650,8 @@ async function boot(): Promise<void> {
   loading.report('frame', 3, 3);
   if (!loading.ready) throw new Error('启动内容尚未准备完成，请重新加载');
   await startupScreen.finish();
+  // Caching the whole release would compete with the first screen for the same connection.
+  prepareOffline(persistent);
   canvas.inert = false;
   if (!aiEmbedded && net && !previewKey && !menu.visible) canvas.focus();
   game.loop.start();

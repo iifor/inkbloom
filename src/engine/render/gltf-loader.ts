@@ -13,8 +13,10 @@ class TrackedGLTFLoader extends GLTFLoader {
     // Preserve Three's normal loader for non-browser consumers and non-GLB assets.
     if (typeof window === 'undefined' || !url.endsWith('.glb'))
       return modelLoading.track(super.loadAsync(url, onProgress));
-    return modelLoading.track(modelResources.demand(url).then(bytes => {
-      onProgress?.(new ProgressEvent('progress', { lengthComputable: true, loaded: bytes.byteLength, total: bytes.byteLength }));
+    const report = onProgress && ((loaded: number, total: number) =>
+      onProgress(new ProgressEvent('progress', { lengthComputable: true, loaded, total })));
+    return modelLoading.track(modelResources.demand(url, report).then(bytes => {
+      report?.(bytes.byteLength, bytes.byteLength);
       return this.parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1));
     }));
   }

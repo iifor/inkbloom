@@ -373,11 +373,11 @@ export function withVillageMotions(source: GLTF, donor: GLTF): GLTF {
   }
   return { ...source, animations: [...source.animations, ...shared] };
 }
-function packedFile(key: ResidentModel): Promise<GLTF> {
+function packedFile(key: ResidentModel, progress?: (event: ProgressEvent) => void): Promise<GLTF> {
   let request = pending.get(key);
   if (!request) {
     request = sharedGltfLoader
-      .loadAsync(`${import.meta.env.BASE_URL}models/${key.startsWith('inkbloom/') ? key : `quaternius/${key}`}.glb`)
+      .loadAsync(`${import.meta.env.BASE_URL}models/${key.startsWith('inkbloom/') ? key : `quaternius/${key}`}.glb`, progress)
       .then(async source => {
         if (!key.startsWith('animated/') || key === 'animated/BaseCharacter') return source;
         const donor = await packedFile('animated/BaseCharacter');
@@ -391,6 +391,7 @@ function packedFile(key: ResidentModel): Promise<GLTF> {
   }
   return request;
 }
-export function loadResident(key: ResidentModel): Promise<GLTF> {
-  return isKayKit(key) ? loadVillager(key) : packedFile(key);
+/** `progress` follows the download only when this call starts it. */
+export function loadResident(key: ResidentModel, progress?: (event: ProgressEvent) => void): Promise<GLTF> {
+  return isKayKit(key) ? loadVillager(key) : packedFile(key, progress);
 }

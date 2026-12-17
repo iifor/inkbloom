@@ -60,7 +60,11 @@ export function animalModelUrl(key: InkAnimalKey): string {
   return `${import.meta.env.BASE_URL}models/${file}`;
 }
 
-export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
+/** `progress` follows the download only when this call starts it. */
+export function preloadAnimal(
+  key: InkAnimalKey,
+  progress?: (event: ProgressEvent) => void,
+): Promise<GLTF | undefined> {
   const source = templates.get(key);
   if (source) return Promise.resolve(source);
   if (typeof window === 'undefined') return Promise.resolve(undefined);
@@ -68,7 +72,7 @@ export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   if (inFlight) return inFlight;
   if (performance.now() < (retryAt.get(key) ?? 0)) return Promise.resolve(undefined);
   const request = sharedGltfLoader
-    .loadAsync(animalModelUrl(key))
+    .loadAsync(animalModelUrl(key), progress)
     .then(
       (gltf) => {
         templates.set(key, gltf);

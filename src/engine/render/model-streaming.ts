@@ -8,12 +8,21 @@ export class ModelStreaming {
   private healthyFrames = 0;
   private next = 0;
   private index = 0;
-  private readonly common = [
+  private readonly urls: readonly string[];
+  private static readonly common = [
     ...['rogue', 'knight', 'mage', 'barbarian', 'rogue-hooded'].map(key => `kaykit/${key}`),
     ...['Fox', 'Cow', 'Donkey', 'Horse'].map(key => `countryside/${key}`),
     ...['rat', 'frog', 'snake', 'wasp', 'star-mote', 'star-orb', 'star-brute', 'star-wing']
       .map(key => `quaternius/ink-${key}`),
   ];
+
+  /** `first`: models this player is likeliest to need next, ahead of the common ones. */
+  constructor(first: readonly string[] = []) {
+    this.urls = [
+      ...first,
+      ...ModelStreaming.common.map(key => `${import.meta.env.BASE_URL}models/${key}.glb`),
+    ];
+  }
 
   frame(now = performance.now()): void {
     const elapsed = now - this.last;
@@ -24,10 +33,10 @@ export class ModelStreaming {
     }
     if (++this.healthyFrames < 45 || now < this.next) return;
     this.next = now + 750;
-    const key = this.common[this.index];
-    if (key) {
+    const url = this.urls[this.index];
+    if (url) {
       this.index++;
-      modelResources.prefetch(`${import.meta.env.BASE_URL}models/${key}.glb`);
+      modelResources.prefetch(url);
     }
     modelResources.tick(true);
   }
