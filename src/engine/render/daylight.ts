@@ -1,7 +1,8 @@
 // Light through the day. A pure function of the hour (0..24) and the sun's declination (the
 // time of year): where the sun is and the colours of sunlight, shade and sky, keyed like a
 // painter's colour script: cool dawn, clear morning, bright noon, golden evening, a short violet
-// dusk and a blue moonlit night. The keys are painted for an equinox day; summer stretches them
+// dusk and a blue moonlit night. Day shade is a pale lavender-grey wash, as on the painted loading
+// page: the shaders add their own sky fill, so a bluer key here stains every wall in shadow. The keys are painted for an equinox day; summer stretches them
 // over a longer day with a higher sun, winter squeezes them into a short one with a low sun.
 // The renderer turns this into uniforms each frame; nothing in gameplay reads it.
 import * as THREE from 'three';
@@ -37,35 +38,35 @@ const KEYS: readonly Key[] = [
   {
     hour: 5.8,
     sun: [0.95, 0.6, 0.5],
-    shade: [0.42, 0.44, 0.66],
+    shade: [0.46, 0.45, 0.62],
     zenith: [0.3, 0.42, 0.66],
     horizon: [0.98, 0.72, 0.6],
   },
   {
     hour: 8,
-    sun: [1.06, 0.98, 0.86],
-    shade: [0.52, 0.6, 0.82],
-    zenith: [0.2, 0.55, 0.82],
-    horizon: [0.86, 0.92, 0.95],
+    sun: [1.07, 0.98, 0.83],
+    shade: [0.63, 0.62, 0.75],
+    zenith: [0.28, 0.57, 0.78],
+    horizon: [0.91, 0.92, 0.9],
   },
   {
     hour: 12,
-    sun: [1.1, 1.05, 0.95],
-    shade: [0.56, 0.64, 0.85],
-    zenith: [0.17, 0.57, 0.8],
-    horizon: [0.84, 0.93, 0.95],
+    sun: [1.1, 1.03, 0.9],
+    shade: [0.66, 0.66, 0.78],
+    zenith: [0.26, 0.58, 0.77],
+    horizon: [0.9, 0.93, 0.91],
   },
   {
     hour: 16,
-    sun: [1.1, 0.99, 0.84],
-    shade: [0.53, 0.59, 0.8],
-    zenith: [0.19, 0.55, 0.8],
-    horizon: [0.9, 0.91, 0.88],
+    sun: [1.11, 0.98, 0.8],
+    shade: [0.63, 0.6, 0.73],
+    zenith: [0.28, 0.56, 0.76],
+    horizon: [0.94, 0.91, 0.84],
   },
   {
     hour: 18.3,
     sun: [1.18, 0.76, 0.46],
-    shade: [0.46, 0.43, 0.68],
+    shade: [0.52, 0.45, 0.63],
     zenith: [0.3, 0.46, 0.72],
     horizon: [1.0, 0.74, 0.52],
   },

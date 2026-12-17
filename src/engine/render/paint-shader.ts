@@ -927,15 +927,17 @@ void main() {
     vec3 cool = base * mix(vec3(0.88, 0.99, 1.06), vec3(0.78, 0.93, 0.92), smoothstep(0.5, 1.0, tex));
     // (on smooth things too, a little: no surface in a painting is one flat colour)
     float fieldAmt = figure ? tex : max(tex, 0.4);
-    base = mix(base, mix(cool, warm, smoothstep(0.32, 0.68, field)), fieldAmt * near);
+    base = mix(base, mix(cool, warm, smoothstep(0.2, 0.8, field)), fieldAmt * near);
     // Share a broad underpainting between stems and soil. Accents follow the
     // same marks on the ground, so turning the camera never recolours a patch.
     float grassWash = grassBlade ? 1.0 : (ground ? meadow * smoothstep(0.64, 0.8, wn.y) : 0.0);
     grassWash *= (1.0 - cover) * smoothstep(0.0, 0.15, base.g - base.r);
     if (grassWash > 0.0) {
       float bankLight = smoothstep(0.24, 0.68, 0.68 * big + 0.32 * field + broadBrush * 0.42);
-      vec3 reeds = mix(vec3(0.21, 0.58, 0.42), vec3(0.90, 0.91, 0.43), bankLight);
+      vec3 reeds = mix(vec3(0.24, 0.56, 0.38), vec3(0.84, 0.82, 0.44), bankLight);
       base = mix(base, reeds * (0.75 + 0.44 * base.g), grassWash * 0.56);
+      // Olive rather than lime: a mixed pigment, with the bright accents left to the light.
+      base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(1.1, 1.0, 0.72), 0.24 * grassWash);
       if (grassBlade && s.b >= 2.79) {
         vec3 oat = mix(vec3(0.60, 0.68, 0.32), vec3(0.96, 0.89, 0.58), smoothstep(2.80, 2.98, s.b));
         base = mix(base, oat, grassWash * 0.86);
@@ -1006,11 +1008,11 @@ void main() {
       lit = mix(0.25, 0.90, smoothstep(-0.85, 0.90, ndl));
       full = 0.0;
     }
-    // shade is the sky's blue leaning to violet, and deeper by day than the fill light alone
+    // shade is a soft lavender, a little deeper by day than the fill light alone
     float byDay = vSunPhase.z;
-    vec3 shadowTint = uShade * mix(vec3(1.0), vec3(0.82, 0.79, 0.96), byDay) * mix(0.9, 1.08, 0.5 + 0.5 * wn.y);
+    vec3 shadowTint = uShade * mix(vec3(1.0), vec3(0.88, 0.83, 0.9), byDay) * mix(0.9, 1.08, 0.5 + 0.5 * wn.y);
     // leaves and grass go deeper and blue-green in shade
-    shadowTint = mix(shadowTint, uShade * mix(vec3(0.76, 0.88, 0.8), vec3(0.52, 0.8, 0.78), byDay), tex * 0.7);
+    shadowTint = mix(shadowTint, uShade * mix(vec3(0.76, 0.88, 0.8), vec3(0.55, 0.88, 0.7), byDay), tex * 0.7);
     // (wood in shade is warm and never near black: light comes back up off the ground, and a
     // bridge or a post should sit in the picture's key, not be its darkest thing)
     bool timber = built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && !crown;
@@ -1059,8 +1061,12 @@ void main() {
     // Coloured skylight lifts shadow detail without bleaching the dark linework.
     float daylight = vSunPhase.w;
     float skyFillWeight = (1.0 - lit) * ao * (0.48 + 0.52 * max(wn.y, 0.0));
-    vec3 skylight = mix(vec3(0.078, 0.112, 0.164), vec3(0.05, 0.072, 0.14), uNight);
+    vec3 skylight = mix(vec3(0.1, 0.1, 0.118), vec3(0.05, 0.072, 0.14), uNight);
     painted += skylight * skyFillWeight * (0.42 + 0.58 * tex);
+    // Sunlight comes back warm off the ground, so a wall or a path in shade glows like a thin
+    // wash instead of going grey. People have their own bounce below.
+    if (!figure) painted += base * (1.0 - lit) * vec3(0.17, 0.115, 0.07) * ao * daylight
+                           * (1.0 - 0.6 * tex) * (1.0 - cover);
     if (grassBlade || crown || ground) {
       float sunlit = lit * daylight * ao * directSun * (1.0 - cover);
       // Grass stores the light caught by the moving tip in the unused fraction
@@ -1069,15 +1075,15 @@ void main() {
       if (grassWash > 0.0 && sunlit > 0.0) {
         float crest = grassBlade ? (s.b >= 2.79 ? 0.28 : (s.b - 2.0) / 0.75) :
           windFront(windAtLocal(lpos.xz), uWind) * smoothstep(0.0, 5.0, length(uWind)) * 0.36;
-        painted += vec3(0.39, 0.32, 0.14) * crest * sunlit * grassWash;
+        painted += vec3(0.3, 0.26, 0.13) * crest * sunlit * grassWash;
       }
       // Broad, sun-warmed banks of grass. The cooler reflected sky stays
       // in the troughs and under the trees even when the wind dies away.
-      float lime = smoothstep(0.26, 0.76, 0.60 * big + 0.4 * field + broadBrush * 0.36);
+      float lime = smoothstep(0.18, 0.88, 0.60 * big + 0.4 * field + broadBrush * 0.36);
       float tipLight = grassBlade ? smoothstep(0.43, 0.86, s.r) : 0.32;
-      painted += grassWash * mix(vec3(0.09, 0.14, 0.055), vec3(0.28, 0.20, 0.054), lime)
+      painted += grassWash * mix(vec3(0.09, 0.115, 0.06), vec3(0.2, 0.145, 0.07), lime)
                * sunlit * (0.22 + tipLight);
-      painted += grassWash * vec3(0.012, 0.058, 0.062) * daylight * (1.0 - sunlit) * ao;
+      painted += grassWash * vec3(0.03, 0.05, 0.042) * daylight * (1.0 - sunlit) * ao;
     }
     if (figure && !nearSkin) {
       // A broad, warm bounce from below and a narrow sunward rim round hair and cloth.
@@ -1137,7 +1143,7 @@ void main() {
         painted = mix(painted, atLightness(amber, painted), fall * (0.32 + 0.26 * lit) * daylight);
       }
       float fleck = smoothstep(0.01, 0.26, dab) * dabFade;
-      painted *= mix(vec3(0.79, 0.94, 1.12), vec3(1.03, 1.01, 0.91), lit);
+      painted *= mix(vec3(0.88, 0.95, 1.0), vec3(1.04, 1.01, 0.9), lit);
       // Small strokes sit within larger cool shadow masses. A few leaf tips
       // go warm even on the shaded side of the canopy.
       float recess = smoothstep(0.12, 0.51, -dab - 0.45 * canopyWash - 0.18 * wn.y);
@@ -1153,7 +1159,7 @@ void main() {
       // pigment or snow. Keep sun-facing tips a pale yellow-green.
       if (foliage && (pigment == ${color('leaf')} || pigment == ${color('canopy')})) {
         float greenLeaf = smoothstep(0.0, 0.14, base.g - base.r) * (1.0 - cover);
-        vec3 tone = mix(vec3(0.68, 0.86, 0.96), vec3(1.04, 1.04, 0.96), lit);
+        vec3 tone = mix(vec3(0.8, 0.9, 0.88), vec3(1.05, 1.03, 0.94), lit);
         float skyLeaf = smoothstep(-0.08, 0.75, wn.y + 0.32 * dab);
         painted += vec3(0.18, 0.14, 0.037) * greenLeaf * skyLeaf * lit * ao * directSun * daylight;
         painted = mix(painted, painted * tone + vec3(0.025, 0.03, 0.047) * daylight, greenLeaf);
@@ -1188,7 +1194,7 @@ void main() {
       }
     }
     // sunlit leaves catch bright yellow-green highlights
-    painted += tex * lit * smoothstep(0.52, 0.75, leaf) * vec3(0.1, 0.11, 0.01) * near;
+    painted += tex * lit * smoothstep(0.52, 0.75, leaf) * vec3(0.08, 0.07, 0.02) * near;
     // looking towards the sun, light shines through leaves, brightest at a crown's edges
     float edgeOn = 1.0 - abs(dot(wn, -rd));
     if (!paintedSpray) painted += tex * pow(max(0.0, dot(rd, uSun)), 3.0) * (0.4 + 0.6 * edgeOn) * vec3(0.2, 0.24, 0.05) * (1.0 - uNight) * near;
@@ -1417,7 +1423,7 @@ ${waterGLSL}
       vec2 creaseAt = lpos.xz * 0.032 + vec2(0.009, -0.014) * wpos.y + 0.67 * field;
       float fold = vnoise(creaseAt) - 0.5;
       float facet = dot(wn, uSun) + (field - 0.5) * 0.54 + fold * 0.27;
-      vec3 blueSlope = mix(uShade, valley, 0.46) * vec3(0.68, 0.84, 1.02);
+      vec3 blueSlope = mix(uShade, valley, 0.46) * vec3(0.8, 0.84, 0.97);
       vec3 sunSlope = mix(valley, uSunColor, 0.34 * daylight) * vec3(0.94, 0.96, 1.0);
       vec3 slope = mix(blueSlope, sunSlope, smoothstep(0.15, 0.88, facet));
       float mist = 1.0 - smoothstep(4.0, 62.0, wpos.y + 18.0 * (field - 0.5));
