@@ -50,7 +50,7 @@ export function ruinInCell(w: Wilderness, gx: number, gz: number): Ruin | null {
     if (y > treelineAt(w, x, z) + 4 && !rareException(w.seed, 'alpine-ruin', x, z, 0.008)) continue;
     return {
       id: `r${gx}_${gz}`,
-      template: h0 % RUINS.length,
+      template: w.terrainVersion >= 9 ? fittingTemplate(w, x, y, z, h0) : h0 % RUINS.length,
       x,
       y,
       z,
@@ -58,6 +58,26 @@ export function ruinInCell(w: Wilderness, gx: number, gz: number): Ruin | null {
     };
   }
   return null;
+}
+
+const RUIN_INDEX = Object.fromEntries(RUINS.map((r, i) => [r.shape, i])) as Record<(typeof RUINS)[number]['shape'], number>;
+
+/** A ruin that belongs where it stands: the old bridge by water, the hill shrine on a rise,
+ * the waystation within reach of a town; stone circles and stele groves go anywhere. */
+function fittingTemplate(w: Wilderness, x: number, y: number, z: number, h0: number): number {
+  const fits = [RUIN_INDEX.circle, RUIN_INDEX.steles];
+  let water = false, around = 0;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    for (const r of [12, 24, 36]) water ||= w.terrainHeightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) <= WATER_LEVEL;
+    around += w.terrainHeightAt(x + Math.cos(a) * 24, z + Math.sin(a) * 24) / 8;
+  }
+  if (water) fits.push(RUIN_INDEX.bridge);
+  if (y - around > 0.6) fits.push(RUIN_INDEX.shrine);
+  if (w.entrancesNear(x, z, 1).some((t) => Math.hypot(t.x - x, t.z - z) < 340)) fits.push(RUIN_INDEX.waystation);
+  // Where something specific fits, it is the likelier find.
+  const special = fits.slice(2);
+  return special.length && unit(hashAt(h0, 'fit')) < 0.6 ? special[h0 % special.length]! : fits[h0 % fits.length]!;
 }
 
 /** Ruins whose centre lies in this chunk. */

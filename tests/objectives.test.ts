@@ -212,10 +212,13 @@ describe('the first city', () => {
 });
 
 describe('strongholds', () => {
-  it.each([1, 2, 3, 5])('places infected villagers on streets in proportion to houses (size %i)', (side) => {
+  it.each([1, 2, 3, 5])('places as many infected villagers on streets as the place has people (size %i)', (side) => {
     const c = generateCity('x', 42, side);
-    expect(c.monsters.length).toBeGreaterThanOrEqual(c.buildings.length);
-    expect(c.monsters.length).toBeLessThanOrEqual(c.buildings.length * 1.5);
+    const tiers = TUNING.city.settlements;
+    const [few, many] = tiers.population[side <= 2 ? 'small' : side === 3 ? 'medium' : 'town'];
+    expect(c.monsters.length).toBeGreaterThanOrEqual(Math.min(few, c.buildings.length));
+    // every block but the entry one keeps its own stronghold (3 to 6), whatever the cap
+    expect(c.monsters.length).toBeLessThanOrEqual(Math.max(many, (side * side - 1) * 6));
     const spawnChunk =
       Math.floor(c.spawn.z / (c.size / side)) * side + Math.floor(c.spawn.x / (c.size / side));
     for (const m of c.monsters) {

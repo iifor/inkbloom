@@ -120,9 +120,13 @@ export function farmsteadInChunk(
             [6, -4, 3.4, 2.8],
           ];
     if (count === 3) plans.push([7.5, 6, 2.8, 2.45]);
+    // Not every farm is laid out the same way: some are mirrored, and each building stands
+    // a little off the plan (by less than half the gap between any two of them).
+    const varied = w.terrainVersion >= 9;
+    const mirror = varied && hashInts(h, 60) % 2 ? -1 : 1;
     const buildings = plans.map(([dx, dz, width, depth], index): FarmBuilding => {
-      const bx = x + dx!;
-      const bz = z + dz! * front;
+      const bx = x + mirror * dx! + (varied ? (unit(hashInts(h, 61, index)) - 0.5) * 2 : 0);
+      const bz = z + (dz! + (varied ? (unit(hashInts(h, 62, index)) - 0.5) * 1.6 : 0)) * front;
       const range = groundRange(w, bx, bz, width! + 0.25, depth! + 0.25);
       return {
         x: bx,

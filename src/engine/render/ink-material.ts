@@ -789,13 +789,17 @@ void main() {
   if (vPane.x < -2.5) {
     // A path's edge, broken up as a brush leaves it: broad tongues of earth and grass, and a
     // finer raggedness along them. Nothing is cut from the middle half of the path.
-    vec2 q = vGroundAt * 1.9;
+    // World-anchored (within 4096 m, as the paint pass), so the edge does not reshuffle
+    // when the render origin moves.
+    vec2 groundAt = vGroundAt + mod(uOrigin, 4096.0);
+    vec2 q = groundAt * 1.9;
     vec2 qi = floor(q), qf = fract(q);
     qf = qf * qf * (3.0 - 2.0 * qf);
-    #define PATH_HASH(p) fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+    // Lattice cells wrap every 289, keeping sin()'s argument small enough to stay precise.
+    #define PATH_HASH(p) fract(sin(dot(mod(p, 289.0), vec2(127.1, 311.7))) * 43758.5453)
     float broad = mix(mix(PATH_HASH(qi), PATH_HASH(qi + vec2(1.0, 0.0)), qf.x),
                       mix(PATH_HASH(qi + vec2(0.0, 1.0)), PATH_HASH(qi + vec2(1.0, 1.0)), qf.x), qf.y);
-    float fine = PATH_HASH(floor(vGroundAt * 14.0));
+    float fine = PATH_HASH(floor(groundAt * 14.0));
     if (vPane.y > 0.5 + 0.42 * broad + 0.08 * fine) discard;
     if (vPane.x < -4.5) {
       // Resolve the yard edge within each cell in world space, across both triangles.

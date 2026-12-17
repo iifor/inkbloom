@@ -37,6 +37,9 @@ export interface CitySkeleton {
   /** Street guards grouped by district. */
   readonly monsters: readonly StrongholdMonster[];
   readonly residents: readonly ResidentHome[];
+  /** Set when the guard list was cut to the settlement's population: the fingerprint of the
+   * longer list older saves recorded, so their defeat flags carry over (state.ts cityStates). */
+  readonly legacyMonsterFingerprint?: number;
 }
 
 interface FeatureInput {
@@ -137,6 +140,7 @@ export function placeFeatures(c: FeatureInput): Omit<CitySkeleton, 'surfaces' | 
   // Saved defeat bits address the original guards by index. Keep that prefix and fill
   // the remaining population with infected villagers on distinct, dry street cells.
   const guards = monsters.filter((m) => m.chunk !== spawnChunk);
+  const strongholds = guards.length;
   const density = new Rng(hashInts(c.seed, 0x7ede));
   const houses = c.buildings.length;
   const targetGuards = density.int(houses, Math.floor(houses * 1.5));
@@ -149,6 +153,14 @@ export function placeFeatures(c: FeatureInput): Omit<CitySkeleton, 'surfaces' | 
         Math.hypot(((i % n) + 0.5) * cell - c.spawn.x, (Math.floor(i / n) + 0.5) * cell - c.spawn.z) > 12,
     );
   });
+  // How many people live here (or, occupied, have been taken by the ink): a fixed range by
+  // size, not a multiple of the houses, which made a five-block town a city of a thousand.
+  // Its own stream, so the rest of the layout is unchanged; lists are only ever cut short,
+  // so everyone kept has the index (and so the id and saved state) they had before.
+  const tiers = TUNING.city.settlements;
+  const [few, many] = tiers.population[
+    (tiers.small as readonly number[]).includes(side) ? 'small' : (tiers.medium as readonly number[]).includes(side) ? 'medium' : 'town'];
+  const capacity = new Rng(hashInts(c.seed, 0x9091)).int(few, many);
   guards.length = Math.min(guards.length, targetGuards);
   while (guards.length < targetGuards && streets.length) {
     const k = density.int(0, streets.length - 1);
@@ -168,7 +180,8 @@ export function placeFeatures(c: FeatureInput): Omit<CitySkeleton, 'surfaces' | 
   // Populate households in rounds so people share houses without crowding a single doorway.
   const families = new Rng(hashInts(c.seed, 0x721c));
   const originalResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
-  const targetResidents = originalResidents + Math.ceil(houses * 0.5);
+  // The households first settled in each block stay, whatever the cap.
+  const targetResidents = Math.max(residents.length, Math.min(originalResidents + Math.ceil(houses * 0.5), capacity));
   const occupiedHomes = new Set(residents.map((r) => r.building));
   let homes = c.buildings.filter((b) => !centralPlots.has(b.id));
   if (!homes.length) homes = [...c.buildings];
@@ -181,7 +194,11 @@ export function placeFeatures(c: FeatureInput): Omit<CitySkeleton, 'surfaces' | 
     available.pop();
     residents.push({ building: b.id, chunk: c.surfaces[b.roof]!.chunk, name: families.pick(RESIDENT_NAMES) });
   }
-  return { centralPlots: [...centralPlots], monsters: guards, residents };
+  // Each block keeps its own stronghold; the extra street guards are what the cap removes.
+  const kept = Math.max(strongholds, Math.min(guards.length, capacity));
+  if (kept >= guards.length) return { centralPlots: [...centralPlots], monsters: guards, residents };
+  const legacyMonsterFingerprint = monsterFingerprint(guards);
+  return { centralPlots: [...centralPlots], monsters: guards.slice(0, kept), residents, legacyMonsterFingerprint };
 }
 
 /** A point `out` metres in front of a building's door (the middle of its front, which faces

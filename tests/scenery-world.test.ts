@@ -75,8 +75,10 @@ describe('city scenery', () => {
 describe('resident homes', () => {
   it.each([1, 2, 99])('place residents at real houses in every block (seed %i)', (seed) => {
     const city = generateCity('x', seed, 2);
-    expect(city.residents.length).toBeGreaterThanOrEqual(city.buildings.length * 1.7);
-    expect(city.residents.length).toBeLessThanOrEqual(Math.floor(city.buildings.length * 2.1) + Math.ceil(city.buildings.length * 0.5));
+    // a two-block village houses 12 to 24 people, however many houses it has
+    const [few, many] = TUNING.city.settlements.population.small;
+    expect(city.residents.length).toBeGreaterThanOrEqual(few);
+    expect(city.residents.length).toBeLessThanOrEqual(many);
     for (let b = 0; b < city.chunks * city.chunks; b++) {
       const mine = city.residents.filter((r) => r.chunk === b);
       expect(mine.length).toBeGreaterThanOrEqual(1);

@@ -98,6 +98,9 @@ export const TUNING = {
       town: [4, 5] as const,
       /** Other rolls split equally between the other two materials and no boundary. */
       typicalBoundary: 0.85,
+      /** People per settlement, by size (docs/living-villages-design.md 5.1): a village of one
+       * or two blocks, a three-block one, a town. Occupied, the same number are ink-taken. */
+      population: { small: [12, 24], medium: [32, 60], town: [80, 140] } as const,
     },
     /** Each player can claim this once per liberated village. */
     completeReward: { ink: 40 },

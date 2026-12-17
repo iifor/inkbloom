@@ -299,7 +299,10 @@ var Rules = (() => {
         medium: [3],
         town: [4, 5],
         /** Other rolls split equally between the other two materials and no boundary. */
-        typicalBoundary: 0.85
+        typicalBoundary: 0.85,
+        /** People per settlement, by size (docs/living-villages-design.md 5.1): a village of one
+         * or two blocks, a three-block one, a town. Occupied, the same number are ink-taken. */
+        population: { small: [12, 24], medium: [32, 60], town: [80, 140] }
       },
       /** Each player can claim this once per liberated village. */
       completeReward: { ink: 40 },
@@ -2212,7 +2215,7 @@ var Rules = (() => {
       if (y > treelineAt(w, x, z) + 4 && !rareException(w.seed, "alpine-ruin", x, z, 8e-3)) continue;
       return {
         id: `r${gx}_${gz}`,
-        template: h0 % RUINS.length,
+        template: w.terrainVersion >= 9 ? fittingTemplate(w, x, y, z, h0) : h0 % RUINS.length,
         x,
         y,
         z,
@@ -2220,6 +2223,21 @@ var Rules = (() => {
       };
     }
     return null;
+  }
+  var RUIN_INDEX = Object.fromEntries(RUINS.map((r, i) => [r.shape, i]));
+  function fittingTemplate(w, x, y, z, h0) {
+    const fits2 = [RUIN_INDEX.circle, RUIN_INDEX.steles];
+    let water = false, around = 0;
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2;
+      for (const r of [12, 24, 36]) water || (water = w.terrainHeightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) <= WATER_LEVEL);
+      around += w.terrainHeightAt(x + Math.cos(a) * 24, z + Math.sin(a) * 24) / 8;
+    }
+    if (water) fits2.push(RUIN_INDEX.bridge);
+    if (y - around > 0.6) fits2.push(RUIN_INDEX.shrine);
+    if (w.entrancesNear(x, z, 1).some((t) => Math.hypot(t.x - x, t.z - z) < 340)) fits2.push(RUIN_INDEX.waystation);
+    const special = fits2.slice(2);
+    return special.length && unit(hashAt(h0, "fit")) < 0.6 ? special[h0 % special.length] : fits2[h0 % fits2.length];
   }
   function ruinsInChunk(w, cx, cz) {
     const r = ruinInCell(w, ruinCellOf(cx), ruinCellOf(cz));
@@ -3293,7 +3311,7 @@ var Rules = (() => {
   }
 
   // src/world/wilderness/terrain-version.ts
-  var TERRAIN_VERSION = 8;
+  var TERRAIN_VERSION = 9;
 
   // src/world/wilderness/settlement-siting.ts
   function createSettlementSiting(seed, ground, climate) {
@@ -4871,6 +4889,7 @@ var Rules = (() => {
       }
     }
     const guards = monsters.filter((m) => m.chunk !== spawnChunk);
+    const strongholds = guards.length;
     const density = new Rng(hashInts(c.seed, 32478));
     const houses = c.buildings.length;
     const targetGuards = density.int(houses, Math.floor(houses * 1.5));
@@ -4881,6 +4900,9 @@ var Rules = (() => {
         (i) => !occupied.has(i) && Math.hypot((i % n + 0.5) * cell - c.spawn.x, (Math.floor(i / n) + 0.5) * cell - c.spawn.z) > 12
       );
     });
+    const tiers = TUNING.city.settlements;
+    const [few, many] = tiers.population[tiers.small.includes(side) ? "small" : tiers.medium.includes(side) ? "medium" : "town"];
+    const capacity = new Rng(hashInts(c.seed, 37009)).int(few, many);
     guards.length = Math.min(guards.length, targetGuards);
     while (guards.length < targetGuards && streets.length) {
       const k = density.int(0, streets.length - 1);
@@ -4897,7 +4919,7 @@ var Rules = (() => {
     }
     const families = new Rng(hashInts(c.seed, 29212));
     const originalResidents = families.int(Math.ceil(houses * 1.2), Math.floor(houses * 2.1));
-    const targetResidents = originalResidents + Math.ceil(houses * 0.5);
+    const targetResidents = Math.max(residents.length, Math.min(originalResidents + Math.ceil(houses * 0.5), capacity));
     const occupiedHomes = new Set(residents.map((r) => r.building));
     let homes = c.buildings.filter((b) => !centralPlots.has(b.id));
     if (!homes.length) homes = [...c.buildings];
@@ -4910,7 +4932,10 @@ var Rules = (() => {
       available.pop();
       residents.push({ building: b.id, chunk: c.surfaces[b.roof].chunk, name: families.pick(RESIDENT_NAMES) });
     }
-    return { centralPlots: [...centralPlots], monsters: guards, residents };
+    const kept = Math.max(strongholds, Math.min(guards.length, capacity));
+    if (kept >= guards.length) return { centralPlots: [...centralPlots], monsters: guards, residents };
+    const legacyMonsterFingerprint = monsterFingerprint(guards);
+    return { centralPlots: [...centralPlots], monsters: guards.slice(0, kept), residents, legacyMonsterFingerprint };
   }
   function doorFront(b, out) {
     return { x: b.x + Math.sin(b.angle) * (b.hd + out), z: b.z + Math.cos(b.angle) * (b.hd + out) };
@@ -5081,7 +5106,9 @@ var Rules = (() => {
     if (saved.monsterFingerprint !== monsterFp) {
       const previous = saved.defeated;
       const defeated = new Uint8Array(skel.monsters.length).fill(saved.peaceful || saved.completed ? 1 : 0);
-      if (previous.length < defeated.length && saved.monsterFingerprint === monsterFingerprint(skel.monsters.slice(0, previous.length), skel.ox, skel.oz)) {
+      if (previous.length > defeated.length && saved.monsterFingerprint === skel.legacyMonsterFingerprint) {
+        defeated.set(previous.subarray(0, defeated.length));
+      } else if (previous.length < defeated.length && saved.monsterFingerprint === monsterFingerprint(skel.monsters.slice(0, previous.length), skel.ox, skel.oz)) {
         defeated.set(previous);
         const cleared = new Set(skel.monsters.slice(0, previous.length).map((m) => m.chunk));
         for (let i = 0; i < previous.length; i++) if (!previous[i]) cleared.delete(skel.monsters[i].chunk);
@@ -5191,7 +5218,7 @@ var Rules = (() => {
     }
     if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== 19 && json.version !== 20 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
-    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8].some((version) => version === json.terrainVersion))
+    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
     const hasPlanet = ((_a2 = json.terrainVersion) != null ? _a2 : 0) >= 7;
     if (hasPlanet && json.circumference !== PLANET_CIRCUMFERENCE)
@@ -7541,9 +7568,11 @@ var Rules = (() => {
         [6, -4, 3.4, 2.8]
       ];
       if (count === 3) plans.push([7.5, 6, 2.8, 2.45]);
+      const varied = w.terrainVersion >= 9;
+      const mirror = varied && hashInts(h, 60) % 2 ? -1 : 1;
       const buildings = plans.map(([dx, dz, width, depth], index2) => {
-        const bx = x + dx;
-        const bz = z + dz * front;
+        const bx = x + mirror * dx + (varied ? (unit(hashInts(h, 61, index2)) - 0.5) * 2 : 0);
+        const bz = z + (dz + (varied ? (unit(hashInts(h, 62, index2)) - 0.5) * 1.6 : 0)) * front;
         const range = groundRange(w, bx, bz, width + 0.25, depth + 0.25);
         return {
           x: bx,

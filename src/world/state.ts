@@ -206,7 +206,10 @@ export function cityStates(
   if (saved.monsterFingerprint !== monsterFp) {
     const previous = saved.defeated;
     const defeated = new Uint8Array(skel.monsters.length).fill(saved.peaceful || saved.completed ? 1 : 0);
-    if (
+    if (previous.length > defeated.length && saved.monsterFingerprint === skel.legacyMonsterFingerprint) {
+      // The guard list was cut to the town's population: the guards kept are the first ones.
+      defeated.set(previous.subarray(0, defeated.length));
+    } else if (
       previous.length < defeated.length &&
       saved.monsterFingerprint ===
         monsterFingerprint(skel.monsters.slice(0, previous.length), skel.ox, skel.oz)
@@ -419,7 +422,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
-  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8].some((version) => version === json.terrainVersion))
+  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some((version) => version === json.terrainVersion))
     throw new SaveError(`不支持的地形版本 ${json.terrainVersion}`);
   const hasPlanet = (json.terrainVersion ?? 0) >= 7;
   if (hasPlanet && json.circumference !== PLANET_CIRCUMFERENCE)
