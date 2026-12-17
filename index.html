@@ -7,20 +7,15 @@
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
     <link rel="icon" href="/inkling.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="stylesheet" href="./src/shell/fonts/fonts.css" />
     <link rel="stylesheet" href="./src/shell/inkling.css" />
     <link rel="stylesheet" href="./src/shell/style.css" />
     <link rel="stylesheet" href="./src/systems/dungeon/dungeon.css" />
     <link rel="stylesheet" href="./src/shell/startup.css" />
     <link rel="preload" href="/ui/loading/village.webp" as="image" fetchpriority="high" />
-    <!-- Calligraphic titles and handwritten labels, with system fonts offline. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=ZCOOL+XiaoWei&display=swap"
-      media="print"
-      onload="this.media = 'all'"
-    />
+    <!-- Calligraphic titles and handwritten labels, from our own server (tools/build_fonts.py). -->
+    <link rel="preload" href="./src/shell/fonts/ma-shan-zheng-boot.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./src/shell/fonts/zcool-xiaowei-boot.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="app">

@@ -5,6 +5,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { compressModels } from './compress-models';
+import { compressText } from './compress-text';
 
 export function offlineBuild(): Plugin {
   return {
@@ -41,6 +42,8 @@ export function offlineBuild(): Plugin {
         resolve(dir, 'offline-worker.js'),
         'const VERSION = ' + JSON.stringify(version) + ';\nconst FILES = ' + manifest + ';\n' + worker,
       );
+      // last, so the packed copies match the final files and stay out of the offline list
+      await compressText(output);
     },
   };
 }
