@@ -5,7 +5,7 @@
 // not: what the player has to hit stays the same through a wind-up.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
-import { makeInkCreatureMaterial } from '@/engine/render/ink-material';
+import { makeInkAnimalMaterial, makeInkCreatureMaterial } from '@/engine/render/ink-material';
 import type { EnemyDef } from '@/content/enemies';
 import type { RestMotion } from '@/world/net/protocol';
 import { FigureRenderer, type Part, RigBuilder, rigTop } from '@/systems/figures/figure';
@@ -479,6 +479,7 @@ const ANIMAL_SHADOW_DIST_SQ = 38 * 38;
 export class MonsterFigures {
   private readonly rigs = new Map<string, Rig>();
   private ink?: THREE.ShaderMaterial;
+  private animalInk?: THREE.ShaderMaterial;
   private figures?: FigureRenderer;
   private readonly animals = new Map<InkAnimalKey, { instances: InkAnimal[]; used: number }>();
   private animalClones = 0;
@@ -518,7 +519,9 @@ export class MonsterFigures {
         let animal = pool.instances[pool.used];
         if (!animal && this.animalClones < MAX_ANIMAL_CLONES_PER_FRAME) {
           this.animalClones++;
-          animal = new InkAnimal(def.key, source, this.material);
+          animal = new InkAnimal(def.key, source,
+            // A player's own body keeps the material its owner passed in.
+            p.worldActor === undefined ? this.material : (this.animalInk ??= makeInkAnimalMaterial()), { inked: true });
           pool.instances.push(animal);
           this.parent.add(animal.root);
         }
@@ -568,6 +571,7 @@ export class MonsterFigures {
     for (const { instances } of this.animals.values()) for (const animal of instances) animal.dispose();
     this.figures?.dispose();
     this.ink?.dispose();
+    this.animalInk?.dispose();
   }
 }
 

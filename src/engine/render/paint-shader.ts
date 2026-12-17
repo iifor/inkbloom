@@ -1418,10 +1418,13 @@ void main() {
     if (solid > 0.0) {
       float halfNdl = ndl * 0.5 + 0.5;
       float skyFill = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 inkBase = uColors[pigment] + vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill;
-      vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55);
+      // The sheen is borrowed light: at night or under rain the ink goes down with the land.
+      float borrowed = clamp(1.25 * dot(light, vec3(0.30, 0.59, 0.11)), 0.30, 1.0);
+      vec3 inkBase = uColors[pigment] * mix(0.7, 1.0, borrowed)
+        + (vec3(0.055, 0.05, 0.095) * halfNdl + vec3(0.04, 0.045, 0.085) * skyFill) * borrowed;
+      vec3 wet = mix(inkBase, vec3(0.46, 0.48, 0.62), pow(clamp(ndl, 0.0, 1.0), 4.0) * 0.55 * borrowed);
       float rim = pow(max(0.0, 1.0 - abs(dot(wn, -rd))), 2.2);
-      wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit);
+      wet += vec3(0.36, 0.34, 0.58) * rim * 0.85 * mix(0.58, 1.0, lit) * mix(0.6, 1.0, borrowed);
       col = mix(col, wet, solid * 0.96);
     }
     // A person's outline: a thin warm-brown line round the figure and wherever one part of it

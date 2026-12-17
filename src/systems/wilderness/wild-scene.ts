@@ -172,7 +172,7 @@ export class WildScene implements GameScene {
     this.marks = new WildMarks(ctx, this.material, this.root);
     this.disposeCoastalGate = mountCoastalGate(ctx, this.material, this.root, this.physics);
     this.deer = new WildDeer(ctx, this.root, this.material);
-    this.ambientLife = new WildAmbientLife(ctx, this.root, this.material, this.physics);
+    this.ambientLife = new WildAmbientLife(ctx, this.root, this.physics);
     this.travellers = new WildTravellers(ctx, this.root, this.material, this.physics);
     this.wells = new WildInkWells(ctx, this.material, this.root);
     this.offStroke = ctx.events.on('player:stroke', ({ hands, power }) => {

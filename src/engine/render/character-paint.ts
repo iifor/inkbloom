@@ -94,8 +94,11 @@ export function updateCharacterTint(geometry: THREE.BufferGeometry): void {
   }
 }
 
-/** Keep the imported base colour on the game's skinned G-buffer material. */
-export function characterAlbedoMaterial(mesh: THREE.Mesh, base: THREE.Material): THREE.Material {
+/** Keep the imported base colour on the game's skinned G-buffer material. `wash` re-dyes a dark or
+ * foreign texture; one base material always wears a given texture the same way. */
+export function characterAlbedoMaterial(
+  mesh: THREE.Mesh, base: THREE.Material, wash?: 'faded' | 'inked',
+): THREE.Material {
   const source = mesh.material;
   const textured = source instanceof THREE.MeshStandardMaterial || source instanceof THREE.MeshBasicMaterial;
   if (!(base instanceof THREE.ShaderMaterial) || !textured || !source.map ||
@@ -125,7 +128,8 @@ export function characterAlbedoMaterial(mesh: THREE.Mesh, base: THREE.Material):
     Object.assign(material.defaultAttributeValues, base.defaultAttributeValues, { aCharacterTint: [1, 1, 1] });
     material.onBeforeRender = base.onBeforeRender;
     // The Quaternius RPG pack is painted for a darker game than this picture book.
-    if (/_Texture$/.test(source.name)) material.defines.FADED_ALBEDO = '';
+    if (wash === 'faded' || /_Texture$/.test(source.name)) material.defines.FADED_ALBEDO = '';
+    if (wash === 'inked') material.defines.INKED_ALBEDO = '';
     if (mesh.geometry.hasAttribute('_inkweather') && mesh.geometry.hasAttribute('color')) {
       material.defines.DUO_FINISH = '';
       const scale = portraitScale(mesh);

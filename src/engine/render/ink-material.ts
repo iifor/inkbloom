@@ -927,6 +927,13 @@ void main() {
     }
     shade = vPane.y > 0.25 ? 0.56 + 0.25 * soft + 0.19 * shade : mix(shade, soft, 0.32);
   #endif
+  #ifdef INK_EYES
+    if (vPane.y > 0.75) {
+      // The eyes of an imported monster burn like the markings of the original four.
+      gl_FragColor = vec4(3.5 + 0.5 * shade, vCode, n.x, n.y);
+      return;
+    }
+  #endif
   #ifdef ATTACK_STROKE
     // Reserve a shade band above surface lighting for luminous attack pigment.
     gl_FragColor = vec4(3.0 + shade, vCode, n.x, n.y);
@@ -1084,6 +1091,12 @@ void main() {
           albedo *= pow(depth, -0.38) * mix(0.80, 1.0, smoothstep(0.1, 0.5, depth));
           albedo = mix(min(albedo, 0.96), vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), 0.24);
           albedo = mix(albedo, vec3(0.90, 0.83, 0.69), 0.07);
+        #endif
+        #ifdef INKED_ALBEDO
+          // Cloth and armour soak up the ink; bone stays dry, and too grey to pass for skin.
+          float tone = dot(albedo, vec3(0.30, 0.59, 0.11));
+          albedo = mix(vec3(0.07, 0.075, 0.13) + tone * vec3(0.20, 0.24, 0.36),
+            mix(vec3(tone), albedo, 0.3) * vec3(1.0, 0.99, 0.93), smoothstep(0.46, 0.68, tone));
         #endif
       #endif
       #if defined(CHARACTER_PAINT) && defined(CLOTH)
@@ -1338,6 +1351,13 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
 export function makeInkCreatureMaterial(): THREE.ShaderMaterial {
   const material = makeInkMaterial();
   material.defines.INK_CREATURE = '';
+  return material;
+}
+
+/** Imported monsters: ordinary paint, except where aPane.y marks a luminous eye. */
+export function makeInkAnimalMaterial(): THREE.ShaderMaterial {
+  const material = makeInkMaterial();
+  material.defines.INK_EYES = '';
   return material;
 }
 

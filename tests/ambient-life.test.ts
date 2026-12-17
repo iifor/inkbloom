@@ -24,7 +24,7 @@ function headless() {
 
 describe('wilderness life', () => {
   it('does not query territory for wildlife, and checks habitat only inside the active radius', () => {
-    const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const h = headless(), root = new THREE.Group();
     const entrancesNear = vi.fn(() => []);
     const heightAt = vi.fn(() => 1);
     Object.assign(h.ctx, {
@@ -32,7 +32,7 @@ describe('wilderness life', () => {
       renderer: { atmosphere: { weather: { freshSnow: 1 } } },
     });
     h.place(0, 1, 0);
-    const life = new WildAmbientLife(h.ctx, root, material, h.physics);
+    const life = new WildAmbientLife(h.ctx, root, h.physics);
     const bee = { kind: 'bee', id: 'far-bee', count: 1, seed: 17, x: 170, z: 0, person: false } as const;
     try {
       life.update(0, new Map([['1,0', { fauna: [bee], outings: [] }]]));
@@ -44,14 +44,13 @@ describe('wilderness life', () => {
       expect(heightAt).toHaveBeenCalledWith(170, 0);
     } finally {
       life.dispose();
-      material.dispose();
     }
   });
 
   it('flaps both wings and clears the rising slope for a full ridge patrol', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/flying/Dragon.glb'));
     const dragon = await sharedGltfLoader.parseAsync(bytes.buffer, '');
-    const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const h = headless(), root = new THREE.Group();
     const world = createWilderness(173);
     const hill = generateWildChunk(world, 2, -1);
     const lookout = hill.lookouts[0]!;
@@ -60,7 +59,7 @@ describe('wilderness life', () => {
     const site = habitatAnimals(steep, hill).find(s => s.kind === 'ridgeDragon')!;
     Object.assign(h.ctx, { wilderness: steep });
     h.place(site.x, heightAt(site.x), site.z);
-    const life = new WildAmbientLife(h.ctx, root, material, h.physics);
+    const life = new WildAmbientLife(h.ctx, root, h.physics);
     const loaded = new Map([['2,-1', { fauna: [site] }]]);
     const asset = vi.spyOn(fauna, 'animalTemplate').mockReturnValue(dragon);
     const wild = vi.spyOn(habitats, 'lifeInChunk').mockReturnValue([]);
@@ -94,7 +93,6 @@ describe('wilderness life', () => {
       expect(clearance).toBeGreaterThan(0);
     } finally {
       life.dispose();
-      material.dispose();
       asset.mockRestore();
       wild.mockRestore();
     }
@@ -130,12 +128,12 @@ describe('wilderness life', () => {
   it('keeps a foraging bee above the surface when its flower borders deep water', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Bee.glb'));
     const bee = await sharedGltfLoader.parseAsync(bytes.buffer, '');
-    const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const h = headless(), root = new THREE.Group();
     const weather = { freshSnow: 0 };
     Object.assign(h.ctx, { renderer: { atmosphere: { weather } } });
     Object.assign(h.ctx, { wilderness: { ...createWilderness(173), entrancesNear: () => [],
       heightAt: (x: number) => WATER_LEVEL + (x > 12.5 ? -4 : 0.2), townAt: () => null } });
-    const life = new WildAmbientLife(h.ctx, root, material, h.physics);
+    const life = new WildAmbientLife(h.ctx, root, h.physics);
     const site = { kind: 'bee', id: 'bank-flower', count: 1, seed: 17, x: 12, z: 0, person: false } as const;
     const loaded = new Map([['0,0', { fauna: [site] }]]);
     const asset = vi.spyOn(fauna, 'animalTemplate').mockReturnValue(bee);
@@ -154,7 +152,6 @@ describe('wilderness life', () => {
       expect(root.children).toHaveLength(0);
     } finally {
       life.dispose();
-      material.dispose();
       asset.mockRestore();
       wild.mockRestore();
     }
@@ -163,7 +160,7 @@ describe('wilderness life', () => {
   it('keeps a flock in Xuanmo territory even when a Minglan visitor stays away', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
     const chicken = await sharedGltfLoader.parseAsync(bytes.buffer, '');
-    const h = headless(), root = new THREE.Group(), material = new THREE.MeshBasicMaterial();
+    const h = headless(), root = new THREE.Group();
     const progress = vi.fn(() => 0);
     Object.assign(h.ctx, {
       cities: { progress },
@@ -171,7 +168,7 @@ describe('wilderness life', () => {
         entrancesNear: () => [{ cityId: 'nearby', x: 0, z: 0, size: 500 }],
         heightAt: () => 2, townAt: () => null },
     });
-    const life = new WildAmbientLife(h.ctx, root, material, h.physics);
+    const life = new WildAmbientLife(h.ctx, root, h.physics);
     const site = { kind: 'chick', id: 'flock', count: 4, seed: 17, x: 12, z: 0, person: false } as const;
     const visitor = { ...site, id: 'patrol', kind: 'ranger', count: 1, person: true } as const;
     const loaded = new Map([['0,0', { fauna: [site], outings: [visitor, visitor] }]]);
@@ -208,7 +205,6 @@ describe('wilderness life', () => {
       expect(minimum).toBeGreaterThanOrEqual(0.38);
     } finally {
       life.dispose();
-      material.dispose();
       asset.mockRestore();
       wild.mockRestore();
     }
