@@ -3618,33 +3618,33 @@ var Rules = (() => {
     const reliefAt = (x, z) => fbm(reliefN, x / 1100, z / 1100, 3);
     const waterAt = (x, z) => Math.abs(fbm(waterN, x / 1400, z / 1400, 3));
     const wildnessAt = (x, z) => smoothstep(W.spawnCalmRadius * 0.4, W.spawnCalmRadius * 1.6, Math.hypot(x, z));
-    const legacyClimate = (x, z) => ({
-      relief: reliefAt(x, z),
-      moisture: fbm(moistN, x / 800, z / 800, 3),
-      water: waterAt(x, z),
-      wildness: wildnessAt(x, z)
-    });
     const climate = (x, z) => {
       var _a2, _b, _c, _d;
       const shore = (_a2 = planet == null ? void 0 : planet.shore(x, z)) != null ? _a2 : Infinity;
       if (shore < -250) return { relief: 0, moisture: 1, water: 0, wildness: 1 };
-      const s = legacyClimate(x, z), blend = regional(x, z);
+      const s = {
+        relief: reliefAt(x, z),
+        moisture: fbm(moistN, x / 800, z / 800, 3),
+        water: waterAt(x, z),
+        wildness: wildnessAt(x, z)
+      };
+      const blend = regional(x, z);
       const beachCover = (_b = planet == null ? void 0 : planet.beachCover(x, z, shore)) != null ? _b : 0;
-      if (!blend) return beachCover ? __spreadProps(__spreadValues({}, s), { beachCover }) : s;
+      if (beachCover) s.beachCover = beachCover;
+      if (!blend) return s;
       const region = planet == null ? void 0 : planet.region(x, z);
-      let aridity = 0;
       if (region && region.moisture < -0.25) {
-        const river2 = riverAt(Math.round((x - spawn - RIVER_X) / RIVER_LANE), z);
+        const lane = Math.round((x - spawn - RIVER_X) / RIVER_LANE);
+        const river2 = Number.isInteger(z) ? riverAt(lane, z) : sampleRiver(lane, z);
         const bank = river2.half > 0 ? Math.abs(x - river2.x) - river2.half : Infinity;
         const dampReach = 32 + 12 * s.moisture;
-        aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+        const aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+        if (aridity) s.aridity = aridity;
       }
-      return __spreadProps(__spreadValues(__spreadValues(__spreadValues({}, s), beachCover ? { beachCover } : {}), aridity ? { aridity } : {}), {
-        relief: lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * ((_c = region == null ? void 0 : region.relief) != null ? _c : 1), blend),
-        moisture: s.moisture + ((_d = region == null ? void 0 : region.moisture) != null ? _d : 0) * blend,
-        // Wet ground is defined by the carved channel, not unrelated noise contours.
-        water: lerp(s.water, Math.max(0.12, s.water), blend)
-      });
+      s.relief = lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * ((_c = region == null ? void 0 : region.relief) != null ? _c : 1), blend);
+      s.moisture += ((_d = region == null ? void 0 : region.moisture) != null ? _d : 0) * blend;
+      s.water = lerp(s.water, Math.max(0.12, s.water), blend);
+      return s;
     };
     const biomeAt = (x, z) => {
       if (terrainHeightAt(x, z) <= WATER_LEVEL + 0.2) return BIOME_INDEX.get("water");
@@ -4020,14 +4020,13 @@ var Rules = (() => {
         outlet: Math.sign(north - south) * strength
       };
     };
-    const riverSections = new FifoCache(8192);
+    const riverSections = new FifoCache(8);
     const riverAt = (lane, z) => {
-      const key = `${lane},${z}`;
-      let river2 = riverSections.get(key);
-      if (!river2) {
-        riverSections.set(key, river2 = sampleRiver(lane, z));
-      }
-      return __spreadValues({}, river2);
+      let rows = riverSections.get(lane);
+      if (!rows) riverSections.set(lane, rows = new FifoCache(1024));
+      let river2 = rows.get(z);
+      if (!river2) rows.set(z, river2 = sampleRiver(lane, z));
+      return river2;
     };
     const world = {
       seed,
@@ -4043,7 +4042,8 @@ var Rules = (() => {
       entranceInCell,
       entrancesNear,
       townAt,
-      riverAt,
+      // Keep cached rows private. External callers own the section they receive.
+      riverAt: (lane, z) => __spreadValues({}, riverAt(lane, z)),
       waterGuidesAt(x, z) {
         if (planet && planet.shore(x, z) < 0) return { basin: 0, branch: null };
         const blend = regional(x, z);
@@ -5717,302 +5717,116 @@ var Rules = (() => {
     return { buildings, buildingOf };
   }
 
-  // src/world/city/yards.ts
-  var TREE_SPACING = 9;
-  var TOWN_GREAT = { height: 14, crown: 7 };
-  function fillYards(site, roads, buildingOf) {
-    const { n, cell, rng, idx, inside, water } = site;
-    const blockOf = new Uint16Array(n * n);
-    const groundOf = new Int32Array(n * n).fill(-1);
-    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
-    const yardColors = [color("grass"), color("sand"), color("green")];
-    let regions = 0;
-    for (let i0 = 0; i0 < n * n; i0++) {
-      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
-        continue;
-      const region = ++regions;
-      const cells = [];
-      const stack = [i0];
-      blockOf[i0] = region;
-      while (stack.length) {
-        const j = stack.pop();
-        cells.push(j);
-        const x = j % n;
-        const z = (j - x) / n;
-        for (let d = 0; d < 4; d++) {
-          const x2 = x + DX[d];
-          const z2 = z + DZ[d];
-          if (!inside(x2, z2)) continue;
-          const k = idx(x2, z2);
-          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
-            blockOf[k] = region;
-            stack.push(k);
+  // src/world/city/cathedral.ts
+  var CATHEDRAL_MAX_SCALE = 1.68;
+  var STAIR_TREAD = 0.42;
+  var STAIR_RISE = 0.24;
+  var PLINTH_FRONT = 11.3;
+  var STAIR_LIMIT = 12;
+  function cathedralPoint(site, u, v2) {
+    const c = Math.cos(site.angle) * site.scale, s = Math.sin(site.angle) * site.scale;
+    return { x: site.x + c * u + s * v2, z: site.z - s * u + c * v2 };
+  }
+  function onCathedralPlot(site, p, margin = 0) {
+    const c = Math.cos(site.angle), s = Math.sin(site.angle), x = p.x - site.x, z = p.z - site.z;
+    const u = Math.abs(c * x - s * z), v2 = s * x + c * z;
+    return u < 7.5 * site.scale + margin && Math.abs(v2) < 11.4 * site.scale + margin || u < 2.9 * site.scale + margin && v2 >= 0 && v2 < PLINTH_FRONT * site.scale + STAIR_TREAD * site.steps + margin;
+  }
+  function cathedralSite(city, altar) {
+    if (city.chunks < 3) return null;
+    const q = city.square;
+    const near2 = (p) => Math.abs(p.x - q.x) < 120 && Math.abs(p.z - q.z) < 120;
+    const plots = city.buildings.filter(near2).map((b) => {
+      const front = Math.max(2, b.garden) / 2;
+      return {
+        x: b.x + Math.sin(b.angle) * front,
+        z: b.z + Math.cos(b.angle) * front,
+        angle: b.angle,
+        hw: b.hw + 0.85,
+        hd: b.hd + front + 0.85
+      };
+    });
+    const roads = [];
+    for (const street of city.streets) {
+      for (let j = 1; j < street.points.length; j++) {
+        const a = street.points[j - 1], b = street.points[j];
+        if (!near2(a) && !near2(b)) continue;
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.5));
+        for (let k = 0; k <= n; k++)
+          roads.push({
+            x: a.x + (b.x - a.x) * k / n,
+            z: a.z + (b.z - a.z) * k / n,
+            r: street.width / 2 + 0.5
+          });
+      }
+    }
+    const phase = unit(hashAt(city.seed, "cathedral")) * Math.PI * 2;
+    const scales = city.chunks >= 4 ? [CATHEDRAL_MAX_SCALE, 1.44, 1.24] : [1.44, 1.24];
+    const headings = Array.from({ length: 96 }, (_, i) => {
+      const angle = phase + i * Math.PI / 48, c = Math.cos(angle), s = Math.sin(angle);
+      const nearby = [];
+      for (const p of roads) {
+        const u = (p.x - q.x) * c - (p.z - q.z) * s;
+        if (Math.abs(u) > 7.5 * scales[0] + p.r) continue;
+        const v2 = -((p.x - q.x) * s + (p.z - q.z) * c);
+        if (v2 + p.r >= 12) nearby.push({ u: Math.abs(u) - p.r, v: v2, r: p.r });
+      }
+      return { angle, c, s, nearby };
+    });
+    const searches = [
+      { sizes: scales, from: 14, to: 48 },
+      { sizes: scales, from: 50, to: 62 },
+      { sizes: [1.06, 0.95], from: 14, to: 62 }
+    ];
+    for (const { sizes, from, to } of searches)
+      for (const scale of sizes) {
+        for (let d = from; d <= to; d += 2) {
+          for (let i = 0; i < headings.length; i++) {
+            const { angle: a, c, s, nearby } = headings[i];
+            if (nearby.some((p) => p.u < 7.5 * scale && Math.abs(p.v - d - 11 * scale) < 11.5 * scale + p.r))
+              continue;
+            const x = q.x - s * (d + 11 * scale), z = q.z - c * (d + 11 * scale);
+            const site = { x, z, angle: a, scale, base: 0, foot: 0, steps: STAIR_LIMIT };
+            if (altar && onCathedralPlot(site, altar, 3.4) || city.wheel && onCathedralPlot(site, city.wheel, 4))
+              continue;
+            const footprint = { x, z, hw: 7.55 * scale, hd: 11.5 * scale, angle: a };
+            const path = {
+              x: x + s * (PLINTH_FRONT * scale + 3),
+              z: z + c * (PLINTH_FRONT * scale + 3),
+              hw: 3.15 * scale,
+              hd: 3,
+              angle: a
+            };
+            if (plots.some(
+              (b) => Math.abs(b.x - x) < 38 && Math.abs(b.z - z) < 38 && (rectsOverlap(footprint, b) || rectsOverlap(path, b))
+            ))
+              continue;
+            let lo = Infinity, hi = -Infinity;
+            for (let j = -4; j <= 4; j++)
+              for (let k = -6; k <= 6; k++) {
+                const px = x + scale * (c * j * 1.85 + s * k * 1.85), pz = z + scale * (c * k * 1.85 - s * j * 1.85);
+                const y = groundAt(city, px, pz);
+                hi = Math.max(hi, y);
+                lo = Math.min(lo, y);
+              }
+            if (lo < WET + 0.28 || hi - lo > 3.8) continue;
+            const base = hi + 0.4;
+            for (let steps = 2; steps <= STAIR_LIMIT; steps++) {
+              const rise = STAIR_RISE * steps;
+              const end = PLINTH_FRONT + STAIR_TREAD * steps / scale;
+              if (d - 0.3 * scale - steps * STAIR_TREAD < q.r + 0.35) break;
+              if ([-1.1, 0, 1.1].some((u) => {
+                const p = cathedralPoint(site, u, end + 0.25 / scale);
+                const y = groundAt(city, p.x, p.z);
+                return y < WET + 0.22 || Math.abs(base - rise - y) > 0.16;
+              }))
+                continue;
+              return __spreadProps(__spreadValues({}, site), { base, foot: lo - 0.6, steps });
+            }
           }
         }
       }
-      const patches = /* @__PURE__ */ new Map();
-      for (const j of cells) {
-        if (buildingOf[j] !== 0) continue;
-        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
-        let list = patches.get(key);
-        if (!list) patches.set(key, list = []);
-        list.push(j);
-      }
-      const yardColor = rng.pick(yardColors);
-      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
-        const list = patches.get(key);
-        if (list.length < 3) continue;
-        let sx = 0;
-        let sz = 0;
-        for (const j of list) {
-          sx += (j % n + 0.5) * cell;
-          sz += (Math.floor(j / n) + 0.5) * cell;
-        }
-        const surface = site.addSurface(
-          "ground",
-          district(list[0]),
-          yardColor,
-          list.length * cell * cell,
-          sx / list.length,
-          sz / list.length
-        );
-        for (const j of list) groundOf[j] = surface;
-      }
-    }
-    return { blockOf, groundOf };
-  }
-  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
-    const { n, cell, size, idx } = site;
-    const trees = [];
-    const treeRng = new Rng(hashInts(site.seed, 32485));
-    const spacing2 = TREE_SPACING * TREE_SPACING;
-    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
-      const x = treeRng.range(cell, size - cell);
-      const z = treeRng.range(cell, size - cell);
-      const ix = Math.floor(x / cell);
-      const iz = Math.floor(z / cell);
-      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
-      let clear2 = true;
-      for (let dz = -1; dz <= 1 && clear2; dz++)
-        for (let dx = -1; dx <= 1 && clear2; dx++) {
-          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
-          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
-        }
-      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
-      if (!treeRng.chance(0.55)) continue;
-      trees.push({
-        x,
-        z,
-        y: site.ground(x, z) - 0.2,
-        height: treeRng.range(4.5, 7.5),
-        crown: treeRng.range(1.5, 2.4),
-        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
-      });
-    }
-    let greatAt = -1;
-    let greatD = Infinity;
-    trees.forEach((t, i) => {
-      const d = Math.hypot(t.x - square.x, t.z - square.z);
-      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
-      const room = buildings.every(
-        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
-      );
-      if (!room) return;
-      greatAt = i;
-      greatD = d;
-    });
-    if (greatAt >= 0) {
-      const t = trees[greatAt];
-      for (let i = trees.length - 1; i >= 0; i--)
-        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
-          trees.splice(i, 1);
-      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
-    }
-    return trees;
-  }
-
-  // src/world/city/outline.ts
-  var SECTORS = 96;
-  var TAU2 = Math.PI * 2;
-  var SHOULDER2 = 0.26;
-  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU2 * SECTORS);
-
-  // src/world/city/layout.ts
-  var WHEEL_RADIUS = 2.4;
-  var WHEEL_DEPTH = 0.8;
-  var WHEEL_REACH = 12;
-  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
-    const site = surveySite(seed, chunks, height);
-    const { n, cell, size, heights, water, surfaces, rng } = site;
-    const { gates, gateCell } = placeGates(site, main);
-    const { square, at: sq } = placeSquare(site);
-    const plan = layStreets(site, gates, gateCell, square, sq);
-    const { roads, streets } = plan;
-    const { buildings, buildingOf } = placeHouses(site, plan, square);
-    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
-    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
-    const wheel = placeWheel(site, roads, buildings, square);
-    const spawn = spawnPoint(streets, square);
-    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
-    return __spreadValues({
-      id,
-      boundary: settlementBoundary(seed, chunks),
-      ox: 0,
-      oz: 0,
-      chunks,
-      seed,
-      name,
-      n,
-      cell,
-      size,
-      heights,
-      roads,
-      water,
-      blockOf,
-      buildingOf,
-      groundOf,
-      gates,
-      streets,
-      square,
-      trees,
-      wheel,
-      buildings,
-      surfaces,
-      spawn
-    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
-  }
-  function placeWheel(site, roads, buildings, square) {
-    const { cell, idx, inside, water, ground } = site;
-    let wheel = null;
-    let wheelD = Infinity;
-    for (const b of buildings) {
-      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
-      const bx = Math.floor(b.x / cell);
-      const bz = Math.floor(b.z / cell);
-      let near2 = -1;
-      let nearD = Infinity;
-      for (let dz = -reach; dz <= reach; dz++)
-        for (let dx = -reach; dx <= reach; dx++) {
-          const x = bx + dx;
-          const z = bz + dz;
-          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
-          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
-          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
-          if (d2 < nearD) {
-            nearD = d2;
-            near2 = idx(x, z);
-          }
-        }
-      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
-      const d = Math.hypot(b.x - square.x, b.z - square.z);
-      if (d < wheelD) {
-        wheelD = d;
-        const c = site.centreOf(near2);
-        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
-      }
-    }
-    return wheel;
-  }
-  function spawnPoint(streets, square) {
-    let spawn = { x: square.x, z: square.z, yaw: 0 };
-    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
-    if (entry) {
-      let walked = 0;
-      for (let k = 0; k < entry.points.length - 1; k++) {
-        const a = entry.points[k];
-        const b = entry.points[k + 1];
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        if (walked + len < 16 && k < entry.points.length - 2) {
-          walked += len;
-          continue;
-        }
-        const t = Math.min(1, (16 - walked) / (len || 1));
-        spawn = {
-          x: a.x + (b.x - a.x) * t,
-          z: a.z + (b.z - a.z) * t,
-          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
-        };
-        break;
-      }
-    }
-    return spawn;
-  }
-  function placeCity(c, at) {
-    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
-    return __spreadProps(__spreadValues({}, c), {
-      ox: c.ox + at.x,
-      oz: c.oz + at.z,
-      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
-      square: move(c.square),
-      wheel: c.wheel && move(c.wheel),
-      trees: c.trees.map(move),
-      buildings: c.buildings.map(move),
-      surfaces: c.surfaces.map(move),
-      monsters: c.monsters.map(move),
-      spawn: move(c.spawn)
-    });
-  }
-  function townLayout(e, w) {
-    var _a2, _b, _c;
-    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-    const city = placeCity(local, { x: e.ox, z: e.oz });
-    const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(e.x, e.z)) == null ? void 0 : _b.name;
-    if ((_c = w.planet) == null ? void 0 : _c.dryClimate(e.x, e.z)) {
-      const cover = (p) => riverbedMeadow(w.climate(p.x, p.z));
-      const sand = color("sand"), grass = color("grass"), clay = color("clayTile");
-      const surfaces = city.surfaces.map((s, index2) => {
-        let pigment = s.color;
-        if (s.kind === "ground") pigment = cover(s) > 0.55 ? grass : sand;
-        if (s.kind === "wall" && pigment !== color("cream")) {
-          pigment = pigment === color("yellow") || pigment === color("orange") ? sand : color("limewash");
-        }
-        if (s.kind === "roof" && unit(hashInts(e.seed, 49575, index2)) < 0.7) pigment = clay;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.filter((tree, i) => unit(hashInts(e.seed, 32485, i)) < cover(tree)).map(
-        (tree, i) => unit(hashInts(e.seed, 39441, i)) < 0.78 ? __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") }) : tree
-      );
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    if (continent === "\u6795\u5C9A") {
-      const stone = color("stone"), rock = color("rock"), cream = color("cream");
-      const slate = color("slateTile"), charcoal = color("charcoal"), red = color("red"), bark = color("bark");
-      const surfaces = city.surfaces.map((s, index2) => {
-        const r = unit(hashInts(e.seed, 41393, index2));
-        let pigment = s.color;
-        if (s.kind === "wall") pigment = r < 0.45 ? stone : r < 0.75 ? cream : rock;
-        else if (s.kind === "roof") pigment = r < 0.65 ? slate : r < 0.88 ? charcoal : red;
-        else if (s.kind === "door") pigment = bark;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.map((tree, i) => {
-        const r = unit(hashInts(e.seed, 23613, i));
-        if (r < 0.72) return __spreadProps(__spreadValues({}, tree), { color: color("cedar") });
-        if (r < 0.9) return __spreadProps(__spreadValues({}, tree), { color: r < 0.81 ? color("red") : color("orange") });
-        return tree;
-      });
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    if (continent === "\u843D\u706F") {
-      const limewash = color("limewash"), cream = color("cream"), sky = color("sky");
-      const blue = color("blue"), teal = color("teal"), pink = color("pink"), clay = color("clayTile");
-      const surfaces = city.surfaces.map((s, index2) => {
-        const r = unit(hashInts(e.seed, 4307, index2));
-        let pigment = s.color;
-        if (s.kind === "wall") pigment = r < 0.52 ? limewash : r < 0.82 ? cream : sky;
-        else if (s.kind === "roof") pigment = r < 0.36 ? blue : r < 0.66 ? teal : r < 0.84 ? clay : pink;
-        else if (s.kind === "door") pigment = r < 0.5 ? blue : teal;
-        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
-      });
-      const trees = city.trees.map((tree, i) => {
-        const r = unit(hashInts(e.seed, 27408, i));
-        if (r < 0.45) return __spreadProps(__spreadValues({}, tree), { kind: "blossom", color: r < 0.3 ? pink : cream });
-        if (r < 0.7) return __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") });
-        return tree;
-      });
-      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
-    }
-    return city;
+    return null;
   }
 
   // src/world/city/travel-altar.ts
@@ -6038,6 +5852,7 @@ var Rules = (() => {
         const x = l.square.x + Math.cos(a) * radius;
         const z = l.square.z + Math.sin(a) * radius;
         const clear2 = ALTAR_RADIUS + 0.8;
+        if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear2)) continue;
         if (l.buildings.some((b) => {
           const dx = x - b.x, dz = z - b.z;
           const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
@@ -8666,6 +8481,308 @@ var Rules = (() => {
       return out;
     }
   };
+
+  // src/world/city/yards.ts
+  var TREE_SPACING = 9;
+  var TOWN_GREAT = { height: 14, crown: 7 };
+  function fillYards(site, roads, buildingOf) {
+    const { n, cell, rng, idx, inside, water } = site;
+    const blockOf = new Uint16Array(n * n);
+    const groundOf = new Int32Array(n * n).fill(-1);
+    const district = (i) => site.chunkOf((i % n + 0.5) * cell, (Math.floor(i / n) + 0.5) * cell);
+    const yardColors = [color("grass"), color("sand"), color("green")];
+    let regions = 0;
+    for (let i0 = 0; i0 < n * n; i0++) {
+      if (blockOf[i0] !== 0 || roads[i0] !== ROAD_NONE || water[i0] || !inside(i0 % n, Math.floor(i0 / n)))
+        continue;
+      const region = ++regions;
+      const cells = [];
+      const stack = [i0];
+      blockOf[i0] = region;
+      while (stack.length) {
+        const j = stack.pop();
+        cells.push(j);
+        const x = j % n;
+        const z = (j - x) / n;
+        for (let d = 0; d < 4; d++) {
+          const x2 = x + DX[d];
+          const z2 = z + DZ[d];
+          if (!inside(x2, z2)) continue;
+          const k = idx(x2, z2);
+          if (roads[k] === ROAD_NONE && !water[k] && blockOf[k] === 0 && district(k) === district(j)) {
+            blockOf[k] = region;
+            stack.push(k);
+          }
+        }
+      }
+      const patches = /* @__PURE__ */ new Map();
+      for (const j of cells) {
+        if (buildingOf[j] !== 0) continue;
+        const key = Math.floor(j % n / TUNING.city.yardPatch) * 1e3 + Math.floor(Math.floor(j / n) / TUNING.city.yardPatch);
+        let list = patches.get(key);
+        if (!list) patches.set(key, list = []);
+        list.push(j);
+      }
+      const yardColor = rng.pick(yardColors);
+      for (const key of [...patches.keys()].sort((a, b) => a - b)) {
+        const list = patches.get(key);
+        if (list.length < 3) continue;
+        let sx = 0;
+        let sz = 0;
+        for (const j of list) {
+          sx += (j % n + 0.5) * cell;
+          sz += (Math.floor(j / n) + 0.5) * cell;
+        }
+        const surface = site.addSurface(
+          "ground",
+          district(list[0]),
+          yardColor,
+          list.length * cell * cell,
+          sx / list.length,
+          sz / list.length
+        );
+        for (const j of list) groundOf[j] = surface;
+      }
+    }
+    return { blockOf, groundOf };
+  }
+  function plantYardTrees(site, roads, blockOf, buildingOf, buildings, square) {
+    const { n, cell, size, idx } = site;
+    const trees = [];
+    const treeRng = new Rng(hashInts(site.seed, 32485));
+    const spacing2 = TREE_SPACING * TREE_SPACING;
+    for (let tries = 0; tries < size * size / spacing2 * 2; tries++) {
+      const x = treeRng.range(cell, size - cell);
+      const z = treeRng.range(cell, size - cell);
+      const ix = Math.floor(x / cell);
+      const iz = Math.floor(z / cell);
+      if (blockOf[idx(ix, iz)] === 0 || site.nearWater(ix, iz, 1)) continue;
+      let clear2 = true;
+      for (let dz = -1; dz <= 1 && clear2; dz++)
+        for (let dx = -1; dx <= 1 && clear2; dx++) {
+          const j = idx(Math.min(n - 1, Math.max(0, ix + dx)), Math.min(n - 1, Math.max(0, iz + dz)));
+          if (buildingOf[j] !== 0 || roads[j] !== ROAD_NONE) clear2 = false;
+        }
+      if (!clear2 || trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < spacing2)) continue;
+      if (!treeRng.chance(0.55)) continue;
+      trees.push({
+        x,
+        z,
+        y: site.ground(x, z) - 0.2,
+        height: treeRng.range(4.5, 7.5),
+        crown: treeRng.range(1.5, 2.4),
+        color: treeRng.chance(0.6) ? color("leaf") : color("canopy")
+      });
+    }
+    let greatAt = -1;
+    let greatD = Infinity;
+    trees.forEach((t, i) => {
+      const d = Math.hypot(t.x - square.x, t.z - square.z);
+      if (d >= greatD || d < square.r + TOWN_GREAT.crown) return;
+      const room = buildings.every(
+        (b) => Math.hypot(b.x - t.x, b.z - t.z) - Math.hypot(b.hw, b.hd) > TOWN_GREAT.crown - 1
+      );
+      if (!room) return;
+      greatAt = i;
+      greatD = d;
+    });
+    if (greatAt >= 0) {
+      const t = trees[greatAt];
+      for (let i = trees.length - 1; i >= 0; i--)
+        if (i !== greatAt && Math.hypot(trees[i].x - t.x, trees[i].z - t.z) < TOWN_GREAT.crown + 2)
+          trees.splice(i, 1);
+      trees[trees.indexOf(t)] = __spreadProps(__spreadValues({}, t), { height: TOWN_GREAT.height, crown: TOWN_GREAT.crown, kind: "great" });
+    }
+    return trees;
+  }
+
+  // src/world/city/outline.ts
+  var SECTORS = 96;
+  var TAU2 = Math.PI * 2;
+  var SHOULDER2 = 0.26;
+  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU2 * SECTORS);
+
+  // src/world/city/layout.ts
+  var WHEEL_RADIUS = 2.4;
+  var WHEEL_DEPTH = 0.8;
+  var WHEEL_REACH = 12;
+  function generateCity(id, seed, chunks = TUNING.city.chunks, main = "pz", height = () => 0) {
+    const site = surveySite(seed, chunks, height);
+    const { n, cell, size, heights, water, surfaces, rng } = site;
+    const { gates, gateCell } = placeGates(site, main);
+    const { square, at: sq } = placeSquare(site);
+    const plan = layStreets(site, gates, gateCell, square, sq);
+    const { roads, streets } = plan;
+    const { buildings, buildingOf } = placeHouses(site, plan, square);
+    const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
+    const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
+    const wheel = placeWheel(site, roads, buildings, square);
+    const spawn = spawnPoint(streets, square);
+    const name = rng.pick(CITY_PREFIX) + rng.pick(CITY_SUFFIX);
+    const city = __spreadValues({
+      id,
+      boundary: settlementBoundary(seed, chunks),
+      ox: 0,
+      oz: 0,
+      chunks,
+      seed,
+      name,
+      n,
+      cell,
+      size,
+      heights,
+      roads,
+      water,
+      blockOf,
+      buildingOf,
+      groundOf,
+      gates,
+      streets,
+      square,
+      trees,
+      wheel,
+      buildings,
+      surfaces,
+      spawn
+    }, placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }));
+    const cathedral = chunks >= 3 ? cathedralSite(city, travelAltar(city)) : null;
+    if (!cathedral) return city;
+    return __spreadProps(__spreadValues({}, city), { cathedral, trees: trees.filter((t) => !onCathedralPlot(cathedral, t, 3.2)) });
+  }
+  function placeWheel(site, roads, buildings, square) {
+    const { cell, idx, inside, water, ground } = site;
+    let wheel = null;
+    let wheelD = Infinity;
+    for (const b of buildings) {
+      const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
+      const bx = Math.floor(b.x / cell);
+      const bz = Math.floor(b.z / cell);
+      let near2 = -1;
+      let nearD = Infinity;
+      for (let dz = -reach; dz <= reach; dz++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          const x = bx + dx;
+          const z = bz + dz;
+          if (!inside(x, z) || !water[idx(x, z)] || roads[idx(x, z)] !== ROAD_NONE) continue;
+          if (ground((x + 0.5) * cell, (z + 0.5) * cell) > WATER_LEVEL - WHEEL_DEPTH) continue;
+          const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
+          if (d2 < nearD) {
+            nearD = d2;
+            near2 = idx(x, z);
+          }
+        }
+      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
+      const d = Math.hypot(b.x - square.x, b.z - square.z);
+      if (d < wheelD) {
+        wheelD = d;
+        const c = site.centreOf(near2);
+        wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
+      }
+    }
+    return wheel;
+  }
+  function spawnPoint(streets, square) {
+    let spawn = { x: square.x, z: square.z, yaw: 0 };
+    const entry = streets.find((s) => s.cls === ROAD_MAIN && s.points.length > 2);
+    if (entry) {
+      let walked = 0;
+      for (let k = 0; k < entry.points.length - 1; k++) {
+        const a = entry.points[k];
+        const b = entry.points[k + 1];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (walked + len < 16 && k < entry.points.length - 2) {
+          walked += len;
+          continue;
+        }
+        const t = Math.min(1, (16 - walked) / (len || 1));
+        spawn = {
+          x: a.x + (b.x - a.x) * t,
+          z: a.z + (b.z - a.z) * t,
+          yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z))
+        };
+        break;
+      }
+    }
+    return spawn;
+  }
+  function placeCity(c, at) {
+    const move = (p) => __spreadProps(__spreadValues({}, p), { x: p.x + at.x, z: p.z + at.z });
+    return __spreadProps(__spreadValues({}, c), {
+      ox: c.ox + at.x,
+      oz: c.oz + at.z,
+      streets: c.streets.map((s) => __spreadProps(__spreadValues({}, s), { points: s.points.map(move) })),
+      square: move(c.square),
+      cathedral: c.cathedral && move(c.cathedral),
+      wheel: c.wheel && move(c.wheel),
+      trees: c.trees.map(move),
+      buildings: c.buildings.map(move),
+      surfaces: c.surfaces.map(move),
+      monsters: c.monsters.map(move),
+      spawn: move(c.spawn)
+    });
+  }
+  function townLayout(e, w) {
+    var _a2, _b, _c;
+    const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
+    const city = placeCity(local, { x: e.ox, z: e.oz });
+    const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(e.x, e.z)) == null ? void 0 : _b.name;
+    if ((_c = w.planet) == null ? void 0 : _c.dryClimate(e.x, e.z)) {
+      const cover = (p) => riverbedMeadow(w.climate(p.x, p.z));
+      const sand = color("sand"), grass = color("grass"), clay = color("clayTile");
+      const surfaces = city.surfaces.map((s, index2) => {
+        let pigment = s.color;
+        if (s.kind === "ground") pigment = cover(s) > 0.55 ? grass : sand;
+        if (s.kind === "wall" && pigment !== color("cream")) {
+          pigment = pigment === color("yellow") || pigment === color("orange") ? sand : color("limewash");
+        }
+        if (s.kind === "roof" && unit(hashInts(e.seed, 49575, index2)) < 0.7) pigment = clay;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.filter((tree, i) => unit(hashInts(e.seed, 32485, i)) < cover(tree)).map(
+        (tree, i) => unit(hashInts(e.seed, 39441, i)) < 0.78 ? __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") }) : tree
+      );
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    if (continent === "\u6795\u5C9A") {
+      const stone = color("stone"), rock = color("rock"), cream = color("cream");
+      const slate = color("slateTile"), charcoal = color("charcoal"), red = color("red"), bark = color("bark");
+      const surfaces = city.surfaces.map((s, index2) => {
+        const r = unit(hashInts(e.seed, 41393, index2));
+        let pigment = s.color;
+        if (s.kind === "wall") pigment = r < 0.45 ? stone : r < 0.75 ? cream : rock;
+        else if (s.kind === "roof") pigment = r < 0.65 ? slate : r < 0.88 ? charcoal : red;
+        else if (s.kind === "door") pigment = bark;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.map((tree, i) => {
+        const r = unit(hashInts(e.seed, 23613, i));
+        if (r < 0.72) return __spreadProps(__spreadValues({}, tree), { color: color("cedar") });
+        if (r < 0.9) return __spreadProps(__spreadValues({}, tree), { color: r < 0.81 ? color("red") : color("orange") });
+        return tree;
+      });
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    if (continent === "\u843D\u706F") {
+      const limewash = color("limewash"), cream = color("cream"), sky = color("sky");
+      const blue = color("blue"), teal = color("teal"), pink = color("pink"), clay = color("clayTile");
+      const surfaces = city.surfaces.map((s, index2) => {
+        const r = unit(hashInts(e.seed, 4307, index2));
+        let pigment = s.color;
+        if (s.kind === "wall") pigment = r < 0.52 ? limewash : r < 0.82 ? cream : sky;
+        else if (s.kind === "roof") pigment = r < 0.36 ? blue : r < 0.66 ? teal : r < 0.84 ? clay : pink;
+        else if (s.kind === "door") pigment = r < 0.5 ? blue : teal;
+        return pigment === s.color ? s : __spreadProps(__spreadValues({}, s), { color: pigment });
+      });
+      const trees = city.trees.map((tree, i) => {
+        const r = unit(hashInts(e.seed, 27408, i));
+        if (r < 0.45) return __spreadProps(__spreadValues({}, tree), { kind: "blossom", color: r < 0.3 ? pink : cream });
+        if (r < 0.7) return __spreadProps(__spreadValues({}, tree), { kind: "palm", color: color("green") });
+        return tree;
+      });
+      return __spreadProps(__spreadValues({}, city), { surfaces, trees });
+    }
+    return city;
+  }
 
   // src/world/net/patch-context.ts
   function entranceById(wilderness, id) {
