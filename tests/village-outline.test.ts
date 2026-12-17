@@ -91,7 +91,8 @@ it('keeps every courtyard mapped to a ground surface and removes the rigid corne
   let softSides = 0;
   for (let i = 0; i < pane.count; i++) {
     if (pane.getX(i) === -3 && pane.getY(i) > 1) clipped++;
-    if (pane.getX(i) >= -4) continue;
+    // Roof tiles keep their place on the roof far below the yard marks.
+    if (pane.getX(i) >= -4 || pane.getX(i) < -32) continue;
     softSides++;
     expect(pos.getY(i) - groundAt(city, pos.getX(i), pos.getZ(i))).toBeCloseTo(0.024, 4);
   }

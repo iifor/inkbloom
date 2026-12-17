@@ -6,7 +6,7 @@
   width: min(500px, 43vw);
   box-sizing: border-box;
   padding: 14px 18px;
-  color: #493b2c;
+  color: #1f4241;
   background: rgba(250, 243, 223, 0.94);
   border: 1px solid #b7a584;
   border-radius: 6px 11px 5px 9px;
@@ -40,9 +40,9 @@
   font: inherit;
 }
 .character-motion-preview button[aria-pressed='true'] {
-  background: #9e4e3c;
+  background: #145b58;
   color: #fff9e9;
-  border-color: #9e4e3c;
+  border-color: #145b58;
 }
 .character-motion-preview label {
   display: flex;
@@ -55,9 +55,9 @@
 }
 .character-motion-preview input {
   flex: 1;
-  accent-color: #9e4e3c;
+  accent-color: #145b58;
 }
 .character-motion-preview :focus-visible {
-  outline: 2px solid #644b32;
+  outline: 2px solid #d19142;
   outline-offset: 3px;
 }

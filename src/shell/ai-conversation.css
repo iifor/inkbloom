@@ -5,7 +5,7 @@
   z-index: 92;
   width: min(360px, calc(100vw - 40px));
   color: #f1eadc;
-  background: #263f36ed;
+  background: #16302fed;
   border: 1px solid #aebfa26b;
   border-radius: 16px;
   box-shadow: 0 8px 28px #12261c30;
@@ -84,7 +84,7 @@
 .ai-speech-bubble strong {
   display: block;
   font-size: 11px;
-  color: #66805b;
+  color: #145b58;
   margin-bottom: 3px;
 }
 @keyframes ai-speech-appear {

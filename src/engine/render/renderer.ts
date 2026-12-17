@@ -64,6 +64,10 @@ const _flash = new THREE.Vector3(0.7, 0.72, 0.9);
 
 export class InkRenderer {
   planet?: PlanetGeography;
+  /** In an instance: a flat place of its own, with the painted ranges for a horizon. The globe,
+   * its coasts, the villages' lamps and chimneys and everything else keyed to where things are
+   * in the open world stay out of the picture. */
+  enclosed = false;
   sandTerrain?: SandTerrain;
   readonly footprints = new FootprintTrail();
   readonly puddles = new PuddleRipples();
@@ -751,7 +755,7 @@ export class InkRenderer {
   }
 
   private updatePlanetView(eye: THREE.Vector3): void {
-    const planet = this.planet, u = this.post.uniforms;
+    const planet = this.enclosed ? undefined : this.planet, u = this.post.uniforms;
     if (!planet) {
       shared.uPlanetBend.value = 0;
       shared.uDryClimate.value = 0;
@@ -861,7 +865,7 @@ export class InkRenderer {
     shared.uInvViewLocal.value.elements[12] = eye.x - this.renderOrigin.x;
     shared.uInvViewLocal.value.elements[14] = eye.z - this.renderOrigin.y;
     // Extend the frustum in flight without sacrificing ground-level depth precision.
-    const far = TUNING.world.landscape.far + (this.planet ? Math.max(0, eye.y - 500) * 2 : 0);
+    const far = TUNING.world.landscape.far + (this.planet && !this.enclosed ? Math.max(0, eye.y - 500) * 2 : 0);
     if (camera.aspect !== this.camera.aspect || camera.far !== far) {
       camera.aspect = this.camera.aspect;
       camera.far = far;
@@ -869,7 +873,7 @@ export class InkRenderer {
     }
     this.updatePlanetView(eye);
     this.footprints.update(eye, this.renderOrigin, now / 1000, shared.uWind.value.length());
-    this.post.uniforms.uSoleCount!.value = this.footprints.count;
+    this.post.uniforms.uSoleCount!.value = this.enclosed ? 0 : this.footprints.count;
     this.post.uniforms.uPuddleCount!.value = this.puddles.update(this.renderOrigin, now / 1000);
     let lift = 0;
     const dry = shared.uDryClimate.value;
@@ -943,7 +947,8 @@ export class InkRenderer {
     // which windows and chimneys are nearest changes slowly: look every few frames
     if (this.lampFrame++ % 6 === 0) {
       const eye = camera.getWorldPosition(_eye);
-      this.lamps.lampsNear(eye, u.uLamps!.value as THREE.Vector4[]);
+      if (this.enclosed) for (const lamp of u.uLamps!.value as THREE.Vector4[]) lamp.set(0, 0, 0, 0);
+      else this.lamps.lampsNear(eye, u.uLamps!.value as THREE.Vector4[]);
       // The town and its hearth schedules control smoke independently of the viewer's surroundings.
       const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS, this.atmosphere.hour);
       const cold = 1 - THREE.MathUtils.smoothstep(this.atmosphere.seaTemp, 4, 22);
@@ -963,16 +968,18 @@ export class InkRenderer {
     this.precipitation.render(r, camera, {
       ...w, snowfall: Math.max(w.snowfall, flurry), night: this.day.night,
     }, u.uTime!.value);
-    if (this.flightAltitude < 90) {
+    if (this.flightAltitude < 90 && !this.enclosed) {
       if (lift > 0.001) this.sand.render(r, camera, lift, this.day.sun,
         this.atmosphere.colour, this.quality === 'low');
       this.critters.render(r, camera, this.day.night);
       this.steam.render(r, camera, u.uTime!.value, this.day.night);
       if (u.uWildWater!.value) this.spray.render(r, camera, now / 1000, this.day.night, this.day.dir);
     }
-    this.smoke.render(r, camera, u.uTime!.value, this.day.night);
-    this.birds.render(r, camera, this.day.night);
-    renderLandmarkBeacons(r, camera, this.rt.depthTexture!);
+    if (!this.enclosed) {
+      this.smoke.render(r, camera, u.uTime!.value, this.day.night);
+      this.birds.render(r, camera, this.day.night);
+      renderLandmarkBeacons(r, camera, this.rt.depthTexture!);
+    }
     this.pass('glow');
     this.glow.blur(r, this.paintRt.texture, this.postCam);
     this.pass('fxaa');

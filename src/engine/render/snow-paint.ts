@@ -56,7 +56,8 @@ vec3 snowSurface(vec3 p, vec3 n, float d, float sun, float ao, float grain, floa
   float fleecy = vnoise(q * 0.5 + banks) - 0.5;
   float roll = dot(n, uSun) + banks * 0.065 + fleecy * 0.025;
   float facing = smoothstep(-0.35, 1.06, roll);
-  vec3 shade = uShade * vec3(0.94, 1.01, 1.02);
+  // Snow keeps the sky's cool light in its hollows while walls and paths warm.
+  vec3 shade = uShade * vec3(0.86, 0.98, 1.1);
   vec3 light = uSunColor * vec3(0.788, 0.860, 0.985);
   vec3 c = mix(shade, light, sun * (0.22 + 0.78 * facing));
   c *= 1.0 + banks * 0.070 + fleecy * 0.033 + 0.056 * brush;

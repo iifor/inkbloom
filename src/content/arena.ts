@@ -1,22 +1,15 @@
-// The arena: a ring of ink walls round a stretch of real wilderness where players fight each
-// other (online only). Rules in world/arena/match.ts, the place in world/arena/site.ts.
+// The arena: a walled court of its own where players fight each other (online only). It is an
+// instance, not a place on the map: nothing of it stands in the open world, and nobody outside
+// sees in. Rules in world/arena/match.ts, the court's layout in world/arena/site.ts.
 // design: docs/game-design.md section 9.4
 
 export const ARENA = {
   /** Metres from the centre to the wall. */
   radius: 45,
-  /** How far from the world's spawn the site may be: far enough that nobody stumbles on it. */
-  nearest: 1500,
-  farthest: 3000,
-  /** No town within this many metres of the centre (towns are only a few hundred metres apart). */
-  townClear: 60,
-  /** The ground inside: dry, rolling (this much rise from lowest to highest), not cliffs. */
-  minRelief: 2,
-  maxRelief: 14,
-  /** Most a sample may rise above its neighbour 6 m away. */
-  maxStep: 3.5,
-  minTrees: 8,
-  wall: { segments: 48, height: 4.5, thickness: 0.6 },
+  /** Height of the paving in the court's own coordinates: above the water line, so none of the
+   * open world's wading and swimming applies, and far below where snow lies on the trees. */
+  floor: 4,
+  wall: { segments: 48, height: 4.5, thickness: 0.8 },
   /** Spawn points on a ring this far out. */
   spawnRing: 36,
   spawns: 10,
@@ -49,12 +42,35 @@ export const ARENA = {
   viewDelay: 0.1,
 } as const;
 
-/** Cover: stone blocks laid out round the centre. dx/dz from the centre, w across x, d across
- * z, h above the highest ground under it (metres). Mirror-symmetric so no side is favoured. */
-export const ARENA_COVER: readonly { dx: number; dz: number; w: number; d: number; h: number }[] = [
+export interface ArenaBlock {
+  /** From the centre. */
+  readonly dx: number;
+  readonly dz: number;
+  /** Size across x and across z, and height above the paving (metres). */
+  readonly w: number;
+  readonly d: number;
+  readonly h: number;
+}
+
+/** The raised stage in the middle: each tier low enough to walk up. */
+export const ARENA_STAGE: readonly ArenaBlock[] = [
+  { dx: 0, dz: 0, w: 22, d: 22, h: 0.4 },
+  { dx: 0, dz: 0, w: 16, d: 16, h: 0.8 },
+];
+
+/** Lantern posts on the stage's corners. */
+export const ARENA_POSTS: readonly ArenaBlock[] = [
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+].map(([sx, sz]) => ({ dx: sx! * 7.4, dz: sz! * 7.4, w: 0.5, d: 0.5, h: 4 }));
+
+/** Cover: stone blocks laid out round the centre. Mirror-symmetric so no side is favoured. */
+export const ARENA_COVER: readonly ArenaBlock[] = [
   // the middle: a low cross to fight over
-  { dx: 0, dz: 0, w: 6, d: 1.2, h: 1.2 },
-  { dx: 0, dz: 0, w: 1.2, d: 6, h: 1.2 },
+  { dx: 0, dz: 0, w: 6, d: 1.2, h: 2 },
+  { dx: 0, dz: 0, w: 1.2, d: 6, h: 2 },
   // an inner ring of corners
   ...[
     [1, 1],

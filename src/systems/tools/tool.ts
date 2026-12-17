@@ -44,6 +44,8 @@ export class ToolBelt implements System {
   readonly id = 'tools';
   index = 0;
   private stowed = false;
+  /** The slot in hand on going into the arena, to come back to; null outside it. */
+  private outside: number | null = null;
 
   constructor(
     private readonly ctx: GameContext,
@@ -69,8 +71,18 @@ export class ToolBelt implements System {
     if (this.active) this.ctx.events.emit('equip', { key: this.active.id });
   }
 
+  /** Only the weapons count in the arena: have them in hand going in, and put back what was. */
+  private followArena(): void {
+    const inside = this.ctx.arena?.inside ?? false;
+    if (inside === (this.outside !== null)) return;
+    const was = this.outside;
+    this.outside = inside ? this.index : null;
+    this.select(was ?? this.tools.findIndex((t) => t.id === 'weapons'));
+  }
+
   update(dt: number): void {
     const { player } = this.ctx;
+    this.followArena();
     const stowed = this.ctx.state.observing ||
       this.ctx.combat.infected || localInk.get(this.ctx)?.changing ||
       player.waterMode === 'swimming' ||

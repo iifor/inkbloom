@@ -54,6 +54,34 @@ it.each(['cottage', 'shop', 'barn'] as const)('retains %s windows and collision 
   expect(house(style, 13, true)).toEqual(near);
 });
 
+it.each(['cottage', 'shop', 'barn'] as const)('tiles a %s roof of any colour without marking windows or smoke', (style) => {
+  for (const tint of ['slateTile', 'blue', 'teal', 'pink'] as const) {
+    for (const detail of [true, false]) {
+      const builder = new GeometryBuilder();
+      buildCountryHouse(
+        builder,
+        { x0: -4, x1: 4, z0: -3, z1: 3, base: 0, height: 3.6, front: 'pz', doorAt: 0, style, appearanceSeed: 13,
+          plaster: color('cream'), doorColor: color('brown'), tile: color(tint) },
+        () => {},
+        detail,
+      );
+      const g = builder.build();
+      const pane = g.getAttribute('aPane');
+      let tiles = 0;
+      for (let i = 0; i < pane.count; i++) {
+        // Windows and the chimney mouth; everything lower on a house must be roof.
+        if (pane.getX(i) >= -1) continue;
+        tiles++;
+        // The shader takes anything below -32 for tiles; paths, leaves and chimneys lie above it.
+        expect(pane.getX(i)).toBeLessThan(-32);
+        expect(pane.getX(i)).toBeGreaterThan(-128);
+      }
+      expect(tiles).toBeGreaterThan(40);
+      g.dispose();
+    }
+  }
+});
+
 it.each(['px', 'nx', 'pz', 'nz'] as const)('leaves the working farm doorway clear facing %s', (front) => {
   const alongX = front === 'px' || front === 'nx';
   const sign = front === 'px' || front === 'pz' ? 1 : -1;

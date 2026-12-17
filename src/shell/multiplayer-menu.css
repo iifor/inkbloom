@@ -6,9 +6,7 @@
   gap: 20px;
   padding: 30px 32px 18px;
   text-align: left;
-  background: radial-gradient(ellipse at 5% 0%, #fff9e9, transparent 60%), #f5eedb;
-  border-color: #ac8962;
-  border-radius: 20px 16px 23px 17px;
+  background: linear-gradient(125deg, #fffcf3, #f8f3e3);
 }
 #overlay:has([data-rooms]) {
   padding: 28px 20px;
@@ -34,12 +32,12 @@
   flex: 0 0 68px;
   height: 68px;
   padding: 9px;
-  color: #54775a;
-  background: #e3e8d4;
-  border: 1px solid #bac5a6;
+  color: #145b58;
+  background: #dfeae2;
+  border: 1px solid #b3c9bd;
   border-radius: 46% 53% 45% 55%;
   transform: rotate(-6deg);
-  fill: #f8f1de;
+  fill: #fffaf0;
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linejoin: round;
@@ -69,9 +67,9 @@
 #overlay .join-lobby [role='status']:not(:empty) {
   margin: 0;
   padding: 20px 16px;
-  border: 1px dashed #b8bea2;
+  border: 1px dashed #b3c9bd;
   border-radius: 10px;
-  background: #e9eadc;
+  background: #eaf0e6;
   text-align: center;
   font-size: 14px;
   line-height: 1.7;
@@ -88,13 +86,13 @@
   gap: 12px;
   padding: 20px;
   border: 1px solid #d0bea0;
-  border-radius: 12px 15px 11px 13px;
-  background: #fbf6e8;
+  border-radius: 7px;
+  background: #fffcf4;
   min-width: 0;
 }
 .join-card.join-create {
-  background: #eef0e1;
-  border-color: #b7c3a4;
+  background: #e9f0e7;
+  border-color: #b3c9bd;
 }
 #overlay .join-card > p {
   margin: -5px 0 3px;
@@ -119,7 +117,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid #b7a587;
+  border: 1px solid #bda26d;
   border-radius: 7px;
   background: #fffaf0;
   color: var(--ink);
@@ -133,7 +131,7 @@
   opacity: 1;
 }
 #overlay .menu-body:has([data-rooms]) :is(input, button, summary):focus-visible {
-  outline: 2px solid #54775a;
+  outline: 2px solid #145b58;
   outline-offset: 3px;
 }
 #overlay .menu-body:has([data-rooms]) button {
@@ -141,7 +139,7 @@
   min-height: 44px;
   margin: 0;
   padding: 10px 16px;
-  border-radius: 8px 11px 9px 12px;
+  border-radius: 5px;
 }
 #overlay .join-card button {
   margin-top: auto;
@@ -150,13 +148,7 @@
   justify-content: space-between;
 }
 #overlay .join-card button.primary {
-  background: linear-gradient(105deg, #607d51, #718e60);
-  border-color: #516d45;
-  color: #fffbed;
-  text-shadow: none;
-}
-#overlay .join-card button.primary:hover {
-  background: #516d45;
+  font-size: 16px;
 }
 #overlay .menu-body p.join-note {
   margin: -8px 0 0;
@@ -227,7 +219,7 @@
 }
 #overlay .join-lobby .room-list button {
   text-align: left;
-  background: #fbf6e8;
+  background: #fffcf4;
   border-color: #c6b596;
 }
 #overlay .join-lobby form:not([hidden]) {

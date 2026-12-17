@@ -72,13 +72,16 @@ export class SaveSystem implements System {
     this.saving = true;
     this.dirtyAt = null;
     const { player, scenes, state } = this.ctx;
-    state.player = {
-      scene: scenes.active.ref,
-      x: player.position.x,
-      y: player.position.y,
-      z: player.position.z,
-      yaw: player.yaw,
-    };
+    const { ref } = scenes.active;
+    // coordinates inside an instance mean nothing out here: keep where they went in
+    if (ref.kind !== 'arena')
+      state.player = {
+        scene: ref,
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+        yaw: player.yaw,
+      };
     try {
       await this.store.save(state);
     } catch (e) {

@@ -10,7 +10,7 @@ import type { ArenaMode, ArenaState } from '../arena/match';
 import type { Patch } from '../patch';
 import { WORLD_COORD_LIMIT as MAX_COORD } from '../planet/surface';
 import { cleanName, validLook } from '../profile';
-import type { SceneRef } from '../state';
+import type { PlaceRef, SceneRef } from '../state';
 import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
@@ -157,7 +157,7 @@ export type ClientMessage =
       readonly roomPassword?: string;
     }
   /** Where the player is, 20 times a second; `town` is the town they are inside, if any. */
-  | (Motion & { readonly t: 'move'; readonly scene: SceneRef; readonly town: string | null })
+  | (Motion & { readonly t: 'move'; readonly scene: PlaceRef; readonly town: string | null })
   /** A patch already applied locally, for the server to judge. */
   | { readonly t: 'patch'; readonly seq: number; readonly patch: Patch }
   /** Into or out of the arena, or a vote for the next round's mode. */
@@ -367,7 +367,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
     case 'move': {
       const p = vec3(m.p, MAX_COORD);
       const v = vec3(m.v, MAX_SPEED);
-      const s = validScene(m.scene);
+      const s: PlaceRef | null =
+        (m.scene as { kind?: unknown } | null)?.kind === 'arena' ? { kind: 'arena' } : validScene(m.scene);
       if (!p || !v || !s || !finite(m.yaw) || !finite(m.pitch) || !finite(m.f)) return null;
       // empty hands, or something that can be held: anything else is not a move
       const h = m.h === undefined || m.h === null ? undefined : HELD_ITEMS.find((x) => x === m.h);

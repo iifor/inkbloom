@@ -3,6 +3,7 @@ import { PathQueue } from '@/world/nav/path-queue';
 import { npcInfected, inInfectionArea } from '@/world/infection';
 import { ROLE_BODY_HEIGHT, bodyRayDistance } from '@/world/role-sight';
 import type { GameContext } from '@/game/types';
+import { worldRef } from '@/game/types';
 import type { PhysicsWorld, Vec3Like } from '@/engine/physics/world';
 import { walkNpc } from '@/systems/figures/npc-walking';
 import { VillageAlarms } from './village-alarm';
@@ -223,11 +224,11 @@ export class NpcBattles {
 }
 
 export function inkFighter(ctx: GameContext, physics: PhysicsWorld, position: Vector3, person: string, job?: NpcJobKey, model?: string): NpcFighter {
-  const home = { scene: ctx.scenes.active.ref, x: position.x, y: position.y, z: position.z };
+  const home = { scene: worldRef(ctx.scenes.active.ref), x: position.x, y: position.y, z: position.z };
   const fighter = new NpcFighter(npcBattles(ctx), physics, position, (attacker) => {
     if (ctx.arena?.inside) return;
     const {x,y,z} = position;
-    ctx.apply({kind:'defeatNpc', person, home, site:{scene:ctx.scenes.active.ref,x,y,z},
+    ctx.apply({kind:'defeatNpc', person, home, site:{scene:worldRef(ctx.scenes.active.ref),x,y,z},
       ...(attacker?.localPlayer ? { byPlayer: true, thrown: attacker.thrown } : {})});
   }, job ?? combatJobForModel(model ?? ''));
   if (model && Object.hasOwn(ROLE_ATTACKS, model)) fighter.attackModel = model as ModelKey;

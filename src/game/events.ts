@@ -1,7 +1,7 @@
 // Session-scoped event bus. Systems publish facts here instead of importing each other.
 // Add an event by adding a key to GameEvents; TypeScript then checks every emit and listener.
 import type { Patch } from '@/world/patch';
-import type { SceneRef } from '@/world/state';
+import type { PlaceRef } from '@/world/state';
 
 export interface GameEvents {
   'ink:pattern': import('@/content/ink-pattern').InkSignal;
@@ -28,7 +28,7 @@ export interface GameEvents {
    * playtest entry of their own). */
   'patch:applied': { readonly patch: Patch; readonly remote?: boolean };
   'patch:rejected': { readonly patch: Patch; readonly reason: string };
-  'scene:entered': { readonly ref: SceneRef; readonly name: string };
+  'scene:entered': { readonly ref: PlaceRef; readonly name: string };
   /** Emitted once for a local change of control, with the outcome from the player's perspective. */
   'city:completed': {
     readonly city: string;

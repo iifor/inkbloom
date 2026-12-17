@@ -23,6 +23,37 @@ export function hasTravelAltar(_seed: number, chunks: number): boolean {
   return chunks > 0;
 }
 
+/** The lowest and highest ground within `clear` metres of a spot, or null when a house, a tree,
+ * water or the town's edge is in the way. */
+export function openGround(l: CityLayout, x: number, z: number, clear: number): { lo: number; hi: number } | null {
+  if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear)) return null;
+  if (
+    l.buildings.some((b) => {
+      const dx = x - b.x,
+        dz = z - b.z;
+      const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
+      const v = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
+      return Math.abs(u) < b.hw + clear && Math.abs(v) < b.hd + b.garden + clear;
+    })
+  )
+    return null;
+  if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear + 1)) return null;
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let k = 0; k <= 8; k++) {
+    const r = k === 8 ? 0 : clear;
+    const sx = x + Math.cos((k * Math.PI) / 4) * r;
+    const sz = z + Math.sin((k * Math.PI) / 4) * r;
+    const ix = Math.floor((sx - l.ox) / l.cell),
+      iz = Math.floor((sz - l.oz) / l.cell);
+    if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) return null;
+    const y = groundAt(l, sx, sz);
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return lo > WATER_LEVEL + 0.1 ? { lo, hi } : null;
+}
+
 /** A clear, dry corner of the square, away from the well and front doors. */
 export function travelAltar(l: CityLayout): AltarSite | null {
   if (cache.has(l)) return cache.get(l)!;
@@ -38,34 +69,9 @@ export function travelAltar(l: CityLayout): AltarSite | null {
       const radius = 6.1 + Math.floor(i / 16) * 4;
       const x = l.square.x + Math.cos(a) * radius;
       const z = l.square.z + Math.sin(a) * radius;
-      const clear = ALTAR_RADIUS + 0.8;
-      if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear)) continue;
-      if (
-        l.buildings.some((b) => {
-          const dx = x - b.x,
-            dz = z - b.z;
-          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
-          const v = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
-          return Math.abs(u) < b.hw + clear && Math.abs(v) < b.hd + b.garden + clear;
-        })
-      )
-        continue;
-      if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear + 1)) continue;
-      let lo = Infinity,
-        hi = -Infinity,
-        dry = true;
-      for (let k = 0; k <= 8; k++) {
-        const r = k === 8 ? 0 : clear;
-        const sx = x + Math.cos((k * Math.PI) / 4) * r;
-        const sz = z + Math.sin((k * Math.PI) / 4) * r;
-        const ix = Math.floor((sx - l.ox) / l.cell),
-          iz = Math.floor((sz - l.oz) / l.cell);
-        if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
-        const y = groundAt(l, sx, sz);
-        lo = Math.min(lo, y);
-        hi = Math.max(hi, y);
-      }
-      if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
+      const land = openGround(l, x, z, ALTAR_RADIUS + 0.8);
+      if (!land || land.hi - land.lo > 0.65) continue;
+      const { lo, hi } = land;
       const cost = hi - lo + i * 0.001;
       if (cost < score) {
         score = cost;

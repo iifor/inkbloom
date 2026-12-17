@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { TUNING } from '@/content/tuning';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
+import { worldRef } from '@/game/types';
 import { BIOMES } from '@/content/biomes';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { shared } from '@/engine/render/ink-material';
@@ -149,9 +150,6 @@ export class WildMonsterCamps {
       if (Math.hypot(p.x - m.x, p.z - m.z) < radius ||
           (this.ctx.net && !this.ctx.net.spawnAreaClear?.(m.x, m.z, radius))) return;
     }
-    // none in or right by the arena: it is for players fighting each other
-    const arena = this.ctx.arena?.site;
-    if (arena && Math.hypot(m.x - arena.x, m.z - arena.z) < arena.radius + 25) return;
     const roll = hashAt(this.ctx.state.seed, m.id);
     this.group.spawn(m.type, new THREE.Vector3(m.x, m.y + 0.05, m.z), {
       tag: key,
@@ -160,7 +158,7 @@ export class WildMonsterCamps {
       accents: this.colors.get(key),
       onDefeat: (byNpc, pos) => {
         // the ink count on the HUD ticks up: no message
-        this.ctx.apply({ kind: 'hunt', monster: m.id, fall: { scene: this.ctx.scenes.active.ref, x: pos.x, y: pos.y, z: pos.z }, ...(byNpc ? { npc: true } : {}) });
+        this.ctx.apply({ kind: 'hunt', monster: m.id, fall: { scene: worldRef(this.ctx.scenes.active.ref), x: pos.x, y: pos.y, z: pos.z }, ...(byNpc ? { npc: true } : {}) });
       },
     });
   }
@@ -194,10 +192,7 @@ export class WildMonsterCamps {
   private updateOccupation(dt: number): void {
     const { state, player, wilderness } = this.ctx;
     const rule = TUNING.occupation;
-    const arena = this.ctx.arena?.site;
-    const allowed = (x: number, z: number) =>
-      !wilderness.townAt(x, z, rule.radius + 4) &&
-      (!arena || Math.hypot(x - arena.x, z - arena.z) >= arena.radius + rule.radius + 4);
+    const allowed = (x: number, z: number) => !wilderness.townAt(x, z, rule.radius + 4);
     const claims = this.occupation.update(dt, this.group.occupants(), state.wildOccupations, state.clock);
     for (const claim of claims) {
       if (!allowed(claim.x, claim.z)) continue;

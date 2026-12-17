@@ -19,6 +19,7 @@ import { avoidPerson } from '@/engine/physics/character-contact';
 import { shared } from '@/engine/render/ink-material';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import type { GameContext, PlayerApi, System } from '@/game/types';
+import { worldRef } from '@/game/types';
 import type { RestMotion } from '@/world/net/protocol';
 
 import { WATER_LEVEL } from '@/world/wilderness/generator';
@@ -581,7 +582,7 @@ export class PlayerSystem implements System, PlayerApi {
     const drag = wade ? THREE.MathUtils.clamp(1 - (WATER_LEVEL - b.pos.y) * 0.42, 0.52, 0.86) : 1;
     const ink = this.ctx.combat.infected ? this.ctx.state.infectedAt : null;
     const sprint = input.held('sprint');
-    const inkOnTurf = !!ink && inInkTurf(this.ctx.state, this.ctx.wilderness, this.ctx.scenes.active.ref, b.pos);
+    const inkOnTurf = !!ink && inInkTurf(this.ctx.state, this.ctx.wilderness, worldRef(this.ctx.scenes.active.ref), b.pos);
     const landSpeed = ink ? P.inkWalkSpeed : P.walkSpeed;
     const basePace = swim ? P.swimSpeed : landSpeed * drag;
     const inkSprint = inkOnTurf ? P.inkTurfSprintSpeed : P.inkSprintSpeed;
@@ -785,7 +786,8 @@ export class PlayerSystem implements System, PlayerApi {
         }
       }
     }
-    const planet = this.ctx.wilderness.planet;
+    // an instance is flat: none of the globe's scaling or seams
+    const planet = this.ctx.scenes.active.ref.kind === 'arena' ? undefined : this.ctx.wilderness.planet;
     const { pos, vel } = this.body;
     const x = pos.x, z = pos.z;
     const scale = planet?.scaleAt(x, z) ?? 1;

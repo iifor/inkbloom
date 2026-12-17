@@ -4,7 +4,7 @@
 
 - `SAVE_VERSION = 21`。游戏仍能读取 v1–v20 存档。迁移保留已解放村庄、玩家阵营归属、装备、经验和墨。旧颜料库存、笔刷、蜡笔、画室生产、涂鸦与墨潮抽色计时等状态不再写入新存档。
 - `peaceful` 或 `completed` 为真时，村庄由明澜控制。`captureVillage` 使两项都变为假，村庄归入玄墨。`restoreAltar` 将 `completed` 设为真。旧档的归属与已有解放奖励记录保留，建筑材质和周围环境不参与判定。
-- `PROTOCOL = 26`。客户端和 Go 服务需一起升级。修改共享规则后用 `go run ./cmd/build-rules` 更新服务端嵌入规则，核对 `internal/multiplayer/server.go` 的握手版本与 `internal/save/import.go` 的导入范围。Go 联机 JSON 导入从 v10 起支持，与游戏读档的版本范围分开。
+- `PROTOCOL = 27`。客户端和 Go 服务需一起升级。修改共享规则后用 `go run ./cmd/build-rules` 更新服务端嵌入规则，核对 `internal/multiplayer/server.go` 的握手版本与 `internal/save/import.go` 的导入范围。Go 联机 JSON 导入从 v10 起支持，与游戏读档的版本范围分开。
 - 验证时分别覆盖天然和平、尚未解放和已解放的村庄，比较升级前后的归属、装备、经验与墨，重复保存和读取后结果应一致。联机测试在独立测试库里运行 `TestLivePostgres`。
 
 ## PvE 阵营目标与反攻
@@ -158,7 +158,7 @@ const release = ctx.interactions.add({
 
 ## 加一种场景（住宅室内、副本）
 
-实现 [`GameScene`](../src/game/types.ts)：自己的 `root`、`physics`、`spawn()`、`update()`、`dispose()`。在 [src/systems/scenes/scene-manager.ts](../src/systems/scenes/scene-manager.ts) 加一个 `enterXxx()`，`SceneApi` 里声明它。`SceneRef`（存档里记录玩家在哪）在 [src/world/state.ts](../src/world/state.ts)。
+实现 [`GameScene`](../src/game/types.ts)：自己的 `root`、`physics`、`spawn()`、`update()`、`dispose()`。在 [src/systems/scenes/scene-manager.ts](../src/systems/scenes/scene-manager.ts) 加一个 `enterXxx()`，`SceneApi` 里声明它。不在大地图上的副本直接用 `enterInstance(scene)` / `leaveInstance()`：大世界隐藏并暂停，离开时回到原来的位置；例子是 [竞技场](../src/systems/arena/arena-scene.ts)。`SceneRef`（存档里记录玩家在哪）在 [src/world/state.ts](../src/world/state.ts)。
 
 ## 不确定的时候
 
@@ -170,7 +170,7 @@ const release = ctx.interactions.add({
 
 `src/content/tuning.ts` 的 `occupation` 集中配置开关、数量（默认 3）、连续停留时间（60 秒）、区域半径（24 米）、过渡时间（20 秒）和恢复时间（8 秒）。人数必须持续达标，且至少同一只墨怪在整段时间内留在固定区域；数量不足或所有原驻留者离开都会重新计时。支持换班，但不能靠所有墨怪轮流路过凑时间。
 
-达标后进入区域的野外墨怪也加入清除目标。只有这些墨怪全部被玩家或 NPC 击败才解除野外占领。离开视野、地块卸载和追击出圈不算击杀。该状态与村庄归属独立，城镇边界和竞技场周围不建立野外占领区。
+达标后进入区域的野外墨怪也加入清除目标。只有这些墨怪全部被玩家或 NPC 击败才解除野外占领。离开视野、地块卸载和追击出圈不算击杀。该状态与村庄归属独立，城镇边界不建立野外占领区。
 
 已触发区域和清除后的恢复过程进入存档；尚未触发的连续驻留计时在卸载/重进后重新开始。联机沿用现有客户端墨怪模拟：客户端观测驻留，服务端验证区域、真实墨怪身份和存活状态，并同步占领名单与击杀后的恢复时间。服务端不独立模拟怪物行走。
 

@@ -22,7 +22,10 @@ import { validCounterattack, type Counterattack } from './counterattack';
 export const SAVE_VERSION = 21;
 export interface RescueHome { city: string; since: number }
 
+/** A place in the open world: what saves and shared changes may name. */
 export type SceneRef = { readonly kind: 'wild' } | { readonly kind: 'city'; readonly id: string };
+/** Where a player is: the open world, or the arena, an instance with coordinates of its own. */
+export type PlaceRef = SceneRef | { readonly kind: 'arena' };
 
 export interface Inventory {
   ink: number;

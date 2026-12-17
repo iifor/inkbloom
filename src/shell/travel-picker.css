@@ -19,7 +19,7 @@
   font: inherit;
   color: var(--ink);
   border: 1px solid var(--wood);
-  border-radius: 8px;
+  border-radius: 5px;
   background: var(--paper);
 }
 .menu-body .travel-filters label { width: auto; cursor: pointer; }
@@ -38,13 +38,13 @@
   grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
   padding: 9px 10px;
   border: 1px solid var(--wood);
-  border-radius: 8px;
+  border-radius: 5px;
   background: var(--paper);
   cursor: pointer;
 }
 .travel-option:has(:checked) {
-  background: #e8edd9;
-  outline: 2px solid #506447;
+  background: #e4eee6;
+  outline: 2px solid #145b58;
   outline-offset: -2px;
 }
 .travel-option:has(:disabled) { opacity: .75; cursor: default; }

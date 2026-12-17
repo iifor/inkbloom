@@ -21,6 +21,7 @@ import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
+import { makeInkMaterial } from '@/engine/render/ink-material';
 import { spiderWeb } from './spider-web';
 import { feedSurfaceY } from './build-farmstead';
 import { nearestDanger, wildlifeDangers } from './wildlife-danger';
@@ -99,9 +100,9 @@ const LOCAL_COATS: Record<string, Record<string, number>> = {
     Black: color('bark'),
     Eyes: color('ink'),
   },
-  cow: { ...stockCoat, Main: color('brown') },
+  cow: { ...stockCoat, Main: color('clayTile') },
   donkey: { ...stockCoat, Main: color('rock') },
-  horse: { ...stockCoat, Main: color('clayTile') },
+  horse: { ...stockCoat, Main: color('brown') },
   fieldMouse: { Grey: color('brown'), Pink: color('skinWarm') },
   grassSnake: {
     DarkGreen: color('forest'),
@@ -113,6 +114,18 @@ const LOCAL_COATS: Record<string, Record<string, number>> = {
     DarkRed: color('clayTile'),
   },
   silkSpider: { Material: color('bark'), 'Material.001': color('sand') },
+};
+/** The packs were baked to the nearest pigment, which left a brown frog and a brown dragon. */
+const NATURAL_DYES: Record<string, ReadonlyMap<number, number>> = {
+  rabbit: new Map([[color('brown'), color('sand')], [color('purple'), color('pink')], [color('rock'), color('cream')]]),
+  frog: new Map([[color('brown'), color('green')], [color('rock'), color('cream')]]),
+  cat: new Map([[color('brown'), color('orange')], [color('rock'), color('cream')]]),
+  dog: new Map([[color('orange'), color('brown')], [color('rock'), color('cream')]]),
+  bird: new Map([[color('blue'), color('sky')], [color('rock'), color('cream')]]),
+  berrybird: new Map([[color('blue'), color('red')], [color('rock'), color('cream')], [color('brown'), color('yellow')]]),
+  springSpirit: new Map([[color('blue'), color('sky')], [color('rock'), color('cream')]]),
+  ridgeDragon: new Map([[color('brown'), color('teal')], [color('rock'), color('cream')]]),
+  oreSpirit: new Map([[color('brown'), color('stone')], [color('rock'), color('orange')]]),
 };
 const PEOPLE: Record<string, { key: VillagerModel; title: string; words: string }> = {
   gatherer: {
@@ -172,11 +185,12 @@ export class WildAmbientLife {
   private spawnCursor = 0;
   private lastStreamPosition?: { x: number; z: number };
   private readonly stopSurvey: () => void;
+  /** Animals are drawn like people: flat clean colour and a thin warm line, clear of the meadow. */
+  private readonly material = makeInkMaterial({ cloth: true });
 
   constructor(
     private readonly ctx: GameContext,
     private readonly root: THREE.Group,
-    private readonly material: THREE.Material,
     private readonly physics: PhysicsWorld,
   ) {
     this.visitors = new NpcVisitors(ctx);
@@ -713,6 +727,7 @@ export class WildAmbientLife {
       if (!source) return false;
       figure = new InkAnimal(animal!.key, source, this.material, {
         slots: LOCAL_COATS[site.kind],
+        dyes: NATURAL_DYES[site.kind],
       });
     }
     const a: Resident = {
@@ -772,6 +787,7 @@ export class WildAmbientLife {
     this.stopSurvey();
     this.preload.dispose();
     for (const a of this.actors.values()) this.release(a);
+    this.material.dispose();
     this.actors.clear();
     this.sites.clear();
     this.wanted = [];

@@ -39,3 +39,13 @@ it('waits for recovered frame pacing and spaces background starts apart', () => 
   for (let n = 90; n < 200; n++) stream.frame(5000 + n * 16);
   expect(tick).toHaveBeenCalledTimes(1);
 });
+
+it('queues the models this player is likeliest to need before the common ones', () => {
+  vi.stubGlobal('document', { hidden: false });
+  vi.spyOn(modelResources, 'tick').mockImplementation(() => {});
+  const prefetch = vi.spyOn(modelResources, 'prefetch').mockImplementation(() => {});
+  const stream = new ModelStreaming(['paired-ink.glb']); stream.enabled = true;
+  for (let n = 1; n <= 150; n++) stream.frame(n * 16);
+  expect(prefetch.mock.calls[0]?.[0]).toBe('paired-ink.glb');
+  expect(prefetch.mock.calls[1]?.[0]).toContain('kaykit/rogue.glb');
+});

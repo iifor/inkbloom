@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
 import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetHit, TargetSource } from '@/game/types';
+import { worldRef } from '@/game/types';
 import { afterArmor, levelOf, stats } from '@/world/progression';
 import { inInkTurf } from '@/world/faction-combat';
 import { inkLevel, inkStrength } from '@/world/infection';
@@ -300,7 +301,7 @@ export class CombatSystem implements System, CombatApi {
     const oldAttrs = { ...growth.attrs };
     const oldPoints = growth.points;
     const oldXp = growth.xp;
-    this.ctx.apply({ kind: 'death', ...(inkBlow ? { inkBlow } : {}), ...(inkMonster ? {inkMonster: true as const} : {}), scene: this.ctx.scenes.active.ref, x: p.x, y: p.y, z: p.z });
+    this.ctx.apply({ kind: 'death', ...(inkBlow ? { inkBlow } : {}), ...(inkMonster ? {inkMonster: true as const} : {}), scene: worldRef(this.ctx.scenes.active.ref), x: p.x, y: p.y, z: p.z });
     const lost = before - this.ctx.state.inventory.ink;
     this.ctx.events.emit('player:died', { lostInk: lost });
     const cause = fall ? '摔倒了' : '你被击败了';
@@ -343,7 +344,7 @@ export class CombatSystem implements System, CombatApi {
     this.sinceHurt += dt;
     if (this.byServer) return;
     const regenDelay =
-      this.infected && inInkTurf(this.ctx.state, this.ctx.wilderness, this.ctx.scenes.active.ref, this.ctx.player.position)
+      this.infected && inInkTurf(this.ctx.state, this.ctx.wilderness, worldRef(this.ctx.scenes.active.ref), this.ctx.player.position)
         ? C.inkTurfRegenDelay
         : C.regenDelay;
     if (this.sinceHurt >= regenDelay && this.hp < this.maxHp)

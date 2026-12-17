@@ -180,6 +180,7 @@ export class Menu {
     this.screen = screen;
     this.root.hidden = false;
     this.root.classList.toggle('side', screen === 'character');
+    this.root.dataset.screen = screen;
     if (screen === 'character') this.previewPlayer();
     else this.actions.preview(null);
     void this.render();
@@ -288,45 +289,53 @@ export class Menu {
         }</p>`
       : '';
     const arenaButton = arena
-      ? `<button data-a="arena">竞技场${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
-      : '<button disabled title="联机时可用">竞技场（联机时可用）</button>';
+      ? `<button data-a="arena">竞技场副本${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
+      : '<button disabled>竞技场副本<small>联机时可用</small></button>';
     let body = '';
     let atlas: ReturnType<MenuActions['planetMap']> | undefined;
     const mapButton = '<button data-a="planet">星球地图</button>';
     switch (this.screen) {
       case 'main':
-        body = `<h1 class="miralan-brand">弥澜</h1><p>MIRALAN · 一颗活着的星球，墨脉相连，万物生色。</p>
+        body = `<h1 class="miralan-brand">弥澜</h1><span class="menu-wordmark">MIRALAN</span>
+          <p class="menu-tagline">一颗活着的星球，墨脉相连，万物生色。</p>
           <button class="primary" data-a="play">${online ? '继续游戏' : profile ? `开始：${esc(summary)}` : '开始：先选一个角色'}</button>
           ${profile ? `<button data-a="character">${who}</button>` : ''}
           ${net}
-          ${online ? '<button data-a="leave">离开联机</button>' : '<button data-a="join">联机</button>'}
-          <button data-a="invite-ai">邀请 AI 玩家</button>
-          <button data-a="watch-ai">观战 AI</button>
-          ${arenaButton}
-          ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
-          ${online ? '' : '<button data-a="new">清除并新建世界</button>'}
-          ${!online && w.circumference === undefined ? '<button data-a="new-planet">按原种子重建为星球</button>' : ''}
-          ${mapButton}
-          <button data-a="settings">设置</button>
-          <button data-a="controls">操作说明</button>`;
+          <nav class="menu-grid" aria-label="更多玩法">
+            ${online ? '<button data-a="friends">在线伙伴</button>' : '<button data-a="join">联机</button>'}
+            ${mapButton}
+            <button data-a="invite-ai">邀请 AI 玩家</button>
+            <button data-a="watch-ai">观战 AI</button>
+            ${arenaButton}
+          </nav>
+          <div class="menu-links">
+            <button data-a="settings">设置</button>
+            <button data-a="controls">操作说明</button>
+            ${online ? '<button data-a="leave">离开联机</button>' : '<button class="danger" data-a="new">清除并新建世界</button>'}
+            ${!online && w.circumference === undefined ? '<button class="danger" data-a="new-planet">按原种子重建为星球</button>' : ''}
+          </div>`;
         break;
       case 'pause':
         body = `<h2>暂停</h2><p>${esc(summary)}</p>${net}
           <button class="primary" data-a="play">继续游戏</button>
-          ${w.observing ? '<button data-a="faction">选择身份 · J</button>' : ''}
-          ${!arena?.inside && !w.observing ? '<button data-a="travel">弥澜传送阵</button>' : ''}
-          ${mapButton}
-          ${arena?.inside ? '<button data-a="arena-leave">退出竞技场</button>' : ''}
-          <button data-a="character">${who || '选择角色'}</button>
-          ${arenaButton}
-          ${online ? '<button data-a="friends">在线伙伴 · 定位 / 传送</button>' : ''}
-          ${online ? '<button data-a="leave">离开联机</button>' : ''}
-          <button data-a="invite-ai">邀请 AI 玩家</button>
-          <button data-a="watch-ai">观战 AI</button>
-          <button data-a="settings">设置</button>
-          <button data-a="controls">操作说明</button>
-          <button data-a="report">导出试玩报告</button>
-          <button data-a="main">回到主菜单</button>`;
+          <nav class="menu-grid" aria-label="暂停菜单">
+            ${w.observing ? '<button data-a="faction">选择身份 · J</button>' : ''}
+            ${!arena?.inside && !w.observing ? '<button data-a="travel">弥澜传送阵</button>' : ''}
+            ${mapButton}
+            <button data-a="character" title="${who}">${profile ? '角色与外观' : '选择角色'}</button>
+            ${arena?.inside ? '<button data-a="arena-leave">退出副本</button>' : ''}
+            ${arenaButton}
+            ${online ? '<button data-a="friends">在线伙伴</button>' : ''}
+            <button data-a="invite-ai">邀请 AI 玩家</button>
+            <button data-a="watch-ai">观战 AI</button>
+            <button data-a="settings">设置</button>
+          </nav>
+          <div class="menu-links">
+            <button data-a="controls">操作说明</button>
+            <button data-a="report">导出试玩报告</button>
+            ${online ? '<button class="danger" data-a="leave">离开联机</button>' : ''}
+            <button data-a="main">回到主菜单</button>
+          </div>`;
         break;
       case 'faction': {
         const current = w.observing ? null : w.infectedAt ? 'ink' : 'villager';
@@ -389,7 +398,7 @@ export class Menu {
         break;
       case 'arena': {
         if (!arena) {
-          body = `<h2>竞技场</h2><p>联机时可用。</p><button data-a="back">返回</button>`;
+          body = `<h2>竞技场副本</h2><p>联机时可用。</p><button data-a="back">返回</button>`;
           break;
         }
         const time =
@@ -399,15 +408,15 @@ export class Menu {
         const who = arena.names.length ? `：${arena.names.map(esc).join('、')}` : '';
         const vote = (m: 'ffa' | 'teams'): string =>
           `<button data-a="vote-${m}"${arena.mine === m ? ' class="on"' : ''}>投${MODES[m]}（${arena.votes[m]}）</button>`;
-        body = `<h2>竞技场</h2>
+        body = `<h2>竞技场副本</h2>
           <p>${PHASES[arena.phase]} · ${MODES[arena.mode]}${time} · ${arena.names.length} 人在场${who}</p>
-          <p class="hint">野外围起来的一片地方，玩家之间对打。5 把武器都能用，倒下不掉墨，不影响世界进度。混战先到 10 杀、组队先到 20 杀，每局 5 分钟。</p>
+          <p class="hint">独立的副本，玩家之间对打；村庄广场边的牌楼也能进，退出后回到进来时的位置。5 把武器都能用，倒下不掉墨，不影响世界进度。混战先到 10 杀、组队先到 20 杀，每局 5 分钟。</p>
           ${
             arena.inside
               ? `<p class="hint">下一局打什么：按投票多的来</p><div class="votes">${vote('ffa')}${vote('teams')}</div>
                  <button class="primary" data-a="play">回到场上</button>
-                 <button data-a="arena-leave">退出竞技场</button>`
-              : '<button class="primary" data-a="arena-join">进入竞技场</button>'
+                 <button data-a="arena-leave">退出副本</button>`
+              : '<button class="primary" data-a="arena-join">进入副本</button>'
           }
           <button data-a="back">返回</button>`;
         break;
@@ -426,8 +435,7 @@ export class Menu {
           <label>画质 <select data-s="quality"><option value="high"${s.quality === 'high' ? ' selected' : ''}>清晰</option><option value="low"${s.quality === 'low' ? ' selected' : ''}>流畅</option></select></label>
           <label>时间流速 <select data-s="timeScale"${online ? ' disabled' : ''}>${TIME_SCALES.map((rate) => `<option value="${rate}"${rate === (online ? 1 : s.timeScale) ? ' selected' : ''}>${rate}×${rate === 1 ? '（正常）' : ''} · ${yearDuration(rate)}</option>`).join('')}</select></label>
           <p class="hint">${online ? '联机时跟随服务器时间。' : '加快昼夜、天气和四季；移动、战斗与资源刷新保持原速。'}</p>
-          <button data-a="reset">恢复默认</button>
-          <button data-a="back">返回</button>`;
+          <div class="menu-grid"><button data-a="reset">恢复默认</button><button data-a="back">返回</button></div>`;
         break;
       }
       case 'character': {

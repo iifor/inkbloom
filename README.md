@@ -67,7 +67,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/003_travelle
 - 协议验证与玩法判定复用浏览器端 TypeScript 源码，esbuild 的 Go API 将规则打包到游戏服，V8 在进程内执行。修改共享规则后运行 `go generate ./internal/multiplayer`，同时提交源代码和更新后的规则包。
 - 可用空的临时数据库运行端到端测试，设置 `INKBLOOM_TEST_DATABASE_URL` 后执行 `go test ./...`。测试会创建表结构并写入两个示例角色。
 
-联机玩家共享世界进度、时间与天气。竞技场支持混战与组队，命中由服务器判定。
+联机玩家共享世界进度、时间与天气。竞技场是独立副本，从村庄广场的牌楼或菜单进入，支持混战与组队，命中由服务器判定。
 
 ### Azure 语音管理
 

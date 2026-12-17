@@ -160,10 +160,6 @@ export class WildInkWells {
   add(chunk: WildChunk): () => void {
     const well = inkWellInChunk(this.ctx.wilderness, chunk.cx, chunk.cz);
     if (!well) return () => {};
-    // none in or right by the arena: its guards are never put out there (wild-monster-camps.ts),
-    // so it could never be cleansed
-    const arena = this.ctx.arena?.site;
-    if (arena && Math.hypot(well.x - arena.x, well.z - arena.z) < arena.radius + 35) return () => {};
     const look = this.lookOf(well);
     const mesh = new THREE.Mesh(buildWell(well, look, this.ctx.wilderness.heightAt), this.material);
     mesh.name = `ink-well:${well.id}`;

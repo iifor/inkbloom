@@ -13,8 +13,10 @@ class TrackedGLTFLoader extends GLTFLoader {
     // Preserve Three's normal loader for non-browser consumers and non-GLB assets.
     if (typeof window === 'undefined' || !url.endsWith('.glb'))
       return modelLoading.track(super.loadAsync(url, onProgress));
-    return modelLoading.track(modelResources.demand(url).then(bytes => {
-      onProgress?.(new ProgressEvent('progress', { lengthComputable: true, loaded: bytes.byteLength, total: bytes.byteLength }));
+    const report = onProgress && ((loaded: number, total: number) =>
+      onProgress(new ProgressEvent('progress', { lengthComputable: true, loaded, total })));
+    return modelLoading.track(modelResources.demand(url, report).then(bytes => {
+      report?.(bytes.byteLength, bytes.byteLength);
       return this.parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1));
     }));
   }
@@ -23,6 +25,7 @@ const loader = new TrackedGLTFLoader();
 loader.setMeshoptDecoder?.(MeshoptDecoder);
 // Geometry/animation consumers can inspect the same GLB in Node without a browser image decoder.
 if (typeof document === 'undefined' && typeof createImageBitmap === 'undefined') {
-  loader.register?.(() => ({ name: 'headless-textures', loadTexture: async () => new Texture() }));
+  // Under this name it also replaces Three's WebP plugin, which probes for support with an <img>.
+  loader.register?.(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new Texture() }));
 }
 export const sharedGltfLoader = loader;

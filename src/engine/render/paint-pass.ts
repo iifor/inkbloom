@@ -158,7 +158,6 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uInfluenceInner: shared.uInfluenceInner,
       uInfluenceOuter: shared.uInfluenceOuter,
       uDomainMix: shared.uDomainMix,
-      uArena: shared.uArena,
       uInkAreas: shared.uInkAreas,
       uInkAreaStrength: shared.uInkAreaStrength,
       uInkAreaCount: shared.uInkAreaCount,

@@ -8,10 +8,9 @@ import type { CityLayout } from '@/world/city/layout';
 import type { Outing, OutingRequest } from '@/world/city/resident-routine';
 import type { WeaponKey } from '@/content/weapons';
 import type { ArenaMode, ArenaState, Team } from '@/world/arena/match';
-import type { ArenaSite } from '@/world/arena/site';
 import type { ActKind, PlayerInfo, RestMotion } from '@/world/net/protocol';
 import type { Patch, PatchResult } from '@/world/patch';
-import type { SceneRef, WorldState } from '@/world/state';
+import type { PlaceRef, SceneRef, WorldState } from '@/world/state';
 import type { Entrance, Wilderness } from '@/world/wilderness/generator';
 import type { EventBus, GameEvents } from './events';
 import type { Visitor } from '@/world/npc-attention';
@@ -27,9 +26,9 @@ export interface System {
   dispose?(): void;
 }
 
-/** A place the player can be: the wilderness, a city, later interiors. */
+/** A place the player can be: the wilderness, a city, or an instance (the arena). */
 export interface GameScene {
-  readonly ref: SceneRef;
+  readonly ref: PlaceRef;
   readonly name: string;
   readonly root: THREE.Group;
   readonly physics: PhysicsWorld;
@@ -128,6 +127,12 @@ export interface SceneApi {
   travelAction(from: string, key?: 'E' | 'F'): InteractionAction;
   /** Go to a town's main street. */
   enterCity(entrance: Entrance): void;
+  /** Put the player in an instance: a scene with coordinates, ground and sky of its own. The
+   * open world is hidden and stands still until leaveInstance. Going in again (getting up after
+   * a fall) only moves the player. */
+  enterInstance(scene: GameScene, at: { pos: THREE.Vector3; yaw: number }): void;
+  /** Back to the open world: at `at`, or where a fresh arrival would stand. */
+  leaveInstance(at?: { pos: THREE.Vector3; yaw: number }): void;
 }
 
 /** One addBox call to replay into a city's physics world. */
@@ -281,7 +286,6 @@ export interface GameContext {
 
 /** This player's view of the arena. */
 export interface ArenaApi {
-  readonly site: ArenaSite;
   /** Whether this player is in the arena (fighting, or waiting for a round). */
   readonly inside: boolean;
   /** Waiting for the server to remove this player from the arena. */
@@ -292,6 +296,8 @@ export interface ArenaApi {
   readonly me: number;
   /** -1 in a free-for-all or when not in the arena. */
   teamOf(id: number): Team;
+  /** What a village's arena gate offers here and now; null while it offers nothing. */
+  gatePrompt(): string | null;
   join(): void;
   leave(): void;
   vote(mode: ArenaMode): void;
@@ -341,4 +347,8 @@ export interface FriendStatus {
   readonly reason: string;
 }
 
-export const sceneKey = (ref: SceneRef): string => (ref.kind === 'wild' ? 'wild' : `city:${ref.id}`);
+/** What saves and shared changes call where a player is. An instance is nowhere in the open world;
+ * nothing in it changes that world, so anything still asking is answered as the wilderness. */
+export const worldRef = (ref: PlaceRef): SceneRef => (ref.kind === 'arena' ? { kind: 'wild' } : ref);
+
+export const sceneKey = (ref: PlaceRef): string => (ref.kind === 'city' ? `city:${ref.id}` : ref.kind);

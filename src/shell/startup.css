@@ -4,7 +4,7 @@
   --anchor: 70%;
   --ground: 74%;
   --portrait: min(46vh, 37vw, 520px);
-  --column: 24%;
+  --column: 22%;
   position: absolute;
   inset: 0;
   z-index: 100;
@@ -22,7 +22,7 @@
 }
 .startup-landscape::after {
   content: '';
-  background: linear-gradient(94deg, #fcf6e9 1%, #fbf5e8f5 26%, #faf3e4c9 36%, transparent 59%);
+  background: linear-gradient(94deg, #fcf6e9 1%, #fbf5e8fa 30%, #faf3e4d9 38%, transparent 58%);
 }
 #startup::after {
   content: '';
@@ -53,9 +53,46 @@
   max-width: none;
   left: var(--anchor);
   top: var(--ground);
+  aspect-ratio: 1440 / 706;
   transform: translate(-66%, -69%);
-  opacity: .84;
 }
+.startup-world img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* An ink sketch first; colour then spreads from the altar with the completed work. */
+.startup-ink { filter: grayscale(.92) contrast(.9); opacity: .42; }
+.startup-colour {
+  opacity: .9;
+  --spread: calc(var(--startup-progress) * .9 + 6%);
+  mask-image: radial-gradient(circle at 66% 69%, black calc(var(--spread) - 22%), transparent var(--spread));
+}
+/* Lit stone under the hero's feet, brighter as the world nears completion. */
+.startup-altar {
+  position: absolute;
+  left: 66%;
+  top: 69%;
+  width: 13%;
+  aspect-ratio: 2.5;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #d9fff0d9, #8fe6cf80 48%, transparent);
+  opacity: calc(.25 + .75 * var(--startup-light, 0));
+}
+.startup-altar i {
+  position: absolute;
+  bottom: 45%;
+  width: max(5px, 4%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fffff4;
+  box-shadow: 0 0 9px 4px #6fdcc2;
+  opacity: 0;
+  animation: rise-from-altar 3.4s ease-out infinite;
+}
+.startup-altar i:nth-child(1) { left: 22%; }
+.startup-altar i:nth-child(2) { left: 68%; animation-delay: -.7s; }
+.startup-altar i:nth-child(3) { left: 45%; animation-delay: -1.4s; }
+.startup-altar i:nth-child(4) { left: 80%; animation-delay: -2.1s; }
+.startup-altar i:nth-child(5) { left: 33%; animation-delay: -2.8s; }
+#startup[data-phase='error'] .startup-altar { display: none; }
 .startup-stage {
   pointer-events: none;
   position: absolute;
@@ -73,6 +110,19 @@
 .startup-hero {
   background: radial-gradient(ellipse 23% 4% at 50% 86%, #2a293c88, transparent);
   animation: emerge .45s ease-out both;
+}
+/* One soft flare covers the moment the hero steps onto the altar. */
+.startup-hero::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  width: 46%;
+  height: 86%;
+  background: radial-gradient(50% 100% at 50% 100%, #e9fff3, #a5ecd680 45%, transparent);
+  transform: translateX(-50%);
+  transform-origin: bottom;
+  animation: altar-flare .9s ease-out both;
 }
 .startup-hero canvas { filter: drop-shadow(0 5px 6px #39233126); }
 .startup-brand, .startup-copy {
@@ -113,14 +163,14 @@
   text-indent: .62em;
   color: #87603b;
 }
-.startup-copy { top: 58%; width: min(30vw, 430px); }
-#startup-message { font: clamp(16px, 1.55vw, 25px)/1.55 var(--hand); letter-spacing: .08em; margin: 0; }
+.startup-copy { top: 58%; width: min(26vw, 460px); }
+#startup-message { font: clamp(16px, 1.55vw, 28px)/1.55 var(--hand); letter-spacing: .08em; margin: 0; }
 .startup-meter {
   position: relative;
   margin: clamp(32px, 6vh, 64px) 0 13px;
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(to right, #21514f, #569887 var(--startup-progress), #744c232b var(--startup-progress));
+  background: linear-gradient(to right, #21514f, #569887 var(--startup-progress), #744c2340 var(--startup-progress));
 }
 #startup-progress { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .startup-crest {
@@ -131,8 +181,8 @@
   transform: translateX(-50%);
   animation: hop-along .75s ease-in-out infinite alternate;
 }
-#startup-status, #startup-percent { font: 15px/1.6 var(--hand); }
-#startup-percent { position: absolute; right: 0; top: 17px; font-variant-numeric: tabular-nums; }
+#startup-status, #startup-percent { font: clamp(14px, 1.05vw, 19px)/1.6 var(--hand); }
+#startup-percent { color: #21514f; position: absolute; right: 0; top: 17px; font-variant-numeric: tabular-nums; }
 #startup-status { margin: 0; text-align: left; padding-right: 3em; color: #60513f; }
 #startup-sound, #startup-reload {
   font: 14px/1.4 var(--hand);
@@ -145,27 +195,38 @@
 }
 #startup-sound { position: absolute; top: 3vh; right: 3vw; }
 #startup-sound:hover, #startup-reload:hover { background: #fffaf0; }
-#startup-reload { margin-top: 12px; }
+#startup-reload { margin-top: 16px; min-height: 44px; padding: 8px 28px; font-size: 16px; color: #fffaf0; background: #21514f; }
+#startup-reload:hover { background: #2d6a66; }
+#startup-sound:focus-visible, #startup-reload:focus-visible { outline: 2px solid #b7452e; outline-offset: 3px; }
+#startup[data-phase='error'] #startup-status { text-align: center; padding: 0; margin-top: 6px; }
 @keyframes glide-over-village { to { translate: 6vw -3vh; } }
 @keyframes emerge { from { opacity: .35; translate: 0 7px; } }
+@keyframes rise-from-altar {
+  15% { opacity: .95; }
+  to { opacity: 0; transform: translateY(-2200%) scale(.5); }
+}
+@keyframes altar-flare { from { opacity: .95; } to { opacity: 0; scale: .6 1.1; } }
 @keyframes hop-along { to { translate: 0 -4px; } }
 @media (max-aspect-ratio: 11/10) {
   #startup { --column: 50%; --anchor: 50%; --ground: 70%; --portrait: min(36vh, 62vw); }
   .startup-landscape::after { background: linear-gradient(#fff8eb99, transparent 46%, transparent 68%, #fcf6e9 80%); }
-  .startup-world { width: 112vh; mask-image: linear-gradient(transparent 8%, black 50%); }
+  .startup-world { width: max(112vh, 100vw); mask-image: linear-gradient(transparent 8%, black 50%); }
   .startup-brand { bottom: 78%; font-size: min(21vw, 12vh); }
   .startup-copy { top: 81%; width: min(76vw, 400px); }
+  /* Keep the ridges' proportions instead of squeezing them into spikes. */
+  .startup-hills { width: 230%; left: -110%; top: 12%; height: 48%; }
   .startup-birds { left: 15%; top: 26%; width: 18%; }
   .startup-meter { margin-top: 4.8vh; }
-  #startup-sound { padding: 5px 10px; font-size: 12px; top: 12px; }
+  #startup-sound { min-height: 44px; font-size: 14px; top: 12px; right: 12px; }
 }
 @media (max-height: 480px) {
-  .startup-copy { top: 55%; width: 36vw; }
-  .startup-meter { margin: 30px 0 7px; }
+  .startup-copy { top: 54%; width: 30vw; }
+  .startup-meter { margin: 38px 0 7px; }
   #startup-percent { top: 11px; }
   #startup-message { font-size: 14px; }
   #startup-status, #startup-percent { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .startup-hero::after { display: none; }
   #startup, #startup * { animation: none !important; transition: none !important; }
 }

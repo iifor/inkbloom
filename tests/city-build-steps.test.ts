@@ -45,7 +45,7 @@ const fixtures = [
   [
     'seeded',
     () => generateCity('incremental-city', 42, 1),
-    '300c5853a76e02c0b55372592017b1e041e9bf3569f1d4da7edb05c1e5a78deb',
+    '8f5624da00d3371389bce25691cea1f48ff92eccc74dfb93f5ce35873662c0b6',
     '99f442851fff0bde9513bb6fd04b64e88ba022426b5a48b59047f42b256b00f1',
   ],
   [
@@ -55,7 +55,7 @@ const fixtures = [
       const town = land.entrancesNear(388, 188, 0).find((e) => e.cityId === 'c2_1')!;
       return townLayout(town, land);
     },
-    '181d8120f94e907082b65568e53a1d95faef9c6a29888ce276815b51d83af15b',
+    '88cf30362e0ccad8d074e4aae75c401084b02849e82d8a97115c48ab17b43ee8',
     'e668983a1d69d94a490481c53ce5d041e5d8f2b53d97e71a0786bde97e076ebb',
   ],
 ] as const;

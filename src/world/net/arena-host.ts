@@ -20,8 +20,7 @@ import {
   traceShot,
 } from '../arena/hits';
 import { ArenaMatch, type ArenaEvent, type ArenaMode } from '../arena/match';
-import { type ArenaSite, findArenaSite } from '../arena/site';
-import type { Wilderness } from '../wilderness/generator';
+import { ARENA_SITE, arenaBoxes } from '../arena/site';
 import { type ActKind, type ServerMessage, type Vec3, WEAPON_ACTS } from './protocol';
 
 /** How long a player's track is kept, seconds of world clock. */
@@ -43,35 +42,24 @@ interface Field {
   next: number;
 }
 
+const SOLID: Solid = { heightAt: () => ARENA_SITE.ground, boxes: arenaBoxes(ARENA_SITE) };
+
 const vec = (v: Vec3): Vec => ({ x: v[0], y: v[1], z: v[2] });
 const arr = (v: Vec): Vec3 => [v.x, v.y, v.z];
 
 export class ArenaHost {
-  private siteCache: ArenaSite | null = null;
+  readonly site = ARENA_SITE;
   private matchCache: ArenaMatch | null = null;
   private readonly tracks = new Map<number, Track[]>();
   private fields: Field[] = [];
 
   constructor(
-    private readonly wilderness: Wilderness,
     /** The world clock, which clients also keep. */
     private readonly clock: () => number,
   ) {}
 
-  /** Worked out the first time anyone comes to the arena (a search of a few milliseconds). */
-  get site(): ArenaSite {
-    return (this.siteCache ??= findArenaSite(this.wilderness));
-  }
-
   private get match(): ArenaMatch {
     return (this.matchCache ??= new ArenaMatch(this.site, (id) => this.latest(id)));
-  }
-
-  private get solid(): Solid {
-    return {
-      heightAt: (x, z) => this.wilderness.heightAt(x, z),
-      boxes: [...this.site.cover, ...this.site.trunks],
-    };
   }
 
   /** Whether anyone has come to the arena since the server started. */
@@ -126,7 +114,7 @@ export class ArenaHost {
       if (now < f.next) continue;
       f.next += ARENA.field.every;
       const targets = this.targets(f.owner, now, now);
-      for (const h of inBlast(this.solid, f.at, ARENA.field.radius, targets))
+      for (const h of inBlast(SOLID, f.at, ARENA.field.radius, targets))
         events.push(...this.match.damage(f.owner, h.id, ARENA.field.damage * h.share, false, 'staff', now));
     }
     this.fields = this.fields.filter((f) => f.until > now && this.match.has(f.owner));
@@ -167,29 +155,29 @@ export class ArenaHost {
     };
     switch (a.k) {
       case 'shot': {
-        const hit = traceShot(this.solid, o, d, def.range, targets);
+        const hit = traceShot(SOLID, o, d, def.range, targets);
         if (!hit) break;
         const focus = a.w === 'sniper' && this.match.focused(id, now) ? ARENA.focus.multiplier : 1;
         hurt(hit.id, def.pvp.damage * (hit.head ? def.pvp.head : 1) * focus, hit.head);
         break;
       }
       case 'strike':
-        for (const to of inArc(this.solid, o, d, def.range, def.area, targets)) hurt(to, def.pvp.damage);
+        for (const to of inArc(SOLID, o, d, def.range, def.area, targets)) hurt(to, def.pvp.damage);
         break;
       case 'slash': {
         const flat = Math.hypot(d.x, d.z) || 1;
         const along = { x: d.x / flat, y: 0, z: d.z / flat };
         const S = ARENA.slash;
-        for (const to of inArc(this.solid, o, along, S.range, S.halfAngle, targets)) hurt(to, S.damage);
+        for (const to of inArc(SOLID, o, along, S.range, S.halfAngle, targets)) hurt(to, S.damage);
         break;
       }
       case 'shell':
       case 'bigshell': {
         const big = a.k === 'bigshell';
-        const at = shellBurst(this.solid, o, d, targets);
+        const at = shellBurst(SOLID, o, d, targets);
         const area = big ? ARENA.bigShell.area : def.area;
         const damage = big ? ARENA.bigShell.damage : def.pvp.damage;
-        for (const h of inBlast(this.solid, at, area, targets)) hurt(h.id, damage * h.share);
+        for (const h of inBlast(SOLID, at, area, targets)) hurt(h.id, damage * h.share);
         break;
       }
       case 'field':

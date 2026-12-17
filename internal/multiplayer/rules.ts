@@ -103,7 +103,7 @@ export function command(id: number, raw: string) {
           m.a === 'join'
             ? host.joinArena(id)
             : m.a === 'leave'
-              ? host.arena.leave(id)
+              ? host.leaveArena(id)
               : host.arena.vote(id, m.mode),
         ),
       );

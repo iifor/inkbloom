@@ -13,6 +13,7 @@ import { doorFront } from './features';
 import { groundAt, ROAD_MAIN, type CityLayout } from './layout';
 import type { ActivitySite, Neighbourhood } from './resident-routine';
 import { travelAltar } from './travel-altar';
+import { arenaGate, gatePosts } from './arena-gate';
 
 function walkingGrid(
   ox: number,
@@ -139,6 +140,8 @@ export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): G
     block(altar.x, altar.z, 2, 2);
     altarSites.push({ x: altar.x + 3.5, z: altar.z, facing: -Math.PI / 2 });
   }
+  const gate = arenaGate(l);
+  if (gate) for (const p of gatePosts(gate)) block(p.x, p.z, 0.3, 0.3);
   const banks: ActivitySite[] = [];
   for (let row = 1; row < l.n - 1; row += 8) {
     yield;

@@ -10,6 +10,10 @@
 // place of its normal: B = 8 + across, A = the room behind it + up.
 // A footpath's quads carry how far each point is from the path's middle (aPane -3, edge): the
 // earth is cut away raggedly toward the edge, leaving the grass under it.
+// A tiled roof (aPane.x around -64, see GeometryBuilder.tiles) draws its tiles here, where the
+// roof's own coordinates are exact, and packs each in with the normal: half floats keep ten
+// bits for the normal's x in B and y in A, whatever their exponent, so B's power of two (from
+// 16 up) counts the tile's tone and A's its light (see packTile, and unpackTile in the paint pass).
 // The meadow's painted plants (PLANTS: grass tufts and wildflowers from the plant atlas, see
 // painted-textures.ts) are cards that turn to face the eye, cut out by the painting.
 //
@@ -64,8 +68,6 @@ export const shared = {
   uInfluenceInner: { value: TUNING.influence.innerRadius as number },
   uInfluenceOuter: { value: TUNING.influence.outerRadius as number },
   uDomainMix: { value: 1 },
-  /** The arena keeps a neutral backdrop for both teams. */
-  uArena: { value: new THREE.Vector4() },
   /** Sun shadow map around the player; see InkRenderer. */
   uShadowMap: { value: null as THREE.Texture | null },
   uShadowMatrix: { value: new THREE.Matrix4() },
@@ -104,7 +106,6 @@ uniform int uWellCount;
 uniform float uInfluenceInner;
 uniform float uInfluenceOuter;
 uniform float uDomainMix;
-uniform vec4 uArena;
 float domainInfluence(vec3 wp) {
   float xuanmo = 0.0;
   for (int i = 0; i < ${TUNING.influence.maxCities}; i++) {
@@ -121,7 +122,6 @@ float domainInfluence(vec3 wp) {
     vec4 wl = uWells[i];
     xuanmo *= smoothstep(wl.z * 0.55, wl.z, length(wp.xz - wl.xy));
   }
-  if (uArena.w > 0.0) xuanmo *= smoothstep(uArena.z - 4.0, uArena.z + 2.0, length(wp.xz - uArena.xy));
   return 1.0 - xuanmo;
 }`;
 
@@ -773,6 +773,41 @@ varying float vFieldCover;
 varying vec2 vPlantMark;
 #endif
 
+float tileHash(vec2 p) {
+  vec3 h = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+  h += dot(h, h.yzx + 33.33);
+  return fract((h.x + h.y) * h.z);
+}
+/** Curved tiles in staggered courses, each lapping the one below. x = the tile's tone,
+ * y = its light (about 0.5 plain, less in the joints, more on the lip). Both settle to one wash once a tile is only a pixel or two across. */
+vec2 roofTile(vec2 at) {
+  vec2 wide = max(fwidth(at), 1e-4);
+  float row = floor(at.y);
+  float u = at.x + 0.5 * mod(row, 2.0) + 0.13 * (tileHash(vec2(row, 3.7)) - 0.5);
+  float up = at.y - row;
+  float side = fract(u) - 0.5;
+  // The drooping lower lip leaves two corners where the course below shows through.
+  float lip = 0.05 + 0.62 * side * side + 0.05 * (tileHash(vec2(floor(u), row + 9.0)) - 0.5);
+  float under = 1.0 - smoothstep(lip - wide.y, lip + wide.y, up);
+  if (up < lip) {
+    row -= 1.0;
+    u = at.x + 0.5 * mod(row, 2.0) + 0.13 * (tileHash(vec2(row, 3.7)) - 0.5);
+  }
+  float tone = tileHash(vec2(floor(u), row) + 0.5);
+  float gap = 1.0 - smoothstep(0.02, 0.05 + wide.x, 0.5 - abs(side));
+  float light = 0.5 - 0.42 * max(under, gap * 0.72)
+              + 0.2 * smoothstep(lip, lip + 0.06, up) * (1.0 - smoothstep(lip + 0.06, lip + 0.24, up))
+              + 0.12 * (0.25 - side * side) - 0.1 * smoothstep(0.74, 1.0, up);
+  float fine = 1.0 - smoothstep(0.22, 0.62, max(wide.x, wide.y));
+  return vec2(mix(0.5, tone, fine), mix(0.46, clamp(light, 0.0, 1.0), fine));
+}
+
+vec2 packTile(vec2 n, vec2 tile) {
+  ivec2 level = ivec2(clamp(tile, 0.0, 1.0) * 11.0 + 0.5);
+  vec2 facing = 1.0 + floor(clamp(n * 0.5 + 0.5, 0.0, 1.0) * 1022.0 + 0.5) / 1024.0;
+  return vec2(1 << (4 + level.x), 1 << level.y) * facing;
+}
+
 void main() {
   #ifdef INK_FIRST_PERSON
     if (vFirstPersonWeight < 0.65) discard;
@@ -786,7 +821,7 @@ void main() {
       if (fract((h.x + h.y) * h.z) >= vFieldCover) discard;
     }
   #endif
-  if (vPane.x < -2.5) {
+  if (vPane.x < -2.5 && vPane.x > -32.0) {
     // A path's edge, broken up as a brush leaves it: broad tongues of earth and grass, and a
     // finer raggedness along them. Nothing is cut from the middle half of the path.
     // World-anchored (within 4096 m, as the paint pass), so the edge does not reshuffle
@@ -891,6 +926,13 @@ void main() {
       return;
     }
     shade = vPane.y > 0.25 ? 0.56 + 0.25 * soft + 0.19 * shade : mix(shade, soft, 0.32);
+  #endif
+  #ifdef INK_EYES
+    if (vPane.y > 0.75) {
+      // The eyes of an imported monster burn like the markings of the original four.
+      gl_FragColor = vec4(3.5 + 0.5 * shade, vCode, n.x, n.y);
+      return;
+    }
   #endif
   #ifdef ATTACK_STROKE
     // Reserve a shade band above surface lighting for luminous attack pigment.
@@ -1021,7 +1063,8 @@ void main() {
     #ifdef BOAT
       gl_FragColor = vec4(shade, vCode, -8.0 + atan(vPane.x), vPane.y);
     #else
-      gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
+      if (vPane.x < -32.0) gl_FragColor = vec4(shade, vCode, packTile(n.xy, roofTile(vec2(vPane.x + 64.0, vPane.y))));
+      else gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
     #endif
   #endif
     #ifdef CHARACTER_ALBEDO
@@ -1042,6 +1085,19 @@ void main() {
         albedo += (0.05 * sheen + 0.055 * smoothstep(0.74, 1.0, vCardUv.y)) * vec3(0.78, 0.93, 1.0);
       #else
         vec3 albedo = sRGBTransferOETF(texture2D(uCharacterAlbedo, vCardUv)).rgb * vCharacterTint;
+        #ifdef FADED_ALBEDO
+          // Sun-faded dyes: open the near-black folds, keep the light parts where they are.
+          float depth = max(dot(albedo, vec3(0.30, 0.59, 0.11)), 0.02);
+          albedo *= pow(depth, -0.38) * mix(0.80, 1.0, smoothstep(0.1, 0.5, depth));
+          albedo = mix(min(albedo, 0.96), vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), 0.24);
+          albedo = mix(albedo, vec3(0.90, 0.83, 0.69), 0.07);
+        #endif
+        #ifdef INKED_ALBEDO
+          // Cloth and armour soak up the ink; bone stays dry, and too grey to pass for skin.
+          float tone = dot(albedo, vec3(0.30, 0.59, 0.11));
+          albedo = mix(vec3(0.07, 0.075, 0.13) + tone * vec3(0.20, 0.24, 0.36),
+            mix(vec3(tone), albedo, 0.3) * vec3(1.0, 0.99, 0.93), smoothstep(0.46, 0.68, tone));
+        #endif
       #endif
       #if defined(CHARACTER_PAINT) && defined(CLOTH)
         // Vary the pigments as well as the lighting so the weave survives
@@ -1213,7 +1269,6 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uInfluenceInner: shared.uInfluenceInner,
       uInfluenceOuter: shared.uInfluenceOuter,
       uDomainMix: shared.uDomainMix,
-      uArena: shared.uArena,
       uShadowMap: shared.uShadowMap,
       uReversedDepth: shared.uReversedDepth,
       uYardGrid: { value: opts.yardGrid ?? new THREE.Vector3(0, 0, 1) },
@@ -1295,6 +1350,13 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
 export function makeInkCreatureMaterial(): THREE.ShaderMaterial {
   const material = makeInkMaterial();
   material.defines.INK_CREATURE = '';
+  return material;
+}
+
+/** Imported monsters: ordinary paint, except where aPane.y marks a luminous eye. */
+export function makeInkAnimalMaterial(): THREE.ShaderMaterial {
+  const material = makeInkMaterial();
+  material.defines.INK_EYES = '';
   return material;
 }
 

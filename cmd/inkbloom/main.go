@@ -33,25 +33,20 @@ func frontend(dir string) (http.Handler, error) {
 		root.Close()
 		return nil, fmt.Errorf("frontend entry missing in %s", dir)
 	}
-	static := http.FileServerFS(files)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/admin" || r.URL.Path == "/admin/" {
-			http.ServeFileFS(w, r, files, "admin/index.html")
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		switch r.URL.Path {
+		case "/", "/ai":
+			name = "index.html"
+		case "/admin", "/admin/":
+			name = "admin/index.html"
+		}
+		if info, err := fs.Stat(files, name); err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
 			return
 		}
-		if r.URL.Path == "/ai" {
-			http.ServeFileFS(w, r, files, "index.html")
-			return
-		}
-		if r.URL.Path != "/" {
-			info, err := fs.Stat(files, r.URL.Path[1:])
-			if err != nil || !info.Mode().IsRegular() {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		static.ServeHTTP(w, r)
+		serveFile(w, r, files, name)
 	})
 	return mux, nil
 }

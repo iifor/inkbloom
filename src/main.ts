@@ -54,6 +54,7 @@ function showFatal(e: unknown): void {
   if (document.pointerLockElement) document.exitPointerLock();
   startupScreen.hide();
   overlay.hidden = false;
+  delete overlay.dataset.screen;
   overlay.querySelector('.menu-body')!.innerHTML = '<h2>出错了</h2><button id="reload">重新加载</button>';
   overlay.querySelector<HTMLButtonElement>('#reload')!.onclick = () => location.reload();
   errorText.textContent = e instanceof Error ? e.message : String(e);
@@ -319,7 +320,6 @@ async function boot(): Promise<void> {
     onHeroReady(source) {
       if (source && !aiEmbedded) startupScreen.showHero(source, look, !!state.infectedAt);
       startupScreen.startMusic(settings);
-      prepareOffline(persistent);
     },
     quality: settings.quality,
   });
@@ -364,6 +364,7 @@ async function boot(): Promise<void> {
     });
   };
   game.ctx.events.on('title', () => {
+    if (game.scenes.active.ref.kind === 'arena') return;
     const pos = game.player.position;
     unlockContinent(game.ctx.wilderness.planet?.region(pos.x, pos.z)?.name);
   });
@@ -459,7 +460,7 @@ async function boot(): Promise<void> {
       const localTest = location.port === '5190' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
       return {
         planet: planet ?? (previewPlanet ??= new PlanetGeography(world.seed)),
-        position: planet ? game.player.position : null,
+        position: !planet ? null : game.arena?.inside ? state.player : game.player.position,
         elevation: terrainHeightAt,
         settlements: planet ? knownSettlements(planet, state, game.ctx.cities) : [],
         waypoints: planetWaypoints(game.ctx.wilderness).map(point => ({
@@ -651,6 +652,8 @@ async function boot(): Promise<void> {
   loading.report('frame', 3, 3);
   if (!loading.ready) throw new Error('启动内容尚未准备完成，请重新加载');
   await startupScreen.finish();
+  // Caching the whole release would compete with the first screen for the same connection.
+  prepareOffline(persistent);
   canvas.inert = false;
   if (!aiEmbedded && net && !previewKey && !menu.visible) canvas.focus();
   game.loop.start();

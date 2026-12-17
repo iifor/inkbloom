@@ -20,6 +20,7 @@ import { AttackFootwork } from '@/systems/figures/attack-footwork';
 import { SwimRig, swimPoseY } from '@/systems/figures/player-swim';
 import { fallenLift } from '@/systems/figures/sole-pose';
 import { describeClips, JUMP_CLIP, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
+import { ACCENT, modelInkCoat, SECOND_ACCENT } from './ink-coat';
 import type { Pose } from './monster-figure';
 
 const INK = color('ink');
@@ -60,7 +61,11 @@ export function animalModelUrl(key: InkAnimalKey): string {
   return `${import.meta.env.BASE_URL}models/${file}`;
 }
 
-export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
+/** `progress` follows the download only when this call starts it. */
+export function preloadAnimal(
+  key: InkAnimalKey,
+  progress?: (event: ProgressEvent) => void,
+): Promise<GLTF | undefined> {
   const source = templates.get(key);
   if (source) return Promise.resolve(source);
   if (typeof window === 'undefined') return Promise.resolve(undefined);
@@ -68,7 +73,7 @@ export function preloadAnimal(key: InkAnimalKey): Promise<GLTF | undefined> {
   if (inFlight) return inFlight;
   if (performance.now() < (retryAt.get(key) ?? 0)) return Promise.resolve(undefined);
   const request = sharedGltfLoader
-    .loadAsync(animalModelUrl(key))
+    .loadAsync(animalModelUrl(key), progress)
     .then(
       (gltf) => {
         templates.set(key, gltf);
@@ -236,7 +241,9 @@ export class InkAnimal {
     mesh: THREE.Mesh;
     material: THREE.Material;
     original?: Float32Array;
-    flash?: number;
+    /** The flash colour, or the accents last painted into a coat that has them. */
+    painted?: string;
+    accented?: boolean;
     paint: 'ink' | 'trim' | 'primary' | 'secondary' | 'eye';
     pigment: THREE.BufferAttribute;
   }[] = [];
@@ -245,7 +252,13 @@ export class InkAnimal {
     private readonly key: InkAnimalKey,
     gltf: Pick<GLTF, 'scene' | 'animations'>,
     private readonly material: THREE.Material,
-    appearance?: { slots?: Readonly<Record<string, number>>; tint?: { from: number; to: number } },
+    appearance?: {
+      slots?: Readonly<Record<string, number>>;
+      /** Swaps of baked pigments, for animals whose import lost their natural colour. */
+      dyes?: ReadonlyMap<number, number>;
+      /** Wear the ink coat of a monster instead of the model's own colours. */
+      inked?: boolean;
+    },
   ) {
     modelLoading.revision++;
     const model = clone(gltf.scene);
@@ -298,6 +311,8 @@ export class InkAnimal {
       model.position.x -= center.x;
       model.position.z -= center.z;
     }
+    const bones = key.startsWith('skeleton/');
+    const dyes = appearance?.inked && imported.has(key) && !bones ? modelInkCoat(gltf.scene) : appearance?.dyes;
     model.traverse((mesh) => {
       if (!(mesh instanceof THREE.Mesh)) return;
       const slot = mesh.material.name;
@@ -324,11 +339,14 @@ export class InkAnimal {
         'aSurface',
         new THREE.BufferAttribute(new Float32Array(count).fill(countryKeys.has(key) ? -1 : ALWAYS_COLOR), 1),
       );
-      mesh.geometry.setAttribute('aPane', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      const pane = new Float32Array(count * 2);
+      mesh.geometry.setAttribute('aPane', new THREE.BufferAttribute(pane, 2));
       mesh.frustumCulled = false;
       const low = slot.toLowerCase();
-      const paint =
-        ['Yellow', 'Pink', 'LightGreen', 'Material.001', 'Marker'].includes(slot) ||
+      const paint = key.startsWith('star-') && slot !== 'EyeWhite'
+        // The star creatures name their body "Marker" and their pupils "Ink".
+        ? slot === 'Marker' ? 'ink' : 'primary'
+        : ['Yellow', 'Pink', 'LightGreen', 'Material.001', 'Marker'].includes(slot) ||
         /glow|gem|crystal|orb|magic|energy|fire|flame|rune/.test(low)
           ? 'primary'
           : ['Red', 'LightBlue', 'Orange', 'Teeth'].includes(slot)
@@ -341,19 +359,26 @@ export class InkAnimal {
                 ? 'trim'
                 : 'ink';
       const baked = mesh.geometry.getAttribute('_inkcolor');
-      const tint = appearance?.tint,
-        solid = appearance?.slots?.[slot];
+      const solid = appearance?.slots?.[slot];
+      // A skeleton keeps its painted bones, but its eyes burn like every other monster's.
+      const sockets = appearance?.inked && bones && /Eyes/.test(mesh.name);
       const original = baked
         ? Float32Array.from({ length: count }, (_, i) => {
             const value = baked.getX(i);
-            return tint && value === tint.from ? tint.to : value;
+            return sockets ? ACCENT : dyes?.get(value) ?? value;
           })
         : solid !== undefined
           ? new Float32Array(count).fill(solid)
           : undefined;
       if (original) pigment.array.set(original);
-      mesh.material = characterAlbedoMaterial(mesh, material);
-      this.surfaces.push({ mesh, material: mesh.material, paint, pigment, original });
+      const accented = original?.some((value) => value < 0);
+      // Read by makeInkAnimalMaterial only: these corners are luminous eyes.
+      const lit = paint === 'primary' && (key.startsWith('star-') || key === 'spider');
+      for (let i = 0; i < count; i++) if (original ? original[i] === ACCENT : lit) pane[2 * i + 1] = 1;
+      // An ink coat is painted from the palette; the texture would cover it.
+      mesh.material = appearance?.inked && (dyes || sockets) && baked ? material
+        : characterAlbedoMaterial(mesh, material, imported.has(key) ? (appearance?.inked ? 'inked' : 'faded') : undefined);
+      this.surfaces.push({ mesh, material: mesh.material, paint, pigment, original, accented });
     });
     if (this.surfaces.length > 1 && this.surfaces.every((s) => s.paint === 'ink')) {
       for (let i = 1; i < this.surfaces.length; i += 2) this.surfaces[i]!.paint = 'trim';
@@ -579,12 +604,16 @@ export class InkAnimal {
     for (const surface of this.surfaces) {
       const { paint, pigment, original } = surface;
       if (original) {
-        const flash = p.flash ? a : undefined;
-        if (surface.flash === flash) continue;
-        surface.mesh.material = flash === undefined ? surface.material : this.material;
-        if (flash === undefined) pigment.array.set(original);
-        else pigment.array.fill(flash);
-        surface.flash = flash;
+        const b = p.colors[1] ?? a;
+        const painted = p.flash ? `${a}` : surface.accented ? `${a}/${b}` : '';
+        if (surface.painted === painted) continue;
+        surface.mesh.material = p.flash ? this.material : surface.material;
+        if (p.flash) pigment.array.fill(a);
+        else for (let i = 0; i < original.length; i++) {
+          const value = original[i]!;
+          pigment.array[i] = value === ACCENT ? a : value === SECOND_ACCENT ? b : value;
+        }
+        surface.painted = painted;
         pigment.needsUpdate = true;
         continue;
       }

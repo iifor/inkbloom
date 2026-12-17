@@ -76,7 +76,7 @@ func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		raw, _ := json.Marshal(map[string]any{"t": "hello", "v": 26, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
+		raw, _ := json.Marshal(map[string]any{"t": "hello", "v": 27, "token": token, "name": name, "look": map[string]any{"character": "courier", "skin": 0, "hair": 1, "accent": 5}})
 		if e = c.Write(ctx, websocket.MessageText, raw); e != nil {
 			t.Fatal(e)
 		}

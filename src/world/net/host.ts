@@ -29,7 +29,7 @@ import { fallenId, applyPatch, type Patch, type PatchResult } from '../patch';
 import { cleanName, validLook } from '../profile';
 import {
   type CitySave,
-  type SceneRef,
+  type PlaceRef,
   type WorldState,
   deserializeWorld,
   garrisonPost,
@@ -164,7 +164,7 @@ export class WorldHost {
       (id) => savedProgress(this.state, id),
       (id) => [...this.state.wildOccupations.values()].some(a => a.members.includes(id)),
     );
-    this.arena = new ArenaHost(wilderness, () => this.state.clock);
+    this.arena = new ArenaHost(() => this.state.clock);
   }
 
   private nextTravellerThink = 0;
@@ -341,19 +341,21 @@ export class WorldHost {
     this.dirty = true;
   }
 
-  move(id: number, motion: Motion, scene: SceneRef, town: string | null): void {
+  move(id: number, motion: Motion, scene: PlaceRef, town: string | null): void {
     const m = this.members.get(id);
     if (!m) return;
-    if (this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
     const inArena = this.arena.has(id);
+    // the arena has coordinates of its own: a move sent before going in or out means nothing now
+    if ((scene.kind === 'arena') !== inArena) return;
+    if (!inArena && this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
     if (inArena) {
-      const { x, z, radius } = this.arena.site;
+      const { x, z, radius, ground } = this.arena.site;
       const [px, py, pz] = motion.p;
       if (
-        scene.kind !== 'wild' ||
         (motion.f & (FLYING | GLIDING)) !== 0 ||
         Math.hypot(px - x, pz - z) > radius ||
-        py > this.wilderness.heightAt(px, pz) + ARENA.wall.height + 5
+        py < ground - 1 ||
+        py > ground + ARENA.wall.height + 5
       )
         return;
     }
@@ -380,7 +382,7 @@ export class WorldHost {
       m.town = inTown;
       m.townSince = this.uptime;
     }
-    if (inArena) {
+    if (scene.kind === 'arena') {
       this.arena.track(id, motion.p);
       return;
     }
@@ -449,7 +451,27 @@ export class WorldHost {
 
   joinArena(id: number): Outgoing[] {
     const member = this.members.get(id);
-    return member && !member.slice.observing ? this.arena.join(id) : [];
+    if (!member || member.slice.observing || this.arena.has(id)) return [];
+    this.setAside(member);
+    return this.arena.join(id);
+  }
+
+  leaveArena(id: number): Outgoing[] {
+    const member = this.members.get(id);
+    if (!member || !this.arena.has(id)) return [];
+    this.setAside(member);
+    return this.arena.leave(id);
+  }
+
+  /** Going in or out of the arena: where they stood belongs to the place they left. Until their
+   * first move in the new one they stand nowhere, and look after no town. */
+  private setAside(m: Member): void {
+    m.motion = null;
+    m.town = null;
+    m.roleCharge = undefined;
+    m.lastComboOpener = undefined;
+    m.lastPulse = undefined;
+    m.pattern.clear();
   }
 
   /** A client reports contacts, never a shape, profession, multiplier or damage. */
@@ -667,6 +689,7 @@ export class WorldHost {
         const x = layout.ox + (gate.ix + 0.5) * layout.cell;
         const z = layout.oz + (gate.iz + 0.5) * layout.cell;
         for (const peer of this.members.values()) {
+          if (this.arena.has(peer.id)) continue;
           if (!peer.motion || this.uptime - peer.motionAt > 5) return fail('等待玩家位置同步');
           const dx = x - peer.motion.p[0], dz = z - peer.motion.p[2];
           const distance = Math.hypot(dx, dz);
@@ -685,14 +708,12 @@ export class WorldHost {
             !this.near(m.motion, { kind: 'baptize', city: patch.altar })))
         return fail('请站到祭坛上变更身份');
     }
-    if (patch.kind === 'occupyWild' && (this.arena.has(id) ||
-        Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
-      return fail('竞技场里不会落下墨域');
+    if (patch.kind === 'occupyWild' && this.arena.has(id)) return fail('竞技场里不会落下墨域');
     if (patch.kind === 'replenishNpc') {
       const slot = this.state.infectedPeople.get(patch.person);
       const home = slot?.home ?? slot;
       if (!slot || this.arena.has(id) || [...this.members.values()].some(p =>
-        !p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60))
+        !this.arena.has(p.id) && (!p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60)))
         return fail('玩家附近不补充人口');
     }
     if (patch.kind === 'captureVillage') {
@@ -911,11 +932,17 @@ export class WorldHost {
     const me = this.members.get(id)?.motion;
     if (!me) return [];
     const out: (Motion & { id: number })[] = [];
+    // those in the arena see each other, and nobody else; nobody outside sees in
+    if (this.arena.has(id)) {
+      for (const m of this.members.values())
+        if (m.id !== id && m.motion && this.arena.has(m.id)) out.push({ id: m.id, ...m.motion });
+      return out;
+    }
     const planet = this.wilderness.planet;
     const face = chartAt(me.p[0], me.p[2]);
     const range = VIEW_RANGE * (planet?.scaleAt(me.p[0], me.p[2]) ?? 1);
     for (const m of this.members.values()) {
-      if (m.id === id || !m.motion) continue;
+      if (m.id === id || !m.motion || this.arena.has(m.id)) continue;
       const motion = m.motion, [x,y,z] = motion.p;
       if (planet && face !== chartAt(x,z)) {
         const delta = planet.offset({ x:me.p[0],z:me.p[2] },{ x,z });
