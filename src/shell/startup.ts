@@ -99,6 +99,7 @@ export class StartupScreen {
     const percent = this.shown >= 100 ? 100 : Math.floor(this.shown);
     const phase = percent === 100 ? 'ready' : percent >= 45 ? 'confluence' : percent >= 15 ? 'waves' : 'ink';
     this.root.style.setProperty('--startup-progress', `${this.shown.toFixed(3)}%`);
+    this.root.style.setProperty('--startup-light', (this.shown / 100).toFixed(3));
     this.root.dataset.phase = phase;
     this.progress.value = this.shown;
     this.number.textContent = `${percent}%`;
