@@ -1,5 +1,5 @@
-// The arena on this client (online only): the place itself (a ring of ink wall and stone cover
-// round a stretch of wilderness), going in and out, and the fight as the server tells it.
+// The arena on this client (online only): going in and out of its scene (arena-scene.ts), and the
+// fight as the server tells it.
 //
 // The server decides every hit (world/net/arena-host.ts). Here the other players are only
 // targets for the feel of it: a shot that lands on someone shows its hit marker and hitstop at
@@ -9,17 +9,15 @@ import * as THREE from 'three';
 import { ARENA } from '@/content/arena';
 import { color } from '@/content/palette';
 import type { WeaponKey } from '@/content/weapons';
-import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import type { ArenaApi, GameContext, System, TargetHit, TargetSource } from '@/game/types';
 import { bodyBox, chest, headBox, rayBox } from '@/world/arena/hits';
 import type { ArenaMode, ArenaState, Team } from '@/world/arena/match';
-import { type ArenaSite, findArenaSite } from '@/world/arena/site';
+import { ARENA_SITE } from '@/world/arena/site';
 import { type ActKind, type ServerMessage, type Vec3, WEAPON_ACTS } from '@/world/net/protocol';
 import type { NetSystem } from '@/systems/net/net-system';
 import type { RemotePlayers } from '@/systems/net/remote-players';
 import type { WeaponSlot } from '@/systems/tools/weapons';
-import type { WildScene } from '@/systems/wilderness/wild-scene';
-import { buildArena } from './arena-build';
+import { ArenaScene } from './arena-scene';
 
 /** Team colours, over each player's own accent. */
 export const TEAM_COLORS = [color('red'), color('blue')] as const;
@@ -32,7 +30,6 @@ const v3 = (v: Vec3): THREE.Vector3 => new THREE.Vector3(v[0], v[1], v[2]);
 
 export class ArenaSystem implements System, ArenaApi {
   readonly id = 'arena';
-  readonly site: ArenaSite;
   state: ArenaState | null = null;
   /** Recent falls, newest last, for the HUD. */
   readonly feed: { text: string; mine: boolean; t: number }[] = [];
@@ -44,20 +41,17 @@ export class ArenaSystem implements System, ArenaApi {
   private safe: { pos: THREE.Vector3; yaw: number } | null = null;
   private t = 0;
   private stopTargets: (() => void) | null = null;
-  private readonly root = new THREE.Group();
-  private readonly material = makeInkMaterial();
+  /** Built the first time this player goes in. */
+  private scene: ArenaScene | null = null;
 
   constructor(
     private readonly ctx: GameContext,
     private readonly net: NetSystem,
     private readonly remote: RemotePlayers,
-    private readonly wild: WildScene,
     private readonly weapons: WeaponSlot,
+    /** An AI companion: it presses E on whatever it meets, and would not find its way out. */
+    private readonly aiPlayer = false,
   ) {
-    this.site = findArenaSite(ctx.wilderness);
-    // the arena is in full colour, whatever the towns round it look like
-    shared.uArena.value.set(this.site.x, this.site.z, this.site.radius, 1);
-    this.build();
     net.onArena = (m) => this.handle(m);
   }
 
@@ -83,6 +77,12 @@ export class ArenaSystem implements System, ArenaApi {
   nameOf(id: number): string {
     if (id === this.me) return '你';
     return this.remote.list().find((p) => p.id === id)?.name ?? '某人';
+  }
+
+  gatePrompt(): string | null {
+    if (this.aiPlayer || this.inside || this.back || this.net.down) return null;
+    const n = this.state?.members.length ?? 0;
+    return `E · 进入竞技场副本${n ? `（${n} 人在场）` : ''}`;
   }
 
   join(): void {
@@ -122,9 +122,9 @@ export class ArenaSystem implements System, ArenaApi {
     }
     const player = this.ctx.player;
     const p = player.position;
-    const distance = Math.hypot(p.x - this.site.x, p.z - this.site.z);
-    if (this.safe && distance > this.site.radius) player.teleport(this.safe.pos, this.safe.yaw);
-    else if (this.safe && player.grounded && distance < this.site.radius - 1) {
+    const distance = Math.hypot(p.x - ARENA_SITE.x, p.z - ARENA_SITE.z);
+    if (this.safe && distance > ARENA_SITE.radius) player.teleport(this.safe.pos, this.safe.yaw);
+    else if (this.safe && player.grounded && distance < ARENA_SITE.radius - 1) {
       this.safe.pos.copy(p);
       this.safe.yaw = player.yaw;
     }
@@ -207,7 +207,10 @@ export class ArenaSystem implements System, ArenaApi {
         this.safe = { pos: pos.clone(), yaw: m.yaw };
         this.ctx.player.flying = false;
         this.ctx.combat.serverHealth(true);
-        this.ctx.scenes.enterWild({ pos, yaw: m.yaw });
+        this.scene ??= new ArenaScene(this.ctx);
+        // whoever was in sight out there is not in here
+        if (this.ctx.scenes.active !== this.scene) this.remote.forget();
+        this.ctx.scenes.enterInstance(this.scene, { pos, yaw: m.yaw });
         this.ctx.combat.rise(pos, m.yaw);
         break;
       }
@@ -228,7 +231,7 @@ export class ArenaSystem implements System, ArenaApi {
   private entered(): void {
     this.wasInside = true;
     this.stopTargets = this.ctx.combat.addTargets(this.targets());
-    this.ctx.events.emit('title', { text: '竞技场', sub: 'Esc / P 打开菜单 · 退出竞技场' });
+    this.ctx.events.emit('title', { text: '竞技场', sub: '到门楼前长按 E 退出 · 也可按 Esc / P 打开菜单' });
   }
 
   private left(): void {
@@ -242,7 +245,8 @@ export class ArenaSystem implements System, ArenaApi {
     this.ctx.combat.serverHealth(false);
     this.paintTeams();
     // back where they came from
-    this.ctx.scenes.enterWild(this.back ?? undefined);
+    this.remote.forget();
+    this.ctx.scenes.leaveInstance(this.back ?? undefined);
     this.back = null;
   }
 
@@ -326,52 +330,8 @@ export class ArenaSystem implements System, ArenaApi {
     };
   }
 
-  /** The wall and the cover, with their colliders, in the wilderness. */
-  private build(): void {
-    const { site } = this;
-    const w = this.ctx.wilderness;
-    const W = ARENA.wall;
-    const corner = (a: number, r: number, up: number): THREE.Vector3 => {
-      const x = site.x + Math.cos(a) * r;
-      const z = site.z + Math.sin(a) * r;
-      return new THREE.Vector3(x, w.heightAt(x, z) + up, z);
-    };
-    const inner = site.radius;
-    const outer = site.radius + W.thickness;
-    // colliders: each stretch of wall as a turned box, a little long so stretches overlap
-    for (let i = 0; i < W.segments; i++) {
-      const a0 = (i / W.segments) * Math.PI * 2;
-      const a1 = ((i + 1) / W.segments) * Math.PI * 2;
-      const mid = (a0 + a1) / 2;
-      const cx = site.x + Math.cos(mid) * (inner + W.thickness / 2);
-      const cz = site.z + Math.sin(mid) * (inner + W.thickness / 2);
-      const lo = Math.min(corner(a0, inner, 0).y, corner(a1, inner, 0).y) - 1;
-      const hi = Math.max(corner(a0, inner, 0).y, corner(a1, inner, 0).y) + W.height;
-      const half = Math.sin(Math.PI / W.segments) * outer + 0.2;
-      const hz = W.thickness / 2 + 0.2;
-      this.wild.physics.addBox(
-        'arena',
-        { x: cx - half, y: lo, z: cz - hz },
-        { x: cx + half, y: hi, z: cz + hz },
-        {},
-        Math.atan2(Math.cos(mid), Math.sin(mid)),
-      );
-    }
-    for (const b of site.cover) this.wild.physics.addBox('arena', b.min, b.max);
-    const mesh = new THREE.Mesh(
-      buildArena(site, (x, z) => w.heightAt(x, z)),
-      this.material,
-    );
-    mesh.frustumCulled = false;
-    this.root.add(mesh);
-    this.wild.root.add(this.root);
-  }
-
   dispose(): void {
     this.stopTargets?.();
-    this.wild.physics.removeGroup('arena');
-    this.root.removeFromParent();
-    this.material.dispose();
-    shared.uArena.value.set(0, 0, 0, 0);
+    this.scene?.dispose();
   }
 }

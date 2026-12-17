@@ -21,6 +21,8 @@ import { Residents, villagePopulation } from './residents';
 import { buildWaterwheel } from './waterwheel';
 import { WheelWater } from '../effects/wheel-water';
 import { TravelAltar } from './travel-altar';
+import { mountArenaGate } from '@/systems/arena/arena-gate';
+import { arenaGate } from '@/world/city/arena-gate';
 import { SettlementLights } from './settlement-lights';
 import { npcBattles } from '../combat/npc-combat';
 import { travelAltar } from '@/world/city/travel-altar';
@@ -195,6 +197,11 @@ export class CityScene implements GameScene {
       }),
     );
     if (travelAltar(layout)) this.altar = new TravelAltar(ctx, layout, this.physics, this.root);
+    const gate = arenaGate(layout);
+    if (gate)
+      this.release.push(
+        mountArenaGate(ctx, gate, `city:${layout.id}`, this.physics, cityGroup(layout.id), this.root),
+      );
     if (ctx.dungeons) {
       const { x, z } = layout.square;
       this.release.push(ctx.dungeons.mount(this.root, this.ref, layout.seed,

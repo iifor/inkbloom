@@ -384,6 +384,17 @@ export class RemotePlayers implements System {
     r.samples.push({ t: this.t - 1, m: { p, v: [0, 0, 0], yaw, pitch: 0, f: GROUNDED } });
   }
 
+  /** This player went somewhere else altogether: nobody seen before is in sight until the server
+   * says where they are again. */
+  forget(): void {
+    for (const r of this.players.values()) {
+      r.samples.length = 0;
+      r.dying = -1;
+      r.hurt = 0;
+      r.action = null;
+    }
+  }
+
   setAccent(id: number, accent: number | null): void {
     const r = this.players.get(id);
     if (r) r.accent = accent;

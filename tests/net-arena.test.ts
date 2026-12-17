@@ -9,23 +9,25 @@ import { defaultLook } from '@/content/characters';
 import { type Vec, sees } from '@/world/arena/hits';
 import type { Outgoing } from '@/world/net/arena-host';
 import { WorldHost } from '@/world/net/host';
+import { validScene } from '@/world/net/validate';
 import { FLYING, GLIDING, GROUNDED, PROTOCOL, type ServerMessage, type Vec3, parseClientMessage } from '@/world/net/protocol';
 import { deserializeSlice } from '@/world/net/slices';
 import { createWorldState } from '@/world/state';
-import { createWilderness } from '@/world/wilderness/generator';
+import { arenaBoxes } from '@/world/arena/site';
 
 const SEED = 11;
 const LOOK = defaultLook('ranger');
 const wild = { kind: 'wild' } as const;
+const arena = { kind: 'arena' } as const;
 const EYE = 1.65;
 
 function setup() {
   const h = new WorldHost(createWorldState('arena', SEED), new Map(), 10);
-  const w = createWilderness(SEED);
   const site = h.arena.site;
-  const ground = (x: number, z: number): Vec => ({ x, y: w.heightAt(x, z), z });
+  const ground = (x: number, z: number): Vec => ({ x, y: site.ground, z });
+  /** Stand somewhere: in the arena for those in it, outside for the rest. */
   const put = (id: number, p: Vec): void =>
-    h.move(id, { p: [p.x, p.y, p.z], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED }, wild, null);
+    h.move(id, { p: [p.x, p.y, p.z], v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED }, h.arena.has(id) ? arena : wild, null);
   const join = (i: number): number => {
     const r = h.join(`arena-token-${i}`, `玩家${i}`, LOOK);
     if (!r.ok) throw new Error(r.reason);
@@ -33,7 +35,7 @@ function setup() {
   };
   /** Two spots inside, 6 m apart, that see each other over the ground and cover. */
   const pair = (): [Vec, Vec] => {
-    const solid = { heightAt: w.heightAt.bind(w), boxes: [...site.cover, ...site.trunks] };
+    const solid = { heightAt: () => site.ground, boxes: arenaBoxes(site) };
     for (const s of site.spawns) {
       const a = ground(s.x, s.z);
       const len = Math.hypot(site.x - s.x, site.z - s.z);
@@ -163,31 +165,77 @@ describe('the arena on the world host', () => {
     expect(state?.t === 'arena' && state.state.members.map((m) => m.id)).toEqual([a]);
   });
 
-  it('keeps flight and perimeter escapes out of arena movement and preserves the return position', () => {
+  it('takes no move that leaves the court, and keeps the place to go back to', () => {
     const { h, site, put, join, pair } = setup();
     const fighter = join(1);
-    const observer = join(2);
-    const [initial, valid] = pair();
+    const witness = join(2);
+    const [valid, other] = pair();
     put(fighter, { x: 0, y: 10, z: 0 });
-    put(observer, initial);
-    h.arena.join(fighter);
+    h.joinArena(fighter);
+    h.joinArena(witness);
     put(fighter, valid);
+    put(witness, other);
     const position: Vec3 = [valid.x, valid.y, valid.z];
     for (const [p, f] of [
       [position, FLYING],
       [position, GLIDING],
       [[site.x + site.radius + 1, valid.y, site.z], GROUNDED],
       [[valid.x, valid.y + 30, valid.z], 0],
+      [[valid.x, valid.y - 5, valid.z], 0],
     ] as const) {
-      h.move(fighter, { p, f, v: [0, 0, 0], yaw: 0, pitch: 0 }, wild, null);
-      expect(h.nearby(observer).find((m) => m.id === fighter)).toMatchObject({ p: position, f: GROUNDED });
+      h.move(fighter, { p, f, v: [0, 0, 0], yaw: 0, pitch: 0 }, arena, null);
+      expect(h.nearby(witness).find((m) => m.id === fighter)).toMatchObject({ p: position, f: GROUNDED });
     }
-    expect(h.arena.has(fighter)).toBe(true);
     expect(deserializeSlice(h.sliceOf(fighter)!).player).toMatchObject({ scene: wild, x: 0, y: 10, z: 0 });
-    h.arena.leave(fighter);
+    h.leaveArena(fighter);
     expect(h.arena.has(fighter)).toBe(false);
     h.move(fighter, { p: [0, 20, 0], f: FLYING, v: [0, 0, 0], yaw: 0, pitch: 0 }, wild, null);
     expect(deserializeSlice(h.sliceOf(fighter)!).player?.y).toBe(20);
+  });
+
+  it('is a place apart: nobody outside is seen from inside, nor the other way, at the same coordinates', () => {
+    const { h, put, join, pair } = setup();
+    const [a, b, outside] = [join(1), join(2), join(3)];
+    const [pa, pb] = pair();
+    for (const id of [a, b, outside]) put(id, pa);
+    expect(h.nearby(outside).map((m) => m.id).sort()).toEqual([a, b]);
+    h.joinArena(a);
+    h.joinArena(b);
+    // before their first move inside, where they stood out there is already forgotten
+    expect(h.nearby(outside)).toEqual([]);
+    put(a, pa);
+    put(b, pb);
+    expect(h.nearby(outside)).toEqual([]);
+    expect(h.nearby(a).map((m) => m.id)).toEqual([b]);
+    h.leaveArena(a);
+    expect(h.nearby(b)).toEqual([]);
+    put(a, pa);
+    expect(h.nearby(outside).map((m) => m.id)).toEqual([a]);
+    expect(h.nearby(b)).toEqual([]);
+  });
+
+  it('a move still on its way from the place just left is dropped', () => {
+    const { h, put, join, pair } = setup();
+    const id = join(1);
+    const [inside] = pair();
+    const at = (p: Vec3, scene: typeof wild | typeof arena): void =>
+      h.move(id, { p, f: GROUNDED, v: [0, 0, 0], yaw: 0, pitch: 0 }, scene, null);
+    const saved = () => deserializeSlice(h.sliceOf(id)!).player;
+    put(id, { x: 5, y: 10, z: 5 });
+    h.joinArena(id);
+    at([7, inside.y, 7], wild);
+    expect(saved()).toMatchObject({ x: 5, z: 5 });
+    at([inside.x, inside.y, inside.z], arena);
+    h.leaveArena(id);
+    at([inside.x, inside.y, inside.z], arena);
+    expect(saved()).toMatchObject({ scene: wild, x: 5, z: 5 });
+  });
+
+  it('reads the arena as a place to move in, but never as one in the shared world', () => {
+    const move = { t: 'move', p: [0, 12, 0], v: [0, 0, 0], yaw: 0, pitch: 0, f: 0, town: null };
+    expect(parseClientMessage(JSON.stringify({ ...move, scene: arena }))).toMatchObject({ scene: arena });
+    expect(parseClientMessage(JSON.stringify({ ...move, scene: { kind: 'attic' } }))).toBeNull();
+    expect(validScene(arena)).toBeNull();
   });
 
   it('checks act and arena messages field by field', () => {
@@ -259,7 +307,7 @@ describe('the arena over WebSockets', () => {
     await b.waitFor((m) => m.t === 'spawn');
     // a fires from where it stands: b sees the shot
     const p = spawn.t === 'spawn' ? spawn.p : [0, 0, 0];
-    a.send({ t: 'move', p, v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED, scene: wild, town: null });
+    a.send({ t: 'move', p, v: [0, 0, 0], yaw: 0, pitch: 0, f: GROUNDED, scene: arena, town: null });
     await new Promise((r) => setTimeout(r, 120));
     a.send({ t: 'act', w: 'rifle', k: 'shot', o: [p[0], p[1] + EYE, p[2]], d: [0, 0, -1], at: 0 });
     const seen = await b.waitFor((m) => m.t === 'act');

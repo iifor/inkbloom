@@ -174,7 +174,8 @@ export class NetSystem implements System, NetApi {
     if (this.down || performance.now() - this.directoryAt > 5000) return false;
     return this.players.every(peer => {
       const p = this.directory.get(peer.id);
-      return !!p?.p && Math.hypot(p.p[0] - x, p.p[2] - z) >= radius;
+      // nobody in the arena stands anywhere near
+      return !!p?.arena || (!!p?.p && Math.hypot(p.p[0] - x, p.p[2] - z) >= radius);
     });
   }
 

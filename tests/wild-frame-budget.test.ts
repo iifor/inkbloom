@@ -46,7 +46,7 @@ it('builds and streams town details once per frame without skipping simulation o
   const wild = { setFrameMode: vi.fn(), update: vi.fn() };
   const manager: SceneManager = Object.assign(Object.create(SceneManager.prototype), {
     ctx: { renderer: { camera: {} }, player: { position: { x: 0, z: 0 } } },
-    wild, city: town, towns: new Map([['v', town]]), detailElapsed: 0,
+    wild, city: town, towns: new Map([['v', town]]), detailElapsed: 0, crossing: 0,
     updateTravel: vi.fn(), stream: vi.fn(), follow: vi.fn(),
   });
   for (const first of [true, false, false, true]) {

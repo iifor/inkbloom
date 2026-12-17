@@ -61,6 +61,10 @@ const look = (): WeatherLook => ({
   frost: 0,
 });
 
+/** An instance's hour and weather: a clear spring afternoon with a light wind. */
+const STILL = { hour: 15.4, declination: 0.1, year: 0.2, seaTemp: 26 };
+const CALM = { ...look(), cloud: 0.3, windX: 1.6, windZ: 0.7, flash: 0 };
+
 export class AtmosphereSystem implements System {
   readonly id = 'atmosphere';
   private colour: number;
@@ -166,7 +170,22 @@ export class AtmosphereSystem implements System {
     }
   }
 
+  /** In an instance the light never changes, so nobody fights in the dark or the rain. Coming out,
+   * `scene:entered` snaps the weather back to what it is by then. */
+  private still(): void {
+    const a = this.ctx.renderer.atmosphere;
+    a.colour = 1;
+    Object.assign(a, STILL);
+    Object.assign(a.weather, CALM);
+    a.moodTint.fill(1);
+    this.flash = 0;
+  }
+
   update(dt: number): void {
+    if (this.ctx.scenes.active.ref.kind === 'arena') {
+      this.still();
+      return;
+    }
     this.sampleT -= dt;
     if (this.sampleT <= 0) {
       this.sampleT = 0.5;

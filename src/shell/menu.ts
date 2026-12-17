@@ -289,8 +289,8 @@ export class Menu {
         }</p>`
       : '';
     const arenaButton = arena
-      ? `<button data-a="arena">竞技场${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
-      : '<button disabled>竞技场<small>联机时可用</small></button>';
+      ? `<button data-a="arena">竞技场副本${arena.inside ? '（在场上）' : arena.names.length ? `（${arena.names.length} 人）` : ''}</button>`
+      : '<button disabled>竞技场副本<small>联机时可用</small></button>';
     let body = '';
     let atlas: ReturnType<MenuActions['planetMap']> | undefined;
     const mapButton = '<button data-a="planet">星球地图</button>';
@@ -323,7 +323,7 @@ export class Menu {
             ${!arena?.inside && !w.observing ? '<button data-a="travel">弥澜传送阵</button>' : ''}
             ${mapButton}
             <button data-a="character" title="${who}">${profile ? '角色与外观' : '选择角色'}</button>
-            ${arena?.inside ? '<button data-a="arena-leave">退出竞技场</button>' : ''}
+            ${arena?.inside ? '<button data-a="arena-leave">退出副本</button>' : ''}
             ${arenaButton}
             ${online ? '<button data-a="friends">在线伙伴</button>' : ''}
             <button data-a="invite-ai">邀请 AI 玩家</button>
@@ -398,7 +398,7 @@ export class Menu {
         break;
       case 'arena': {
         if (!arena) {
-          body = `<h2>竞技场</h2><p>联机时可用。</p><button data-a="back">返回</button>`;
+          body = `<h2>竞技场副本</h2><p>联机时可用。</p><button data-a="back">返回</button>`;
           break;
         }
         const time =
@@ -408,15 +408,15 @@ export class Menu {
         const who = arena.names.length ? `：${arena.names.map(esc).join('、')}` : '';
         const vote = (m: 'ffa' | 'teams'): string =>
           `<button data-a="vote-${m}"${arena.mine === m ? ' class="on"' : ''}>投${MODES[m]}（${arena.votes[m]}）</button>`;
-        body = `<h2>竞技场</h2>
+        body = `<h2>竞技场副本</h2>
           <p>${PHASES[arena.phase]} · ${MODES[arena.mode]}${time} · ${arena.names.length} 人在场${who}</p>
-          <p class="hint">野外围起来的一片地方，玩家之间对打。5 把武器都能用，倒下不掉墨，不影响世界进度。混战先到 10 杀、组队先到 20 杀，每局 5 分钟。</p>
+          <p class="hint">独立的副本，玩家之间对打；村庄广场边的牌楼也能进，退出后回到进来时的位置。5 把武器都能用，倒下不掉墨，不影响世界进度。混战先到 10 杀、组队先到 20 杀，每局 5 分钟。</p>
           ${
             arena.inside
               ? `<p class="hint">下一局打什么：按投票多的来</p><div class="votes">${vote('ffa')}${vote('teams')}</div>
                  <button class="primary" data-a="play">回到场上</button>
-                 <button data-a="arena-leave">退出竞技场</button>`
-              : '<button class="primary" data-a="arena-join">进入竞技场</button>'
+                 <button data-a="arena-leave">退出副本</button>`
+              : '<button class="primary" data-a="arena-join">进入副本</button>'
           }
           <button data-a="back">返回</button>`;
         break;

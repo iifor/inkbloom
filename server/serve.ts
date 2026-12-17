@@ -293,7 +293,7 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
         }
         case 'arena':
           if (m.a === 'join') deliver(host.joinArena(id));
-          else if (m.a === 'leave') deliver(host.arena.leave(id));
+          else if (m.a === 'leave') deliver(host.leaveArena(id));
           else if (m.mode) deliver(host.arena.vote(id, m.mode));
           break;
         case 'inkPlace': case 'inkCast': case 'inkCancel': case 'inkPulse':

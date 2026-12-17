@@ -107,6 +107,8 @@ export function headless(opts: { cities?: Record<string, CitySkeleton> } = {}): 
     active: scene,
     enterWild: () => {},
     enterCity: () => {},
+    enterInstance: () => {},
+    leaveInstance: () => {},
     travelTo: () => {},
     travelNear: () => false,
     travelAction: () => ({ label: () => null, activate: () => {} }),

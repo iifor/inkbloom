@@ -6,6 +6,7 @@ import { SEASONS } from '@/content/seasons';
 import { TUNING } from '@/content/tuning';
 import { dayHours } from '@/engine/render/daylight';
 import type { GameContext, System } from '@/game/types';
+import { sceneKey } from '@/game/types';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { type WeatherAt, createWeather } from '@/world/climate/weather';
 
@@ -62,7 +63,7 @@ export class DebugPanel implements System {
       `${this.fps.toFixed(0)} fps · ${this.ctx.renderer.renderer.info.render.calls} draws · ${(this.ctx.renderer.renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${Math.round(this.ctx.renderer.resolutionScale * 100)}%`,
       `pos ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} · yaw ${this.ctx.player.yaw.toFixed(2)}`,
       `chunk ${Math.floor(p.x / size)},${Math.floor(p.z / size)} · ${biome}`,
-      `scene ${scene.ref.kind === 'wild' ? 'wild' : scene.ref.id} · colliders ${scene.physics.boxCount}`,
+      `scene ${sceneKey(scene.ref)} · colliders ${scene.physics.boxCount}`,
       `${this.ctx.player.flying ? 'FLY (F2)' : 'walk (F2 fly)'} · seed ${this.ctx.state.seed}`,
       `${SEASONS[cal.season]!.name} 第 ${cal.seasonDay} 天 ${time} · 日长 ${dayHours(cal.declination).toFixed(1)} h`,
       ...(scene.ref.kind === 'wild' ? this.weatherLines(p.x, p.z) : []),

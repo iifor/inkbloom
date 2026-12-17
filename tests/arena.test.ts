@@ -14,9 +14,11 @@ import {
   traceShot,
 } from '@/world/arena/hits';
 import { ArenaMatch, type ArenaEvent } from '@/world/arena/match';
-import { type ArenaSite, findArenaSite } from '@/world/arena/site';
-import { WATER_LEVEL, createWilderness, townDistance } from '@/world/wilderness/generator';
-import { ruinsInChunk } from '@/world/wilderness/ruins';
+import { ARENA_SITE, type ArenaSite, arenaBoxes } from '@/world/arena/site';
+import { TUNING } from '@/content/tuning';
+import { makeBody } from '@/engine/physics/world';
+import { arenaPhysics } from '@/systems/arena/arena-scene';
+import * as THREE from 'three';
 
 const flat = (boxes: Box[] = []): Solid => ({ heightAt: () => 0, boxes });
 const at = (x: number, z: number, y = 0): Vec => ({ x, y, z });
@@ -26,39 +28,49 @@ const toward = (a: Vec, b: Vec): Vec => {
   return { x: (b.x - a.x) / d, y: (b.y - a.y) / d, z: (b.z - a.z) / d };
 };
 
-describe('arena site', () => {
-  const w = createWilderness(11);
-  const site = findArenaSite(w);
+describe('the court', () => {
+  const site = ARENA_SITE;
 
-  it('is the same place every time, on dry rolling ground away from towns and ruins', () => {
-    expect(findArenaSite(createWilderness(11))).toEqual(site);
-    const d = Math.hypot(site.x, site.z);
-    expect(d).toBeGreaterThanOrEqual(ARENA.nearest - 1);
-    expect(d).toBeLessThanOrEqual(ARENA.farthest + 1);
-    for (let a = 0; a < Math.PI * 2; a += 0.3)
-      for (const r of [0, 20, 40]) {
-        const h = w.heightAt(site.x + Math.cos(a) * r, site.z + Math.sin(a) * r);
-        expect(h).toBeGreaterThan(WATER_LEVEL);
-      }
-    for (const e of w.entrancesNear(site.x, site.z, 2))
-      expect(townDistance(e, site.x, site.z)).toBeGreaterThanOrEqual(ARENA.townClear);
-    const size = 128;
-    for (let cx = Math.floor((site.x - 70) / size); cx <= Math.floor((site.x + 70) / size); cx++)
-      for (let cz = Math.floor((site.z - 70) / size); cz <= Math.floor((site.z + 70) / size); cz++)
-        for (const r of ruinsInChunk(w, cx, cz))
-          expect(Math.hypot(r.x - site.x, r.z - site.z)).toBeGreaterThan(site.radius);
-  });
-
-  it('has its spawn points inside, clear of cover, facing the middle', () => {
+  it('has its spawn points inside on the paving, clear of everything solid, facing the middle', () => {
     expect(site.spawns).toHaveLength(ARENA.spawns);
     for (const s of site.spawns) {
-      expect(Math.hypot(s.x - site.x, s.z - site.z)).toBeLessThan(site.radius);
-      for (const b of site.cover)
-        expect(s.x > b.min.x && s.x < b.max.x && s.z > b.min.z && s.z < b.max.z).toBe(false);
+      expect(Math.hypot(s.x, s.z)).toBeLessThan(site.radius - 2);
+      expect(s.y).toBe(site.ground);
+      for (const b of arenaBoxes(site))
+        expect(s.x > b.min.x - 1 && s.x < b.max.x + 1 && s.z > b.min.z - 1 && s.z < b.max.z + 1).toBe(false);
       // yaw 0 looks down -z: forward is (-sin, -cos)
-      const fx = -Math.sin(s.yaw);
-      const fz = -Math.cos(s.yaw);
-      expect(fx * (site.x - s.x) + fz * (site.z - s.z)).toBeGreaterThan(0);
+      expect(-Math.sin(s.yaw) * -s.x + -Math.cos(s.yaw) * -s.z).toBeGreaterThan(0);
+    }
+  });
+
+  it('favours no side: turned half round, its cover is the same', () => {
+    const key = (b: Box, k: 1 | -1) =>
+      [(k * (b.min.x + b.max.x)) / 2, (k * (b.min.z + b.max.z)) / 2, b.max.y].map((v) => (v + 0).toFixed(3)).join();
+    const boxes = arenaBoxes(site);
+    expect(boxes.map((b) => key(b, -1).replaceAll('-0.000', '0.000')).sort()).toEqual(
+      boxes.map((b) => key(b, 1).replaceAll('-0.000', '0.000')).sort(),
+    );
+  });
+
+  it('can be walked up onto its stage, and has no way out', () => {
+    const physics = arenaPhysics();
+    const { halfWidth, height, walkSpeed } = TUNING.player;
+    const walk = (from: THREE.Vector3, dx: number, dz: number, seconds: number, jump = 0): THREE.Vector3 => {
+      const body = makeBody(from, halfWidth, height, TUNING.player.stepHeight);
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        if (jump && body.onGround) body.vel.y = jump;
+        body.vel.set(dx * walkSpeed * 3, body.vel.y - TUNING.player.gravity / 60, dz * walkSpeed * 3);
+        physics.moveBody(body, 1 / 60);
+      }
+      return body.pos;
+    };
+    const up = walk(new THREE.Vector3(4, site.ground, 14), 0, -1, 1.2);
+    expect(up.y).toBeCloseTo(site.stage.at(-1)!.max.y, 1);
+    for (let a = 0.1; a < Math.PI * 2; a += 0.37) {
+      const from = new THREE.Vector3(Math.cos(a) * 40, site.ground, Math.sin(a) * 40);
+      const end = walk(from, Math.cos(a), Math.sin(a), 4, 30);
+      expect(Math.hypot(end.x, end.z)).toBeLessThan(site.radius);
+      expect(end.y).toBeGreaterThanOrEqual(site.ground - 0.01);
     }
   });
 });
@@ -136,9 +148,11 @@ describe('arena rounds', () => {
   const site: ArenaSite = {
     x: 0,
     z: 0,
+    ground: 0,
     radius: 45,
+    stage: [],
+    posts: [],
     cover: [],
-    trunks: [],
     spawns: Array.from({ length: 10 }, (_, i) => ({
       x: Math.cos(i) * 36,
       y: 0,

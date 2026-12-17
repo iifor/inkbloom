@@ -4,6 +4,7 @@ import { NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE } from '@/world/infection
 import { enemyIndex, ENEMIES } from '@/content/enemies';
 import { makeBody, type PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext } from '@/game/types';
+import { worldRef } from '@/game/types';
 import { MonsterGroup } from '@/systems/combat/monsters';
 import { type CityLayout, groundAt } from '@/world/city/layout';
 import { hashInts } from '@/world/math/hash';
@@ -88,7 +89,7 @@ export class CityMonsters {
     const saved = this.ctx.state.cities.get(city);
     const wasLocked = saved && !liberation(this.layout, saved).unlocked;
     const result = this.ctx.apply({
-      kind: 'defeat', fall: { ...at, scene: this.ctx.scenes.active.ref }, city, monster: i,
+      kind: 'defeat', fall: { ...at, scene: worldRef(this.ctx.scenes.active.ref) }, city, monster: i,
       ...(byNpc ? { npc: true } : {}),
     });
     if (result.ok && wasLocked && !this.ctx.state.infectedAt && liberation(this.layout, saved).unlocked)
@@ -203,7 +204,7 @@ export class CityMonsters {
           accents: [0, 1, 3, 4, 7],
           onDefeat: (npc, at) => {
             const result = this.ctx.apply({
-              kind: 'defeatAltarGuard', fall: { ...at, scene: this.ctx.scenes.active.ref },
+              kind: 'defeatAltarGuard', fall: { ...at, scene: worldRef(this.ctx.scenes.active.ref) },
               city: this.layout.id,
               guard: i,
               ...(npc ? { npc: true } : {}),

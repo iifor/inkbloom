@@ -54,7 +54,11 @@ export class Ambience {
   }
 
   private sample(): void {
-    const { player } = this.ctx;
+    const { player, scenes } = this.ctx;
+    if (scenes.active.ref.kind === 'arena') {
+      this.sites = [];
+      return;
+    }
     const { x, z } = player.position;
     this.sites = this.survey.near(x, z);
   }

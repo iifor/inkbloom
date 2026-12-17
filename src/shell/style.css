@@ -1,6 +1,13 @@
 /* The look of the loading and character screens, everywhere: cream paper with a fine gold rule,
    deep teal for titles and the one main action, a vermilion seal, and brush calligraphy.
    --wood is the rule colour and --wood-dark the title colour; the names are older than the look. */
+/* ZCOOL XiaoWei's 回 is drawn as a solid block: take that one character from a system serif. */
+@font-face {
+  font-family: 'Hand Fix';
+  src: local('Songti SC'), local('STSongti-SC-Regular'), local('STSong'), local('SimSun'), local('Noto Serif CJK SC');
+  unicode-range: U+56DE;
+}
+
 :root {
   --paper: #fffaf0;
   --paper-2: #f0ead7;
@@ -20,7 +27,7 @@
   --indigo: #424477;
   --night: #15141c;
   --title: 'Ma Shan Zheng', 'STKaiti', 'KaiTi', serif;
-  --hand: 'ZCOOL XiaoWei', 'Songti SC', 'STSong', serif;
+  --hand: 'Hand Fix', 'ZCOOL XiaoWei', 'Songti SC', 'STSong', serif;
   --serif: 'STKaiti', 'KaiTi', 'Songti SC', 'SimSun', serif;
   /* a second gold rule just inside the edge */
   --frame: inset 0 0 0 4px rgba(255, 253, 241, 0.6), inset 0 0 0 5px rgba(207, 178, 132, 0.42);

@@ -1694,11 +1694,11 @@ var Rules = (() => {
     return chunks <= 2 ? "small" : chunks <= 3 ? "medium" : "town";
   }
   function settlementChunks(seed, cx, cz, terrainVersion = 8) {
-    const roll2 = unit(hashAt(seed, "settlement-size", cx, cz));
+    const roll = unit(hashAt(seed, "settlement-size", cx, cz));
     const sizes = TUNING.city.settlements;
     const smallShare = terrainVersion < 8 ? 0.45 : sizes.smallShare;
     const mediumShare = terrainVersion < 8 ? 0.35 : sizes.mediumShare;
-    const range = roll2 < smallShare ? sizes.small : roll2 < smallShare + mediumShare ? sizes.medium : sizes.town;
+    const range = roll < smallShare ? sizes.small : roll < smallShare + mediumShare ? sizes.medium : sizes.town;
     return range[hashAt(seed, "settlement-size-variant", cx, cz) % range.length];
   }
   function settlementBoundary(seed, chunks) {
@@ -2147,27 +2147,12 @@ var Rules = (() => {
     const dry = (_b = (_a2 = w.planet) == null ? void 0 : _a2.dryClimate(x, z)) != null ? _b : 0;
     return alpineLine(coastalWarmth(w.planet, x, z)) + 6 + DRY_SNOWLINE_RISE * dry;
   }
-  function treelineFactor(w, x, z, y) {
-    const line = treelineAt(w, x, z);
-    return 1 - smoothstep(line - 12, line + 2, y);
-  }
   function waterKindAt(w, x, z) {
     if (!w.planet) return "fresh";
     const shore = w.planet.shore(x, z);
     if (shore < -6) return "sea";
     if (shore <= 12) return "brackish";
     return "fresh";
-  }
-  function hasHumanPresence(w, x, z, opts = {}) {
-    var _a2, _b;
-    if (opts.hasFarm) return true;
-    const roadRange = (_a2 = opts.roadRange) != null ? _a2 : 85;
-    if (opts.pathDist !== void 0 && opts.pathDist <= roadRange) return true;
-    const townRange = (_b = opts.townRange) != null ? _b : 420;
-    for (const e of w.entrancesNear(x, z, 1)) {
-      if (townDistance(e, x, z) <= townRange) return true;
-    }
-    return false;
   }
 
   // src/world/wilderness/ruins.ts
@@ -2404,7 +2389,7 @@ var Rules = (() => {
         }
         return relief[i];
       };
-      const open2 = (i) => {
+      const open = (i) => {
         if (!state[i]) {
           const x = px(i);
           const z = pz(i);
@@ -2440,7 +2425,7 @@ var Rules = (() => {
             const jz = iz + dz;
             if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) continue;
             const j = jz * nx + jx;
-            if (!open2(j)) continue;
+            if (!open(j)) continue;
             const hj = height(j);
             const between = hi < channel || hj < channel ? 0 : w.heightAt((px(i) + px(j)) / 2, (pz(i) + pz(j)) / 2);
             const inDeep = hi < channel || hj < channel || between < channel;
@@ -3008,9 +2993,9 @@ var Rules = (() => {
       }
       const raw = xs.slice();
       for (let r = 1; r < rows; r++) xs[r] = (raw[r - 1] + 2 * raw[r] + raw[r + 1]) / 4;
-      const roll2 = hashAt(seed, "drainage-basin", lane, row);
+      const roll = hashAt(seed, "drainage-basin", lane, row);
       let lake = null;
-      if (unit(roll2) < 0.58) {
+      if (unit(roll) < 0.58) {
         let at = 4, best = Infinity;
         for (const r of [4, 8, 12]) {
           const x = xs[r], z = row * DRAINAGE_REACH + r * STEP;
@@ -3022,29 +3007,29 @@ var Rules = (() => {
           }
         }
         if (best < 22) {
-          const lx = xs[at] + (unit(hashAt(roll2, "side")) < 0.5 ? -22 : 22);
+          const lx = xs[at] + (unit(hashAt(roll, "side")) < 0.5 ? -22 : 22);
           const lz = row * DRAINAGE_REACH + at * STEP;
-          const rx = 55 + 32 * unit(hashAt(roll2, "width"));
-          const rz = 65 + 55 * unit(hashAt(roll2, "length"));
+          const rx = 55 + 32 * unit(hashAt(roll, "width"));
+          const rz = 65 + 55 * unit(hashAt(roll, "length"));
           let island;
-          if (shapedBed && rx >= 64 && rz >= 78 && unit(hashAt(roll2, "lake-island")) < 0.48) {
-            const irx = 13 + 9 * unit(hashAt(roll2, "island-rx"));
-            const irz = 14 + 10 * unit(hashAt(roll2, "island-rz"));
-            const ox = (unit(hashAt(roll2, "island-ox")) - 0.5) * rx * 0.35;
-            const oz = (unit(hashAt(roll2, "island-oz")) - 0.5) * rz * 0.35;
+          if (shapedBed && rx >= 64 && rz >= 78 && unit(hashAt(roll, "lake-island")) < 0.48) {
+            const irx = 13 + 9 * unit(hashAt(roll, "island-rx"));
+            const irz = 14 + 10 * unit(hashAt(roll, "island-rz"));
+            const ox = (unit(hashAt(roll, "island-ox")) - 0.5) * rx * 0.35;
+            const oz = (unit(hashAt(roll, "island-oz")) - 0.5) * rz * 0.35;
             island = {
               x: lx + ox,
               z: lz + oz,
               rx: irx,
               rz: irz,
-              height: 1.9 + 1.8 * unit(hashAt(roll2, "island-h"))
+              height: 1.9 + 1.8 * unit(hashAt(roll, "island-h"))
             };
           }
           lake = __spreadValues({ x: lx, z: lz, rx, rz }, island ? { island } : {});
         }
       }
-      const side = unit(hashAt(roll2, "feeder-side")) < 0.5 ? -1 : 1;
-      const join2 = 8 + Math.floor(unit(hashAt(roll2, "join")) * 5);
+      const side = unit(hashAt(roll, "feeder-side")) < 0.5 ? -1 : 1;
+      const join2 = 8 + Math.floor(unit(hashAt(roll, "join")) * 5);
       const points = [];
       let bed = Infinity;
       for (let i = 0; i <= 6; i++) {
@@ -3080,12 +3065,12 @@ var Rules = (() => {
     };
     const riverHalfAt = (lane, z) => 12 + 6 * (0.5 + 0.5 * Math.sin(z / 280 + lane * 1.7));
     const riverAt = (lane, z) => ({ x: riverXAt(lane, z), half: riverHalfAt(lane, z) });
-    const surveyCrossChannel = (lane, row, roll2) => {
+    const surveyCrossChannel = (lane, row, roll) => {
       const baseZ = row * DRAINAGE_REACH;
-      const midZ = baseZ + 330 + 360 * unit(hashAt(roll2, "position"));
-      const direction = unit(hashAt(roll2, "turn")) < 0.5 ? -1 : 1;
-      const skew = direction * (110 + 230 * unit(hashAt(roll2, "angle")));
-      const bend = 45 + 55 * unit(hashAt(roll2, "bend"));
+      const midZ = baseZ + 330 + 360 * unit(hashAt(roll, "position"));
+      const direction = unit(hashAt(roll, "turn")) < 0.5 ? -1 : 1;
+      const skew = direction * (110 + 230 * unit(hashAt(roll, "angle")));
+      const bend = 45 + 55 * unit(hashAt(roll, "bend"));
       let best;
       let bestCost = Infinity;
       for (const offset of [0, -112, 112]) {
@@ -3136,10 +3121,10 @@ var Rules = (() => {
         lastCross = cached2;
         return cached2;
       }
-      const roll2 = hashAt(seed, "cross-channel", lane, row);
+      const roll = hashAt(seed, "cross-channel", lane, row);
       const midZ = (row + 0.5) * DRAINAGE_REACH;
       const joinsRivers = !hasRiver || hasRiver(lane, midZ) && hasRiver(lane + 1, midZ);
-      const channel = joinsRivers && unit(roll2) < 0.68 ? surveyCrossChannel(lane, row, roll2) : null;
+      const channel = joinsRivers && unit(roll) < 0.68 ? surveyCrossChannel(lane, row, roll) : null;
       crossChannels.set(key, channel);
       lastCrossLane = lane;
       lastCrossRow = row;
@@ -3817,13 +3802,13 @@ var Rules = (() => {
     const nearCache = /* @__PURE__ */ new Map();
     const townsNear = (x, z) => {
       const key = cellKey(cityCellOf(Math.floor(x / W.chunkSize)), cityCellOf(Math.floor(z / W.chunkSize)));
-      let near2 = nearCache.get(key);
-      if (!near2) {
+      let near = nearCache.get(key);
+      if (!near) {
         if (nearCache.size >= 4096) nearCache.clear();
-        near2 = collectEntrancesNear(x, z, 1);
-        nearCache.set(key, near2);
+        near = collectEntrancesNear(x, z, 1);
+        nearCache.set(key, near);
       }
-      return near2;
+      return near;
     };
     const entrancesNear = (x, z, cells = 1) => cells === 1 ? townsNear(x, z).slice() : collectEntrancesNear(x, z, cells);
     const townAt = (x, z, margin = 0) => {
@@ -4060,17 +4045,12 @@ var Rules = (() => {
   var SIZE2 = TUNING.world.chunkSize;
   var SPRING_GRID = 5;
   var SPRING_CHANCE = 0.5;
-  var LOOKOUT_GRID = 3;
-  var LOOKOUT_HEIGHT = 15;
   var FLAGS = [color("red"), color("blue"), color("yellow"), color("orange")];
   function clear(w, x, z, room) {
     if (w.townAt(x, z, room + 20)) return false;
     const r = ruinInCell(w, ruinCellOf(Math.floor(x / SIZE2)), ruinCellOf(Math.floor(z / SIZE2)));
     if (r && Math.hypot(r.x - x, r.z - z) < room + 20) return false;
     return pathsOf(w).edgeDistance(x, z) > room;
-  }
-  function springInCell(w, gx, gz) {
-    return finishSteps(cached(springs, w, `${gx},${gz}`, () => springSteps(w, gx, gz)));
   }
   function* springSteps(w, gx, gz) {
     const h0 = hashAt(w.seed, "spring", gx, gz);
@@ -4103,88 +4083,13 @@ var Rules = (() => {
     }
     return null;
   }
-  function lookoutInCell(w, gx, gz) {
-    return finishSteps(cached(lookouts, w, `${gx},${gz}`, () => lookoutSteps(w, gx, gz)));
-  }
-  function* lookoutSteps(w, gx, gz) {
-    const span = LOOKOUT_GRID * SIZE2;
-    const x0 = gx * span;
-    const z0 = gz * span;
-    const paths = pathsOf(w);
-    yield* __yieldStar(paths.prepareGround(x0 + 4, z0 + 4, x0 + span, z0 + span));
-    let bx = 0;
-    let bz = 0;
-    let by = -Infinity;
-    for (let i = 1; i < 16; i++) {
-      for (let k = 1; k < 16; k++) {
-        const x = x0 + i / 16 * span;
-        const z = z0 + k / 16 * span;
-        const y = w.heightAt(x, z);
-        if (y > by) [bx, bz, by] = [x, z, y];
-      }
-      yield;
-    }
-    for (let i = -6; i <= 6; i++) {
-      for (let k = -6; k <= 6; k++) {
-        const x = bx + i * 4;
-        const z = bz + k * 4;
-        if (x < x0 + 8 || z < z0 + 8 || x > x0 + span - 8 || z > z0 + span - 8) continue;
-        const y = w.heightAt(x, z);
-        if (y > by) [bx, bz, by] = [x, z, y];
-      }
-      yield;
-    }
-    for (let step = 0; step < 40; step++) {
-      let moved = false;
-      for (const d of [3, 8, 16])
-        for (let k = 0; k < 8; k++) {
-          const x = bx + Math.cos(k * Math.PI / 4) * d;
-          const z = bz + Math.sin(k * Math.PI / 4) * d;
-          yield* __yieldStar(paths.prepareGround(x - 4, z - 4, x + 4, z + 4));
-          const y = w.heightAt(x, z);
-          if (y > by + 0.05) {
-            [bx, bz, by] = [x, z, y];
-            moved = true;
-          }
-        }
-      if (!moved) break;
-    }
-    if (bx < x0 || bz < z0 || bx >= x0 + span || bz >= z0 + span) return null;
-    if (by < LOOKOUT_HEIGHT) return null;
-    const remoteHarsh = isDesert(w, bx, bz, 0.48) || by > treelineAt(w, bx, bz) + 4;
-    if (remoteHarsh && !hasHumanPresence(w, bx, bz, { pathDist: paths.edgeDistance(bx, bz), townRange: 520, roadRange: 140 }) && !rareException(w.seed, "remote-lookout", bx, bz, 8e-3)) {
-      return null;
-    }
-    if (!clear(w, bx, bz, 4)) return null;
-    const h = hashAt(w.seed, "lookout", gx, gz);
-    return { id: `l${gx}_${gz}`, x: bx, z: bz, y: by, flag: FLAGS[h % FLAGS.length], seed: h };
-  }
   var springs = /* @__PURE__ */ new WeakMap();
-  var lookouts = /* @__PURE__ */ new WeakMap();
   function cached(store, w, key, make) {
     let m = store.get(w);
     if (!m) store.set(w, m = new StepCache());
     return m.prepare(key, make);
   }
-  function* prepareLandmarks(w, cx, cz) {
-    const sx = Math.floor(cx / SPRING_GRID), sz = Math.floor(cz / SPRING_GRID);
-    yield* __yieldStar(cached(springs, w, `${sx},${sz}`, () => springSteps(w, sx, sz)));
-    const lx = Math.floor(cx / LOOKOUT_GRID), lz = Math.floor(cz / LOOKOUT_GRID);
-    yield* __yieldStar(cached(lookouts, w, `${lx},${lz}`, () => lookoutSteps(w, lx, lz)));
-  }
   var cellOf = (v2, grid) => Math.floor(v2 / (grid * SIZE2));
-  function springsInChunk(w, cx, cz) {
-    const gx = Math.floor(cx / SPRING_GRID);
-    const gz = Math.floor(cz / SPRING_GRID);
-    const s = springInCell(w, gx, gz);
-    return s && Math.floor(s.x / SIZE2) === cx && Math.floor(s.z / SIZE2) === cz ? [s] : [];
-  }
-  function lookoutsInChunk(w, cx, cz) {
-    const gx = Math.floor(cx / LOOKOUT_GRID);
-    const gz = Math.floor(cz / LOOKOUT_GRID);
-    const l = lookoutInCell(w, gx, gz);
-    return l && Math.floor(l.x / SIZE2) === cx && Math.floor(l.z / SIZE2) === cz ? [l] : [];
-  }
   function* springsNearSteps(w, x, z, reach) {
     const out = [];
     for (let gx = cellOf(x - reach, SPRING_GRID); gx <= cellOf(x + reach, SPRING_GRID); gx++)
@@ -4296,12 +4201,12 @@ var Rules = (() => {
     const out = [];
     SCENERY_TYPES.forEach((def, kind) => {
       var _a2, _b, _c, _d;
-      const roll2 = hashAt(w.seed, "source", cx, cz, kind);
+      const roll = hashAt(w.seed, "source", cx, cz, kind);
       const starterShells = def.key === "shells" && cx === 0 && cz === 0;
-      if (!starterShells && unit(roll2) >= def.perChunk) return;
+      if (!starterShells && unit(roll) >= def.perChunk) return;
       for (let attempt = 0; attempt < (starterShells ? n * n : ATTEMPTS2); attempt++) {
         const h = hashAt(w.seed, "source-cell", cx, cz, kind, attempt);
-        const cellIndex = starterShells ? (roll2 % (n * n) + attempt) % (n * n) : h;
+        const cellIndex = starterShells ? (roll % (n * n) + attempt) % (n * n) : h;
         const ix = cellIndex % n;
         const iz = starterShells ? Math.floor(cellIndex / n) : (h >>> 8) % n;
         const x = cx * size + (ix + 0.5) * cell;
@@ -4466,10 +4371,10 @@ var Rules = (() => {
       "cube/Zombie"
     ]
   };
-  function regionalModelKey(w, x, z, y, roll2) {
+  function regionalModelKey(w, x, z, y, roll) {
     var _a2, _b, _c, _d;
-    if (unit(hashAt(w.seed, "wild-native-monster", roll2)) >= 0.88) {
-      return WILD_MODELS[roll2 % WILD_MODELS.length].key;
+    if (unit(hashAt(w.seed, "wild-native-monster", roll)) >= 0.88) {
+      return WILD_MODELS[roll % WILD_MODELS.length].key;
     }
     const region = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(x, z)) == null ? void 0 : _b.name;
     const shore = (_d = (_c = w.planet) == null ? void 0 : _c.shore(x, z)) != null ? _d : Infinity;
@@ -4478,13 +4383,13 @@ var Rules = (() => {
     else if (y > treelineAt(w, x, z) - 10 || region === "\u6795\u5C9A") pool = REGIONAL_WILD_MODELS.alpine;
     else if (shore < 160 || region === "\u843D\u706F") pool = REGIONAL_WILD_MODELS.coastal;
     else pool = REGIONAL_WILD_MODELS.valley;
-    return pool[roll2 % pool.length];
+    return pool[roll % pool.length];
   }
   function creatureType(w, cx, cz, slot, x, y, z) {
-    const roll2 = hashAt(w.seed, "wild-creature", cx, cz, slot);
+    const roll = hashAt(w.seed, "wild-creature", cx, cz, slot);
     if (unit(hashAt(w.seed, "wild-model-pack", cx, cz, slot)) < 0.78)
-      return enemyIndex(regionalModelKey(w, x, z, y, roll2));
-    return enemyIndex(wildCreatures[roll2 % wildCreatures.length]);
+      return enemyIndex(regionalModelKey(w, x, z, y, roll));
+    return enemyIndex(wildCreatures[roll % wildCreatures.length]);
   }
   function wildMonsterCount(seed, cx, cz, minglanInfluence) {
     const W2 = TUNING.combat.wild;
@@ -4834,9 +4739,9 @@ var Rules = (() => {
       if (!cells.length) return;
       const count = mrng.int(lo, hi);
       const post = cells[Math.floor(mrng.next() * cells.length)];
-      const near2 = cells.map((i) => ({ i, d: Math.hypot(i % n - post % n, Math.floor(i / n) - Math.floor(post / n)) })).sort((a, b) => a.d - b.d).slice(0, Math.max(count * 3, 6));
+      const near = cells.map((i) => ({ i, d: Math.hypot(i % n - post % n, Math.floor(i / n) - Math.floor(post / n)) })).sort((a, b) => a.d - b.d).slice(0, Math.max(count * 3, 6));
       for (let k = 0; k < count; k++) {
-        const i = near2[Math.floor(mrng.next() * near2.length)].i;
+        const i = near[Math.floor(mrng.next() * near.length)].i;
         monsters.push({
           type: mrng.chance(TUNING.combat.spitterChance) ? SPITTER : BLOT,
           x: (i % n + 0.5) * cell,
@@ -5377,11 +5282,11 @@ var Rules = (() => {
       const tz = (to - tx) / n;
       g.fill(Infinity);
       came.fill(-1);
-      const open2 = new Heap();
+      const open = new Heap();
       g[from] = 0;
-      open2.push(from, 0);
-      while (open2.size) {
-        const i = open2.pop();
+      open.push(from, 0);
+      while (open.size) {
+        const i = open.pop();
         if (done(i)) {
           const path = [i];
           for (let k = i; k !== from; ) path.push(k = came[k]);
@@ -5398,7 +5303,7 @@ var Rules = (() => {
           if (!Number.isFinite(step) || g[i] + step >= g[j]) continue;
           g[j] = g[i] + step;
           came[j] = i;
-          open2.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
+          open.push(j, g[j] + cfg.reuse * Math.hypot(x2 - tx, z2 - tz));
         }
       }
       return null;
@@ -5476,17 +5381,17 @@ var Rules = (() => {
     for (const target of reaches) {
       const tx = target % n;
       const tz = (target - tx) / n;
-      let near2 = -1;
+      let near = -1;
       let nearD = Infinity;
       for (const r of roadCells) {
         const d = Math.hypot(r % n - tx, Math.floor(r / n) - tz);
         if (d < nearD) {
           nearD = d;
-          near2 = r;
+          near = r;
         }
       }
-      if (near2 < 0 || nearD < 4.5) continue;
-      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near2);
+      if (near < 0 || nearD < 4.5) continue;
+      const path = cheapest(target, (i) => roads[i] !== ROAD_NONE, near);
       if (!path || path.length < 3) continue;
       const long = path.length >= 16;
       lay(
@@ -5671,8 +5576,8 @@ var Rules = (() => {
       const plot = at(0, hd + depth / 2);
       const garden2 = depth >= GARDEN_MIN && rng.chance(tpl.key === "cottage" ? 0.6 : 0.3) && clearOfStreets(plot.x, plot.z, c, s, hw + 0.5, depth / 2) ? depth : 0;
       const key = bucketKey(Math.floor(x / BUCKET2), Math.floor(z / BUCKET2));
-      let near2 = placed.get(key);
-      if (!near2) placed.set(key, near2 = []);
+      let near = placed.get(key);
+      if (!near) placed.set(key, near = []);
       buildings.push({
         id,
         x,
@@ -5690,7 +5595,7 @@ var Rules = (() => {
         roof,
         door
       });
-      near2.push(buildings[id]);
+      near.push(buildings[id]);
       return 2 * hw;
     };
     for (const st of streets) {
@@ -5735,8 +5640,8 @@ var Rules = (() => {
   function cathedralSite(city, altar) {
     if (city.chunks < 3) return null;
     const q = city.square;
-    const near2 = (p) => Math.abs(p.x - q.x) < 120 && Math.abs(p.z - q.z) < 120;
-    const plots = city.buildings.filter(near2).map((b) => {
+    const near = (p) => Math.abs(p.x - q.x) < 120 && Math.abs(p.z - q.z) < 120;
+    const plots = city.buildings.filter(near).map((b) => {
       const front = Math.max(2, b.garden) / 2;
       return {
         x: b.x + Math.sin(b.angle) * front,
@@ -5750,7 +5655,7 @@ var Rules = (() => {
     for (const street of city.streets) {
       for (let j = 1; j < street.points.length; j++) {
         const a = street.points[j - 1], b = street.points[j];
-        if (!near2(a) && !near2(b)) continue;
+        if (!near(a) && !near(b)) continue;
         const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.5));
         for (let k = 0; k <= n; k++)
           roads.push({
@@ -5839,6 +5744,29 @@ var Rules = (() => {
   function hasTravelAltar(_seed, chunks) {
     return chunks > 0;
   }
+  function openGround(l, x, z, clear2) {
+    if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear2)) return null;
+    if (l.buildings.some((b) => {
+      const dx = x - b.x, dz = z - b.z;
+      const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
+      const v2 = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
+      return Math.abs(u) < b.hw + clear2 && Math.abs(v2) < b.hd + b.garden + clear2;
+    }))
+      return null;
+    if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) return null;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k <= 8; k++) {
+      const r = k === 8 ? 0 : clear2;
+      const sx = x + Math.cos(k * Math.PI / 4) * r;
+      const sz = z + Math.sin(k * Math.PI / 4) * r;
+      const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
+      if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) return null;
+      const y = groundAt(l, sx, sz);
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+    return lo > WATER_LEVEL + 0.1 ? { lo, hi } : null;
+  }
   function travelAltar(l) {
     if (cache2.has(l)) return cache2.get(l);
     let best = null;
@@ -5851,28 +5779,9 @@ var Rules = (() => {
         const radius = 6.1 + Math.floor(i / 16) * 4;
         const x = l.square.x + Math.cos(a) * radius;
         const z = l.square.z + Math.sin(a) * radius;
-        const clear2 = ALTAR_RADIUS + 0.8;
-        if (l.cathedral && onCathedralPlot(l.cathedral, { x, z }, clear2)) continue;
-        if (l.buildings.some((b) => {
-          const dx = x - b.x, dz = z - b.z;
-          const u = Math.cos(b.angle) * dx - Math.sin(b.angle) * dz;
-          const v2 = Math.sin(b.angle) * dx + Math.cos(b.angle) * dz;
-          return Math.abs(u) < b.hw + clear2 && Math.abs(v2) < b.hd + b.garden + clear2;
-        }))
-          continue;
-        if (l.trees.some((t) => Math.hypot(t.x - x, t.z - z) < clear2 + 1)) continue;
-        let lo = Infinity, hi = -Infinity, dry = true;
-        for (let k = 0; k <= 8; k++) {
-          const r = k === 8 ? 0 : clear2;
-          const sx = x + Math.cos(k * Math.PI / 4) * r;
-          const sz = z + Math.sin(k * Math.PI / 4) * r;
-          const ix = Math.floor((sx - l.ox) / l.cell), iz = Math.floor((sz - l.oz) / l.cell);
-          if (ix < 1 || iz < 1 || ix >= l.n - 1 || iz >= l.n - 1 || l.water[iz * l.n + ix]) dry = false;
-          const y = groundAt(l, sx, sz);
-          lo = Math.min(lo, y);
-          hi = Math.max(hi, y);
-        }
-        if (!dry || lo <= WATER_LEVEL + 0.1 || hi - lo > 0.65) continue;
+        const land = openGround(l, x, z, ALTAR_RADIUS + 0.8);
+        if (!land || land.hi - land.lo > 0.65) continue;
+        const { lo, hi } = land;
         const cost = hi - lo + i * 1e-3;
         if (cost < score) {
           score = cost;
@@ -5958,8 +5867,8 @@ var Rules = (() => {
     const p = travellerPose(j, state.clock, activeTravelLeg(state, j));
     const length = j.lengths.at(-1);
     const stops = landmarks(w, state, j);
-    const roll2 = hashAt(state.seed, j.trail.id);
-    const step = roll2 % 4 === 0 ? 280 + roll2 % 121 : 145 + roll2 % 51;
+    const roll = hashAt(state.seed, j.trail.id);
+    const step = roll % 4 === 0 ? 280 + roll % 121 : 145 + roll % 51;
     for (const at of [p.distance - step, p.distance + step]) {
       if (at > 0 && at < length && stops.every((s) => Math.abs(s.at - at) >= 20))
         stops.push({ at, place: "roadside", kind: "roadside" });
@@ -5991,18 +5900,10 @@ var Rules = (() => {
   var ARENA = {
     /** Metres from the centre to the wall. */
     radius: 45,
-    /** How far from the world's spawn the site may be: far enough that nobody stumbles on it. */
-    nearest: 1500,
-    farthest: 3e3,
-    /** No town within this many metres of the centre (towns are only a few hundred metres apart). */
-    townClear: 60,
-    /** The ground inside: dry, rolling (this much rise from lowest to highest), not cliffs. */
-    minRelief: 2,
-    maxRelief: 14,
-    /** Most a sample may rise above its neighbour 6 m away. */
-    maxStep: 3.5,
-    minTrees: 8,
-    wall: { segments: 48, height: 4.5, thickness: 0.6 },
+    /** Height of the paving in the court's own coordinates: above the water line, so none of the
+     * open world's wading and swimming applies, and far below where snow lies on the trees. */
+    floor: 4,
+    wall: { segments: 48, height: 4.5, thickness: 0.8 },
     /** Spawn points on a ring this far out. */
     spawnRing: 36,
     spawns: 10,
@@ -6031,10 +5932,20 @@ var Rules = (() => {
     /** Remote players are drawn this far in the past (systems/net/remote-players.ts). */
     viewDelay: 0.1
   };
+  var ARENA_STAGE = [
+    { dx: 0, dz: 0, w: 22, d: 22, h: 0.4 },
+    { dx: 0, dz: 0, w: 16, d: 16, h: 0.8 }
+  ];
+  var ARENA_POSTS = [
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1]
+  ].map(([sx, sz]) => ({ dx: sx * 7.4, dz: sz * 7.4, w: 0.5, d: 0.5, h: 4 }));
   var ARENA_COVER = [
     // the middle: a low cross to fight over
-    { dx: 0, dz: 0, w: 6, d: 1.2, h: 1.2 },
-    { dx: 0, dz: 0, w: 1.2, d: 6, h: 1.2 },
+    { dx: 0, dz: 0, w: 6, d: 1.2, h: 2 },
+    { dx: 0, dz: 0, w: 1.2, d: 6, h: 2 },
     // an inner ring of corners
     ...[
       [1, 1],
@@ -6259,14 +6170,14 @@ var Rules = (() => {
       }
       case "cleanse": {
         if (state.heldWells.has(patch.well)) return fail("\u8FD9\u53E3\u58A8\u6CC9\u8FB9\u6709\u660E\u6F9C\u4EBA\u5B88\u7740");
-        const found2 = (_l = ctx.inkWellOf) == null ? void 0 : _l.call(ctx, patch.well);
-        if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
-        if (state.cleansed.has(found2.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
-        if (!found2.seeping) return fail("\u58A8\u6CC9\u5DF2\u7ECF\u5E72\u4E86");
-        const standing = found2.guards.filter((g) => wildMonsterBack(state, g.id)).length;
+        const found = (_l = ctx.inkWellOf) == null ? void 0 : _l.call(ctx, patch.well);
+        if (!found) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
+        if (state.cleansed.has(found.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
+        if (!found.seeping) return fail("\u58A8\u6CC9\u5DF2\u7ECF\u5E72\u4E86");
+        const standing = found.guards.filter((g) => wildMonsterBack(state, g.id)).length;
         if (standing) return fail(`\u8FD8\u6709 ${standing} \u53EA\u58A8\u602A\u5B88\u7740\u58A8\u6CC9`);
         const W2 = TUNING.combat.wells;
-        state.cleansed.set(found2.well.id, state.clock);
+        state.cleansed.set(found.well.id, state.clock);
         inv.ink += W2.ink;
         state.growth.xp += XP.wellCleansed;
         return OK;
@@ -6945,22 +6856,22 @@ var Rules = (() => {
     };
   }
   var chest = (p) => ({ x: p.x, y: p.y + 0.9, z: p.z });
-  function rayBox(o, d, box, max) {
-    let near2 = 0;
+  function rayBox(o, d, box2, max) {
+    let near = 0;
     let far = max;
     for (const k of ["x", "y", "z"]) {
       if (Math.abs(d[k]) < 1e-9) {
-        if (o[k] < box.min[k] || o[k] > box.max[k]) return null;
+        if (o[k] < box2.min[k] || o[k] > box2.max[k]) return null;
         continue;
       }
-      let t0 = (box.min[k] - o[k]) / d[k];
-      let t1 = (box.max[k] - o[k]) / d[k];
+      let t0 = (box2.min[k] - o[k]) / d[k];
+      let t1 = (box2.max[k] - o[k]) / d[k];
       if (t0 > t1) [t0, t1] = [t1, t0];
-      near2 = Math.max(near2, t0);
+      near = Math.max(near, t0);
       far = Math.min(far, t1);
-      if (near2 > far) return null;
+      if (near > far) return null;
     }
-    return near2;
+    return near;
   }
   var STEP2 = 0.5;
   function clearDistance(solid, o, d, max) {
@@ -7308,683 +7219,28 @@ var Rules = (() => {
     }
   };
 
-  // src/world/wilderness/groves.ts
-  var SEA_FLOWERS = [
-    { name: "\u6CB9\u83DC\u82B1", colour: color("yellow"), dot: color("cream"), from: 0.02, to: 0.22 },
-    { name: "\u85B0\u8863\u8349", colour: color("purple"), dot: color("sky"), from: 0.27, to: 0.47 },
-    { name: "\u683C\u6851\u82B1", colour: color("pink"), dot: color("cream"), from: 0.4, to: 0.6 },
-    { name: "\u5F7C\u5CB8\u82B1", colour: color("red"), dot: color("red"), from: 0.52, to: 0.68 }
-  ];
-  var SIZE3 = TUNING.world.chunkSize;
-  var GROVE_GRID = 3;
-  var GROVE_CHANCE = 0.6;
-  var SEA_GRID = 3;
-  var SEA_CHANCE = 0.55;
-  function patchMask(p, x, z) {
-    const dx = x - p.x;
-    const dz = z - p.z;
-    const d = Math.hypot(dx, dz);
-    if (d > p.r * 1.3) return 0;
-    const a = Math.atan2(dz, dx);
-    const edge = p.r * (1 + 0.16 * Math.sin(3 * a + p.lobes[0]) + 0.09 * Math.sin(5 * a + p.lobes[1]));
-    return smoothstep(edge, edge * 0.7, d);
-  }
-  function* open(w, x, z, r, steep) {
-    if (Math.hypot(x - SIZE3 / 2, z - SIZE3 / 2) < 120) return false;
-    if (w.townAt(x, z, r + 15)) return false;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let k = 0; k < 9; k++) {
-      const a = k * Math.PI * 2 / 8;
-      const f = k === 8 ? 0 : 0.7;
-      const px = x + Math.cos(a) * r * f, pz = z + Math.sin(a) * r * f;
-      yield* __yieldStar(pathsOf(w).prepareGround(px - 4, pz - 4, px + 4, pz + 4));
-      const g = w.heightAt(px, pz);
-      if (g < WATER_LEVEL + 0.6) return false;
-      lo = Math.min(lo, g);
-      hi = Math.max(hi, g);
-    }
-    return hi - lo <= steep;
-  }
-  var roll = (h, k) => unit(hashInts(h, k));
-  var lobesOf = (h) => [roll(h, 4) * 6.283, roll(h, 5) * 6.283];
-  function* groveSteps(w, gx, gz) {
-    var _a2;
-    if (unit(hashAt(w.seed, "grove", gx, gz)) >= GROVE_CHANCE) return null;
-    const span = GROVE_GRID * SIZE3;
-    for (let a = 0; a < 16; a++) {
-      const h = hashAt(w.seed, "grove-spot", gx, gz, a);
-      const x = gx * span + 40 + unit(h) * (span - 80);
-      const z = gz * span + 40 + roll(h, 1) * (span - 80);
-      const c = w.climate(x, z);
-      if (c.moisture < 0.12 || c.relief > 0.3 || ((_a2 = c.aridity) != null ? _a2 : 0) > 0.5) continue;
-      const r = 20 + roll(h, 2) * 16;
-      if (!(yield* __yieldStar(open(w, x, z, r, 9)))) continue;
-      return { id: `b${gx}_${gz}`, x, z, r, lobes: lobesOf(h), seed: h };
-    }
-    return null;
-  }
-  function* seaSteps(w, gx, gz) {
-    var _a2;
-    const h0 = hashAt(w.seed, "flower-sea", gx, gz);
-    if (unit(h0) >= SEA_CHANCE) return null;
-    const span = SEA_GRID * SIZE3;
-    for (let a = 0; a < 16; a++) {
-      const h = hashAt(w.seed, "flower-sea-spot", gx, gz, a);
-      const x = gx * span + 40 + unit(h) * (span - 80);
-      const z = gz * span + 40 + roll(h, 1) * (span - 80);
-      const c = w.climate(x, z);
-      if (c.moisture > 0.15 || c.relief > 0.25 || ((_a2 = c.aridity) != null ? _a2 : 0) > 0.5) continue;
-      const r = 22 + roll(h, 2) * 20;
-      if (!(yield* __yieldStar(open(w, x, z, r, 5)))) continue;
-      const kind = Math.floor(roll(h0, 3) * SEA_FLOWERS.length);
-      return { id: `f${gx}_${gz}`, x, z, r, lobes: lobesOf(h), seed: h, kind };
-    }
-    return null;
-  }
-  var groves = /* @__PURE__ */ new WeakMap();
-  var seas = /* @__PURE__ */ new WeakMap();
-  function* near(store, make, grid, w, x, z, reach) {
-    let m = store.get(w);
-    if (!m) store.set(w, m = new StepCache());
-    const cell = (v2) => Math.floor(v2 / (grid * SIZE3));
-    const out = [];
-    const pad = reach + 60;
-    for (let gx = cell(x - pad); gx <= cell(x + pad); gx++)
-      for (let gz = cell(z - pad); gz <= cell(z + pad); gz++) {
-        const key = `${gx},${gz}`;
-        const p = yield* __yieldStar(m.prepare(key, () => make(w, gx, gz)));
-        if (p && Math.hypot(p.x - x, p.z - z) <= reach + p.r * 1.3) out.push(p);
-      }
-    return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-  }
-  var grovesNear = (w, x, z, reach) => finishSteps(near(groves, groveSteps, GROVE_GRID, w, x, z, reach));
-  var seasNear = (w, x, z, reach) => finishSteps(seasNearSteps(w, x, z, reach));
-  var seasNearSteps = (w, x, z, reach) => near(seas, seaSteps, SEA_GRID, w, x, z, reach);
-  function* prepareGroves(w, x, z, reach) {
-    yield* __yieldStar(near(groves, groveSteps, GROVE_GRID, w, x, z, reach));
-    yield* __yieldStar(near(seas, seaSteps, SEA_GRID, w, x, z, reach));
-  }
-
-  // src/world/wilderness/farmsteads.ts
-  var OUTSKIRTS_RANGE = 180;
-  var SIZE4 = TUNING.world.chunkSize;
-  var CELL = TUNING.world.cellSize;
-  var GRID3 = 3;
-  function farmsteadInChunk(w, cx, cz, obstacles, isPeaceful = (id) => startsPeaceful(w.seed, id)) {
-    if (w.terrainVersion < 4) return null;
-    const region = hashAt(w.seed, "farmstead", Math.floor(cx / GRID3), Math.floor(cz / GRID3));
-    const original = unit(region) < 0.85 && (cx % GRID3 + GRID3) % GRID3 === hashInts(region, 1) % GRID3 && (cz % GRID3 + GRID3) % GRID3 === hashInts(region, 2) % GRID3;
-    const h = original ? region : hashAt(w.seed, "refuge-homes", cx, cz);
-    const centreX = (cx + 0.5) * SIZE4, centreZ = (cz + 0.5) * SIZE4;
-    const towns = w.entrancesNear(centreX, centreZ, 1);
-    function nearbyVillage(x, z) {
-      let nearest, distance = OUTSKIRTS_RANGE;
-      for (const town of towns) {
-        const d = townDistance(town, x, z);
-        if (d < distance) {
-          nearest = town;
-          distance = d;
-        }
-      }
-      return nearest;
-    }
-    if (!original && (unit(h) > 0.65 || !towns.some((t) => townDistance(t, centreX, centreZ) < OUTSKIRTS_RANGE + SIZE4 / 2)))
-      return null;
-    const roll2 = unit(hashInts(h, 3));
-    const paths = pathsOf(w);
-    for (let i = 0; i < 12; i++) {
-      const spot = hashInts(h, 10 + i);
-      const x = cx * SIZE4 + 32 + unit(spot) * (SIZE4 - 64);
-      const z = cz * SIZE4 + 32 + unit(hashInts(spot, 1)) * (SIZE4 - 64);
-      const nearest = nearbyVillage(x, z);
-      const refuge = !!nearest && !isPeaceful(nearest.cityId);
-      if (!original && (!nearest || !refuge && unit(h) >= 0.12)) continue;
-      const count = original ? roll2 < 0.52 ? 1 : roll2 < 0.85 ? 2 : 3 : refuge ? roll2 < 0.6 ? 2 : 3 : 1;
-      const hw = count === 1 ? 9 : 14;
-      const hd = count === 3 ? 13 : 10;
-      if (Math.hypot(x - SIZE4 / 2, z - SIZE4 / 2) < 155 || w.townAt(x, z, 43)) continue;
-      if (obstacles.some(
-        (o) => Math.hypot(Math.max(0, Math.abs(x - o.x) - hw), Math.max(0, Math.abs(z - o.z) - hd)) < o.room + 1
-      ))
-        continue;
-      const front = paths.edgeDistance(x, z + hd + 5) <= paths.edgeDistance(x, z - hd - 5) ? 1 : -1;
-      const yard = groundRange(w, x, z, hw + 2, hd + 2);
-      if (yard.low < WATER_LEVEL + 0.65 || yard.high - yard.low > 2.1) continue;
-      const harshClimate = isDesert(w, x, z, 0.45) || yard.high > treelineAt(w, x, z) - 4;
-      if (harshClimate && !rareException(w.seed, "farm-harsh", x, z, 8e-3)) continue;
-      if (w.planet && !nearest && paths.edgeDistance(x, z) > 95 && !towns.some((t) => townDistance(t, x, z) < 480) && !rareException(w.seed, "farm-remote", x, z, 8e-3))
-        continue;
-      let clear2 = true;
-      for (let dx = -hw; dx <= hw && clear2; dx += 2)
-        for (let dz = -hd; dz <= hd && clear2; dz += 2) clear2 = paths.edgeDistance(x + dx, z + dz) > 3;
-      if (!clear2) continue;
-      const plans = count === 1 ? [[0, -2, 4.2, 3.1]] : [
-        [-6, -4.5, 4, 3],
-        [6, -4, 3.4, 2.8]
-      ];
-      if (count === 3) plans.push([7.5, 6, 2.8, 2.45]);
-      const buildings = plans.map(([dx, dz, width, depth], index2) => {
-        const bx = x + dx;
-        const bz = z + dz * front;
-        const range = groundRange(w, bx, bz, width + 0.25, depth + 0.25);
-        return {
-          x: bx,
-          z: bz,
-          hw: width,
-          hd: depth,
-          foot: range.low - 0.14,
-          base: range.high + 0.08,
-          height: (index2 === 2 ? 2.8 : 3.25) + unit(hashInts(h, 40 + index2)) * 0.65,
-          barn: original && index2 === 1,
-          residents: original && index2 === 1 ? 0 : 2 + hashInts(h, 50, index2) % 2
-        };
-      });
-      if (buildings.some((b) => b.base - b.foot > 1.05)) continue;
-      const gate = z + front * hd;
-      let approachZ;
-      if (paths.edgeDistance(x, gate) <= 16) {
-        let previous = w.heightAt(x, gate);
-        for (let d = 1; d <= 16; d++) {
-          const pz = gate + front * d, ground = w.heightAt(x, pz);
-          if (ground < WATER_LEVEL + 0.25 || Math.abs(ground - previous) > 0.45 || obstacles.some((o) => Math.hypot(x - o.x, pz - o.z) < o.room + 1)) break;
-          if (paths.edgeDistance(x, pz) <= -0.15 && !paths.bridgeAt(x, pz)) {
-            approachZ = pz;
-            break;
-          }
-          previous = ground;
-        }
-      }
-      return {
-        approachZ,
-        refugeFor: refuge ? nearest.cityId : void 0,
-        x,
-        z,
-        hw,
-        hd,
-        front,
-        stoneWall: unit(hashInts(h, 4)) < 0.45,
-        seed: h,
-        buildings
-      };
-    }
-    return null;
-  }
-  function onFarmApproach(yard, x, z, margin) {
-    if (yard.approachZ === void 0 || Math.abs(x - yard.x) > margin) return false;
-    const gate = yard.z + yard.front * yard.hd;
-    return z >= Math.min(gate, yard.approachZ) - margin && z <= Math.max(gate, yard.approachZ) + margin;
-  }
-  function groundRange(w, x, z, hw, hd) {
-    let low = Infinity;
-    let high = -Infinity;
-    for (let gx = Math.floor((x - hw) / CELL) * CELL; gx <= Math.ceil((x + hw) / CELL) * CELL; gx += CELL)
-      for (let gz = Math.floor((z - hd) / CELL) * CELL; gz <= Math.ceil((z + hd) / CELL) * CELL; gz += CELL) {
-        const y = w.heightAt(gx, gz);
-        low = Math.min(low, y);
-        high = Math.max(high, y);
-      }
-    return { low, high };
-  }
-
-  // src/world/wilderness/ground-props.ts
-  function groundPropsInChunk(w, cx, cz, trees, clear2) {
-    var _a2, _b, _c, _d, _e, _f;
-    const size = TUNING.world.chunkSize;
-    const props = [];
-    const paths = pathsOf(w);
-    for (let iz = 0; iz < 4; iz++)
-      for (let ix = 0; ix < 4; ix++) {
-        const seed = hashAt(w.seed, "ground-prop", cx * 4 + ix, cz * 4 + iz);
-        const rng = new Rng(seed);
-        if (!rng.chance(0.58)) continue;
-        const x = (cx + (ix + rng.range(0.17, 0.83)) / 4) * size;
-        const z = (cz + (iz + rng.range(0.17, 0.83)) / 4) * size;
-        const y = w.heightAt(x, z);
-        if (y < WATER_LEVEL - 0.12 || w.townAt(x, z, 6) || !clear2(x, z)) continue;
-        const road = paths.edgeDistance(x, z);
-        if (road < 5 || trees.some((t) => Math.hypot(x - t.x, z - t.z) < (t.kind === "great" ? 12 : 4)))
-          continue;
-        const nearWater = y < WATER_LEVEL + 2 && [
-          [8, 0],
-          [-8, 0],
-          [0, 8],
-          [0, -8]
-        ].some(([dx, dz]) => w.heightAt(x + dx, z + dz) < WATER_LEVEL);
-        const biome = BIOMES[w.biomeAt(x, z)].key;
-        const arid = aridityAt(w, x, z);
-        const aboveTreeline = y > treelineAt(w, x, z) - 4;
-        const barren = arid >= 0.42 || aboveTreeline;
-        const beach = ((_b = (_a2 = w.planet) == null ? void 0 : _a2.beachCover(x, z)) != null ? _b : 0) >= 0.5;
-        const wooded = !beach && !barren && (biome === "forest" || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
-        let kind;
-        if (nearWater) {
-          const allowDriftwood = !barren || rareException(w.seed, "barren-driftwood", x, z, 8e-3);
-          kind = allowDriftwood && !rng.chance(0.65) ? "driftwood" : "shingle";
-        } else if (y < WATER_LEVEL + 0.2) continue;
-        else if (beach && rng.chance(0.82)) kind = "shingle";
-        else if (!beach && !barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = "stump";
-        else if (wooded) kind = rng.chance(0.48) ? "windfall" : "mossRock";
-        else kind = "outcrop";
-        const scale = rng.range(0.72, 1.28);
-        let yaw = rng.range(0, Math.PI * 2);
-        if (kind === "driftwood") {
-          const dx = w.heightAt(x + 2, z) - w.heightAt(x - 2, z);
-          const dz = w.heightAt(x, z + 2) - w.heightAt(x, z - 2);
-          yaw = Math.atan2(dz, -dx) + rng.range(-0.3, 0.3);
-        }
-        let rise = 0, base = y;
-        if (kind === "windfall" || kind === "driftwood") {
-          const dx = Math.sin(yaw) * 1.8 * scale, dz = Math.cos(yaw) * 1.8 * scale;
-          const a = w.heightAt(x - dx, z - dz), b = w.heightAt(x + dx, z + dz);
-          rise = b - a;
-          base = (a + b) / 2;
-          if (Math.abs(rise) > 1.4 || Math.abs(base - y) > 0.23 || Math.min(a, b) < WATER_LEVEL - 0.18)
-            continue;
-        }
-        let variant;
-        if (kind === "outcrop" || kind === "mossRock") {
-          const continent = (_d = (_c = w.planet) == null ? void 0 : _c.region(x, z)) == null ? void 0 : _d.name;
-          const shore = (_f = (_e = w.planet) == null ? void 0 : _e.shore(x, z)) != null ? _f : Infinity;
-          if (arid >= 0.42 || continent === "\u8D6D\u6CC9") variant = "sandstone";
-          else if (aboveTreeline || y > treelineAt(w, x, z) - 16 || continent === "\u6795\u5C9A") variant = "basalt";
-          else if (shore < 160 || continent === "\u843D\u706F") variant = "reef";
-          else variant = "cluster";
-        }
-        props.push(__spreadProps(__spreadValues({ kind }, variant ? { variant } : {}), { seed, x, y: base, z, yaw, scale, rise }));
-      }
-    return props;
-  }
-
-  // src/world/wilderness/chunk.ts
-  var BAMBOO = { density: 0.75, maxSlope: 2.2, height: [7, 11], crown: [1.3, 2.1] };
-  var PATH_ROOM = 2.5;
-  function generateWildChunk(w, cx, cz) {
-    const steps = generateWildChunkSteps(w, cx, cz);
-    let next = steps.next();
-    while (!next.done) next = steps.next();
-    return next.value;
-  }
-  function* generateWildChunkSteps(w, cx, cz, isPeaceful) {
-    var _a2, _b, _c, _d, _e;
-    const size = TUNING.world.chunkSize;
-    const cell = TUNING.world.cellSize;
-    const n = size / cell;
-    const x0 = cx * size;
-    const z0 = cz * size;
-    if (w.planet && w.planet.shore(x0 + size / 2, z0 + size / 2) < -5e3) {
-      return {
-        cx,
-        cz,
-        x0,
-        z0,
-        n,
-        cell,
-        heights: new Float32Array(n * n).fill(w.rawHeightAt(x0, z0)),
-        biomes: new Uint8Array(n * n).fill(BIOME_INDEX.get("water")),
-        hasWater: true,
-        trees: [],
-        groundProps: [],
-        sources: [],
-        ruins: [],
-        trails: [],
-        bridges: [],
-        springs: [],
-        lookouts: [],
-        farmstead: null
-      };
-    }
-    yield* __yieldStar(pathsOf(w).prepare(x0 - 96, z0 - 96, x0 + size + 96, z0 + size + 96));
-    const heights = new Float32Array(n * n);
-    const biomes = new Uint8Array(n * n);
-    let hasWater = false;
-    for (let iz = 0; iz < n; iz++) {
-      for (let ix = 0; ix < n; ix++) {
-        const x = x0 + (ix + 0.5) * cell;
-        const z = z0 + (iz + 0.5) * cell;
-        const h = w.heightAt(x, z);
-        heights[iz * n + ix] = h;
-        biomes[iz * n + ix] = w.biomeAt(x, z);
-        if (h < WATER_LEVEL) hasWater = true;
-      }
-      yield;
-    }
-    const trees = [];
-    const mid = { x: x0 + size / 2, z: z0 + size / 2 };
-    yield* __yieldStar(prepareGroves(w, mid.x, mid.z, size * 0.75));
-    const groves2 = grovesNear(w, mid.x, mid.z, size * 0.75);
-    const seas2 = seasNear(w, mid.x, mid.z, size * 0.75);
-    const at = (ix, iz) => ix >= 0 && iz >= 0 && ix < n && iz < n ? heights[iz * n + ix] : w.heightAt(x0 + (ix + 0.5) * cell, z0 + (iz + 0.5) * cell);
-    for (let iz = 0; iz < n; iz++) {
-      for (let ix = 0; ix < n; ix++) {
-        const biome = BIOMES[biomes[iz * n + ix]];
-        const h = hashAt(w.seed, "tree", cx * n + ix, cz * n + iz);
-        const cxz = { x: x0 + (ix + 0.5) * cell, z: z0 + (iz + 0.5) * cell };
-        const grove = groves2.reduce((m, g) => Math.max(m, patchMask(g, cxz.x, cxz.z)), 0);
-        const bamboo = grove > 0.2;
-        if (unit(h) >= (bamboo ? BAMBOO.density * grove : biome.treeDensity)) continue;
-        if (!bamboo && seas2.some((f) => patchMask(f, cxz.x, cxz.z) > 0.05)) continue;
-        const y = heights[iz * n + ix];
-        if (y < WATER_LEVEL + 0.5) continue;
-        const slope = Math.max(
-          Math.abs(at(ix + 1, iz) - y),
-          Math.abs(at(ix - 1, iz) - y),
-          Math.abs(at(ix, iz + 1) - y),
-          Math.abs(at(ix, iz - 1) - y)
-        );
-        if (slope > (bamboo ? BAMBOO.maxSlope : biome.treeMaxSlope)) continue;
-        const x = x0 + (ix + 0.2 + 0.6 * unit(bamboo ? hashInts(h, 3) : h >>> 3)) * cell;
-        const z = z0 + (iz + 0.2 + 0.6 * unit(bamboo ? hashInts(h, 4) : h >>> 11)) * cell;
-        if (Math.hypot(x, z) < 14) continue;
-        if (w.planet && unit(hashInts(h, 17)) < w.planet.beachCover(x, z)) continue;
-        const aridity = aridityAt(w, x, z);
-        if (aridity > 0.45 && !rareException(w.seed, "desert-tree", x, z, 8e-3)) continue;
-        if (((_a2 = w.planet) == null ? void 0 : _a2.dryClimate(x, z)) && unit(hashInts(h, 18)) < aridity) continue;
-        const alpine = treelineFactor(w, x, z, y);
-        if (bamboo && alpine < 0.7) continue;
-        const loneAlpine = !bamboo && alpine < 0.05 && rareException(w.seed, "alpine-pine", x, z, 8e-3);
-        if (alpine < 1 && !loneAlpine && unit(hashInts(h, 19)) >= alpine) continue;
-        if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
-        if (bamboo) {
-          trees.push({
-            x,
-            z,
-            y: w.heightAt(x, z) - 0.15,
-            // taller in the heart of the grove, shorter shoots at its edge
-            height: (BAMBOO.height[0] + (BAMBOO.height[1] - BAMBOO.height[0]) * unit(hashInts(h, 1))) * (0.6 + 0.4 * grove),
-            crown: BAMBOO.crown[0] + (BAMBOO.crown[1] - BAMBOO.crown[0]) * unit(hashInts(h, 2)),
-            color: color("cedar"),
-            kind: "bamboo"
-          });
-          continue;
-        }
-        const scale = loneAlpine ? 0.65 : 0.72 + 0.28 * alpine;
-        const continent = (_c = (_b = w.planet) == null ? void 0 : _b.region(x, z)) == null ? void 0 : _c.name;
-        const shore = (_e = (_d = w.planet) == null ? void 0 : _d.shore(x, z)) != null ? _e : Infinity;
-        const treeRoll = unit(hashInts(h, 23));
-        const groveHueRoll = unit(hashAt(w.seed, "tree-grove-hue", Math.floor(x / 72), Math.floor(z / 72)));
-        let kind;
-        let treeColor = alpine < 0.55 ? color("cedar") : biome.treeColor;
-        if (alpine >= 0.6) {
-          if ((continent === "\u8D6D\u6CC9" || aridity > 0.22) && treeRoll < 0.72) {
-            kind = "palm";
-            treeColor = color("green");
-          } else if (continent === "\u843D\u706F" && shore < 180 && treeRoll < 0.42) {
-            kind = "palm";
-            treeColor = color("green");
-          } else if (y < WATER_LEVEL + 2.5 && aridity < 0.22 && treeRoll < 0.48) {
-            kind = "willow";
-            treeColor = color("grass");
-          } else if (continent === "\u843D\u706F" && treeRoll > 0.68 || continent !== "\u8D6D\u6CC9" && groveHueRoll > 0.88 && treeRoll < 0.55) {
-            kind = "blossom";
-            treeColor = treeRoll < 0.7 ? color("pink") : color("cream");
-          } else if (groveHueRoll < 0.14 && treeRoll < 0.65) {
-            treeColor = groveHueRoll < 0.05 ? color("red") : groveHueRoll < 0.095 ? color("orange") : color("yellow");
-          }
-        }
-        trees.push(__spreadValues({
-          x,
-          z,
-          // rooted a little into the slope where it actually stands
-          y: w.heightAt(x, z) - 0.2,
-          height: (kind === "palm" ? 6.5 + 3.5 * unit(h >>> 5) : 4 + 5 * unit(h >>> 5)) * scale,
-          crown: (kind === "palm" ? 2.2 + 1.1 * unit(h >>> 17) : 1.6 + 1.4 * unit(h >>> 17)) * scale,
-          color: treeColor
-        }, kind ? { kind } : {}));
-      }
-      yield;
-    }
-    const { sources, ruins, great, springs: springs2, lookouts: lookouts2, marks, farmstead } = yield* __yieldStar(ruralSites(
-      w,
-      cx,
-      cz,
-      isPeaceful
-    ));
-    const paths = pathsOf(w);
-    const offPath = (x, z) => paths.edgeDistance(x, z) > PATH_ROOM;
-    const clearTrees = trees.filter(
-      (t) => !sources.some((src) => Math.hypot(t.x - src.x, t.z - src.z) < 4) && !ruins.some((r) => Math.hypot(t.x - r.x, t.z - r.z) < 14) && !(great && Math.hypot(t.x - great.x, t.z - great.z) < GREAT.room) && !marks.some((m) => Math.hypot(t.x - m.x, t.z - m.z) < m.room) && !(farmstead && Math.abs(t.x - farmstead.x) < farmstead.hw + 2.5 && Math.abs(t.z - farmstead.z) < farmstead.hd + 2.5) && !(farmstead && onFarmApproach(farmstead, t.x, t.z, 2.5)) && offPath(t.x, t.z)
-    );
-    if (great) clearTrees.push(great);
-    const groundProps = groundPropsInChunk(
-      w,
-      cx,
-      cz,
-      clearTrees,
-      (x, z) => !sources.some((p) => Math.hypot(x - p.x, z - p.z) < 8) && !ruins.some((p) => Math.hypot(x - p.x, z - p.z) < 18) && !marks.some((p) => Math.hypot(x - p.x, z - p.z) < p.room + 4) && !(farmstead && (Math.abs(x - farmstead.x) < farmstead.hw + 5 && Math.abs(z - farmstead.z) < farmstead.hd + 5 || onFarmApproach(farmstead, x, z, 2)))
-    );
-    const bridges = [];
-    const trails = paths.trailsNear(x0, z0, x0 + size, z0 + size);
-    for (const t of trails)
-      for (const b of t.bridges) {
-        const mx = (b.x0 + b.x1) / 2;
-        if (mx < x0 || mx >= x0 + size || b.z < z0 || b.z >= z0 + size) continue;
-        const at2 = bridges.findIndex((o) => b.x0 === o.x0 && b.x1 === o.x1 && b.z === o.z);
-        if (at2 < 0) bridges.push(b);
-        else if (b.half > bridges[at2].half) bridges[at2] = b;
-      }
-    return {
-      cx,
-      cz,
-      x0,
-      z0,
-      n,
-      cell,
-      heights,
-      biomes,
-      trees: clearTrees,
-      groundProps,
-      hasWater,
-      sources,
-      ruins,
-      trails,
-      bridges,
-      springs: springs2,
-      lookouts: lookouts2,
-      farmstead
-    };
-  }
-  function* ruralSites(w, cx, cz, isPeaceful) {
-    const sources = sourcesInChunk(w, cx, cz);
-    yield;
-    const ruins = ruinsInChunk(w, cx, cz);
-    yield;
-    const great = greatTreeIn(w, cx, cz, sources, ruins);
-    yield;
-    yield* __yieldStar(prepareLandmarks(w, cx, cz));
-    const springs2 = springsInChunk(w, cx, cz);
-    const lookouts2 = lookoutsInChunk(w, cx, cz);
-    const marks = [];
-    for (let dz = -1; dz <= 1; dz++)
-      for (let dx = -1; dx <= 1; dx++) {
-        yield* __yieldStar(prepareLandmarks(w, cx + dx, cz + dz));
-        const size = TUNING.world.chunkSize;
-        yield* __yieldStar(pathsOf(w).prepareGround(
-          (cx + dx) * size - 4,
-          (cz + dz) * size - 4,
-          (cx + dx + 1) * size + 4,
-          (cz + dz + 1) * size + 4
-        ));
-        for (const s of springsInChunk(w, cx + dx, cz + dz)) marks.push({ x: s.x, z: s.z, room: s.r + 5 });
-        for (const l of lookoutsInChunk(w, cx + dx, cz + dz)) marks.push({ x: l.x, z: l.z, room: 7 });
-        const well = inkWellInChunk(w, cx + dx, cz + dz);
-        if (well) marks.push({ x: well.x, z: well.z, room: 6 });
-        yield;
-      }
-    const farmstead = farmsteadInChunk(
-      w,
-      cx,
-      cz,
-      [
-        ...marks,
-        ...sources.map((p) => ({ x: p.x, z: p.z, room: 4 })),
-        ...ruins.map((r) => ({ x: r.x, z: r.z, room: 16 })),
-        ...great ? [{ x: great.x, z: great.z, room: GREAT.room }] : []
-      ],
-      isPeaceful
-    );
-    return { sources, ruins, great, springs: springs2, lookouts: lookouts2, marks, farmstead };
-  }
-  var GREAT = { chance: 0.35, height: [16, 22], crown: [8.5, 11.5], room: 14, steep: 1.6 };
-  function greatTreeIn(w, cx, cz, sources = sourcesInChunk(w, cx, cz), ruins = ruinsInChunk(w, cx, cz)) {
-    var _a2, _b;
-    const size = TUNING.world.chunkSize;
-    const h = hashAt(w.seed, "great-tree", cx, cz);
-    if (unit(h) >= GREAT.chance) return null;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const r = hashAt(w.seed, "great-tree-spot", cx, cz, attempt);
-      const x = cx * size + 20 + unit(r) * (size - 40);
-      const z = cz * size + 20 + unit(r >>> 7) * (size - 40);
-      if (Math.hypot(x - size / 2, z - size / 2) < 70) continue;
-      if (w.townAt(x, z, 30)) continue;
-      if (sources.some((p) => Math.hypot(p.x - x, p.z - z) < GREAT.room)) continue;
-      if (ruins.some((p) => Math.hypot(p.x - x, p.z - z) < GREAT.room + 10)) continue;
-      if (grovesNear(w, x, z, 0).some((g) => patchMask(g, x, z) > 0)) continue;
-      if (pathsOf(w).edgeDistance(x, z) < PATH_ROOM + 3) continue;
-      const y = w.heightAt(x, z);
-      if (y < WATER_LEVEL + 1.2) continue;
-      if (((_b = (_a2 = w.planet) == null ? void 0 : _a2.beachCover(x, z)) != null ? _b : 0) > 0.35) continue;
-      if (treelineFactor(w, x, z, y) < 0.35) continue;
-      if (aridityAt(w, x, z) >= 0.42 && !rareException(w.seed, "desert-great-tree", x, z, 6e-3)) continue;
-      let lo = y;
-      let hi = y;
-      for (const [dx, dz] of [
-        [10, 0],
-        [-10, 0],
-        [0, 10],
-        [0, -10]
-      ]) {
-        const g = w.heightAt(x + dx, z + dz);
-        lo = Math.min(lo, g);
-        hi = Math.max(hi, g);
-        if (g < WATER_LEVEL + 0.5) lo = -Infinity;
-      }
-      if (hi - lo > GREAT.steep) continue;
-      const t = hashAt(w.seed, "great-tree-size", cx, cz);
-      return {
-        x,
-        z,
-        y: y - 0.3,
-        height: GREAT.height[0] + unit(t) * (GREAT.height[1] - GREAT.height[0]),
-        crown: GREAT.crown[0] + unit(t >>> 9) * (GREAT.crown[1] - GREAT.crown[0]),
-        color: unit(t >>> 3) < 0.5 ? color("leaf") : color("canopy"),
-        kind: "great"
-      };
-    }
-    return null;
-  }
-
   // src/world/arena/site.ts
-  var CANDIDATES = 4e3;
-  var GOLDEN = Math.PI * (3 - Math.sqrt(5));
-  var SAMPLE = 3;
-  function chunksAround(x, z, r) {
-    const size = TUNING.world.chunkSize;
-    const out = [];
-    for (let cx = Math.floor((x - r) / size); cx <= Math.floor((x + r) / size); cx++)
-      for (let cz = Math.floor((z - r) / size); cz <= Math.floor((z + r) / size); cz++) out.push([cx, cz]);
-    return out;
-  }
-  function suits(w, x, z) {
-    const r = ARENA.radius;
-    if (w.entrancesNear(x, z, 2).some((e) => townDistance(e, x, z) < ARENA.townClear)) return "no";
-    let lo = Infinity;
-    let hi = -Infinity;
-    const n = Math.ceil(r / SAMPLE);
-    const heights = /* @__PURE__ */ new Map();
-    for (let i = -n; i <= n; i++)
-      for (let k = -n; k <= n; k++) {
-        if (Math.hypot(i, k) * SAMPLE > r + SAMPLE) continue;
-        const h = w.terrainHeightAt(x + i * SAMPLE, z + k * SAMPLE);
-        if (h < WATER_LEVEL + 0.8) return "no";
-        heights.set(`${i},${k}`, h);
-        lo = Math.min(lo, h);
-        hi = Math.max(hi, h);
-      }
-    for (const [cx, cz] of chunksAround(x, z, r + 20))
-      if (ruinsInChunk(w, cx, cz).some((ruin) => Math.hypot(ruin.x - x, ruin.z - z) < r + 20)) return "no";
-    if (hi - lo < ARENA.minRelief || hi - lo > ARENA.maxRelief) return "dry";
-    for (const [key, h] of heights) {
-      const [i, k] = key.split(",").map(Number);
-      for (const [di, dk] of [
-        [1, 0],
-        [0, 1]
-      ]) {
-        const next = heights.get(`${i + di},${k + dk}`);
-        if (next !== void 0 && Math.abs(next - h) > ARENA.maxStep * (SAMPLE / 6)) return "dry";
-      }
-    }
-    return "good";
-  }
-  function treesInside(w, x, z, r) {
-    return chunksAround(x, z, r).flatMap(
-      ([cx, cz]) => generateWildChunk(w, cx, cz).trees.filter((t) => Math.hypot(t.x - x, t.z - z) < r - 1)
-    );
-  }
-  function groundUnder(w, x0, z0, x1, z1) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let x = x0; x <= x1 + 0.01; x += Math.max(0.5, (x1 - x0) / 4))
-      for (let z = z0; z <= z1 + 0.01; z += Math.max(0.5, (z1 - z0) / 4)) {
-        const h = w.heightAt(x, z);
-        lo = Math.min(lo, h);
-        hi = Math.max(hi, h);
-      }
-    return [lo, hi];
-  }
-  function arenaAt(w, x, z) {
-    const cover = ARENA_COVER.map((c) => {
-      const x0 = x + c.dx - c.w / 2;
-      const x1 = x + c.dx + c.w / 2;
-      const z0 = z + c.dz - c.d / 2;
-      const z1 = z + c.dz + c.d / 2;
-      const [lo, hi] = groundUnder(w, x0, z0, x1, z1);
-      return { min: { x: x0, y: lo - 0.4, z: z0 }, max: { x: x1, y: hi + c.h, z: z1 } };
-    });
-    const trunks = treesInside(w, x, z, ARENA.radius).map((t) => ({
-      // the same trunk the physics uses (systems/wilderness/build-chunk.ts addChunkColliders)
-      min: { x: t.x - 0.3, y: t.y, z: t.z - 0.3 },
-      max: { x: t.x + 0.3, y: t.y + t.height * 0.6, z: t.z + 0.3 }
-    }));
-    const blocked = (px, pz) => [...cover, ...trunks].some(
-      (b) => px > b.min.x - 1 && px < b.max.x + 1 && pz > b.min.z - 1 && pz < b.max.z + 1
-    );
-    const spawns = [];
-    for (let i = 0; i < ARENA.spawns; i++) {
-      for (let step = 0; step < 12; step++) {
-        const a = (i + step * 0.07) / ARENA.spawns * Math.PI * 2;
-        const px = x + Math.cos(a) * ARENA.spawnRing;
-        const pz = z + Math.sin(a) * ARENA.spawnRing;
-        if (blocked(px, pz) && step < 11) continue;
-        spawns.push({ x: px, y: w.heightAt(px, pz), z: pz, yaw: Math.atan2(px - x, pz - z) });
-        break;
-      }
-    }
-    return { x, z, radius: ARENA.radius, cover, trunks, spawns };
-  }
-  var found = /* @__PURE__ */ new WeakMap();
-  function findArenaSite(w) {
-    const known = found.get(w);
-    if (known) return known;
-    let fallback = null;
-    let site = null;
-    for (let i = 0; i < CANDIDATES && !site; i++) {
-      const d = ARENA.nearest + (ARENA.farthest - ARENA.nearest) * (i * 0.618034 % 1);
-      const a = i * GOLDEN;
-      const x = Math.round(Math.cos(a) * d);
-      const z = Math.round(Math.sin(a) * d);
-      const fit = suits(w, x, z);
-      if (fit === "no") continue;
-      if (fit === "dry" || treesInside(w, x, z, ARENA.radius).length < ARENA.minTrees) {
-        fallback != null ? fallback : fallback = [x, z];
-        continue;
-      }
-      site = arenaAt(w, x, z);
-    }
-    site != null ? site : site = arenaAt(w, ...fallback != null ? fallback : [ARENA.nearest, 0]);
-    found.set(w, site);
-    return site;
-  }
+  var SUNK = 0.4;
+  var box = (b) => ({
+    min: { x: b.dx - b.w / 2, y: ARENA.floor - SUNK, z: b.dz - b.d / 2 },
+    max: { x: b.dx + b.w / 2, y: ARENA.floor + b.h, z: b.dz + b.d / 2 }
+  });
+  var ARENA_SITE = {
+    x: 0,
+    z: 0,
+    ground: ARENA.floor,
+    radius: ARENA.radius,
+    stage: ARENA_STAGE.map(box),
+    posts: ARENA_POSTS.map(box),
+    cover: ARENA_COVER.map(box),
+    spawns: Array.from({ length: ARENA.spawns }, (_, i) => {
+      const a = (i + 0.5) / ARENA.spawns * Math.PI * 2;
+      const x = Math.cos(a) * ARENA.spawnRing;
+      const z = Math.sin(a) * ARENA.spawnRing;
+      return { x, y: ARENA.floor, z, yaw: Math.atan2(x, z) };
+    })
+  };
+  var arenaBoxes = (site) => [...site.stage, ...site.posts, ...site.cover];
 
   // src/world/net/validate.ts
   var MAX_INDEX = 1e5;
@@ -8114,7 +7370,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 26;
+  var PROTOCOL = 27;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GROUNDED = 1;
@@ -8179,7 +7435,7 @@ var Rules = (() => {
     return [x, y, z];
   }
   function parseClientMessage(text) {
-    var _a2;
+    var _a2, _b;
     if (text.length > 16e3) return null;
     let m;
     try {
@@ -8225,7 +7481,7 @@ var Rules = (() => {
       case "move": {
         const p = vec3(m.p, WORLD_COORD_LIMIT);
         const v2 = vec3(m.v, MAX_SPEED);
-        const s = validScene(m.scene);
+        const s = ((_a2 = m.scene) == null ? void 0 : _a2.kind) === "arena" ? { kind: "arena" } : validScene(m.scene);
         if (!p || !v2 || !s || !finite(m.yaw) || !finite(m.pitch) || !finite(m.f)) return null;
         const h = m.h === void 0 || m.h === null ? void 0 : HELD_ITEMS.find((x) => x === m.h);
         if (h === void 0 && m.h !== void 0 && m.h !== null) return null;
@@ -8284,7 +7540,7 @@ var Rules = (() => {
         return m.mode === "ffa" || m.mode === "teams" ? { t: "arena", a: "vote", mode: m.mode } : null;
       }
       case "act": {
-        const w = (_a2 = WEAPONS.find((x) => x.key === m.w)) == null ? void 0 : _a2.key;
+        const w = (_b = WEAPONS.find((x) => x.key === m.w)) == null ? void 0 : _b.key;
         const o = vec3(m.o, WORLD_COORD_LIMIT);
         const d = vec3(m.d, 2);
         if (!w || !o || !d || !finite(m.at) || !WEAPON_ACTS[w].includes(m.k)) return null;
@@ -8303,31 +7559,20 @@ var Rules = (() => {
   var EYE = 1.65;
   var FIELD_REACH = 42;
   var RATE_SLACK = 0.7;
+  var SOLID = { heightAt: () => ARENA_SITE.ground, boxes: arenaBoxes(ARENA_SITE) };
   var vec = (v2) => ({ x: v2[0], y: v2[1], z: v2[2] });
   var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
-    constructor(wilderness, clock) {
-      __publicField(this, "wilderness", wilderness);
+    constructor(clock) {
       __publicField(this, "clock", clock);
-      __publicField(this, "siteCache", null);
+      __publicField(this, "site", ARENA_SITE);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
       __publicField(this, "fields", []);
     }
-    /** Worked out the first time anyone comes to the arena (a search of a few milliseconds). */
-    get site() {
-      var _a2;
-      return (_a2 = this.siteCache) != null ? _a2 : this.siteCache = findArenaSite(this.wilderness);
-    }
     get match() {
       var _a2;
       return (_a2 = this.matchCache) != null ? _a2 : this.matchCache = new ArenaMatch(this.site, (id) => this.latest(id));
-    }
-    get solid() {
-      return {
-        heightAt: (x, z) => this.wilderness.heightAt(x, z),
-        boxes: [...this.site.cover, ...this.site.trunks]
-      };
     }
     /** Whether anyone has come to the arena since the server started. */
     get started() {
@@ -8374,7 +7619,7 @@ var Rules = (() => {
         if (now < f.next) continue;
         f.next += ARENA.field.every;
         const targets = this.targets(f.owner, now, now);
-        for (const h of inBlast(this.solid, f.at, ARENA.field.radius, targets))
+        for (const h of inBlast(SOLID, f.at, ARENA.field.radius, targets))
           events.push(...this.match.damage(f.owner, h.id, ARENA.field.damage * h.share, false, "staff", now));
       }
       this.fields = this.fields.filter((f) => f.until > now && this.match.has(f.owner));
@@ -8412,29 +7657,29 @@ var Rules = (() => {
       };
       switch (a.k) {
         case "shot": {
-          const hit = traceShot(this.solid, o, d, def.range, targets);
+          const hit = traceShot(SOLID, o, d, def.range, targets);
           if (!hit) break;
           const focus = a.w === "sniper" && this.match.focused(id, now) ? ARENA.focus.multiplier : 1;
           hurt(hit.id, def.pvp.damage * (hit.head ? def.pvp.head : 1) * focus, hit.head);
           break;
         }
         case "strike":
-          for (const to of inArc(this.solid, o, d, def.range, def.area, targets)) hurt(to, def.pvp.damage);
+          for (const to of inArc(SOLID, o, d, def.range, def.area, targets)) hurt(to, def.pvp.damage);
           break;
         case "slash": {
           const flat = Math.hypot(d.x, d.z) || 1;
           const along = { x: d.x / flat, y: 0, z: d.z / flat };
           const S4 = ARENA.slash;
-          for (const to of inArc(this.solid, o, along, S4.range, S4.halfAngle, targets)) hurt(to, S4.damage);
+          for (const to of inArc(SOLID, o, along, S4.range, S4.halfAngle, targets)) hurt(to, S4.damage);
           break;
         }
         case "shell":
         case "bigshell": {
           const big = a.k === "bigshell";
-          const at = shellBurst(this.solid, o, d, targets);
+          const at = shellBurst(SOLID, o, d, targets);
           const area = big ? ARENA.bigShell.area : def.area;
           const damage = big ? ARENA.bigShell.damage : def.pvp.damage;
-          for (const h of inBlast(this.solid, at, area, targets)) hurt(h.id, damage * h.share);
+          for (const h of inBlast(SOLID, at, area, targets)) hurt(h.id, damage * h.share);
           break;
         }
         case "field":
@@ -8657,7 +7902,7 @@ var Rules = (() => {
       const reach = Math.ceil((Math.max(b.hw, b.hd) + WHEEL_REACH) / cell);
       const bx = Math.floor(b.x / cell);
       const bz = Math.floor(b.z / cell);
-      let near2 = -1;
+      let near = -1;
       let nearD = Infinity;
       for (let dz = -reach; dz <= reach; dz++)
         for (let dx = -reach; dx <= reach; dx++) {
@@ -8668,14 +7913,14 @@ var Rules = (() => {
           const d2 = Math.hypot((x + 0.5) * cell - b.x, (z + 0.5) * cell - b.z);
           if (d2 < nearD) {
             nearD = d2;
-            near2 = idx(x, z);
+            near = idx(x, z);
           }
         }
-      if (near2 < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
+      if (near < 0 || nearD > Math.max(b.hw, b.hd) + WHEEL_REACH) continue;
       const d = Math.hypot(b.x - square.x, b.z - square.z);
       if (d < wheelD) {
         wheelD = d;
-        const c = site.centreOf(near2);
+        const c = site.centreOf(near);
         wheel = { x: c.x, z: c.z, r: WHEEL_RADIUS, y: WATER_LEVEL + WHEEL_RADIUS * 0.55 };
       }
     }
@@ -8973,7 +8218,7 @@ var Rules = (() => {
         (id) => savedProgress(this.state, id),
         (id) => [...this.state.wildOccupations.values()].some((a) => a.members.includes(id))
       );
-      this.arena = new ArenaHost(wilderness, () => this.state.clock);
+      this.arena = new ArenaHost(() => this.state.clock);
     }
     async planTraveller(player, trailId, choose) {
       const plan = this.beginTravellerPlan(player, trailId);
@@ -9126,12 +8371,13 @@ var Rules = (() => {
       var _a2;
       const m = this.members.get(id);
       if (!m) return;
-      if (this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
       const inArena = this.arena.has(id);
+      if (scene.kind === "arena" !== inArena) return;
+      if (!inArena && this.wilderness.planet && !this.wilderness.planet.valid(motion.p[0], motion.p[2])) return;
       if (inArena) {
-        const { x, z, radius } = this.arena.site;
+        const { x, z, radius, ground } = this.arena.site;
         const [px, py, pz] = motion.p;
-        if (scene.kind !== "wild" || (motion.f & (FLYING | GLIDING)) !== 0 || Math.hypot(px - x, pz - z) > radius || py > this.wilderness.heightAt(px, pz) + ARENA.wall.height + 5)
+        if ((motion.f & (FLYING | GLIDING)) !== 0 || Math.hypot(px - x, pz - z) > radius || py < ground - 1 || py > ground + ARENA.wall.height + 5)
           return;
       }
       if (inArena || motion.h || !(motion.f & GROUNDED) || motion.f & (FLYING | GLIDING | DOWNED | DASHING)) {
@@ -9155,7 +8401,7 @@ var Rules = (() => {
         m.town = inTown;
         m.townSince = this.uptime;
       }
-      if (inArena) {
+      if (scene.kind === "arena") {
         this.arena.track(id, motion.p);
         return;
       }
@@ -9204,7 +8450,25 @@ var Rules = (() => {
     }
     joinArena(id) {
       const member = this.members.get(id);
-      return member && !member.slice.observing ? this.arena.join(id) : [];
+      if (!member || member.slice.observing || this.arena.has(id)) return [];
+      this.setAside(member);
+      return this.arena.join(id);
+    }
+    leaveArena(id) {
+      const member = this.members.get(id);
+      if (!member || !this.arena.has(id)) return [];
+      this.setAside(member);
+      return this.arena.leave(id);
+    }
+    /** Going in or out of the arena: where they stood belongs to the place they left. Until their
+     * first move in the new one they stand nowhere, and look after no town. */
+    setAside(m) {
+      m.motion = null;
+      m.town = null;
+      m.roleCharge = void 0;
+      m.lastComboOpener = void 0;
+      m.lastPulse = void 0;
+      m.pattern.clear();
     }
     /** A client reports contacts, never a shape, profession, multiplier or damage. */
     inkPattern(id, command2) {
@@ -9413,6 +8677,7 @@ var Rules = (() => {
           const x = layout.ox + (gate.ix + 0.5) * layout.cell;
           const z = layout.oz + (gate.iz + 0.5) * layout.cell;
           for (const peer of this.members.values()) {
+            if (this.arena.has(peer.id)) continue;
             if (!peer.motion || this.uptime - peer.motionAt > 5) return fail2("\u7B49\u5F85\u73A9\u5BB6\u4F4D\u7F6E\u540C\u6B65");
             const dx = x - peer.motion.p[0], dz = z - peer.motion.p[2];
             const distance = Math.hypot(dx, dz);
@@ -9427,12 +8692,11 @@ var Rules = (() => {
         if (patch.altar !== void 0 && (!(m.motion.f & GROUNDED) || m.motion.f & (FLYING | GLIDING | SWIMMING) || m.motion.rest || !this.near(m.motion, { kind: "baptize", city: patch.altar })))
           return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u53D8\u66F4\u8EAB\u4EFD");
       }
-      if (patch.kind === "occupyWild" && (this.arena.has(id) || Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
-        return fail2("\u7ADE\u6280\u573A\u91CC\u4E0D\u4F1A\u843D\u4E0B\u58A8\u57DF");
+      if (patch.kind === "occupyWild" && this.arena.has(id)) return fail2("\u7ADE\u6280\u573A\u91CC\u4E0D\u4F1A\u843D\u4E0B\u58A8\u57DF");
       if (patch.kind === "replenishNpc") {
         const slot = this.state.infectedPeople.get(patch.person);
         const home = (_b = slot == null ? void 0 : slot.home) != null ? _b : slot;
-        if (!slot || this.arena.has(id) || [...this.members.values()].some((p) => !p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60))
+        if (!slot || this.arena.has(id) || [...this.members.values()].some((p) => !this.arena.has(p.id) && (!p.motion || !home || Math.hypot(p.motion.p[0] - home.x, p.motion.p[2] - home.z) < 60)))
           return fail2("\u73A9\u5BB6\u9644\u8FD1\u4E0D\u8865\u5145\u4EBA\u53E3");
       }
       if (patch.kind === "captureVillage") {
@@ -9624,11 +8888,16 @@ var Rules = (() => {
       const me = (_a2 = this.members.get(id)) == null ? void 0 : _a2.motion;
       if (!me) return [];
       const out = [];
+      if (this.arena.has(id)) {
+        for (const m of this.members.values())
+          if (m.id !== id && m.motion && this.arena.has(m.id)) out.push(__spreadValues({ id: m.id }, m.motion));
+        return out;
+      }
       const planet = this.wilderness.planet;
       const face = chartAt(me.p[0], me.p[2]);
       const range = VIEW_RANGE * ((_b = planet == null ? void 0 : planet.scaleAt(me.p[0], me.p[2])) != null ? _b : 1);
       for (const m of this.members.values()) {
-        if (m.id === id || !m.motion) continue;
+        if (m.id === id || !m.motion || this.arena.has(m.id)) continue;
         const motion = m.motion, [x, y, z] = motion.p;
         if (planet && face !== chartAt(x, z)) {
           const delta = planet.offset({ x: me.p[0], z: me.p[2] }, { x, z });
@@ -9777,7 +9046,7 @@ var Rules = (() => {
       case "arena":
         return JSON.stringify(
           arena(
-            m.a === "join" ? host.joinArena(id) : m.a === "leave" ? host.arena.leave(id) : host.arena.vote(id, m.mode)
+            m.a === "join" ? host.joinArena(id) : m.a === "leave" ? host.leaveArena(id) : host.arena.vote(id, m.mode)
           )
         );
       case "inkPlace":

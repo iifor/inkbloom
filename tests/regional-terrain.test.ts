@@ -9,7 +9,6 @@ import { createLandforms } from '@/world/wilderness/landforms';
 import { RIVER_LANE, RIVER_ORIGIN } from '@/world/wilderness/river-corridors';
 import { createWorldState, deserializeWorld, serializeWorld } from '@/world/state';
 import { townLayout } from '@/world/city/layout';
-import { findArenaSite } from '@/world/arena/site';
 
 describe('regional terrain and saved worlds', () => {
   it('keeps river lanes and fractional rows independent across mutations and cache eviction', () => {
@@ -294,8 +293,6 @@ describe('regional terrain and saved worlds', () => {
     const t = a.entranceInCell(2, 3)!;
     expect(b.entranceInCell(2, 3)).toEqual(t);
     expect(townLayout(t, a)).toEqual(townLayout(t, b));
-    const old = createWilderness(state.seed, [], 1);
-    expect(findArenaSite(a)).not.toBe(findArenaSite(old));
     for (const village of a.entrancesNear(3000, 2000, 1)) {
       expect(village.y).toBeGreaterThan(WATER_LEVEL);
       expect(village.size).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 // Hits between players, worked out where nobody can cheat them: on the server, against where
 // each target stood on the shooter's screen (rewound a little), and only if nothing solid is in
-// the way (the ground, cover, tree trunks). Plain maths over plain data, so tests run it too.
+// the way (the paving, the stage, cover). Plain maths over plain data, so tests run it too.
 // design: docs/game-design.md 8.3 (head and body), 8.4 (rewinding), 11.3 (the hit box)
 import { ARENA } from '@/content/arena';
 
@@ -56,7 +56,7 @@ export function rayBox(o: Vec, d: Vec, box: Box, max: number): number | null {
   return near;
 }
 
-/** What stops shots: the ground's height, and boxes (cover, trunks). */
+/** What stops shots: the ground's height, and boxes (the stage, cover). */
 export interface Solid {
   heightAt(x: number, z: number): number;
   readonly boxes: readonly Box[];

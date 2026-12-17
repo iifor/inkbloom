@@ -68,8 +68,6 @@ export const shared = {
   uInfluenceInner: { value: TUNING.influence.innerRadius as number },
   uInfluenceOuter: { value: TUNING.influence.outerRadius as number },
   uDomainMix: { value: 1 },
-  /** The arena keeps a neutral backdrop for both teams. */
-  uArena: { value: new THREE.Vector4() },
   /** Sun shadow map around the player; see InkRenderer. */
   uShadowMap: { value: null as THREE.Texture | null },
   uShadowMatrix: { value: new THREE.Matrix4() },
@@ -108,7 +106,6 @@ uniform int uWellCount;
 uniform float uInfluenceInner;
 uniform float uInfluenceOuter;
 uniform float uDomainMix;
-uniform vec4 uArena;
 float domainInfluence(vec3 wp) {
   float xuanmo = 0.0;
   for (int i = 0; i < ${TUNING.influence.maxCities}; i++) {
@@ -125,7 +122,6 @@ float domainInfluence(vec3 wp) {
     vec4 wl = uWells[i];
     xuanmo *= smoothstep(wl.z * 0.55, wl.z, length(wp.xz - wl.xy));
   }
-  if (uArena.w > 0.0) xuanmo *= smoothstep(uArena.z - 4.0, uArena.z + 2.0, length(wp.xz - uArena.xy));
   return 1.0 - xuanmo;
 }`;
 
@@ -1269,7 +1265,6 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
       uInfluenceInner: shared.uInfluenceInner,
       uInfluenceOuter: shared.uInfluenceOuter,
       uDomainMix: shared.uDomainMix,
-      uArena: shared.uArena,
       uShadowMap: shared.uShadowMap,
       uReversedDepth: shared.uReversedDepth,
       uYardGrid: { value: opts.yardGrid ?? new THREE.Vector3(0, 0, 1) },

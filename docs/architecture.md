@@ -60,7 +60,7 @@ renderer.render()
 
 ## 场景
 
-`GameScene` 有自己的 `root`（Three.js 组）和 `physics`。`SceneManager` 负责切换：野外常驻缓存，城市进入时创建、离开时销毁（状态在存档里，不在场景里）。以后的住宅室内是第三种场景。
+`GameScene` 有自己的 `root`（Three.js 组）和 `physics`。`SceneManager` 负责切换：野外常驻缓存，城市进入时创建、离开时销毁（状态在存档里，不在场景里）。第三种是副本（现在有竞技场）：`enterInstance` 进入时隐藏并暂停大世界，只更新副本，离开时回到原位；副本的坐标不进存档。
 
 ## 渲染
 

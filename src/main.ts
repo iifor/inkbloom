@@ -364,6 +364,7 @@ async function boot(): Promise<void> {
     });
   };
   game.ctx.events.on('title', () => {
+    if (game.scenes.active.ref.kind === 'arena') return;
     const pos = game.player.position;
     unlockContinent(game.ctx.wilderness.planet?.region(pos.x, pos.z)?.name);
   });
@@ -459,7 +460,7 @@ async function boot(): Promise<void> {
       const localTest = location.port === '5190' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
       return {
         planet: planet ?? (previewPlanet ??= new PlanetGeography(world.seed)),
-        position: planet ? game.player.position : null,
+        position: !planet ? null : game.arena?.inside ? state.player : game.player.position,
         elevation: terrainHeightAt,
         settlements: planet ? knownSettlements(planet, state, game.ctx.cities) : [],
         waypoints: planetWaypoints(game.ctx.wilderness).map(point => ({

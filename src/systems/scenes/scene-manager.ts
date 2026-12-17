@@ -3,6 +3,9 @@
 // a town's state lives in the save, not the scene. Walking through a town's wall makes it the
 // active scene, and walking out makes the wilderness active again: nothing is loaded and the
 // player is never moved.
+//
+// An instance (the arena) is the exception: a scene apart, with coordinates of its own. While
+// the player is in one the open world is hidden and not updated, and nothing streams.
 import * as THREE from 'three';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext, GameScene, InteractionAction, SceneApi, System } from '@/game/types';
@@ -68,6 +71,10 @@ export class SceneManager implements SceneApi, System {
   /** The town the player is in. */
   private city: CityScene | null = null;
   private readonly veil = new TravelVeil();
+  /** The instance the player is in, if any. */
+  private instance: GameScene | null = null;
+  /** The paper dissolve over going in or out of an instance, 1 down to 0. */
+  private crossing = 0;
   private flightApproach: { id: string; x: number; z: number; height: number } | null = null;
   private transfer: {
     id: string;
@@ -237,6 +244,45 @@ export class SceneManager implements SceneApi, System {
 
   enterWild(at?: { pos: THREE.Vector3; yaw: number }): void {
     this.place(at ?? (this.city ? this.outsideOf(this.city.layout) : this.wild.spawn()));
+  }
+
+  enterInstance(scene: GameScene, at: { pos: THREE.Vector3; yaw: number }): void {
+    if (this.instance !== scene) {
+      if (this.transfer) this.cancelTravel();
+      this.city = null;
+      this.instance = scene;
+      this.wild.root.visible = false;
+      for (const town of this.towns.values()) town.root.visible = false;
+      this.ctx.cities.updateAerial?.(false);
+      this.ctx.renderer.scene.add(scene.root);
+      this.ctx.renderer.enclosed = true;
+      this.switchTo(scene);
+      this.cross();
+    }
+    this.ctx.player.teleport(at.pos, at.yaw);
+  }
+
+  leaveInstance(at?: { pos: THREE.Vector3; yaw: number }): void {
+    if (!this.instance) return;
+    this.ctx.renderer.scene.remove(this.instance.root);
+    this.instance = null;
+    this.ctx.renderer.enclosed = false;
+    this.wild.root.visible = true;
+    for (const town of this.towns.values()) town.root.visible = true;
+    this.switchTo(this.wild);
+    this.cross();
+    this.place(at ?? this.wild.spawn());
+  }
+
+  private cross(): void {
+    this.crossing = 1;
+    this.veil.show(1);
+  }
+
+  private updateCrossing(dt: number): void {
+    if (this.crossing <= 0) return;
+    this.crossing = Math.max(0, this.crossing - dt / 0.7);
+    if (!this.transfer) this.veil.show(this.crossing);
   }
 
   respawnPoint(near: THREE.Vector3): { pos: THREE.Vector3; yaw: number } {
@@ -666,6 +712,11 @@ export class SceneManager implements SceneApi, System {
   }
 
   update(dt: number): void {
+    this.updateCrossing(dt);
+    if (this.instance) {
+      this.instance.update(dt);
+      return;
+    }
     this.updateTravel(dt);
     this.wild.update(dt);
     this.stream();

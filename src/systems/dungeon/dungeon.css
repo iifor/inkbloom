@@ -6,7 +6,7 @@
   color: #fff2cd;
   pointer-events: none;
   font:
-    16px/1.6 'ZCOOL XiaoWei',
+    16px/1.6 'Hand Fix', 'ZCOOL XiaoWei',
     'Microsoft YaHei',
     serif;
 }
@@ -382,7 +382,7 @@
   pointer-events: none;
   text-shadow: 0 1px 4px #000;
   font:
-    15px/1.5 'ZCOOL XiaoWei',
+    15px/1.5 'Hand Fix', 'ZCOOL XiaoWei',
     'Microsoft YaHei',
     serif;
 }

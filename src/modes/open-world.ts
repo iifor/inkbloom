@@ -9,6 +9,7 @@ import { warmShaders } from '@/engine/render/warm-up';
 import { EventBus, type GameEvents } from '@/game/events';
 import { Loop } from '@/game/loop';
 import type { GameContext, System } from '@/game/types';
+import { worldRef } from '@/game/types';
 import { Hud } from '@/shell/hud';
 import { ObjectiveSystem } from '@/shell/objectives';
 import { CharacterPanel } from '@/shell/character-panel';
@@ -161,7 +162,7 @@ export async function startOpenWorld(opts: {
     ),
     playerSite: () => {
       const { x, y, z } = ctx.player.position;
-      return { scene: ctx.scenes.active.ref, x, y, z };
+      return { scene: worldRef(ctx.scenes.active.ref), x, y, z };
     },
   };
   ctx.apply = (patch) => {
@@ -275,7 +276,7 @@ export async function startOpenWorld(opts: {
     };
     net = new NetSystem(ctx, opts.net, remote, remotePatches, () => belt.inHand(), opts.aiPlayer);
     ctx.net = net;
-    arena = new ArenaSystem(ctx, net, remote, wild, weapons);
+    arena = new ArenaSystem(ctx, net, remote, weapons, !!opts.aiPlayer);
     ctx.arena = arena;
     arenaHud = new ArenaHud(ctx, arena, opts.hudRoot);
   }
@@ -359,6 +360,9 @@ export async function startOpenWorld(opts: {
   // interaction state must never reach the world save or motion packets.
   const local = ctx.dungeons;
   const instanceSystems = local && (net ? [net, local] : [local]);
+  // In the arena the open world stands still: nothing of it may read coordinates that are not its.
+  const worldOnly = new Set(['npc-battles', 'npc-outings', 'ink-drop', 'objectives', 'save']);
+  const arenaSystems = systems.filter((s) => !worldOnly.has(s.id));
   const loop = new Loop(
     systems,
     (first, simulationOnly) => {
@@ -384,7 +388,7 @@ export async function startOpenWorld(opts: {
       streaming.frame();
     },
     opts.onError,
-    () => local?.active ? instanceSystems : undefined,
+    () => local?.active ? instanceSystems : scenes.active.ref.kind === 'arena' ? arenaSystems : undefined,
   );
   return {
     clock,
