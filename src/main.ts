@@ -54,6 +54,7 @@ function showFatal(e: unknown): void {
   if (document.pointerLockElement) document.exitPointerLock();
   startupScreen.hide();
   overlay.hidden = false;
+  delete overlay.dataset.screen;
   overlay.querySelector('.menu-body')!.innerHTML = '<h2>出错了</h2><button id="reload">重新加载</button>';
   overlay.querySelector<HTMLButtonElement>('#reload')!.onclick = () => location.reload();
   errorText.textContent = e instanceof Error ? e.message : String(e);

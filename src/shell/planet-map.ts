@@ -240,7 +240,12 @@ export function mountPlanetMap(
         player.depth > 0 &&
         Math.abs(p.x - player.x) < halfWidth + 1.5 &&
         Math.abs(p.y - player.y) < halfHeight + 1.5;
-      const y = nearPin ? player.y - halfHeight - 1.8 : p.y;
+      // On the globe a travel point near the middle of its land would sit on the land's own name.
+      const waypoint = el.classList.contains('waypoint');
+      const name = !nearby && waypoint && occupied.find(box =>
+        Math.abs(box.x - p.x) < box.halfWidth + halfWidth && Math.abs(box.y - p.y) < box.halfHeight + halfHeight);
+      const y = nearPin ? player.y - halfHeight - 1.8
+        : name ? name.y + (p.y < name.y ? -1 : 1) * (name.halfHeight + halfHeight) : p.y;
       const edge = Math.hypot(Math.abs(p.x - 50) + halfWidth, Math.abs(y - 50) + halfHeight);
       const opacity = Math.max(0, Math.min(1, (49.8 - edge) / 2, (p.depth - 0.12) * 8));
       el.style.visibility = opacity > 0 ? 'visible' : 'hidden';
@@ -248,7 +253,7 @@ export function mountPlanetMap(
       el.style.opacity = opacity.toFixed(2);
       el.style.left = p.x + '%';
       el.style.top = y + '%';
-      if (nearby && el.classList.contains('waypoint')) occupied.push({ x: p.x, y, halfWidth, halfHeight });
+      if (nearby === waypoint) occupied.push({ x: p.x, y, halfWidth, halfHeight });
     }
     if (nearby) {
       for (const { n, el, halfWidth, halfHeight } of towns) {

@@ -18,6 +18,7 @@ const SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'] as const;
 export class CharacterPanel implements System {
   readonly id = 'character-panel';
   open = false;
+  private html = '';
   private readonly el: HTMLElement;
 
   constructor(
@@ -57,18 +58,21 @@ export class CharacterPanel implements System {
       const pattern = localInk.get(this.ctx)?.pattern;
       const count = pattern?.pending?.field.marks.length ?? pattern?.marks.length ?? 0;
       const art = isSpirit(key) && INK_ART[key];
-      const html = `<h2>${form.name} · 玄墨属性</h2>
-        <p>等级 ${inkLevel(ink.kills)} · 已同化 ${infectionCount(ink)} 人 · 同化加成 ${inkStrength(ink)} 层</p>
-        <table><tr><td>体魄</td><td>${Math.ceil(this.ctx.combat.hp)} / ${s.maxHp}</td></tr>
-        <tr><td>${attack.name}</td><td>${s.damage} 伤害 · ${attack.range} 米 · ${attack.interval} 秒</td></tr>
-        <tr><td>护心减伤</td><td>${Math.round((1 - s.damageFactor) * 100)}%</td></tr></table>
-        ${art ? `<h3>G · ${art.name} <small>${art.mark} ${count}/3</small></h3>
+      const html = `<header><h2>${form.name} · 玄墨属性</h2>
+          <p class="level"><b>Lv ${inkLevel(ink.kills)}</b><span>进化击败数 ${ink.kills ?? 0} · 已同化 ${infectionCount(ink)} 人 · 同化加成 ${inkStrength(ink)} 层</span></p></header>
+        <div class="sheet"><section>
+          <dl><div><dt>体魄</dt><dd>${Math.ceil(this.ctx.combat.hp)} / ${s.maxHp}</dd></div>
+            <div><dt>普攻伤害</dt><dd>${s.damage}</dd></div>
+            <div><dt>护心减伤</dt><dd>${Math.round((1 - s.damageFactor) * 100)}%</dd></div></dl>
+          <h3>形态动作 <small>${attack.name} · ${attack.range} 米 · ${attack.interval} 秒</small></h3>
+          <table>${inkControls(key).map(([button, act]) => `<tr><td><kbd>${button}</kbd></td><td>${act}</td></tr>`).join('')}</table>
+          <p class="muted">同化村民可提升生命、攻击和减伤</p>
+        </section><section>
+        ${art ? `<h3><kbd>G</kbd> ${art.name} <small>${art.mark} ${count}/3</small></h3>
           <p>${art.tip}</p><p>标记间距小于 ${INK_GAP} 米时会替换旧标记。按 G 后 ${INK_WINDUP} 秒生效，离地会中断。</p>
           <p>一至三处标记的伤害 ${[1,2,3].map(n => Math.round(s.damage * inkMultiplier(n) * 10) / 10).join(' / ')} · 同一目标只结算一次</p>` : ''}
-        <h3>形态动作</h3>${inkControls(key).map(([button, act]) => `<p>${button} · ${act}</p>`).join('')}
-        <p>进化击败数 ${ink.kills ?? 0}</p>
-        <p class="muted">同化村民可提升生命、攻击和减伤 · Tab 关闭</p>`;
-      if (this.el.innerHTML !== html) this.el.innerHTML = html;
+        </section></div><footer><kbd>Tab</kbd> 关闭</footer>`;
+      this.show(html, true);
       return;
     }
     const state = this.ctx.state;
@@ -82,12 +86,12 @@ export class CharacterPanel implements System {
     const profession = key && heroProfession(key);
     const moves = key && ([undefined, 'follow', 'heavy'] as const).map((variant, i) => {
       const move = roleMove(key, variant);
-      return move ? `<tr><td>${['起手', '连击', '蓄力'][i]}</td><td><b>${move.name}</b></td>
-        <td>${Math.round(move.damage * s.weapon / 100)} 伤害</td><td>${move.range} 米</td><td>${move.interval} 秒</td></tr>` : '';
+      return move ? `<tr><td class="muted">${['起手', '连击', '蓄力'][i]}</td><td><b>${move.name}</b></td>
+        <td class="n">${Math.round(move.damage * s.weapon / 100)} 伤害</td><td>${move.range} 米</td><td>${move.interval} 秒</td></tr>` : '';
     }).join('');
     const rows = ATTRIBUTES.map(
       (a, i) =>
-        `<tr><td>${i + 1}</td><td>${a.name}</td><td>${value[a.key]}</td><td class="muted">+${a.per} / 点 · ${a.help}</td></tr>`,
+        `<tr><td><kbd>${i + 1}</kbd></td><td><b>${a.name}</b></td><td class="n">${value[a.key]}</td><td class="muted">每点 +${a.per} · ${a.help}</td></tr>`,
     ).join('');
     const pos = this.ctx.player.position;
     const region = this.ctx.wilderness.planet?.region(pos.x, pos.z);
@@ -102,26 +106,44 @@ export class CharacterPanel implements System {
     const where = region
       ? `${wildPlace.name}（${region.landscape}）`
       : wildPlace.name;
-    const details = state.observing
-      ? '<p>按 J 选择身份，也可前往村庄祭坛或野外墨泉接受洗礼。</p>'
-      : `<p>等级 ${lp.level}${lp.need ? ` · 经验 ${lp.into} / ${lp.need}` : ' · 满级'}</p>
-      <p>${g.points > 0 ? `<b>有 ${g.points} 个属性点</b>：按 1–4 分配` : '暂无可分配属性点（探索和修好祭坛可获得）'}</p>
-      <table>${rows}</table>
-      ${role && profession ? `<h3>${role.name} · ${profession.name} <small>${profession.weapon} · ${profession.specialty}</small></h3>
-      <table aria-label="职业招式">${moves}</table>` : ''}
+    const level = state.observing ? '' : `<p class="level" style="--xp:${lp.need ? Math.round(lp.into / lp.need * 100) : 100}%">
+      <b>Lv ${lp.level}</b><i></i><span>${lp.need ? `经验 ${lp.into} / ${lp.need}` : '满级'}</span></p>`;
+    const growth = state.observing
+      ? '<h3>旅人</h3><p>按 J 选择身份，也可前往村庄祭坛或野外墨泉接受洗礼。</p>'
+      : `<h3>属性</h3>
+        ${g.points > 0 ? `<p class="points"><b>有 ${g.points} 个属性点</b>：按 1–4 分配</p>` : ''}
+        <table>${rows}</table>
+        ${g.points > 0 ? '' : '<p class="muted">探索和修好祭坛可获得属性点</p>'}`;
+    const job = state.observing ? '' : `${role && profession
+      ? `<h3>${role.name} · ${profession.name} <small>${profession.weapon} · ${profession.specialty}</small></h3>
+        <table aria-label="职业招式">${moves}</table>` : ''}
       ${key ? roleControlEntries(key).map(([keys, name, detail]) => `<p><b>${keys}</b> · ${detail ?? name}</p>`).join('') : ''}`;
-    const html = `<h2>旅人 · 弥澜行记</h2>
-      ${details}
-      <h3>弥澜风物志</h3>
-      <table>
-        <tr><td>所在之地</td><td>${where}</td></tr>
-        ${region ? `<tr><td>大洲风物</td><td class="muted">${specialty[region.name] ?? ''}</td></tr>` : ''}
-        <tr><td>祭坛重修过的村庄</td><td>${restoredCities} 座</td></tr>
-        <tr><td>水已变清的墨泉</td><td>${state.cleansed.size} 处</td></tr>
-        <tr><td>踏访遗迹</td><td>${state.discovered.length} 处</td></tr>
-      </table>
-      <p class="muted">Tab 关闭</p>`;
-    if (this.el.innerHTML !== html) this.el.innerHTML = html;
+    const html = `<header><h2>旅人 · 弥澜行记</h2>${level}</header>
+      <div class="sheet"><section>${growth}</section><section>${job}</section>
+      <section>
+        <h3>弥澜风物志</h3>
+        <table>
+          <tr><td class="muted">所在之地</td><td>${where}</td></tr>
+          ${region ? `<tr><td class="muted">大洲风物</td><td>${specialty[region.name] ?? ''}</td></tr>` : ''}
+        </table>
+      </section><section>
+        <h3>走过的路</h3>
+        <dl>
+          <div><dt>重修祭坛的村庄</dt><dd>${restoredCities}</dd></div>
+          <div><dt>变清的墨泉</dt><dd>${state.cleansed.size}</dd></div>
+          <div><dt>踏访遗迹</dt><dd>${state.discovered.length}</dd></div>
+        </dl>
+      </section></div>
+      <footer><kbd>Tab</kbd> 关闭</footer>`;
+    this.show(html, false);
+  }
+
+  /** Compare with what was written: the browser gives markup back in its own spelling. */
+  private show(html: string, inked: boolean): void {
+    if (this.html === html) return;
+    this.html = html;
+    this.el.innerHTML = html;
+    this.el.classList.toggle('inked', inked);
   }
 
   dispose(): void {

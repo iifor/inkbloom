@@ -169,7 +169,7 @@
   border: 1px solid #f8edce;
   border-radius: 5px;
   color: #fff9df;
-  background: #70452e;
+  background: #8d3a26;
   box-shadow: 0 1px 3px #16251d55;
   font: 600 clamp(10px, 1.5vw, 12px)/1.35 system-ui, sans-serif;
 }
@@ -183,7 +183,7 @@
   margin: 0;
   padding: 5px 12px;
   border-radius: 8px;
-  background: #2d382e;
+  background: #16302fd9;
   color: #fff4d8;
   pointer-events: none;
   white-space: nowrap;

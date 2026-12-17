@@ -42,6 +42,14 @@ const MAX_TOASTS = 3;
 const now = (): number => performance.now() / 1000;
 const LOW_HEALTH = TUNING.combat.feel.lowHealth;
 
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** "E 采集" and "按住 E 修复" name a key at the start of the line: draw it as a keycap. */
+export const keycaps = (text: string): string =>
+  escapeHtml(text).replace(/^((?:按住|长按|按) ?)?([A-Z])(?=[ 　·])\s*(?:· )?/gm,
+    (_, hold = '', key: string) => `${hold}<kbd>${key}</kbd> `);
+
 export class Hud implements System {
   readonly id = 'hud';
   readonly presentationOnly = true;
@@ -52,6 +60,7 @@ export class Hud implements System {
     | 'goal'
     | 'hp'
     | 'hpFill'
+    | 'hpText'
     | 'hurt'
     | 'cross'
     | 'lowhp'
@@ -101,7 +110,7 @@ export class Hud implements System {
       <div class="hud-lowhp" data-k="lowhp"></div>
       <div class="hud-hurt" data-k="hurt"></div>
       <div class="hud-cross" data-k="cross" hidden></div>
-      <div class="hud-hp" data-k="hp"><i data-k="hpFill"></i></div>
+      <div class="hud-hp" data-k="hp"><i data-k="hpFill"></i><span data-k="hpText"></span></div>
       <div class="hud-bar" data-k="bar"><i data-k="barFill"></i></div>
       <div class="hud-prompt" data-k="prompt"></div>
       <div class="hud-tool" data-k="tool"><div class="hud-slots" data-k="slots"></div><div data-k="lines"></div><section data-k="picture" class="ink-picture" hidden><div><kbd>G</kbd><b data-k="artName"></b><i data-k="seeds"></i><span data-k="recast"></span></div><small data-k="artHint"></small></section></div>
@@ -116,6 +125,7 @@ export class Hud implements System {
       goal: q('goal'),
       hp: q('hp'),
       hpFill: q('hpFill'),
+      hpText: q('hpText'),
       hurt: q('hurt'),
       cross: q('cross'),
       lowhp: q('lowhp'),
@@ -176,6 +186,13 @@ export class Hud implements System {
     if (this.cache.get(key) === text) return;
     this.cache.set(key, text);
     el.textContent = text;
+  }
+
+  /** Game-owned text whose key names are drawn as keycaps. */
+  private setKeys(key: string, el: HTMLElement, text: string): void {
+    if (this.cache.get(key) === text) return;
+    this.cache.set(key, text);
+    el.innerHTML = keycaps(text);
   }
 
   private flash(el: HTMLElement, cls: string, ms: number): void {
@@ -314,13 +331,20 @@ export class Hud implements System {
     if (hp < maxHp || !alive) this.fullSince = t;
     this.shown('hp', this.el.hp, t - this.fullSince < SHOW.fullHealth);
 
-    this.set(
-      'slots',
-      this.el.slots,
-      this.belt.tools
-        .map((tool, i) => `${i === this.belt.index ? '▸' : ' '}${i + 1} ${tool.name}`)
-        .join('   '),
-    );
+    this.set('hpText', this.el.hpText, `${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}`);
+    const inked = this.ctx.combat.infected ? '1' : '0';
+    if (this.cache.get('inked') !== inked) {
+      this.cache.set('inked', inked);
+      this.el.hp.classList.toggle('inked', inked === '1');
+    }
+
+    const slots = this.belt.tools
+      .map((tool, i) => `<span${i === this.belt.index ? ' class="on"' : ''}><kbd>${i + 1}</kbd> ${escapeHtml(tool.name)}</span>`)
+      .join('');
+    if (this.cache.get('slots') !== slots) {
+      this.cache.set('slots', slots);
+      this.el.slots.innerHTML = slots;
+    }
     // which slot is which: shown for a moment after switching
     if (this.belt.index !== this.lastTool) {
       if (this.lastTool >= 0) this.slotsUntil = t + SHOW.slots;
@@ -387,7 +411,7 @@ export class Hud implements System {
       label && focused.showPrompt?.(label) !== false ? label : null,
       focused.alt?.label(), focused.talk?.label(),
     ] : [];
-    this.set('prompt', this.el.prompt, prompts.filter(Boolean).join('\n'));
+    this.setKeys('prompt', this.el.prompt, prompts.filter(Boolean).join('\n'));
   }
 
   dispose(): void {
