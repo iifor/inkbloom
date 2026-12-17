@@ -1,6 +1,5 @@
 // Country houses in both the wilderness chunk mesh and the village mesh.
 // All details share the surface of the roof, door or wall they grow from.
-import * as THREE from 'three';
 import { color } from '@/content/palette';
 import type { HouseStyle } from '@/content/templates';
 import { NO_SURFACE, type GeometryBuilder } from '@/engine/render/geometry-builder';

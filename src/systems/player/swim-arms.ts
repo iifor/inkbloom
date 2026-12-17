@@ -240,7 +240,6 @@ export class SwimArms {
   private readonly aim = new THREE.Quaternion();
   private look = defaultLook('courier');
   private model: CourierViewArms | null = null;
-  private disposed = false;
   private readonly selection = new CharacterModelSelection();
 
   constructor(camera: THREE.Camera) {
@@ -431,7 +430,6 @@ export class SwimArms {
 
   dispose(): void {
     this.selection.dispose();
-    this.disposed = true;
     this.model?.dispose();
     disposeTree(this.root);
     this.material.dispose();

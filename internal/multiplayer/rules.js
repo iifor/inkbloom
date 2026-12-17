@@ -6999,7 +6999,6 @@ var Rules = (() => {
   // src/content/continent-unlocks.ts
   var CONTINENT_ORDER = ["\u6D04\u79BE", "\u6795\u5C9A", "\u843D\u706F", "\u8D6D\u6CC9"];
   var VALID_CONTINENTS = new Set(CONTINENT_ORDER);
-  var VALID_WILD_MODELS = new Set(WILD_MODELS.map((m) => m.key));
   function isPlayableInkModel(value) {
     return !!inkPlayerModel(value);
   }

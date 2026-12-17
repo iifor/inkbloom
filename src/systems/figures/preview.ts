@@ -17,7 +17,6 @@ import { animalClipList, preloadAnimal } from '@/systems/combat/ink-animal';
 import type { NativeClipInfo } from './clip-labels';
 import { PlayerFigures } from './player-figure';
 import { previewStage } from './preview-stage';
-import { ACTION_SECONDS } from './player-hold';
 import {
   courierClips,
   courierRawClips,

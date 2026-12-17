@@ -324,4 +324,3 @@ export const TUNING = {
   },
 } as const;
 
-export type Tuning = typeof TUNING;

@@ -110,9 +110,6 @@ export interface CharacterDef {
   readonly defaults: { readonly skin: number; readonly hair: number; readonly accent: ColorKey };
 }
 
-/** Parts every character has: eyes and cheeks. */
-export const FACE_COLORS = { eye: 'charcoal', blush: 'pink' } as const satisfies Record<string, ColorKey>;
-
 export const PLAYER_PACK_NAMES = {
   classic: '原有角色',
   animated: 'Quaternius 动画角色包',

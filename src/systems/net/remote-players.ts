@@ -5,7 +5,7 @@ import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion'
 import { humanCombatModel, humanPlayerModel } from '@/content/player-model-roster';
 import { localInk } from '@/systems/figures/ink-transition';
 import { extraHits, roleArea } from '@/content/role-area';
-import { ROLE_ATTACKS, meleeAngle, type ModelKey, humanAttack, roleMove, type MoveVariant } from '@/content/role-combat';
+import { ROLE_ATTACKS, meleeAngle, type ModelKey, humanAttack, type MoveVariant } from '@/content/role-combat';
 import { inkPlayerModel } from '@/content/player-model-roster';
 // The other players in a server world, drawn with the character models. Motion arrives 20 times
 // a second; each player is drawn 100 ms in the past, between the two samples around that moment,
@@ -33,7 +33,6 @@ import { FlightMotion } from '@/systems/figures/flight-motion';
 import { backpedaling, walkHeading } from '@/systems/figures/walk-heading';
 import { GroundSteps } from '@/systems/figures/attack-footwork';
 import type { Visitor } from '@/world/npc-attention';
-import type { FactionPeer } from '@/world/faction-hint';
 import {
   AIMING,
   DOWNED,
@@ -224,20 +223,6 @@ export class RemotePlayers implements System {
       if (!r.drawn || !sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & (DOWNED | OBSERVING)) return [];
       return [{ id: r.info.id, name: r.info.name, x: r.at.x, y: r.at.y, z: r.at.z, ink: !!(sample.m.f & INFECTED) }];
     });
-  }
-
-  peerFactions(): FactionPeer[] {
-    const out: FactionPeer[] = [];
-    for (const r of this.players.values()) {
-      const sample = r.samples.at(-1);
-      if (!sample || this.t - sample.t >= STALE || r.dying >= 0 || sample.m.f & (DOWNED | OBSERVING)) continue;
-      out.push({
-        faction: sample.m.f & INFECTED ? 'ink' : 'villager',
-        x: r.drawn ? r.at.x : sample.m.p[0],
-        z: r.drawn ? r.at.z : sample.m.p[2],
-      });
-    }
-    return out;
   }
 
   /** A weapon dash cannot start or escape an engagement within either role's reach. */

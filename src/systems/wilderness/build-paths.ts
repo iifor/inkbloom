@@ -10,7 +10,6 @@ import type { WildChunk } from '@/world/wilderness/chunk';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
 import { type Bridge, pathsOf } from '@/world/wilderness/paths';
 import { BOULDER } from './stone-shape';
-import { finishSteps } from '@/world/math/steps';
 
 /** How high the trodden middle of a path stands over the ground, metres. Its edges lie just on
  * the ground and are marked as edges (GeometryBuilder.pathEdge): the material breaks them up, so
@@ -38,10 +37,6 @@ const speck = (x: number, z: number, k: number): number => {
 
 /** The paths crossing a chunk, laid onto `g`. Each stretch is drawn by the chunk holding its
  * middle, so neighbouring chunks never draw the same piece twice. */
-export function appendPaths(chunk: WildChunk, w: Wilderness, g: GeometryBuilder): void {
-  finishSteps(appendPathsSteps(chunk, w, g));
-}
-
 export function* appendPathsSteps(
   chunk: WildChunk,
   w: Wilderness,

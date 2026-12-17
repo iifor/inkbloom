@@ -102,7 +102,6 @@ export class FigureLineup {
     const root = this.ctx.scenes.active.root;
     if (this.group.parent !== root) root.add(this.group);
     this.t += dt;
-    const n = this.slots.length;
     this.players.begin();
     this.monsters.begin();
     this.slots.forEach((s, i) => {

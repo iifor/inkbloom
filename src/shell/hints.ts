@@ -33,8 +33,3 @@ export function lesson(id: string, times = 1): boolean {
   }
   return true;
 }
-
-/** Whether lesson `id` has been shown fewer than `times` times (does not count a showing). */
-export function lessonDue(id: string, times = 1): boolean {
-  return (load()[id] ?? 0) < times;
-}

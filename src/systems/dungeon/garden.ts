@@ -271,8 +271,7 @@ export class Garden {
   }
   private blossom(x: number, y: number, z: number, k: number) {
     const m = this.rock,
-      g = this.glow,
-      r = this.r;
+      g = this.glow;
     m.lathe(
       0x1c7766,
       x,

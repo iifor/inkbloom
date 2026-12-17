@@ -112,7 +112,6 @@ export class WeaponSlot implements Tool {
   private look = defaultLook('courier');
   private modelHands: CourierViewArms | null = null;
   private readonly selection = new CharacterModelSelection();
-  private disposed = false;
   /** Held weapons are painted like the people: brush strokes on every part. */
   private readonly viewMaterial = makeInkMaterial({ cloth: true, viewModel: true });
 
@@ -671,7 +670,6 @@ export class WeaponSlot implements Tool {
 
   dispose(): void {
     this.selection.dispose();
-    this.disposed = true;
     this.modelHands?.dispose();
     for (const h of this.held.values()) {
       h.view.removeFromParent();

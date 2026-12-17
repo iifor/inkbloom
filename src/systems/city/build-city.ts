@@ -111,7 +111,7 @@ export function* buildCitySteps(
   streamed = false,
 ): Generator<void, CityTile[], void> {
   const group = cityGroup(city.id);
-  const { n, cell, roads, groundOf, ox, oz, heights, chunks } = city;
+  const { n, cell, groundOf, ox, oz, heights, chunks } = city;
   const tiles = Array.from({ length: chunks * chunks }, () => ({
     base: new GeometryBuilder(),
     paving: [] as number[],

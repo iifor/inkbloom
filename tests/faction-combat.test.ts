@@ -5,7 +5,7 @@ import { defaultLook } from '@/content/characters';
 import { contactPhase } from '@/content/attack-motion';
 import { LEVEL_XP } from '@/content/progression';
 import { Group, MeshBasicMaterial, Vector3 } from 'three';
-import { ENEMIES, enemyIndex } from '@/content/enemies';
+import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
 import { ROLE_ATTACKS, roleMove, type ModelKey, type MoveVariant } from '@/content/role-combat';

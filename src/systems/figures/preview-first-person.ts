@@ -21,7 +21,6 @@ export class FirstPersonPreview {
   private readonly weapons = new Map<WeaponKey, THREE.Mesh>();
   private look: Look;
   private arms: CourierViewArms | null = null;
-  private disposed = false;
   private readonly selection = new CharacterModelSelection();
 
   constructor(look: Look) {
@@ -141,7 +140,6 @@ export class FirstPersonPreview {
 
   dispose(): void {
     this.selection.dispose();
-    this.disposed = true;
     this.root.removeFromParent();
     this.walk.dispose();
     this.swim.dispose();
