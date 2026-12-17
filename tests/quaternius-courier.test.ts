@@ -87,7 +87,7 @@ describe('imported Quaternius courier', () => {
     },
   );
   it.each(['courier', 'ranger', 'casual', 'witch'] as const)(
-    '%s reaches both glider handles with its own limb proportions',
+    '%s spreads both hands to the flight pose with its own limb proportions',
     async (key) => {
       const bytes = await readFile(new URL(`../public/${characterModelPath(key)}`, import.meta.url));
       const model = await sharedGltfLoader.parseAsync(
@@ -100,7 +100,7 @@ describe('imported Quaternius courier', () => {
       actor.rig.root.updateMatrixWorld(true);
       for (const side of ['L', 'R'] as const) {
         const palm = pos(actor.rig[`palm${side}`]);
-        expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.36 : 0.36, 1.25, -0.78))).toBeLessThan(
+        expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.61 : 0.61, 1.26, -0.27))).toBeLessThan(
           0.06,
         );
       }
@@ -109,7 +109,7 @@ describe('imported Quaternius courier', () => {
     },
   );
 
-  it('keeps the suspended pilot below the sail while banking and grips the bar', () => {
+  it('keeps the flying body compact and both arms spread while banking', () => {
     const material = makeInkMaterial({ cloth: true });
     const actor = new CourierActor(source, material);
     const vertex = new THREE.Vector3();
@@ -134,7 +134,7 @@ describe('imported Quaternius courier', () => {
       expect(highest).toBeLessThan(2.1);
       for (const side of ['L', 'R'] as const) {
         const palm = pos(actor.rig[`palm${side}`]).applyMatrix4(inverse);
-        expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.36 : 0.36, 1.25, -0.78))).toBeLessThan(
+        expect(palm.distanceTo(new THREE.Vector3(side === 'L' ? -0.61 : 0.61, 1.26, -0.27))).toBeLessThan(
           0.06,
         );
       }

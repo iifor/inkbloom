@@ -10,7 +10,10 @@ const DT = 1 / 60;
 function setup(ground: number) {
   const h = headless();
   const camera = new THREE.PerspectiveCamera(65);
-  Object.assign(h.ctx, { renderer: { camera }, wilderness: { heightAt: () => ground } });
+  Object.assign(h.ctx, { renderer: { camera }, wilderness: {
+    heightAt: () => ground,
+    climate: () => ({ relief: -1 }), // valley floor: no hot springs to land in
+  } });
   Object.assign(h.ctx.input, { takeLook: () => ({ yaw: 0, pitch: 0 }) });
   h.physics.ground = () => ground;
   const player = new PlayerSystem(h.ctx);

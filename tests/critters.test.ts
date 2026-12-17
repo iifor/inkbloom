@@ -53,9 +53,10 @@ describe('critters', () => {
       x += 5 / 30;
       c.update(1 / 30, x, 0, flat, levels);
     }
+    // Point positions are offsets from the player, not world coordinates.
     const { fly, bfly } = points(c);
     for (const pos of [fly, bfly])
-      for (let i = 0; i < pos.length; i += 3) expect(Math.hypot(pos[i]! - x, pos[i + 2]!)).toBeLessThan(40);
+      for (let i = 0; i < pos.length; i += 3) expect(Math.hypot(pos[i]!, pos[i + 2]!)).toBeLessThan(40);
   });
 
   it('float above the ground they are over', () => {
