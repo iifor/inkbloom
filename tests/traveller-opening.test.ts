@@ -120,14 +120,14 @@ it('distinguishes village control from player faction and current ink bonuses', 
   ctx.state.observing = false;
   ctx.state.infectedAt = { scene: ref, x: 0, y: 0, z: 0, kills: 2, infections: 3, lostStacks: 1 };
   step('goal');
-  expect(text('place')).toBe('青湾 · 明澜守护');
+  expect(text('place')).toBe('青湾 · 明澜村落');
   expect(text('res')).toContain('玄墨 Lv 2 · 同化加成 2 层');
   saved.peaceful = false;
   step();
-  expect(text('place')).toBe('青湾 · 玄墨占领');
+  expect(text('place')).toBe('青湾 · 玄墨聚落');
   saved.completed = true;
   step();
-  expect(text('place')).toBe('青湾 · 明澜已夺回');
+  expect(text('place')).toBe('青湾 · 明澜村落 · 祭坛修过');
   ctx.state.infectedAt = null;
   ctx.state.observing = true;
   step();

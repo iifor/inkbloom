@@ -455,8 +455,8 @@ it('guides players through clearing guards, assaulting the garrison and repairin
   expect(read().text).toContain('50%');
   expect(read().target).toEqual(situation.city!.nearestGuard);
   h.saved.defeated.fill(1, 0, 3);
-  expect(read().text).toContain('驻守墨怪剩 3');
+  expect(read().text).toContain('祭坛边还有 3 只墨怪');
   expect(read().target).toEqual(h.altar);
   h.saved.altarGuards = 7;
-  expect(read().text).toContain('修复祭坛');
+  expect(read().text).toContain('修好祭坛');
 });

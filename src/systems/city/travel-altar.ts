@@ -170,9 +170,9 @@ export class TravelAltar {
           }
           const p = progress();
           if (!p?.unlocked)
-            return `玄墨大本营 · 先清剿全村 50% 墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
-          if (!p.captured) return `玄墨大本营 · 击败驻守墨巨和护卫（剩 ${p.remaining} 只）`;
-          return `长按 E 修复祭坛 · 夺回村庄${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
+            return `祭坛沉在墨池里 · 先打退全村 50% 的墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
+          if (!p.captured) return `墨池边守着墨巨和它身边的墨怪 · 打退它们（剩 ${p.remaining} 只）`;
+          return `长按 E 修好祭坛 · 让村里人回家${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
         },
         canHold: () =>
           !ctx.state.observing && (recovered() || !!ctx.state.infectedAt

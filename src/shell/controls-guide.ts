@@ -21,7 +21,7 @@ const altar: ControlEntry = ['F', '变更身份', '在村庄祭坛或墨池处�
 const interaction: ControlEntry[] = [
   ['E / F', '交互 / 第二个动作', '靠近目标时查看操作提示'],
   altar,
-  ['按住 E', '修复祭坛', `击退守卫后，站上祭坛长按 ${ALTAR_REPAIR_SECONDS} 秒`],
+  ['按住 E', '修复祭坛', `打退祭坛边的墨怪后，站上祭坛长按 ${ALTAR_REPAIR_SECONDS} 秒`],
   ['按住 E', '祭坛传送', '在可用的祭坛旁使用'],
   ['按住 F', '标记传送', '在墨迹标记旁使用'],
 ];
@@ -57,7 +57,7 @@ export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | un
   const stats: ControlEntry = ['Tab', observing ? '查看弥澜行记' : ink ? '查看玄墨属性和技能' : '查看职业招式与分配属性点'];
   const goal: ControlEntry = observing
     ? ['J', '选择身份', '旅人可自由探索，也可以在村庄祭坛或野外墨泉接受洗礼']
-    : ['J', '查看当前目标', ink ? '守住墨池和墨泉，进攻明澜据点' : '守护村庄，夺回被占领的祭坛'];
+    : ['J', '查看当前目标', ink ? '留住墨池和墨泉的回应，去失去回应的地方' : '守好村子，把沉进墨里的祭坛修回来'];
   return `<div class="controls-guide${ink ? ' controls-ink' : ''}" role="region" aria-labelledby="control-title">
     <header class="controls-header"><h2 id="control-title">${ink ? '玄墨操作' : '操作说明'}</h2>
       <button type="button" data-a="back"><span aria-hidden="true">←</span> 返回</button></header>

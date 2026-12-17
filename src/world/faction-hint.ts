@@ -99,8 +99,8 @@ export function recommendFaction(
     const label = !minglan
       ? '玄墨聚落'
       : state.cities.get(id)?.completed
-        ? '明澜村庄（祭坛已修复）'
-        : '明澜家园';
+        ? '明澜村落（祭坛修过）'
+        : '明澜村落';
     consider(minglan ? 'villager' : 'ink', distance, label);
   };
   if (scene.kind === 'city') considerTown(scene.id, 0);
@@ -111,12 +111,12 @@ export function recommendFaction(
   if (scene.kind === 'wild') {
     for (const occ of state.wildOccupations.values()) {
       if (occupationAmount(occ, state.clock) <= 0) continue;
-      consider('ink', Math.max(0, planarDistance(wilderness, pos, occ) - occ.radius), '玄墨据点');
+      consider('ink', Math.max(0, planarDistance(wilderness, pos, occ) - occ.radius), '墨怪聚集处');
     }
 
     for (const site of state.inkAreas.values()) {
       if (site.scene.kind !== 'wild') continue;
-      consider('ink', planarDistance(wilderness, pos, site), '玄墨领地');
+      consider('ink', planarDistance(wilderness, pos, site), '墨域');
     }
 
     // Check immediate 3x3 chunks for seeping ink wells and wild monsters on Xuanmo territory.
@@ -154,7 +154,7 @@ export function recommendFaction(
     const where = distText === '附近' ? `附近有${nearestInk.label}` : `距${nearestInk.label} ${distText}`;
     return {
       recommended: 'villager',
-      reason: `${where} · 推荐加入明澜，守护村庄`,
+      reason: `${where} · 推荐加入明澜`,
       human: nearestHuman,
       ink: nearestInk,
       counts: { villagers, inks },
@@ -166,7 +166,7 @@ export function recommendFaction(
     const where = distText === '附近' ? `附近有${nearestHuman.label}` : `距${nearestHuman.label} ${distText}`;
     return {
       recommended: 'ink',
-      reason: `${where} · 推荐加入玄墨，争夺据点`,
+      reason: `${where} · 推荐加入玄墨`,
       human: nearestHuman,
       ink: nearestInk,
       counts: { villagers, inks },

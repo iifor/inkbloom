@@ -14,6 +14,7 @@ import { travelAltar } from '@/world/city/travel-altar';
 import { COUNTERATTACK, type Counterattack } from '@/world/counterattack';
 import { CounterattackTrial, safeCounterattackSpawn } from '@/systems/combat/counterattack-trial';
 import { findPath } from '@/world/nav/path';
+import { worded } from '@/world/wording';
 
 export class CityMonsters {
   private reinforceIn = 0;
@@ -91,7 +92,7 @@ export class CityMonsters {
       ...(byNpc ? { npc: true } : {}),
     });
     if (result.ok && wasLocked && !this.ctx.state.infectedAt && liberation(this.layout, saved).unlocked)
-      this.ctx.events.emit('toast', { text: '已清剿半数墨怪，前往祭坛击败驻守墨怪', seconds: 5 });
+      this.ctx.events.emit('toast', { text: '村里的墨怪打退一半了，去祭坛，那里还守着几只', seconds: 5 });
   }
 
   private raidSpots(gateIndex: number): THREE.Vector3[] {
@@ -121,7 +122,14 @@ export class CityMonsters {
         this.group.clear('raid');
         this.trial.finish();
         if (this.ctx.scenes.active.ref.kind === 'city' && this.ctx.scenes.active.ref.id === this.layout.id)
-          this.ctx.events.emit('toast', { text: cleared ? '这支来袭队伍已被击退' : '这支来袭队伍已撤离', seconds: 4 });
+          this.ctx.events.emit('toast', {
+            text: worded(this.ctx.state, {
+              villager: cleared ? '进村的墨怪都打退了' : '进村的墨怪退走了',
+              ink: cleared ? '进村的那几具墨身没了动静' : '进村的那几具墨身离开了',
+              traveller: cleared ? '进村的墨怪都倒下了' : '进村的墨怪离开了',
+            }),
+            seconds: 4,
+          });
         this.raid = undefined;
         this.raidSpawned = false;
       }
@@ -202,7 +210,7 @@ export class CityMonsters {
             });
             if (result.ok && !this.ctx.state.infectedAt && liberation(this.layout, saved).captured)
               this.ctx.events.emit('toast', {
-                text: '驻守墨怪已清除，回到祭坛长按 E 修复，夺回村庄',
+                text: '祭坛边的墨怪都打退了，回到祭坛长按 E 修好它，让村里人回家',
                 seconds: 6,
               });
           },

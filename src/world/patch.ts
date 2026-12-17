@@ -188,7 +188,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     }
     case 'occupyWild': {
       const rule = TUNING.occupation;
-      if (!rule.enabled) return fail('野外占领已关闭');
+      if (!rule.enabled) return fail('野外墨域已关闭');
       const old = state.wildOccupations.get(patch.area);
       const existing = old?.clearedAt === undefined ? old : undefined;
       if (old?.clearedAt !== undefined && occupationAmount(old, state.clock) > 0)
@@ -197,15 +197,15 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (
         !Number.isFinite(patch.x) || !Number.isFinite(patch.z) ||
         ctx.canOccupyWild?.(patch.x, patch.z, radius) === false
-      ) return fail('这里不是可占领的野外');
+      ) return fail('墨域落不到这里');
       if (existing && (existing.x !== patch.x || existing.z !== patch.z))
-        return fail('占领区域不能移动');
+        return fail('墨域的位置不能移动');
       const members = [...new Set(patch.members)];
       if (!existing && !members.includes(patch.area)) return fail('缺少持续驻留的墨怪');
       if (!existing && [...state.wildOccupations.values()].some((a) =>
         (a.clearedAt === undefined || occupationAmount(a, state.clock) > 0) &&
         Math.hypot(a.x - patch.x, a.z - patch.z) <= a.radius))
-        return fail('这里已被墨怪占领');
+        return fail('这里已有墨域');
       if (!members.length || members.length > 64 || (!existing && members.length < rule.monsters))
         return fail('驻留墨怪不足');
       for (const id of members) {
@@ -255,15 +255,15 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     case 'enterInkWell': {
       const site = ctx.inkWellOf?.(patch.well);
       if (!site?.seeping || state.cleansed.has(patch.well)) return fail('这里没有涌动的墨泉');
-      if (state.heldWells.has(patch.well)) return fail('墨泉已被村民封锁');
-      if (state.infectedAt) return fail('已经是墨怪了');
+      if (state.heldWells.has(patch.well)) return fail('这口墨泉边有明澜人守着');
+      if (state.infectedAt) return fail('你已与墨脉相连');
       const { x, y, z } = site.well;
       state.observing = false;
       state.infectedAt = { scene: { kind: 'wild' }, x, y, z };
       return OK;
     }
     case 'cleanse': {
-      if (state.heldWells.has(patch.well)) return fail('墨泉已被村民封锁');
+      if (state.heldWells.has(patch.well)) return fail('这口墨泉边有明澜人守着');
       const found = ctx.inkWellOf?.(patch.well);
       if (!found) return fail('这里没有墨泉');
       if (state.cleansed.has(found.well.id)) return fail('已经净化过了');
@@ -392,12 +392,12 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     state.cities.get(patch.city)!.peaceful &&
     (patch.kind === 'complete' || patch.kind === 'restoreAltar' || patch.kind === 'defeatAltarGuard')
   )
-    return fail('这座村庄处于和平状态，无需修复');
+    return fail('这座村庄的祭坛一直亮着，不用修');
 
   switch (patch.kind) {
     case 'rescueInvader': {
       if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === 'raid' ? 3 : skel.chunks ** 2 * 16))
-        return fail('没有这名入侵者');
+        return fail('没有这名来者');
       return OK;
     }
     case 'startCounterattack': {
@@ -419,7 +419,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (!(saved.peaceful || saved.completed) || !patch.person.startsWith('resident:') ||
           !site || site.occupationClaimed || (site.defeated && !site.fallenHuman) || site.since === undefined || state.clock - site.since > 15 ||
           site.since <= (saved.restoredAt ?? -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
-        return fail('村庄中心仍有守卫');
+        return fail('祭坛边还有人守着');
       state.infectedPeople.set(patch.person, { ...site, occupationClaimed: true });
       saved.peaceful = false;
       saved.completed = false;
@@ -432,10 +432,10 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     case 'defeatAltarGuard': {
       const saved = state.cities.get(patch.city)!;
       if (saved.completed) return fail('村庄已经恢复');
-      if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛大本营');
+      if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛');
       const type = ALTAR_GUARDS[patch.guard];
-      if (!Number.isInteger(patch.guard) || type === undefined) return fail('没有这名驻守墨怪');
-      if (!liberation(skel, saved).unlocked) return fail('先清除至少 50% 的村庄墨怪');
+      if (!Number.isInteger(patch.guard) || type === undefined) return fail('祭坛边没有这只墨怪');
+      if (!liberation(skel, saved).unlocked) return fail('先打退村里至少 50% 的墨怪');
       const bit = 1 << patch.guard;
       if ((saved.altarGuards ?? 0) & bit) return fail('已经打败了');
       saved.altarGuards = (saved.altarGuards ?? 0) | bit;
@@ -453,13 +453,13 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       const restored = `city:${patch.city}:restored`;
       const previouslyRewarded = state.growth.milestones.includes(restored);
       if (state.infectedAt) return fail('仅明澜阵营可以修复祭坛或领取奖励');
-      if (saved.completed && previouslyRewarded) return fail('已经领取过解放奖励');
+      if (saved.completed && previouslyRewarded) return fail('修好这座祭坛的奖励已经领过了');
       if (patch.kind === 'restoreAltar') {
         if (saved.completed) return fail('祭坛已经恢复');
-        if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛大本营');
+        if (!ctx.altarOf?.(patch.city)) return fail('这里没有祭坛');
         const progress = liberation(skel, saved);
-        if (!progress.unlocked) return fail('先清除至少 50% 的村庄墨怪');
-        if (!progress.captured) return fail('先击败祭坛大本营的全部驻守墨怪');
+        if (!progress.unlocked) return fail('先打退村里至少 50% 的墨怪');
+        if (!progress.captured) return fail('先打退守在祭坛边的全部墨怪');
         // Ownership changes only here. Surface appearance follows that decision.
         saved.completed = true;
         saved.restoredAt ??= state.clock;

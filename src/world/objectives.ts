@@ -5,9 +5,9 @@ import { defenceLabel, type StrongholdThreat } from './stronghold-status';
 import { ALTAR_REPAIR_SECONDS, type liberation } from './city/liberation';
 
 const CONTROL = {
-  peaceful: { owner: 'villager', label: '明澜守护' },
-  reclaimed: { owner: 'villager', label: '明澜已夺回' },
-  occupied: { owner: 'ink', label: '玄墨占领' },
+  peaceful: { owner: 'villager', label: '明澜村落' },
+  reclaimed: { owner: 'villager', label: '明澜村落 · 祭坛修过' },
+  occupied: { owner: 'ink', label: '玄墨聚落' },
 } as const;
 
 /** A fallen garrison alone does not change who controls the village. */
@@ -59,7 +59,10 @@ export function objective(s: Situation): Objective {
   if (s.scene === 'city' && s.city) {
     const c = s.city;
     const friendly = villageControl(c).owner === (s.faction ?? 'villager');
-    if (c.altar === null) return { text: '这里没有祭坛 · 出村寻找下一处据点', target: c.gate };
+    if (c.altar === null) return {
+      text: ink ? '这里没有可以相连的地方 · 出村，循着墨脉去别处' : '这里没有祭坛 · 出村去找下一座村子',
+      target: c.gate,
+    };
     if (friendly) {
       const site = ink ? '墨池' : '祭坛';
       if (c.threat?.count) return {
@@ -67,7 +70,7 @@ export function objective(s: Situation): Objective {
         target: c.threat.nearest ?? c.altar ?? c.gate,
       };
       return {
-        text: ink ? '墨池暂时安全 · 出村寻找明澜据点' : '祭坛暂时安全 · 出村寻找被占领的村庄',
+        text: ink ? '墨池仍有回应 · 出村，去找失去回应的地方' : '祭坛安稳 · 出村去找被墨漫过的村子',
         target: c.gate,
       };
     }
@@ -75,54 +78,54 @@ export function objective(s: Situation): Objective {
       // Only the authoritative change of control confirms a takeover. A quiet centre
       // may still have sheltered residents or defenders outside the loaded crowd.
       if (c.threat?.count) return {
-        text: '击退祭坛附近的明澜守卫，扩张领地',
+        text: '祭坛边有人守着 · 击倒他们，让这里重新相连',
         target: c.threat.nearest ?? c.altar ?? c.gate,
         teach: { id: 'ink-assault', text: '落地后按住左键攻击' },
       };
-      if (c.atCentre) return { text: '祭坛仍属明澜 · 沿街巡查，寻找守卫', target: c.gate };
+      if (c.atCentre) return { text: '这里还没有回应 · 沿街走走，找到守着的人', target: c.gate };
       return {
-        text: '接近祭坛，寻找明澜守卫',
+        text: '靠近祭坛，找到守在那里的人',
         target: c.altar ?? c.gate,
-        teach: { id: 'ink-approach', text: '落地后击退守卫，争夺村庄' },
+        teach: { id: 'ink-approach', text: '落地后击倒守着的人，这里才会相连' },
       };
     }
     if (c.liberation) {
       const p = c.liberation;
       if (!p.unlocked) {
         if (!c.nearestGuard) return {
-          text: `村内暂无守军 · 先出村，稍后再来（${p.defeated}/${p.required}）`,
+          text: `村里暂时不见墨怪 · 先出村，稍后再来（${p.defeated}/${p.required}）`,
           target: c.gate,
         };
         return {
-          text: `击退墨怪 ${p.defeated}/${p.required} · 达到全村 50% 后进攻祭坛`,
+          text: `打退村里的墨怪 ${p.defeated}/${p.required} · 到全村 50% 后去祭坛`,
           target: c.nearestGuard,
           teach: { id: 'altar-unlock', text: '按住左键攻击' },
         };
       }
       if (!p.captured) return {
-        text: `夺回祭坛 · 驻守墨怪剩 ${p.remaining} 只`, target: p.altar,
-        teach: { id: 'altar-assault', text: '击退全部驻守墨怪' },
+        text: `祭坛边还有 ${p.remaining} 只墨怪 · 打退它们`, target: p.altar,
+        teach: { id: 'altar-assault', text: '祭坛边的墨怪要全部打退' },
       };
       return {
-        text: `长按 E ${ALTAR_REPAIR_SECONDS} 秒修复祭坛，夺回村庄`, target: p.altar,
+        text: `长按 E ${ALTAR_REPAIR_SECONDS} 秒修好祭坛，让村里人回家`, target: p.altar,
         teach: { id: 'altar-repair', text: '站上祭坛，保持落地' },
       };
     }
     return c.nearestGuard
-      ? { text: '击退村里的墨怪', target: c.nearestGuard, teach: { id: 'attack', text: '按住左键攻击' } }
+      ? { text: '打退村里的墨怪', target: c.nearestGuard, teach: { id: 'attack', text: '按住左键攻击' } }
       : { text: '离开村庄，继续探索', target: c.gate };
   }
   if (ink) {
     if (s.nearbyWell?.threat.count) return {
       text: defenceLabel('墨泉', s.nearbyWell.threat), target: s.nearbyWell.threat.nearest,
     };
-    const status = s.nearbyWell ? '墨泉暂时安全 · ' : '';
+    const status = s.nearbyWell ? '墨泉仍有回应 · ' : '';
     return s.nextCity
-      ? { text: `${status}前往明澜据点${s.nextCity.name}，扩张领地`, target: s.nextCity }
-      : { text: `${status}沿路探索，寻找明澜据点`, target: null };
+      ? { text: `${status}前往${s.nextCity.name}，那里失去了回应`, target: s.nextCity }
+      : { text: `${status}沿路走走，去找失去回应的地方`, target: null };
   }
   if (!s.nextCity) return { text: '沿路探索，寻找下一座村庄', target: null };
-  const action = s.nextCity.peaceful ? '巡守祭坛' : '夺回祭坛';
+  const action = s.nextCity.peaceful ? '看看祭坛' : '把祭坛修回来';
   return {
     text: `${s.visitedCity ? '前往' : '走进'}${s.nextCity.name}，${action}`,
     target: s.nextCity,

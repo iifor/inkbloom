@@ -29,6 +29,7 @@ import { travelAltar } from '@/world/city/travel-altar';
 const WHEEL_TURN = 0.45;
 
 import { PavingHeight } from '@/world/city/paving-height';
+import { worded } from '@/world/wording';
 
 export class CityScene implements GameScene {
   private readonly paving = new PavingHeight();
@@ -278,11 +279,20 @@ export class CityScene implements GameScene {
     const owner = minglan ? 'villager' : 'ink';
     const outcome = state.observing ? 'observed' : minglan === !state.infectedAt ? 'victory' : 'loss';
     const at = travelAltar(this.layout) ?? { ...square, y: groundAt(this.layout, square.x, square.z) };
-    const sub = outcome === 'observed' ? (minglan ? '祭坛重建，村民陆续返乡' : '墨莲盛开，祭坛化为墨池')
-      : minglan
-        ? outcome === 'victory' ? '祭坛重建 · 守护返乡的村民' : '墨池已失守 · 击败守卫可再次夺回'
-        : outcome === 'victory' ? '墨莲盛开 · 守住墨池，抵御明澜反攻' : '祭坛已失守 · 清剿守军后可修复';
-    events.emit('title', { text: name + (minglan ? '归入明澜' : '归入玄墨'), sub });
+    // One event, three readings: what a traveller can see, what a villager's home went
+    // through, and what an ink body feels where the altar stands.
+    const card = worded(state, {
+      traveller: minglan
+        ? { text: `${name} · 祭坛亮了`, sub: '祭坛重新立起，巷里有了人声' }
+        : { text: `${name} · 祭坛成了墨池`, sub: '墨莲盛开，祭坛化为墨池' },
+      villager: minglan
+        ? { text: `${name}的祭坛修好了`, sub: '灶火重新生起 · 守好回家的村民' }
+        : { text: `${name}被墨漫过了`, sub: '祭坛沉进了墨池 · 打退守在那里的墨怪，还能修好' },
+      ink: minglan
+        ? { text: `${name}失去了回应`, sub: '墨池干了 · 击倒祭坛边的人，这里还能再相连' }
+        : { text: `${name}重新相连`, sub: '墨莲盛开 · 留在墨池边，别让这里再断开' },
+    });
+    events.emit('title', card);
     events.emit('city:completed', { city, name, owner, outcome, at });
   }
 

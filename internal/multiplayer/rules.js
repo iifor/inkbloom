@@ -8,7 +8,7 @@ var Rules = (() => {
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);
+  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
   var __typeError = (msg) => {
     throw TypeError(msg);
   };
@@ -123,7 +123,7 @@ var Rules = (() => {
       radius: 2,
       reach: 18,
       lore: "\u82B1\u671F\u4E00\u8FC7\uFF0C\u7EEF\u7FCE\u5C31\u628A\u843D\u82B1\u7684\u989C\u8272\u85CF\u8FDB\u5C3E\u7FBD\uFF0C\u7B49\u4E0B\u4E00\u573A\u6625\u96E8\u3002",
-      place: "\u51FB\u4E2D\u654C\u4EBA\u6216\u5730\u9762\u4F1A\u7559\u4E0B\u82B1\u5370\uFF0C\u5C04\u5411\u5929\u7A7A\u6216\u5899\u9762\u5219\u4E0D\u4F1A\u3002",
+      place: "\u51FB\u4E2D\u76EE\u6807\u6216\u5730\u9762\u4F1A\u7559\u4E0B\u82B1\u5370\uFF0C\u5C04\u5411\u5929\u7A7A\u6216\u5899\u9762\u5219\u4E0D\u4F1A\u3002",
       cast: "\u6309 G \u8BA9\u82B1\u5370\u540C\u65F6\u7EFD\u653E\u3002\u4E09\u679A\u82B1\u5370\u56F4\u51FA\u8DB3\u591F\u5927\u7684\u4E09\u89D2\u5F62\u65F6\uFF0C\u533A\u57DF\u5185\u4E5F\u4F1A\u5F00\u82B1\u3002",
       tip: "\u5148\u5411\u7A7A\u5730\u5E03\u70B9\uFF0C\u518D\u7528\u7B2C\u4E09\u679A\u82B1\u5370\u5408\u56F4\u3002"
     }
@@ -1339,7 +1339,7 @@ var Rules = (() => {
   }
   var PlanetSurface = class {
     constructor(circumference = PLANET_CIRCUMFERENCE) {
-      this.circumference = circumference;
+      __publicField(this, "circumference", circumference);
       __publicField(this, "radius");
       this.radius = circumference / (2 * Math.PI);
     }
@@ -2101,7 +2101,34 @@ var Rules = (() => {
   ];
 
   // src/world/climate/temperature.ts
+  var WARM_COAST = {
+    mean: 26,
+    swing: 2,
+    lapse: 0.1,
+    inlandStart: 3e3,
+    inlandEnd: 6e3
+  };
+  var INNER_LATITUDE = Math.sin(12 * Math.PI / 180);
+  var OUTER_LATITUDE = Math.sin(26 * Math.PI / 180);
+  function tropicalLatitude(planet, x, z) {
+    return 1 - smoothstep(INNER_LATITUDE, OUTER_LATITUDE, Math.abs(planet.direction(x, z).y));
+  }
+  function coastalWarmth(planet, x, z) {
+    if (!planet) return 0;
+    const shore = planet.macroShore(x, z);
+    if (shore >= WARM_COAST.inlandEnd) return 0;
+    return marineInfluence(shore, tropicalLatitude(planet, x, z));
+  }
+  function marineInfluence(shore, latitudeFactor) {
+    return latitudeFactor * (1 - smoothstep(WARM_COAST.inlandStart, WARM_COAST.inlandEnd, shore));
+  }
+  function lapseAt(warmth) {
+    return lerp(TUNING.season.lapse, WARM_COAST.lapse, warmth);
+  }
   var ALPINE_LINE = TUNING.season.meanTemp / TUNING.season.lapse;
+  function alpineLine(warmth) {
+    return lerp(TUNING.season.meanTemp, WARM_COAST.mean, warmth) / lapseAt(warmth);
+  }
   var DRY_SNOWLINE_RISE = 68;
 
   // src/world/wilderness/ecology-rules.ts
@@ -2118,7 +2145,7 @@ var Rules = (() => {
   function treelineAt(w, x, z) {
     var _a2, _b;
     const dry = (_b = (_a2 = w.planet) == null ? void 0 : _a2.dryClimate(x, z)) != null ? _b : 0;
-    return TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * dry;
+    return alpineLine(coastalWarmth(w.planet, x, z)) + 6 + DRY_SNOWLINE_RISE * dry;
   }
   function treelineFactor(w, x, z, y) {
     const line = treelineAt(w, x, z);
@@ -2793,7 +2820,7 @@ var Rules = (() => {
   // src/world/fifo-cache.ts
   var FifoCache = class {
     constructor(capacity) {
-      this.capacity = capacity;
+      __publicField(this, "capacity", capacity);
       __publicField(this, "values", /* @__PURE__ */ new Map());
       __publicField(this, "order", []);
       __publicField(this, "next", 0);
@@ -3477,7 +3504,7 @@ var Rules = (() => {
       return value;
     }
     /** Adjacent terrain samples share four macro samples, including either side of a chunk edge. */
-    shore(x, z) {
+    macroShore(x, z) {
       if (!CONTINENTS[chartAt(x, z)]) return -5e4;
       const gx = x / GRID2, gz = z / GRID2, ix = Math.floor(gx), iz = Math.floor(gz);
       if (ix !== this.lastX || iz !== this.lastZ) {
@@ -3490,6 +3517,18 @@ var Rules = (() => {
       }
       const ux = gx - ix;
       return lerp(lerp(this.lastA, this.lastB, ux), lerp(this.lastC, this.lastD, ux), gz - iz);
+    }
+    /** Resolve coves, spits and small scallops on the terrain grid. Landmarks
+     * outside the coastal strip retain the original continental survey. */
+    shore(x, z) {
+      const coast = this.macroShore(x, z);
+      const distance = Math.abs(coast);
+      if (distance >= 165) return coast;
+      const bays = this.warp(x / 172 + 4.2, z / 172 - 13.8);
+      const inlets = this.warp(x / 51 - 24.4, z / 51 + 3.9);
+      const edge = this.warp(x / 18 + 3.7, z / 18 + 12.4);
+      const detail = 19 * bays + 6.4 * inlets + 1.65 * edge;
+      return coast + detail * (1 - smoothstep(32, 165, distance));
     }
     region(x, z) {
       return CONTINENTS[chartAt(x, z)];
@@ -3512,12 +3551,21 @@ var Rules = (() => {
       const width = 165 + 45 * this.warp(x / 960, z / 960);
       return 1 - smoothstep(width - 30, width + 30, shore);
     }
-    /** Level surf at the shoreline, then a continental shelf and deep water. */
+    /** The steepest part of the beach is the face washed by each wave. */
+    beachRise(shore) {
+      return Math.min(shore * 0.014, 2.3) + 0.36 * (1 - Math.exp(-shore / 9)) * (1 - smoothstep(15, 78, shore));
+    }
+    /** Shallow wading zone followed by a gently shelving seabed. */
     coastalHeight(shore, inland, sea) {
       if (shore >= 450) return inland;
       if (shore <= -2400) return sea - 48;
-      if (shore < 0) return sea - 5 * smoothstep(0, 390, -shore) - 43 * smoothstep(260, 2400, -shore);
-      return lerp(sea + Math.min(shore * 0.014, 2.3), inland, smoothstep(110, 450, shore));
+      if (shore < 0) {
+        const offshore = -shore;
+        const shallows = 1.52 * (1 - Math.exp(-offshore / 16.5));
+        const shelf = 3.48 * smoothstep(85, 390, offshore);
+        return sea - shallows - shelf - 43 * smoothstep(260, 2400, offshore);
+      }
+      return lerp(sea + this.beachRise(shore), inland, smoothstep(110, 450, shore));
     }
   };
 
@@ -3853,8 +3901,8 @@ var Rules = (() => {
         if (dx === 0 && dz === 0) return town;
         h = lerp(h, town, smoothstep(skirt, 0, Math.hypot(dx, dz)));
       }
-      if (shore >= 300) return h;
-      const beach = lerp(WATER_LEVEL + shore * 0.014, h, smoothstep(0, 100, shore));
+      if (!planet || shore >= 300) return h;
+      const beach = lerp(WATER_LEVEL + planet.beachRise(shore), h, smoothstep(0, 100, shore));
       return outletBed(beach, x, z, shore);
     };
     const tileKey = (cx, cz) => (cx + 2097152) * 4194304 + (cz + 2097152);
@@ -4247,7 +4295,7 @@ var Rules = (() => {
     const n = size / cell;
     const out = [];
     SCENERY_TYPES.forEach((def, kind) => {
-      var _a2, _b;
+      var _a2, _b, _c, _d;
       const roll2 = hashAt(w.seed, "source", cx, cz, kind);
       const starterShells = def.key === "shells" && cx === 0 && cz === 0;
       if (!starterShells && unit(roll2) >= def.perChunk) return;
@@ -4269,6 +4317,7 @@ var Rules = (() => {
         if (Math.hypot(x, z) < 12) continue;
         if (w.townAt(x, z, TUNING.structures.townClearance)) continue;
         if (def.key === "flowers" || def.key === "berries" || def.key === "reeds") {
+          if (((_d = (_c = w.planet) == null ? void 0 : _c.beachCover(x, z)) != null ? _d : 0) >= 0.5) continue;
           const harsh = isDesert(w, x, z, 0.45) || y > treelineAt(w, x, z) - 4 || def.key === "reeds" && waterKindAt(w, x, z) === "sea";
           if (harsh && !rareException(w.seed, `source:${def.key}`, x, z, 8e-3)) continue;
         }
@@ -4663,7 +4712,7 @@ var Rules = (() => {
       spread: 0,
       area: 4.5,
       skill: { name: "\u60CA\u6F9C\u8FF8\u53D1", cooldown: 10, help: "\u63B7\u51FA\u84C4\u529B\u58A8\u73E0\uFF0C\u6E85\u5C04\u534A\u5F84\u548C\u4F24\u5BB3\u7FFB\u500D" },
-      unlock: { kind: "restored", count: 1, text: "\u89E3\u653E\u7B2C\u4E00\u5EA7\u6751\u5E84" },
+      unlock: { kind: "restored", count: 1, text: "\u4FEE\u597D\u7B2C\u4E00\u5EA7\u796D\u575B" },
       pvp: { damage: 40, head: 1 },
       look: [color("orange"), color("charcoal")],
       shot: { muzzle: [0, 0.02, -0.5], flash: 0, recoil: 1.1 }
@@ -4680,7 +4729,7 @@ var Rules = (() => {
       spread: 4e-3,
       area: 0,
       skill: { name: "\u6F9C\u97F5\u6CD5\u9635", cooldown: 8, help: "\u5728\u51DD\u671B\u5904\u5C55\u5F00 4 \u79D2\u6F9C\u97F5\u6CD5\u9635\uFF0C\u6301\u7EED\u51C0\u5316\u58A8\u602A" },
-      unlock: { kind: "restored", count: 1, text: "\u89E3\u653E\u7B2C\u4E00\u5EA7\u6751\u5E84" },
+      unlock: { kind: "restored", count: 1, text: "\u4FEE\u597D\u7B2C\u4E00\u5EA7\u796D\u575B" },
       pvp: { damage: 18, head: 1.5 },
       look: [color("purple"), color("yellow")],
       shot: {
@@ -6327,19 +6376,19 @@ var Rules = (() => {
       }
       case "occupyWild": {
         const rule = TUNING.occupation;
-        if (!rule.enabled) return fail("\u91CE\u5916\u5360\u9886\u5DF2\u5173\u95ED");
+        if (!rule.enabled) return fail("\u91CE\u5916\u58A8\u57DF\u5DF2\u5173\u95ED");
         const old = state.wildOccupations.get(patch.area);
         const existing = (old == null ? void 0 : old.clearedAt) === void 0 ? old : void 0;
         if ((old == null ? void 0 : old.clearedAt) !== void 0 && occupationAmount(old, state.clock) > 0)
           return fail("\u8FD9\u7247\u533A\u57DF\u7684\u58A8\u57DF\u5C1A\u672A\u6D88\u9000");
         const radius = (_e = existing == null ? void 0 : existing.radius) != null ? _e : rule.radius;
-        if (!Number.isFinite(patch.x) || !Number.isFinite(patch.z) || ((_f = ctx.canOccupyWild) == null ? void 0 : _f.call(ctx, patch.x, patch.z, radius)) === false) return fail("\u8FD9\u91CC\u4E0D\u662F\u53EF\u5360\u9886\u7684\u91CE\u5916");
+        if (!Number.isFinite(patch.x) || !Number.isFinite(patch.z) || ((_f = ctx.canOccupyWild) == null ? void 0 : _f.call(ctx, patch.x, patch.z, radius)) === false) return fail("\u58A8\u57DF\u843D\u4E0D\u5230\u8FD9\u91CC");
         if (existing && (existing.x !== patch.x || existing.z !== patch.z))
-          return fail("\u5360\u9886\u533A\u57DF\u4E0D\u80FD\u79FB\u52A8");
+          return fail("\u58A8\u57DF\u7684\u4F4D\u7F6E\u4E0D\u80FD\u79FB\u52A8");
         const members = [...new Set(patch.members)];
         if (!existing && !members.includes(patch.area)) return fail("\u7F3A\u5C11\u6301\u7EED\u9A7B\u7559\u7684\u58A8\u602A");
         if (!existing && [...state.wildOccupations.values()].some((a) => (a.clearedAt === void 0 || occupationAmount(a, state.clock) > 0) && Math.hypot(a.x - patch.x, a.z - patch.z) <= a.radius))
-          return fail("\u8FD9\u91CC\u5DF2\u88AB\u58A8\u602A\u5360\u9886");
+          return fail("\u8FD9\u91CC\u5DF2\u6709\u58A8\u57DF");
         if (!members.length || members.length > 64 || !existing && members.length < rule.monsters)
           return fail("\u9A7B\u7559\u58A8\u602A\u4E0D\u8DB3");
         for (const id of members) {
@@ -6386,15 +6435,15 @@ var Rules = (() => {
       case "enterInkWell": {
         const site = (_k = ctx.inkWellOf) == null ? void 0 : _k.call(ctx, patch.well);
         if (!(site == null ? void 0 : site.seeping) || state.cleansed.has(patch.well)) return fail("\u8FD9\u91CC\u6CA1\u6709\u6D8C\u52A8\u7684\u58A8\u6CC9");
-        if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
-        if (state.infectedAt) return fail("\u5DF2\u7ECF\u662F\u58A8\u602A\u4E86");
+        if (state.heldWells.has(patch.well)) return fail("\u8FD9\u53E3\u58A8\u6CC9\u8FB9\u6709\u660E\u6F9C\u4EBA\u5B88\u7740");
+        if (state.infectedAt) return fail("\u4F60\u5DF2\u4E0E\u58A8\u8109\u76F8\u8FDE");
         const { x, y, z } = site.well;
         state.observing = false;
         state.infectedAt = { scene: { kind: "wild" }, x, y, z };
         return OK;
       }
       case "cleanse": {
-        if (state.heldWells.has(patch.well)) return fail("\u58A8\u6CC9\u5DF2\u88AB\u6751\u6C11\u5C01\u9501");
+        if (state.heldWells.has(patch.well)) return fail("\u8FD9\u53E3\u58A8\u6CC9\u8FB9\u6709\u660E\u6F9C\u4EBA\u5B88\u7740");
         const found2 = (_l = ctx.inkWellOf) == null ? void 0 : _l.call(ctx, patch.well);
         if (!found2) return fail("\u8FD9\u91CC\u6CA1\u6709\u58A8\u6CC9");
         if (state.cleansed.has(found2.well.id)) return fail("\u5DF2\u7ECF\u51C0\u5316\u8FC7\u4E86");
@@ -6524,11 +6573,11 @@ var Rules = (() => {
     if (!skel) return fail("\u57CE\u5E02\u4E0D\u5B58\u5728");
     const { states, defeated } = cityStates(state, patch.city, skel);
     if (state.cities.get(patch.city).peaceful && (patch.kind === "complete" || patch.kind === "restoreAltar" || patch.kind === "defeatAltarGuard"))
-      return fail("\u8FD9\u5EA7\u6751\u5E84\u5904\u4E8E\u548C\u5E73\u72B6\u6001\uFF0C\u65E0\u9700\u4FEE\u590D");
+      return fail("\u8FD9\u5EA7\u6751\u5E84\u7684\u796D\u575B\u4E00\u76F4\u4EAE\u7740\uFF0C\u4E0D\u7528\u4FEE");
     switch (patch.kind) {
       case "rescueInvader": {
         if (!Number.isInteger(patch.slot) || patch.slot < 0 || patch.slot >= (patch.wave === "raid" ? 3 : skel.chunks ** 2 * 16))
-          return fail("\u6CA1\u6709\u8FD9\u540D\u5165\u4FB5\u8005");
+          return fail("\u6CA1\u6709\u8FD9\u540D\u6765\u8005");
         return OK;
       }
       case "startCounterattack": {
@@ -6548,7 +6597,7 @@ var Rules = (() => {
         const site = state.infectedPeople.get(patch.person);
         const altar = (_w = ctx.altarOf) == null ? void 0 : _w.call(ctx, patch.city);
         if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.occupationClaimed || site.defeated && !site.fallenHuman || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_x = saved.restoredAt) != null ? _x : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
-          return fail("\u6751\u5E84\u4E2D\u5FC3\u4ECD\u6709\u5B88\u536B");
+          return fail("\u796D\u575B\u8FB9\u8FD8\u6709\u4EBA\u5B88\u7740");
         state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, site), { occupationClaimed: true }));
         saved.peaceful = false;
         saved.completed = false;
@@ -6560,10 +6609,10 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_y = ctx.altarOf) == null ? void 0 : _y.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+        if (!((_y = ctx.altarOf) == null ? void 0 : _y.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
         const type = ALTAR_GUARDS[patch.guard];
-        if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u6CA1\u6709\u8FD9\u540D\u9A7B\u5B88\u58A8\u602A");
-        if (!liberation(skel, saved).unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
+        if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u796D\u575B\u8FB9\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
+        if (!liberation(skel, saved).unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
         const bit = 1 << patch.guard;
         if (((_z = saved.altarGuards) != null ? _z : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
         saved.altarGuards = ((_A = saved.altarGuards) != null ? _A : 0) | bit;
@@ -6579,13 +6628,13 @@ var Rules = (() => {
         const restored = `city:${patch.city}:restored`;
         const previouslyRewarded = state.growth.milestones.includes(restored);
         if (state.infectedAt) return fail("\u4EC5\u660E\u6F9C\u9635\u8425\u53EF\u4EE5\u4FEE\u590D\u796D\u575B\u6216\u9886\u53D6\u5956\u52B1");
-        if (saved.completed && previouslyRewarded) return fail("\u5DF2\u7ECF\u9886\u53D6\u8FC7\u89E3\u653E\u5956\u52B1");
+        if (saved.completed && previouslyRewarded) return fail("\u4FEE\u597D\u8FD9\u5EA7\u796D\u575B\u7684\u5956\u52B1\u5DF2\u7ECF\u9886\u8FC7\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_B = ctx.altarOf) == null ? void 0 : _B.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B\u5927\u672C\u8425");
+          if (!((_B = ctx.altarOf) == null ? void 0 : _B.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
           const progress = liberation(skel, saved);
-          if (!progress.unlocked) return fail("\u5148\u6E05\u9664\u81F3\u5C11 50% \u7684\u6751\u5E84\u58A8\u602A");
-          if (!progress.captured) return fail("\u5148\u51FB\u8D25\u796D\u575B\u5927\u672C\u8425\u7684\u5168\u90E8\u9A7B\u5B88\u58A8\u602A");
+          if (!progress.unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
+          if (!progress.captured) return fail("\u5148\u6253\u9000\u5B88\u5728\u796D\u575B\u8FB9\u7684\u5168\u90E8\u58A8\u602A");
           saved.completed = true;
           (_C = saved.restoredAt) != null ? _C : saved.restoredAt = state.clock;
           states.fill(MINGLAN_SURFACE);
@@ -7198,8 +7247,8 @@ var Rules = (() => {
   var STATE = { kind: "state" };
   var ArenaMatch = class {
     constructor(site, where) {
-      this.site = site;
-      this.where = where;
+      __publicField(this, "site", site);
+      __publicField(this, "where", where);
       __publicField(this, "phase", "waiting");
       __publicField(this, "mode", "ffa");
       __publicField(this, "phaseEnds", 0);
@@ -7665,7 +7714,7 @@ var Rules = (() => {
 
   // src/world/wilderness/ground-props.ts
   function groundPropsInChunk(w, cx, cz, trees, clear2) {
-    var _a2, _b, _c, _d;
+    var _a2, _b, _c, _d, _e, _f;
     const size = TUNING.world.chunkSize;
     const props = [];
     const paths = pathsOf(w);
@@ -7691,13 +7740,15 @@ var Rules = (() => {
         const arid = aridityAt(w, x, z);
         const aboveTreeline = y > treelineAt(w, x, z) - 4;
         const barren = arid >= 0.42 || aboveTreeline;
-        const wooded = !barren && (biome === "forest" || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
+        const beach = ((_b = (_a2 = w.planet) == null ? void 0 : _a2.beachCover(x, z)) != null ? _b : 0) >= 0.5;
+        const wooded = !beach && !barren && (biome === "forest" || trees.some((t) => Math.hypot(x - t.x, z - t.z) < 10));
         let kind;
         if (nearWater) {
           const allowDriftwood = !barren || rareException(w.seed, "barren-driftwood", x, z, 8e-3);
           kind = allowDriftwood && !rng.chance(0.65) ? "driftwood" : "shingle";
         } else if (y < WATER_LEVEL + 0.2) continue;
-        else if (!barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = "stump";
+        else if (beach && rng.chance(0.82)) kind = "shingle";
+        else if (!beach && !barren && road < 25 && rng.chance(wooded ? 0.5 : 0.25)) kind = "stump";
         else if (wooded) kind = rng.chance(0.48) ? "windfall" : "mossRock";
         else kind = "outcrop";
         const scale = rng.range(0.72, 1.28);
@@ -7718,8 +7769,8 @@ var Rules = (() => {
         }
         let variant;
         if (kind === "outcrop" || kind === "mossRock") {
-          const continent = (_b = (_a2 = w.planet) == null ? void 0 : _a2.region(x, z)) == null ? void 0 : _b.name;
-          const shore = (_d = (_c = w.planet) == null ? void 0 : _c.shore(x, z)) != null ? _d : Infinity;
+          const continent = (_d = (_c = w.planet) == null ? void 0 : _c.region(x, z)) == null ? void 0 : _d.name;
+          const shore = (_f = (_e = w.planet) == null ? void 0 : _e.shore(x, z)) != null ? _f : Infinity;
           if (arid >= 0.42 || continent === "\u8D6D\u6CC9") variant = "sandstone";
           else if (aboveTreeline || y > treelineAt(w, x, z) - 16 || continent === "\u6795\u5C9A") variant = "basalt";
           else if (shore < 160 || continent === "\u843D\u706F") variant = "reef";
@@ -8441,8 +8492,8 @@ var Rules = (() => {
   var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
     constructor(wilderness, clock) {
-      this.wilderness = wilderness;
-      this.clock = clock;
+      __publicField(this, "wilderness", wilderness);
+      __publicField(this, "clock", clock);
       __publicField(this, "siteCache", null);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
@@ -8777,8 +8828,8 @@ var Rules = (() => {
   }
   var WorldHost = class _WorldHost {
     constructor(state, players = /* @__PURE__ */ new Map(), max = DEFAULT_MAX_PLAYERS) {
-      this.state = state;
-      this.max = max;
+      __publicField(this, "state", state);
+      __publicField(this, "max", max);
       __publicField(this, "members", /* @__PURE__ */ new Map());
       __publicField(this, "players");
       __publicField(this, "patchContext");
@@ -9260,7 +9311,7 @@ var Rules = (() => {
           return fail2("\u8BF7\u7AD9\u5230\u796D\u575B\u4E0A\u53D8\u66F4\u8EAB\u4EFD");
       }
       if (patch.kind === "occupyWild" && (this.arena.has(id) || Math.hypot(patch.x - this.arena.site.x, patch.z - this.arena.site.z) < this.arena.site.radius + TUNING.occupation.radius + 4))
-        return fail2("\u7ADE\u6280\u573A\u4E0D\u53D7\u91CE\u5916\u5360\u9886\u5F71\u54CD");
+        return fail2("\u7ADE\u6280\u573A\u91CC\u4E0D\u4F1A\u843D\u4E0B\u58A8\u57DF");
       if (patch.kind === "replenishNpc") {
         const slot = this.state.infectedPeople.get(patch.person);
         const home = (_b = slot == null ? void 0 : slot.home) != null ? _b : slot;

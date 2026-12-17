@@ -44,7 +44,7 @@ const TOWN_SUBS = {
   alpine: ['云岭山镇', '雪麓聚落', '岚间石村', '翠微高寨', '松风山村'],
   coast: ['海湾渔镇', '灯火港村', '潮汐小埠', '听涛渔乡', '碧海岛村'],
   valley: ['烟火水乡', '炊烟古村', '河畔青镇', '稻香田舍', '溪谷人家', '林间小邑'],
-  returned: ['旧巷归人', '灶火重燃', '乡邻归来', '家灯重明'],
+  returned: ['巷有人声', '灶火又起', '炊烟复起', '夜灯复明'],
   ink: ['墨脉交汇', '墨脉轻鸣', '墨脉相连', '墨脉潮生'],
 } as const;
 
@@ -71,7 +71,7 @@ export function townSubtitle(
   const hub = grand ? `${region ?? '弥澜'}大城 · ` : '';
   if (kind === 'ink') return `${hub}玄墨 · ${pick(TOWN_SUBS.ink, h)}`;
   if (kind === 'returned') return `${hub}明澜 · ${pick(TOWN_SUBS.returned, h)}${grand ? '（跨洲传送阵）' : ''}`;
-  if (grand) return `${hub}明澜家园 · 跨洲传送阵`;
+  if (grand) return `${hub}明澜村落 · 跨洲传送阵`;
   const arid = aridityAt(w, e.x, e.z);
   const y = w.heightAt(e.x, e.z);
   const shore = w.planet?.shore(e.x, e.z) ?? Infinity;

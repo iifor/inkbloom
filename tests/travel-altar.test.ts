@@ -183,15 +183,15 @@ it('shows faction-specific defence, attack and baptism prompts', () => {
   const altar = new TravelAltar(h.ctx, city, h.physics, new THREE.Group());
   const baptism = add.mock.calls[0]![0];
   const primary = add.mock.calls[1]![0];
-  expect(primary.label()).toContain('清剿');
+  expect(primary.label()).toContain('先打退全村 50% 的墨怪');
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
-  expect(primary.label()).toContain('墨池暂时安全');
+  expect(primary.label()).toContain('墨池仍有回应');
   expect(primary.alt!.label()).toBeNull();
   expect(primary.canHold!()).toBe(false);
   village.completed = true;
   expect(baptism.label()).toContain('明澜祭坛 · 长按 E 接受洗礼');
   h.ctx.state.infectedAt = null;
-  expect(primary.label()).toContain('祭坛暂时安全');
+  expect(primary.label()).toContain('祭坛安稳');
   expect(primary.alt!.label()).toBeNull();
   altar.dispose();
   interactions.dispose();

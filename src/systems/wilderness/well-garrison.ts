@@ -68,7 +68,9 @@ export class WellGarrison {
     const { ctx, player } = this;
     if (!this.guards.length && !this.loading && ctx.state.clock >= this.retryAt) void this.muster();
     const intruder = player.alive();
-    if (intruder && !this.warned) ctx.events.emit('toast', { text: '守卫：「退后！这口墨泉已被封锁。」' });
+    if (intruder && !this.warned) ctx.events.emit('toast', {
+      text: ctx.state.infectedAt ? '墨泉边的人朝你转过身来' : '守泉人：「退后！这口墨泉我们守着。」',
+    });
     this.warned = intruder;
     const ground = ctx.wilderness.heightAt;
     const visitors = ctx.state.observing ? [] : [player.position];

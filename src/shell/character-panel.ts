@@ -105,7 +105,7 @@ export class CharacterPanel implements System {
     const details = state.observing
       ? '<p>按 J 选择身份，也可前往村庄祭坛或野外墨泉接受洗礼。</p>'
       : `<p>等级 ${lp.level}${lp.need ? ` · 经验 ${lp.into} / ${lp.need}` : ' · 满级'}</p>
-      <p>${g.points > 0 ? `<b>有 ${g.points} 个属性点</b>：按 1–4 分配` : '暂无可分配属性点（探索和夺回村庄可获得）'}</p>
+      <p>${g.points > 0 ? `<b>有 ${g.points} 个属性点</b>：按 1–4 分配` : '暂无可分配属性点（探索和修好祭坛可获得）'}</p>
       <table>${rows}</table>
       ${role && profession ? `<h3>${role.name} · ${profession.name} <small>${profession.weapon} · ${profession.specialty}</small></h3>
       <table aria-label="职业招式">${moves}</table>` : ''}
@@ -116,8 +116,8 @@ export class CharacterPanel implements System {
       <table>
         <tr><td>所在之地</td><td>${where}</td></tr>
         ${region ? `<tr><td>大洲风物</td><td class="muted">${specialty[region.name] ?? ''}</td></tr>` : ''}
-        <tr><td>已夺回村庄</td><td>${restoredCities} 座</td></tr>
-        <tr><td>净化墨井</td><td>${state.cleansed.size} 处</td></tr>
+        <tr><td>祭坛重修过的村庄</td><td>${restoredCities} 座</td></tr>
+        <tr><td>水已变清的墨泉</td><td>${state.cleansed.size} 处</td></tr>
         <tr><td>踏访遗迹</td><td>${state.discovered.length} 处</td></tr>
       </table>
       <p class="muted">Tab 关闭</p>`;

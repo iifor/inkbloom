@@ -29,6 +29,7 @@ import { areaKey, inInfectionArea, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
 import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
+import { worded } from '@/world/wording';
 
 interface AreaColour {
   site: InkSite;
@@ -151,7 +152,14 @@ export class InfectionSystem implements System {
       // The active village announces its new owner once, from each player's perspective.
       if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok) continue;
       if (!this.ctx.net)
-        this.ctx.events.emit('toast', { text: '这一带的守卫已被击败，墨域正在扩张', seconds: 5 });
+        this.ctx.events.emit('toast', {
+          text: worded(state, {
+            villager: '这一带守着的人倒下了，墨正在漫开',
+            ink: '这一带守着的人倒下了，这里开始有回应',
+            traveller: '这一带守着的人倒下了，地面正在变黑',
+          }),
+          seconds: 5,
+        });
     }
   }
 
