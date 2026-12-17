@@ -44,48 +44,50 @@ export const realms = [
 
 // Periodic value noise at several scales, generated once per visit. The same
 // field drives mineral veins, damp patches, sky wisps and the pond's ripples.
-function grain() {
+function grain(saved?: Uint8Array) {
   const r = new Rng(8217),
     n = 256,
-    data = new Uint8Array(n * n * 4);
-  const layers = [4, 8, 16, 32, 64, 128].map((size) => {
-    const table = Float32Array.from({ length: size * size }, () => r.next());
-    const at = (x: number, y: number) => table[(y % size) * size + (x % size)]!;
-    return (x: number, y: number) => {
-      x *= size / n;
-      y *= size / n;
-      const i = Math.floor(x),
-        j = Math.floor(y),
-        s = x - i,
-        t = y - j;
-      const a = s * s * (3 - 2 * s),
-        b = t * t * (3 - 2 * t);
-      return (
-        (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) +
-        (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b
-      );
-    };
-  });
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const [a, b, c, d, e, f] = layers.map((fn) => fn(x, y)) as [
-        number,
-        number,
-        number,
-        number,
-        number,
-        number,
-      ];
-      data.set(
-        [
-          255 * (0.39 * a + 0.25 * b + 0.16 * c + 0.1 * d + 0.06 * e + 0.04 * f),
-          255 * (0.5 * d + 0.3 * e + 0.2 * f),
-          255 * (0.65 * c + 0.35 * b),
-          255 * r.next(),
-        ],
-        (x + y * n) * 4,
-      );
-    }
+    data = saved ?? new Uint8Array(n * n * 4);
+  if (!saved) {
+    const layers = [4, 8, 16, 32, 64, 128].map((size) => {
+      const table = Float32Array.from({ length: size * size }, () => r.next());
+      const at = (x: number, y: number) => table[(y % size) * size + (x % size)]!;
+      return (x: number, y: number) => {
+        x *= size / n;
+        y *= size / n;
+        const i = Math.floor(x),
+          j = Math.floor(y),
+          s = x - i,
+          t = y - j;
+        const a = s * s * (3 - 2 * s),
+          b = t * t * (3 - 2 * t);
+        return (
+          (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) +
+          (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b
+        );
+      };
+    });
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const [a, b, c, d, e, f] = layers.map((fn) => fn(x, y)) as [
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
+        data.set(
+          [
+            255 * (0.39 * a + 0.25 * b + 0.16 * c + 0.1 * d + 0.06 * e + 0.04 * f),
+            255 * (0.5 * d + 0.3 * e + 0.2 * f),
+            255 * (0.65 * c + 0.35 * b),
+            255 * r.next(),
+          ],
+          (x + y * n) * 4,
+        );
+      }
+  }
   const tex = new T.DataTexture(data, n, n);
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.magFilter = T.LinearFilter;
@@ -216,7 +218,7 @@ void main(){
 
 export class Light {
   readonly theme;
-  readonly noise = grain();
+  readonly noise: T.DataTexture;
   readonly ground = new GroundLight();
   readonly mirror = { value: 0 };
   readonly clock = { value: 0 };
@@ -237,7 +239,9 @@ export class Light {
     readonly scene: T.Scene,
     variant: number,
     camera: T.PerspectiveCamera,
+    noise?: Uint8Array,
   ) {
+    this.noise = grain(noise);
     const t = (this.theme = realms[variant]!);
     const rgb = (c: number) => ({ value: new T.Color(c) });
     const uniforms = {
@@ -339,7 +343,7 @@ export class Light {
      #include <colorspace_fragment>
    }`);
   }
-  render(r: T.WebGLRenderer, camera: T.PerspectiveCamera) {
+  private resize(r: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     const { width, height } = r.domElement;
     if (!width || !height) return;
     const scale = Math.min(1, Math.sqrt(2100000 / (width * height)));
@@ -350,6 +354,91 @@ export class Light {
     this.picture.setSize(w, h);
     this.blur.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.reflection.setSize(Math.ceil(w * 0.42), Math.ceil(h * 0.42));
+    return { w, h };
+  }
+
+  async prepare(r: T.WebGLRenderer, camera: T.PerspectiveCamera, next: () => Promise<void>) {
+    if (!this.resize(r, camera)) return;
+    const scratch = new T.WebGLRenderTarget(1, 1);
+    // Never hold shared renderer state across a frame of the overworld.
+    const offscreen = <V>(target: T.WebGLRenderTarget | null, draw: () => V) => {
+      const old = r.getRenderTarget(),
+        output = r.outputColorSpace;
+      try {
+        r.setRenderTarget(target);
+        if (!target) r.outputColorSpace = T.SRGBColorSpace;
+        return draw();
+      } finally {
+        if (!target) r.outputColorSpace = output;
+        r.setRenderTarget(old);
+      }
+    };
+    try {
+      await Promise.all([
+        offscreen(scratch, () => r.compileAsync(this.scene, camera)),
+        offscreen(scratch, () => r.compileAsync(this.soften, this.screen)),
+        offscreen(null, () => r.compileAsync(this.finish, this.screen)),
+      ]);
+      await next();
+      for (const target of [this.reflection, this.picture, this.blur]) {
+        offscreen(target, () => r.clear());
+        await next();
+      }
+      offscreen(scratch, () => r.render(this.soften, this.screen));
+      await next();
+      // The sRGB screen program is a distinct variant. Force its first use
+      // before the heavy geometry passes, without changing any canvas pixels.
+      offscreen(null, () => {
+        const rect = r.getScissor(new T.Vector4());
+        const enabled = r.getScissorTest();
+        try {
+          r.setScissor(0, 0, 0, 0);
+          r.setScissorTest(true);
+          r.render(this.finish, this.screen);
+        } finally {
+          r.setScissor(rect);
+          r.setScissorTest(enabled);
+        }
+      });
+      await next();
+      const objects: (T.Mesh | T.Points | T.Sprite | T.Line)[] = [];
+      this.scene.traverseVisible((o) => {
+        if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Sprite || o instanceof T.Line)
+          objects.push(o);
+      });
+      // A one-pixel pass forces actual buffer uploads without shading a full view.
+      for (let i = 0; i < objects.length;) {
+        const begin = i;
+        let vertices = 0;
+        while (i < objects.length && vertices < 180000 && i - begin < 36)
+          vertices += objects[i++]!.geometry.getAttribute('position').count;
+        const batch = objects.slice(begin, i);
+        const mask = camera.layers.mask;
+        const saved = batch.map((o) => [o.layers.mask, o.frustumCulled] as const);
+        try {
+          camera.layers.set(30);
+          for (const o of batch) {
+            o.layers.enable(30);
+            o.frustumCulled = false;
+          }
+          offscreen(scratch, () => r.render(this.scene, camera));
+        } finally {
+          camera.layers.mask = mask;
+          batch.forEach((o, j) => {
+            [o.layers.mask, o.frustumCulled] = saved[j]!;
+          });
+        }
+        await next();
+      }
+    } finally {
+      scratch.dispose();
+    }
+  }
+
+  render(r: T.WebGLRenderer, camera: T.PerspectiveCamera) {
+    const size = this.resize(r, camera);
+    if (!size) return;
+    const { w, h } = size;
     const old = r.getRenderTarget(),
       output = r.outputColorSpace;
     try {

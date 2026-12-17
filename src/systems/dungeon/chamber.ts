@@ -4,7 +4,7 @@ import type { Input } from '@/engine/input/input';
 import { PhysicsWorld, makeBody } from '@/engine/physics/world';
 import { disposeTree } from '@/engine/resources';
 import { Light } from './light';
-import { Garden } from './garden';
+import { Garden, type GardenPacket } from './garden';
 import { Craft, tau } from './craft';
 
 import { Plan, Trails, start, end, destinations, stories, type Tile } from './routes';
@@ -78,8 +78,9 @@ export class Chamber {
   constructor(
     readonly variant: number,
     seed: number,
+    noise?: Uint8Array,
   ) {
-    this.fx = new Light(this.scene, variant, this.camera);
+    this.fx = new Light(this.scene, variant, this.camera, noise);
     this.litColor.setHex(this.fx.theme.light);
     this.plan = new Plan(variant, seed);
     this.garden = new Garden(this.fx, variant, seed, this.plan, this.glow, this.physics);
@@ -397,21 +398,56 @@ export class Chamber {
     veil.position.set(0, 1.99, -21.88);
     this.dawn.add(portal, veil);
   }
-  *buildSections() {
-    yield* this.garden.build();
-    for (const tile of this.plan.lamps) this.makeLamp(tile);
+  *buildSections(packet?: GardenPacket) {
+    if (packet) yield* this.garden.restore(packet);
+    else yield* this.garden.build();
+    yield* this.garden.playEffects();
+    for (const tile of this.plan.lamps) {
+      this.makeLamp(tile);
+      yield;
+    }
     for (const tile of this.plan.echoes) {
       const { x, y, z } = tile;
       this.echoes.push(new Relic(tile, this.variant, this.echoes.length, this.garden, this.fx));
       this.physics.addBox('echo', { x: x - 0.38, y, z: z - 0.38 }, { x: x + 0.38, y: y + 0.85, z: z + 0.38 });
+      yield;
     }
     this.portal();
+    yield;
     this.garden.flush();
+    yield;
     this.fx.ground.bake(this.physics);
+    yield;
     this.trails = new Trails(this.plan, this.physics);
+    yield;
     this.describe();
     this.animate(0);
   }
+  prepare(renderer: T.WebGLRenderer, next: () => Promise<void>) {
+    return this.fx.prepare(renderer, this.camera, next);
+  }
+
+  reset() {
+    Object.assign(this.body, makeBody(start, 0.32, 1.7, 0.36));
+    if (this.variant === 0) this.body.pos.x = -0.81;
+    this.checkpoint.copy(start);
+    this.yaw = this.time = this.until = this.destination = 0;
+    this.wheel.rotation.z = this.fx.open.value = 0;
+    this.pitch = this.variant === 1 ? 0.015 : -0.115;
+    this.message = '';
+    this.lamps.forEach((lamp, i) => {
+      lamp.lit = false;
+      lamp.atTime = -10;
+      this.fx.lamps[i]!.w = 0;
+      lamp.jewel.material.uniforms.tint!.value.setHex(this.fx.theme.fire);
+      lamp.halo.material.color.setHex(this.fx.theme.fire);
+      this.runes[i]!.material.color.setHex(0x573d40);
+    });
+    for (const echo of this.echoes) echo.reset();
+    this.describe();
+    this.animate(0);
+  }
+
   buildHall() {
     for (const _ of this.buildSections()) {
       /* synchronous simulation */

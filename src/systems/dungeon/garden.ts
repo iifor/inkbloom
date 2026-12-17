@@ -1,3 +1,4 @@
+import { geometryData, fromGeometryData } from '@/engine/render/geometry-builder';
 import { Motion } from './motion';
 import { Plan, start, end, type Tile } from './routes';
 import * as T from 'three';
@@ -11,6 +12,10 @@ const brass = 0xdba85e,
   ink = 0x212637;
 const cos = Math.cos,
   sin = Math.sin;
+
+type Obstacle = Parameters<PhysicsWorld['addBox']>;
+type Effect = ['lotus', number, number] | ['falls' | 'orrery' | 'bell' | 'koi', number, number, number];
+export type GardenPacket = ReturnType<Garden['pack']>['data'];
 
 export class Garden {
   readonly rock = new Craft();
@@ -26,7 +31,7 @@ export class Garden {
     seed: number,
     readonly plan: Plan,
     private readonly sprite: T.DataTexture,
-    private readonly physics: PhysicsWorld,
+    private readonly physics: { addBox(...args: Obstacle): void },
   ) {
     this.r = new Rng(seed);
     this.t = fx.theme;
@@ -566,6 +571,47 @@ export class Garden {
   // Build in 24 m patches. The same patch bounds cull both colour and reflection passes.
   private readonly patches: T.Mesh[] = [];
   readonly motion: Motion;
+  private readonly effects: Effect[] = [];
+
+  // Keep the last (landmark) meshes outside the distance-culled terrain list.
+  pack(boxes: Obstacle[]) {
+    const terrain = this.patches.length;
+    this.park();
+    const ground = this.fx.ground.data;
+    const noise = this.fx.noise.image.data as Uint8Array;
+    const transfer: ArrayBuffer[] = [ground.buffer, noise.buffer as ArrayBuffer];
+    const patches = this.patches.map((mesh) => {
+      const packed = geometryData(mesh.geometry);
+      transfer.push(...packed.transfer);
+      return { luminous: mesh.material === this.fx.luminous, geometry: packed.data };
+    });
+    return {
+      data: { terrain, patches, ground, noise, boxes, lights: this.lights, effects: this.effects },
+      transfer,
+    };
+  }
+
+  *restore(data: GardenPacket) {
+    this.fx.ground.data.set(data.ground);
+    this.effects.push(...data.effects);
+    for (const n of data.lights) this.lights.push(n);
+    for (const args of data.boxes) this.physics.addBox(...args);
+    for (const { geometry, luminous } of data.patches) {
+      const mesh = new T.Mesh(fromGeometryData(geometry), luminous ? this.fx.luminous : this.fx.stone);
+      this.scene.add(mesh);
+      if (this.patches.length < data.terrain) this.patches.push(mesh);
+      yield;
+    }
+  }
+
+  *playEffects() {
+    for (const [kind, x, y, z] of this.effects) {
+      if (kind === 'lotus') this.motion.lotus(x, y);
+      else this.motion[kind](x, y, z);
+      yield;
+    }
+  }
+
   private park() {
     if (this.rock.length) this.patches.push(this.rock.mount(this.scene, this.fx.stone));
     if (this.glow.length) this.patches.push(this.glow.mount(this.scene, this.fx.luminous));
@@ -747,7 +793,7 @@ export class Garden {
       if (x === 0 && (row === 14 || row === 8 || row === 2)) {
         for (const s of [-1, 1]) this.ruin(x + s * 2.28, z, y + 6.2);
         this.roof(x, y + 6.26, z, 4.63, 1.9);
-        this.motion.orrery(x, y + 4.9, z - 3.64);
+        this.effects.push(['orrery', x, y + 4.9, z - 3.64]);
       }
     } else if (Number(mark) || (mark === '*' && row < 11)) {
       this.pavilion(x, y, z);
@@ -829,7 +875,7 @@ export class Garden {
           if (this.cascades.has(key) || this.plan.at(u, z) || Math.abs(u) > 42 || row === 16) continue;
           if ((row === 15 && x === 0) || (row < 13 && r.chance(0.064))) {
             this.cascades.add(key);
-            this.motion.falls(u + 0.72 * side, z, side);
+            this.effects.push(['falls', u + 0.72 * side, z, side]);
           }
         }
       }
@@ -868,8 +914,8 @@ export class Garden {
       }
     for (const tile of this.plan.lamps) {
       const { x, y, z } = tile;
-      if (k === 1) this.motion.orrery(x, y + 5, z);
-      if (k === 0 && tile.mark === '3') this.motion.bell(x, y + 6.2, z);
+      if (k === 1) this.effects.push(['orrery', x, y + 5, z]);
+      if (k === 0 && tile.mark === '3') this.effects.push(['bell', x, y + 6.2, z]);
       if (k === 0 && tile.mark === '1') {
         for (let j = 0; j < 15; j++) {
           const a = (j * tau) / 15,
@@ -905,8 +951,8 @@ export class Garden {
         sites.add(u + ',' + z);
 
         if (k === 2) {
-          if ((row === 15 && x === 0) || (row < 14 && r.chance(0.105))) this.motion.lotus(u, z);
-          if (r.chance(0.24) || row === 15) this.motion.koi(u, z, r.next() * tau);
+          if ((row === 15 && x === 0) || (row < 14 && r.chance(0.105))) this.effects.push(['lotus', u, z]);
+          if (r.chance(0.24) || row === 15) this.effects.push(['koi', u, z, r.next() * tau]);
         }
       }
     }
@@ -954,7 +1000,7 @@ export class Garden {
   }
   flush() {
     this.lightBatch();
-    this.rock.mount(this.scene, this.fx.stone);
-    this.glow.mount(this.scene, this.fx.luminous);
+    if (this.rock.length) this.rock.mount(this.scene, this.fx.stone);
+    if (this.glow.length) this.glow.mount(this.scene, this.fx.luminous);
   }
 }

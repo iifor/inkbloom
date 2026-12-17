@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { end, Plan } from '@/systems/dungeon/routes';
 import { expect, it } from 'vitest';
 import { Chamber } from '@/systems/dungeon/chamber';
+import { generateGarden } from '@/systems/dungeon/generate';
 import { Loop } from '@/game/loop';
 import type { Action } from '@/content/bindings';
 
@@ -46,11 +47,18 @@ for (const variant of [0, 1, 2])
     it(
       'walks every branch, collects the memories and returns through the gate ' + variant + '/' + seed,
       () => {
-        const room = new Chamber(variant, seed);
+        // Exercise both the no-worker fallback and real transferable buffers.
+        const payload = seed === 43 ? generateGarden(variant, seed) : undefined;
+        const packet = payload && structuredClone(payload.data, { transfer: payload.transfer });
+        if (payload) expect(payload.data.ground.byteLength).toBe(0);
+        const room = new Chamber(variant, seed, packet?.noise);
         try {
           room.buildFloor();
-          room.buildHall();
+          for (const _ of room.buildSections(packet)) {
+            /* drain the frame scheduler */
+          }
           const p = room.body.pos;
+          const initial = p.clone();
           const minimum = variant === 1 ? 405.36 : 294.4;
           expect(room.walkableArea).toBeGreaterThanOrEqual(minimum * 10);
           expect(room.echoes).toHaveLength(3);
@@ -107,6 +115,12 @@ for (const variant of [0, 1, 2])
             expect(l.lit).toBe(true);
           }
           expect(journey(end)).toBe('complete');
+          room.reset();
+          expect(room.body.pos.equals(initial)).toBe(true);
+          expect(room.progress).toBe(0);
+          expect(room.lamps.every((l) => !l.lit)).toBe(true);
+          expect(room.echoes.every((e) => !e.found && e.token.visible)).toBe(true);
+          expect(room.goal).not.toBe('穿过归门');
         } finally {
           room.dispose();
         }

@@ -14,12 +14,39 @@ export const REALMS = [
   { name: '莲影深潭', tint: 'purple', line: '沿水榭环桥寻访初荷渡、镜心亭和望月岛。' },
 ] as const;
 
+async function generateOffThread(variant: number, seed: number, signal: AbortSignal) {
+  if (typeof Worker === 'undefined') return;
+  let worker: Worker | undefined;
+  let cancel: () => void = () => {};
+  try {
+    const thread = new Worker(new URL('./dungeon-worker.ts', import.meta.url), { type: 'module' });
+    worker = thread;
+    return await new Promise<import('./garden').GardenPacket>((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      thread.onmessage = (e) => resolve(e.data);
+      thread.onmessageerror = reject;
+      thread.onerror = (e) => {
+        e.preventDefault();
+        reject(e.message);
+      };
+      thread.postMessage({ variant, seed });
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    console.warn('墨境后台生成失败，切换到分帧建模', error);
+    return undefined;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    worker?.terminate();
+  }
+}
+
 type Visit = {
   variant: number;
   origin: THREE.Vector3;
   instance?: Chamber;
   ready: boolean;
-  cancelled: AbortController;
 };
 
 /** The overworld actor stays at the threshold. A visit owns a different
@@ -56,16 +83,14 @@ export class Dungeons implements System {
       <div class="realm-load" role="status">
         <svg class="realm-hills" viewBox="0 0 1440 540" preserveAspectRatio="none" aria-hidden="true">
           <defs>
-            <linearGradient id="dusk-ridge" x2="0" y2="1">
-              <stop stop-color="currentColor" stop-opacity=".48"/>
-              <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-            </linearGradient>
             <path id="ridge" d="M0 20 Q47 90 79 93 L106 175 130 181 182 283 199 288 Q220 349 262 358 L304 324 324 333 338 320 355 331 383 410 426 401 465 431 529 427 Q686 512 845 464 L915 429 955 441 999 416 1012 357 1041 328 1089 379 1114 372 1152 316 1189 305 1218 215 1261 167 1310 223 1348 158 1373 132 1402 60 1440 0 V540 H0Z"/>
           </defs>
-          <g fill="url(#dusk-ridge)">
-            <use href="#ridge" opacity=".33" transform="translate(1440 -60) scale(-1 1)"/>
-            <use href="#ridge" opacity=".68"/>
-            <use href="#ridge" transform="translate(1440 114) scale(-1 .88)"/>
+          <path stroke="currentColor" stroke-width="2" opacity=".5"
+            d="M159 38h2 M320 108h2 M462 72h2 M1080 28h2 M1220 102h2 M1348 55h2 M984 162h2 M421 180h2"/>
+          <g fill="currentColor">
+            <use href="#ridge" opacity=".06" transform="translate(1440 -60) scale(-1 1)"/>
+            <use href="#ridge" opacity=".11"/>
+            <use href="#ridge" opacity=".17" transform="translate(1440 114) scale(-1 .88)"/>
           </g>
           <path fill="#030917" opacity=".72" d="M0 209 L58 268 88 362 128 337 173 407 275 441 316 436 358 465 419 467 578 512 H885 L1024 468 1106 470 1198 415 1245 420 1275 377 1326 353 1374 242 1393 267 1440 220 V540 H0Z"/>
         </svg>
@@ -103,7 +128,25 @@ export class Dungeons implements System {
 
   updateOverworld() {
     this.trail.update();
+    if (this.active || this.disposed) return;
+    this.nearest = undefined;
     for (const tick of this.animated) tick(this.ctx.state.clock);
+    this.approach(this.nearest);
+  }
+
+  private approach(gate: Dungeons['nearest']) {
+    const { player, combat } = this.ctx;
+    if (!gate || player.flying || player.gliding || !combat.alive) {
+      this.approached = '';
+      this.pending?.controller.abort();
+      return;
+    }
+    const key = gate.variant + '/' + gate.seed;
+    if (key === this.approached || gate.distance > 36 ** 2) return;
+    this.approached = key;
+    void this.preload(gate.variant, gate.seed).catch((error) => {
+      if (error?.name !== 'AbortError') console.warn('墨境预加载失败', error);
+    });
   }
 
   mount(parent: THREE.Group, ref: SceneRef, seed: number, pos: THREE.Vector3, site?: RealmSite) {
@@ -128,7 +171,9 @@ export class Dungeons implements System {
     }
     if (spray) gate.add(spray);
     const tick = (clock: number) => {
-      const nearby = this.ctx.player.position.distanceToSquared(pos) < 85 * 85;
+      const distance = this.ctx.player.position.distanceToSquared(pos);
+      if (!clue && distance < (this.nearest?.distance ?? 48 ** 2)) this.nearest = { variant, seed, distance };
+      const nearby = distance < 85 * 85;
       if (spray) spray.visible = nearby;
       if (!nearby) return;
       const t = clock + (seed % 103) * 0.37;
@@ -190,6 +235,83 @@ export class Dungeons implements System {
     };
   }
 
+  // One ready room bounds GPU residency. A visit borrows it until leave().
+  private cached?: { key: string; room: Chamber };
+  private pending?: { key: string; controller: AbortController; promise: Promise<Chamber> };
+  private nearest?: { variant: number; seed: number; distance: number };
+  private approached = '';
+
+  private preload(variant: number, seed: number): Promise<Chamber> {
+    const key = variant + '/' + seed;
+    if (this.pending?.key === key && !this.pending.controller.signal.aborted) return this.pending.promise;
+    this.pending?.controller.abort();
+    if (this.cached?.key === key) return Promise.resolve(this.cached.room);
+    const controller = new AbortController();
+    const promise = this.prepare(variant, seed, controller.signal)
+      .then((room) => {
+        if (controller.signal.aborted) {
+          room.dispose();
+          controller.signal.throwIfAborted();
+        }
+        this.cached?.room.dispose();
+        this.cached = { key, room };
+        return room;
+      })
+      .finally(() => {
+        controller.abort();
+        if (this.pending?.controller === controller) this.pending = undefined;
+      });
+    this.pending = { key, controller, promise };
+    return promise;
+  }
+
+  private async prepare(variant: number, seed: number, signal: AbortSignal) {
+    const report = (step: number, label: string) => {
+      signal.throwIfAborted();
+      if (!this.visit) return;
+      this.progress.value = step;
+      this.status.textContent = label;
+    };
+    const next = async () => {
+      await loadingFrame();
+      signal.throwIfAborted();
+    };
+    report(1, '正在铺设石径');
+    const [{ Chamber }, packet] = await Promise.all([
+      import('./chamber'),
+      generateOffThread(variant, seed, signal),
+    ]);
+    signal.throwIfAborted();
+    const room = new Chamber(variant, seed, packet?.noise);
+    try {
+      room.buildFloor();
+      report(2, '正在布置' + REALMS[variant]!.name);
+      let frame = performance.now();
+      for (const _ of room.buildSections(packet)) {
+        if (performance.now() - frame >= 4) {
+          await next();
+          frame = performance.now();
+        }
+      }
+      report(3, '正在点亮境门');
+      await next();
+      // During approach leave a full frame between batches. On explicit entry
+      // the overworld pauses, so spend up to 6 ms on uploads per frame.
+      frame = performance.now();
+      await room.prepare(this.ctx.renderer.renderer, async () => {
+        signal.throwIfAborted();
+        if (!this.visit || performance.now() - frame >= 6) {
+          await next();
+          frame = performance.now();
+        }
+      });
+      return room;
+    } catch (error) {
+      room.dispose();
+      throw error;
+    }
+  }
+
   private async enter(variant: number, seed: number) {
     this.trail.cancel();
     const { input, player } = this.ctx;
@@ -197,7 +319,6 @@ export class Dungeons implements System {
       variant,
       origin: player.position.clone(),
       ready: false,
-      cancelled: new AbortController(),
     };
     this.visit = visit;
     input.clear();
@@ -211,41 +332,13 @@ export class Dungeons implements System {
     this.progress.value = 0;
     this.status.textContent = '正在打开境门';
     this.panel.hidden = false;
-    const stage = async (step: number, label: string) => {
-      visit.cancelled.signal.throwIfAborted();
-      this.progress.value = step;
-      this.status.textContent = label;
-      await loadingFrame();
-      visit.cancelled.signal.throwIfAborted();
-    };
-    const start = performance.now();
     try {
-      await stage(0, '正在载入墨境');
-      const { Chamber } = await import('./chamber');
-      await stage(1, '正在铺设石径');
-      const chamber = (visit.instance = new Chamber(variant, seed));
-      chamber.buildFloor();
-      await stage(2, '正在布置灯台');
-      let frame = performance.now();
-      let sections = 0;
-      for (const _ of chamber.buildSections()) {
-        visit.cancelled.signal.throwIfAborted();
-        sections++;
-        if (performance.now() - frame >= 10) {
-          await stage(2 + Math.min(0.95, sections / 25), '正在布置' + theme.name);
-          frame = performance.now();
-        }
-      }
+      const chamber = await this.preload(variant, seed);
+      if (this.visit !== visit) return;
+      visit.instance = chamber;
+      chamber.reset();
       this.lastMap = '';
-      await stage(3, '正在点亮境门');
-      // Upload resources and draw the first frame underneath the animated veil.
-      chamber.render(this.ctx.renderer.renderer);
-      await stage(4, '墨境已就绪');
-      // Let one turn of the gate animation read, even with a warm module cache.
-      while (performance.now() - start < 850) {
-        await loadingFrame();
-        visit.cancelled.signal.throwIfAborted();
-      }
+      this.progress.value = 4;
       input.clear();
       visit.ready = true;
       this.panel.dataset.stage = 'inside';
@@ -377,8 +470,7 @@ export class Dungeons implements System {
     const v = this.visit;
     if (!v) return;
     this.visit = undefined;
-    v.cancelled.abort();
-    v.instance?.dispose();
+    if (!v.ready) this.pending?.controller.abort();
     this.panel.hidden = true;
     this.hud.hidden = this.previousHidden;
     this.ctx.input.clear();
@@ -395,6 +487,9 @@ export class Dungeons implements System {
   dispose() {
     this.disposed = true;
     this.leave();
+    this.pending?.controller.abort();
+    this.cached?.room.dispose();
+    this.cached = undefined;
     this.off();
     this.panel.remove();
     this.trail.dispose();

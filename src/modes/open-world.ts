@@ -369,6 +369,8 @@ export async function startOpenWorld(opts: {
       scenes.setFrameMode(first, simulationOnly);
       battles.paths.setFrameMode(first);
       ctx.input.update();
+      if (first && !simulationOnly && !local?.active && scenes.active.ref.kind === 'city')
+        local?.updateOverworld();
     },
     () => {
       if (local?.active) {

@@ -239,6 +239,11 @@ export class Relic {
     this.halo = garden.aura(x, y + 1.46, z, 1.92, violet, 0.56);
     fx.scene.add(this.token);
   }
+  reset() {
+    this.found = false;
+    this.since = 0;
+    this.token.visible = this.halo.visible = true;
+  }
   collect(time: number) {
     this.found = true;
     this.since = time;

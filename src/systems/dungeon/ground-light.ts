@@ -6,7 +6,7 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 // The field is shared by the main view and the water reflection.
 const side = 1024;
 export class GroundLight {
-  private readonly data = new Uint8Array(side * side * 4);
+  readonly data = new Uint8Array(side * side * 4);
   readonly texture = new T.DataTexture(this.data, side, side);
   constructor() {
     this.texture.magFilter = this.texture.minFilter = T.LinearFilter;
