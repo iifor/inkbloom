@@ -33,8 +33,9 @@ export interface House {
 export const DOOR_WIDTH = 1.6;
 export const DOOR_HEIGHT = 2.4;
 const CEILING_THICKNESS = 0.12;
-const wood = color('bark'),
-  stone = color('rock'),
+const wood = color('brown'),
+  beam = color('bark'),
+  stone = color('stone'),
   glass = color('glass');
 const faces: readonly Face[] = ['px', 'nx', 'pz', 'nz'];
 const up = { x: 0, y: 1, z: 0 };
@@ -97,6 +98,39 @@ function panel(
     tint,
     surface,
   );
+}
+
+/** Metres a roof tile covers along the eave, and each course covers up the slope. */
+const TILE_WIDTH = 0.46;
+const TILE_COURSE = 0.5;
+/** Where a point lies on the roof, in tiles and courses. Keep the first within 30 of zero. */
+type RoofPoint = (p: Vec3Like) => readonly [number, number];
+/** The thickness of a course seen from below: the shaded butt of the tiles above it. */
+const lipOf = (at: RoofPoint): RoofPoint => (p) => {
+  const [u, course] = at(p);
+  return [u, Math.round(course) - 0.04];
+};
+
+/** A panel of roof whose tiles lie where `at` says. */
+function tiled(
+  g: GeometryBuilder,
+  points: [Vec3Like, Vec3Like, Vec3Like, Vec3Like] | [Vec3Like, Vec3Like, Vec3Like],
+  out: Vec3Like,
+  tint: number,
+  surface: number,
+  at: RoofPoint,
+): void {
+  const [a, b, c] = points;
+  const n = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
+    .cross(new THREE.Vector3(c.x - a.x, c.y - a.y, c.z - a.z))
+    .normalize();
+  if (!n.lengthSq()) return;
+  const p = points.length === 4 ? [...points] : [...points, points[2]];
+  if (n.x * out.x + n.y * out.y + n.z * out.z < 0) {
+    p.reverse();
+    n.negate();
+  }
+  g.tiles(p[0]!, p[1]!, p[2]!, p[3]!, n, tint, surface, p.map(at));
 }
 
 type BoxSink = (min: Vec3Like, max: Vec3Like, data: ColliderData) => void;
@@ -167,7 +201,7 @@ function buildOpenShell(g: GeometryBuilder, h: House, collide: BoxSink): void {
 
 /** Ivy climbs one front corner of some cottages and shares the wall's appearance. */
 function addIvy(g: GeometryBuilder, h: House): void {
-  if (h.style !== 'cottage' || roll(h, 1) > 0.45) return;
+  if (h.style === 'barn' || roll(h, 1) > (h.style === 'cottage' ? 0.7 : 0.4)) return;
   const { front, height } = h;
   const onFace = wallPoint(h);
   const [lo, hi] = xFace(front) ? [h.z0, h.z1] : [h.x0, h.x1];
@@ -183,6 +217,7 @@ function addIvy(g: GeometryBuilder, h: House): void {
     h.foot === undefined ? undefined : h.foot - h.base,
     surface,
     (salt) => roll(h, salt),
+    roll(h, 6) < 0.6,
   );
 }
 
@@ -293,7 +328,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
           b = a + width;
         const depth = 0.105;
         const top = 0.39 + 0.035 * roll(h, 420 + i);
-        const tint = (i + faces.indexOf(f)) % 4 === 1 ? color('stone') : stone;
+        const tint = (i + faces.indexOf(f)) % 4 === 1 ? color('sand') : stone;
         rect(a + 0.016, b - 0.016, 0, top, depth, tint);
         panel(
           g,
@@ -364,7 +399,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
       rect(u - winHalf, u + winHalf, y - 0.55, y - 0.48, 0.05, wood);
       slab(u - winHalf - 0.18, u + winHalf + 0.18, 1.03, 1.16, 0.19, wood);
       // A warm inner rail and a projecting drip cap catch the light.
-      rect(u - winHalf, u + winHalf, 1.21, 1.27, 0.09, color('brown'));
+      rect(u - winHalf, u + winHalf, 1.21, 1.27, 0.09, beam);
       slab(u - winHalf - 0.19, u + winHalf + 0.19, y, y + 0.085, 0.16, wood);
       if (h.style === 'shop' || (winHalf > 0.65 && roll(h, 32) < 0.5)) {
         for (const sign of [-1, 1]) {
@@ -391,7 +426,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
           const shutter = u + side * (winHalf + 0.36);
           if (shutter < lo + 0.44 || shutter > hi - 0.44) continue;
           if (f === front && Math.abs(shutter - h.doorAt) < 1.17) continue;
-          const tint = roll(h, 31) < 0.36 ? color('brown') : h.doorColor;
+          const tint = roll(h, 31) < 0.6 || h.doorColor === wood ? color('teal') : h.doorColor;
           slab(shutter - 0.2, shutter + 0.2, 1.22, y - 0.1, 0.06, tint);
           if (f === front) {
             for (let row = 0; row < 5; row++) {
@@ -430,7 +465,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
       const edge = u + sign * 0.925;
       slab(edge - 0.121, edge + 0.121, 0.035, 0.36, 0.187, stone);
       slab(edge - 0.124, edge + 0.124, 0.36, 0.438, 0.205, color('stone'));
-      rect(edge - 0.025, edge + 0.025, 0.438, 2.25, 0.145, color('brown'));
+      rect(edge - 0.025, edge + 0.025, 0.438, 2.25, 0.145, beam);
       rect(edge - 0.034, edge + 0.034, 2.25, 2.337, 0.151, color('yellow'));
     }
     if (!h.enterable) {
@@ -509,7 +544,15 @@ function addPorch(g: GeometryBuilder, h: House, detail: boolean): void {
     p(x, farY + fall * (1 - d / depth) + pitch * (1 - Math.abs(x) / aw) + dy, d);
   for (const s of [-1, 1]) {
     const x = s * aw;
-    face([slope(0, 0), slope(x, 0), slope(x, depth), slope(0, depth)], up, h.tile);
+    tiled(g, [slope(0, 0), slope(x, 0), slope(x, depth), slope(0, depth)], up, h.tile, sid, (q) => {
+      const from = wallPoint(h)(f, 0, 0, 0);
+      const out = xFace(f) ? Math.abs(q.x - from.x) : Math.abs(q.z - from.z);
+      const off = Math.abs((xFace(f) ? q.z : q.x) - mid);
+      // The cottage's little gable sheds to both sides, the other hoods straight out.
+      return cottage
+        ? [out / TILE_WIDTH + s * 8, ((aw - off) / TILE_COURSE) * 1.06]
+        : [(s * off) / TILE_WIDTH, (depth - out) / TILE_COURSE];
+    });
     face([slope(0, depth), slope(x, depth), slope(x, depth, -0.135), slope(0, depth, -0.135)], n);
     if (cottage) {
       face(
@@ -676,6 +719,15 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     y: a.y + (b.y - a.y) * t,
     z: a.z + (b.z - a.z) * t,
   });
+  // Whole courses from eave to ridge, so the stepped rows below and the painted tiles agree.
+  const courses = Math.max(5, Math.round(Math.hypot(run, top - edge) / TILE_COURSE));
+  const alongOf = (p: Vec3Like) => (ridgeX ? p.x - cx : p.z - cz);
+  const acrossOf = (p: Vec3Like) => (ridgeX ? p.z - cz : p.x - cx);
+  const pitch: RoofPoint = (p) => [alongOf(p) / TILE_WIDTH, (1 - Math.abs(acrossOf(p)) / run) * courses];
+  const hipped: RoofPoint = (p) => [
+    acrossOf(p) / TILE_WIDTH + 6,
+    ((end - Math.abs(alongOf(p))) / Math.max(cut, 0.01)) * courses,
+  ];
   const SAG_ALONG = detail ? 6 : 3,
     SAG_UP = detail ? 2 : 1;
   for (const side of [-1, 1]) {
@@ -688,7 +740,7 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     for (let i = 0; i < SAG_ALONG; i++)
       for (let j = 0; j < SAG_UP; j++) {
         const [t0, t1, s0, s1] = [i / SAG_ALONG, (i + 1) / SAG_ALONG, j / SAG_UP, (j + 1) / SAG_UP];
-        panel(g, [at(t0, s0), at(t1, s0), at(t1, s1), at(t0, s1)], up, h.tile, roof);
+        tiled(g, [at(t0, s0), at(t1, s0), at(t1, s1), at(t0, s1)], up, h.tile, roof, pitch);
       }
     const innerA = axis(-along, eave, side * across),
       innerB = axis(along, eave, side * across);
@@ -699,7 +751,7 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
       const outside = ridgeX ? v(0, 0, side) : v(side, 0, 0);
       // Each overlapping tile course follows the same sag as the roof, rather than
       // crossing it on a straight line. The underlip catches the evening shadow.
-      const rows = h.style === 'barn' ? 4 : 6;
+      const rows = courses;
       for (let j = 1; j < rows; j++) {
         const z = j / rows;
         for (let i = 0; i < SAG_ALONG; i++) {
@@ -709,13 +761,14 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
           };
           const a = edgeAt(i, 0.047),
             b = edgeAt(i + 1, 0.047);
-          panel(g, [edgeAt(i, -0.014), edgeAt(i + 1, -0.014), b, a], outside, wood, roof);
-          panel(
+          tiled(g, [edgeAt(i, -0.014), edgeAt(i + 1, -0.014), b, a], outside, h.tile, roof, lipOf(pitch));
+          tiled(
             g,
             [a, b, at((i + 1) / SAG_ALONG, z + 0.058), at(i / SAG_ALONG, z + 0.058)],
             up,
             h.tile,
             roof,
+            pitch,
           );
         }
       }
@@ -759,7 +812,7 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
     const l = axis(side * end, edge, -run),
       r = axis(side * end, edge, run);
     if (cut > 0) {
-      panel(g, [l, r, peak], endNormal, h.tile, roof);
+      tiled(g, [l, r, peak], endNormal, h.tile, roof, hipped);
       // Close the short ends too. The soffit shares its corners with the
       // long sides so the roof cannot appear to float above the end wall.
       const left = axis(side * end, edge - 0.18, -run);
@@ -773,32 +826,18 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
           wood,
           roof,
         );
-        // Continue the stepped courses around the hip. Narrow raised seams
-        // run down a barn's broad end, converging on its short ridge.
+        // Continue the stepped courses around the hip.
         const hip = (u: number, t: number, lift = 0) => {
           const a = lerp3(lerp3(l, r, u), peak, t);
           return v(a.x, a.y + lift, a.z);
         };
-        const rows = h.style === 'barn' ? 4 : 6;
+        const rows = courses;
         for (let j = 1; j < rows; j++) {
           const t = j / rows;
           const a = hip(0, t, 0.047),
             b = hip(1, t, 0.047);
-          panel(g, [hip(0, t), hip(1, t), b, a], endNormal, wood, roof);
-          panel(g, [a, b, hip(1, t + 0.058), hip(0, t + 0.058)], up, h.tile, roof);
-        }
-        if (h.style === 'barn') {
-          for (const u of [0.2, 0.4, 0.6, 0.8]) {
-            for (const k of [-1, 1]) {
-              panel(
-                g,
-                [hip(u, 0, 0.111), hip(u, 0.96, 0.08), hip(u + k * 0.014, 0.96), hip(u + k * 0.014, 0)],
-                up,
-                h.tile,
-                roof,
-              );
-            }
-          }
+          tiled(g, [hip(0, t), hip(1, t), b, a], endNormal, h.tile, roof, lipOf(hipped));
+          tiled(g, [a, b, hip(1, t + 0.058), hip(0, t + 0.058)], up, h.tile, roof, hipped);
         }
         const tailCount = Math.round((2 * run) / 0.86);
         for (let i = 0; i < tailCount; i++) {
@@ -817,15 +856,18 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
           const crest = v(corner.x, edge + 0.105, corner.z);
           const apex = v(peak.x, top + 0.105, peak.z);
           const sign = corner === l ? -1 : 1;
+          // One row of cap tiles climbs the hip, laid end to end.
+          const seam: RoofPoint = (p) => [side * 14 + sign * 3, ((p.y - edge) / (top - edge)) * courses + 0.4];
           const lower = axis(side * end, edge, sign * (run - 0.13));
           const upper = lerp3(axis(side * end, edge, -sign * run), peak, 1 - 0.065 / run);
-          panel(g, [crest, apex, upper, lower], up, h.tile, roof);
-          panel(
+          tiled(g, [crest, apex, upper, lower], up, h.tile, roof, seam);
+          tiled(
             g,
             [crest, apex, axis(side * (ridge - 0.13), top, 0), axis(side * (end - 0.13), edge, sign * run)],
             up,
             h.tile,
             roof,
+            seam,
           );
         }
       }
@@ -893,41 +935,86 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
   }
   const block = (u0: number, u1: number, y0: number, y1: number, t0: number, t1: number, c: number) =>
     g.box(axis(u0, y0, t0), axis(u1, y1, t1), allFaces(c), allFaces(roof));
-  // Continuous folded coping. Adjacent sections meet at the same elevation.
-  const cap = (i: number, t: number, dy: number) => {
-    const f = i / SAG_ALONG;
-    return axis((2 * f - 1) * (ridge + 0.08), top - sag * Math.sin(Math.PI * f) + dy, t);
-  };
-  for (let i = 0; i < SAG_ALONG; i++) {
-    for (const t of [-0.21, 0.21]) {
-      panel(
+  // Rounded cap tiles along the ridge, each lapping the next. The shell keeps a plain fold.
+  const crest = (u: number) => top - sag * Math.sin(Math.PI * Math.min(1, Math.max(0, (u / ridge + 1) / 2)));
+  const capEnd = ridge + (cut > 0 ? 0.08 : 0.16);
+  const caps = detail ? Math.max(3, Math.round((2 * capEnd) / 0.62)) : SAG_ALONG;
+  const arc = detail ? [-0.28, 0.13, 0.5, 0.87, 1.28] : [-0.1, 0.5, 1.1];
+  for (let i = 0; i < caps; i++) {
+    const u0 = (2 * i / caps - 1) * capEnd,
+      u1 = (2 * (i + 1) / caps - 1) * capEnd;
+    const capPoint = (u: number, turn: number, r: number) =>
+      axis(u, crest(u) + 0.02 + Math.sin(turn * Math.PI) * r, Math.cos(turn * Math.PI) * r);
+    const [r0, r1] = detail ? [0.235, 0.195] : [0.21, 0.21];
+    const own: RoofPoint = () => [i + 0.5, 70.5];
+    for (let k = 0; k < arc.length - 1; k++) {
+      const middle = ((arc[k]! + arc[k + 1]!) / 2) * Math.PI;
+      const out = axis(0, Math.sin(middle), Math.cos(middle));
+      const away = v(out.x - cx * 1, out.y, out.z - cz * 1);
+      tiled(
         g,
-        [cap(i, t, -0.025), cap(i + 1, t, -0.025), cap(i + 1, 0, 0.15), cap(i, 0, 0.15)],
-        up,
+        [capPoint(u0, arc[k]!, r0), capPoint(u1, arc[k]!, r1), capPoint(u1, arc[k + 1]!, r1), capPoint(u0, arc[k + 1]!, r0)],
+        away,
         h.tile,
         roof,
+        own,
       );
-      const out = ridgeX ? v(0, 0, t) : v(t, 0, 0);
-      panel(
-        g,
-        [cap(i, t, -0.21), cap(i + 1, t, -0.21), cap(i + 1, t, -0.025), cap(i, t, -0.025)],
-        out,
-        wood,
-        roof,
-      );
+      // The broad end of each cap stands proud of the last, and shows its thickness.
+      if (detail)
+        tiled(
+          g,
+          [capPoint(u0, arc[k]!, r0 - 0.07), capPoint(u0, arc[k + 1]!, r0 - 0.07), capPoint(u0, arc[k + 1]!, r0), capPoint(u0, arc[k]!, r0)],
+          ridgeX ? v(-1, 0, 0) : v(0, 0, -1),
+          h.tile,
+          roof,
+          own,
+        );
     }
   }
-  for (const i of [0, SAG_ALONG]) {
-    const sign = i === 0 ? -1 : 1;
-    const out = ridgeX ? v(sign, 0, 0) : v(0, 0, sign);
-    panel(g, [cap(i, -0.21, -0.025), cap(i, 0, 0.15), cap(i, 0.21, -0.025)], out, h.tile, roof);
-    panel(
-      g,
-      [cap(i, -0.21, -0.21), cap(i, 0.21, -0.21), cap(i, 0.21, -0.025), cap(i, -0.21, -0.025)],
-      out,
-      wood,
-      roof,
-    );
+  for (const side of [-1, 1]) {
+    // A turned boss closes each end of the ridge.
+    const out = ridgeX ? v(side, 0, 0) : v(0, 0, side);
+    const sides = detail ? 10 : 6;
+    const disc = (r: number, proud: number, c: number) => {
+      const p = (k: number) => {
+        const a = (k / sides) * Math.PI * 2;
+        return axis(side * (capEnd + proud), top + 0.03 + Math.sin(a) * r, Math.cos(a) * r);
+      };
+      const middle = axis(side * (capEnd + proud), top + 0.03, 0);
+      for (let k = 0; k < sides; k += 2) panel(g, [middle, p(k), p(k + 1), p(k + 2)], out, c, roof);
+      if (!detail || proud < 0.05) return;
+      for (let k = 0; k < sides; k++) {
+        const [a, b] = [p(k), p(k + 1)];
+        const inner = (q: Vec3Like) => (ridgeX ? v(q.x - side * 0.09, q.y, q.z) : v(q.x, q.y, q.z - side * 0.09));
+        const m = v((a.x + b.x) / 2 - middle.x, (a.y + b.y) / 2 - middle.y, (a.z + b.z) / 2 - middle.z);
+        panel(g, [a, b, inner(b), inner(a)], m, c, roof);
+      }
+    };
+    if (cut === 0) {
+      disc(0.29, 0.06, wood);
+      if (detail) {
+        disc(0.2, 0.068, beam);
+        disc(0.07, 0.076, wood);
+      }
+    } else disc(0.2, 0.01, wood);
+    if (!detail || cut > 0) continue;
+    // A row of tiles folded over each rake, so the gable reads as a thick, warm edge.
+    for (const t of [-1, 1]) {
+      const rake = (s: number, u: number, lift: number) => {
+        const y = edge + (top - edge) * s;
+        return axis(side * u, y + lift, t * run * (1 - s));
+      };
+      for (let j = 0; j < courses; j++) {
+        const s0 = j / courses,
+          s1 = (j + 1.12) / courses;
+        const own: RoofPoint = () => [j + 0.5 + t * 9 + side * 4, 80.5];
+        const [i0, i1] = [end - 0.2, end + 0.05];
+        const top1 = Math.min(s1, 1);
+        tiled(g, [rake(s0, i0, 0.1), rake(s0, i1, 0.1), rake(top1, i1, 0.055), rake(top1, i0, 0.055)], up, h.tile, roof, own);
+        tiled(g, [rake(s0, i1, 0.1), rake(top1, i1, 0.055), rake(top1, i1, -0.1), rake(s0, i1, -0.1)], out, h.tile, roof, own);
+        tiled(g, [rake(s0, i0, 0.0), rake(s0, i1, 0.0), rake(s0, i1, 0.1), rake(s0, i0, 0.1)], v(0, -1, 0), h.tile, roof, own);
+      }
+    }
   }
   // the chimney stays in the shell: its shadow on the roof shows from far off
   if (h.style !== 'barn') {
@@ -939,7 +1026,7 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
       block(u - 0.38, u + 0.38, chimney - 0.39, chimney - 0.29, t - 0.34, t + 0.34, color('stone'));
       block(u - 0.41, u + 0.41, chimney - 0.25, chimney - 0.15, t - 0.37, t + 0.37, wood);
     }
-    block(u - 0.44, u + 0.44, chimney - 0.16, chimney + 0.07, t - 0.4, t + 0.4, h.tile);
+    block(u - 0.44, u + 0.44, chimney - 0.16, chimney + 0.07, t - 0.4, t + 0.4, color('stone'));
     // its sooty mouth, where the smoke comes from
     const y = chimney + 0.075;
     g.chimney(
@@ -1047,7 +1134,13 @@ function addRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): v
         wood,
         roof,
       );
-      panel(g, [tip(0), p(0, peak + 0.08, 0.2), back(0, rear), heel(0)], up, h.tile, roof);
+      tiled(g, [tip(0), p(0, peak + 0.08, 0.2), back(0, rear), heel(0)], up, h.tile, roof, (q) => {
+        const out = Math.abs(acrossOf(q)),
+          off = Math.abs(alongOf(q) - u);
+        return shed
+          ? [(alongOf(q) - u) / TILE_WIDTH + 12, (Math.abs(t) + 0.2 - out) / TILE_COURSE + 50]
+          : [out / TILE_WIDTH + k * 12, ((1.05 * width - off) / TILE_COURSE) * 1.2 + 50];
+      });
     }
   }
   const roofBox = (u0: number, u1: number, y0: number, y1: number, t0: number, t1: number) => {

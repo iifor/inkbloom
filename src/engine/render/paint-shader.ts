@@ -192,6 +192,12 @@ float linDepth(float z) {
 }
 // palette lookups index the uniform arrays directly (WebGL 2 allows it): one read, not a scan
 int indexOf(float code) { return clamp(int(floor(code + 0.0005)), 0, ${MAX_COLORS} - 1); }
+/** A roof tile's view normal (xy) and its tone and light, as ink-material.ts packTile wrote them. */
+vec2 unpackTile(vec2 ba, out vec2 tile) {
+  vec2 power = floor(log2(ba) + 0.0001);
+  tile = vec2(power.x - 4.0, power.y) / 11.0;
+  return (ba / vec2(1 << int(power.x), 1 << int(power.y)) - 1.0) * (1024.0 / 511.0) - 1.0;
+}
 vec3 paletteColor(float code) { return uColors[indexOf(code)]; }
 /** target, taking most of c's lightness, so dark woods stay darker than sunny meadows. */
 vec3 atLightness(vec3 target, vec3 c) {
@@ -483,6 +489,10 @@ void main() {
     if (paintedSpray) paintAlpha = 0.78;
     bool tilled = abs(s.b) <= 1.0 && s.a > 2.5;
     if (tilled) s.a -= 4.0;
+    // Roof tiles carry their tone and light beside the normal.
+    bool tiled = s.b > 15.0;
+    vec2 tileMark = vec2(0.0);
+    if (tiled) s.ba = unpackTile(s.ba, tileMark);
     bool pane = s.b > 7.0;
     bool boat = s.b < -6.0;
     vec2 boatAt = vec2(0.0);
@@ -576,11 +586,13 @@ void main() {
     // outside any branch, so the GPU can tell how far apart its samples lie.
     bool built = !figure && !petal && !ground && !grassBlade && !fish && !crown;
     float across = an.x > an.z ? lpos.z : lpos.x;
-    bool roof = built && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
-    bool wall = built && (pigment < ${ACCENT_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
+    bool roof = built && !tiled && (pigment == ${color('clayTile')} || pigment == ${color('slateTile')}) && wn.y > 0.15;
+    bool wall = built && !tiled && (pigment < ${ACCENT_COUNT} || pigment == ${color('limewash')}) && an.y < 0.6;
     bool paving = built && pigment == ${color('stone')} && wn.y > 0.8;
-    bool deck = !tilled && built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && (boat || wn.y > 0.75);
-    bool joinery = !tilled && built && pigment == ${color('brown')} && an.y < 0.7;
+    bool deck = !tilled && !tiled && built && (pigment == ${color('bark')} || pigment == ${color('brown')}) && (boat || wn.y > 0.75);
+    bool joinery = !tilled && !tiled && built && pigment == ${color('brown')} && an.y < 0.7;
+    // dressed stone: plinths, steps, chimneys
+    bool masonry = built && pigment == ${color('stone')} && !paving;
     bool boulder = built && pigment == ${color('rock')};
     int tile = 0;
     vec2 tileAt = vec2(0.0);
@@ -595,6 +607,7 @@ void main() {
     else if (deck) { tile = ${surfaceLayer('timber')}; tileAt = lpos.xz / 2.4; }
     else if (joinery) { tile = ${surfaceLayer('timber')}; tileAt = vec2(across, -lpos.y) / 2.4; }
     else if (boulder) { tile = ${surfaceLayer('stone')}; tileAt = bp / 2.8; }
+    else if (masonry) { tile = ${surfaceLayer('stone')}; tileAt = vec2(across, -lpos.y) / 2.6; }
     else if (tilled) { tile = ${surfaceLayer('tilled')}; tileAt = lpos.xz / 3.7; }
     else tileOn = 0.0;
     if (boat) tileAt = boatAt / 2.4;
@@ -608,6 +621,28 @@ void main() {
       pageWeight = mix(1.0, 0.45, smoothstep(35.0, 150.0, d));
     }
 
+    // A house's roof: every tile fired a little differently. Most keep the roof's own colour,
+    // some lean plum or violet and a few are pale and sunburnt, as in the loading picture.
+    if (tiled) {
+      vec3 body = base, turn = mix(base, vec3(0.50, 0.36, 0.52), 0.5), pale = mix(base, vec3(0.88, 0.62, 0.46), 0.6);
+      if (pigment == ${color('slateTile')}) { body = vec3(0.41,0.36,0.59); turn = vec3(0.57,0.41,0.57); pale = vec3(0.84,0.58,0.47); }
+      else if (pigment == ${color('blue')}) { body = vec3(0.40,0.41,0.64); turn = vec3(0.53,0.43,0.65); pale = vec3(0.80,0.60,0.58); }
+      else if (pigment == ${color('teal')}) { body = vec3(0.36,0.53,0.55); turn = vec3(0.47,0.47,0.59); pale = vec3(0.80,0.69,0.52); }
+      else if (pigment == ${color('clayTile')}) { body = vec3(0.69,0.43,0.34); turn = vec3(0.57,0.38,0.43); pale = vec3(0.88,0.65,0.46); }
+      else if (pigment == ${color('pink')}) { body = vec3(0.78,0.52,0.48); turn = vec3(0.66,0.45,0.55); pale = vec3(0.92,0.72,0.56); }
+      else if (pigment == ${color('charcoal')}) { body = vec3(0.39,0.36,0.46); turn = vec3(0.48,0.39,0.48); pale = vec3(0.71,0.55,0.47); }
+      float tone = clamp(tileMark.x, 0.0, 1.0);
+      float drift = tone + 0.34 * (big - 0.5);
+      base = body * mix(0.86, 1.1, fract(tone * 7.3));
+      base = mix(base, turn, smoothstep(0.32, 0.70, drift) * 0.85);
+      base = mix(base, pale, smoothstep(0.83, 0.93, drift) * 0.72);
+      // Where the tiles have run together, show what they average to.
+      base = mix(base, mix(mix(body, turn, 0.34), pale, 0.1), smoothstep(45.0, 130.0, d));
+      base *= 1.0 + (tileMark.y - 0.5) * 1.05 + brush * 0.5 * near;
+      // a little moss where the courses lap
+      float moss = smoothstep(0.60, 0.76, fbm2(lpos.xz * 0.4 + 7.0)) * smoothstep(0.5, 0.2, tileMark.y);
+      base = mix(base, base * vec3(0.78, 0.98, 0.6) + vec3(0.02, 0.05, 0.0), moss * 0.6);
+    }
     // Overlapping rows of hand-laid tiles, each its own tone, dark where one laps the next.
     // Far off the rows settle into a single wash, with no shimmer.
     if (roof) {
@@ -638,8 +673,17 @@ void main() {
       base *= 1.0 - 0.13 * column * smoothstep(0.35, 0.7, run) * wallNear;
       // a painter's mix, not a tube colour: greyer and warmer than the pigment, with some of
       // the plaster's own colour in it, so a street of painted houses sits together
-      base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(1.04, 1.0, 0.92), base, 0.64);
-      base = mix(base, paletteColor(${color('limewash')}.0), 0.12);
+      bool pale = pigment == ${color('cream')} || pigment == ${color('limewash')} || pigment == ${color('yellow')};
+      if (pale) {
+        // Sunned plaster: an ochre wash worked in dabs, rosier here and there, lighter high up.
+        float dabs = clamp(0.5 + laid * 1.9, 0.0, 1.0);
+        float rose = smoothstep(0.52, 0.78, fbm2(vec2(across, wpos.y * 1.3) * 0.55 + 21.0));
+        vec3 wash = mix(vec3(1.0, 0.83, 0.59), vec3(1.0, 0.75, 0.62), rose);
+        base = mix(base, wash, (0.2 + 0.42 * dabs) * (pigment == ${color('yellow')} ? 0.7 : 1.0));
+      } else {
+        base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(1.04, 1.0, 0.92), base, 0.64);
+        base = mix(base, paletteColor(${color('limewash')}.0), pigment == ${color('green')} || pigment == ${color('purple')} ? 0.5 : pigment == ${color('sky')} ? 0.34 : 0.12);
+      }
     }
     // Bark in long broken strokes up the trunk, cooler and a little mossy in the furrows
     if (!boat && !figure && pigment == ${color('bark')} && an.y < 0.7) {
@@ -696,8 +740,13 @@ void main() {
     // Wood (decks and boards laid flat, doors and posts upright): grain along the plank, each
     // plank its own tone, the odd knot; grey where the weather gets at it
     if (deck || joinery) {
-      base *= 1.0 + laid * 1.5;
+      base *= 1.0 + laid * (deck ? 1.5 : 0.85);
       base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 0.98, 0.95), 0.18 + 0.2 * (big - 0.5));
+    }
+    if (masonry) {
+      // Warm and lavender blocks side by side, worn pale on top.
+      base *= mix(vec3(0.93, 0.86, 0.88), vec3(1.05, 0.95, 0.81), smoothstep(0.3, 0.7, big + (leaf - 0.5) * 0.5));
+      base *= 1.0 + laid * 0.7 * near;
     }
     // Stone (boulders, cairns, rims, old walls): broken into planes by the brush, pale lichen
     // on the faces that catch the rain, and dark cracks; both fade out with distance

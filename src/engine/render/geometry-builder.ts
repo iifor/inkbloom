@@ -116,6 +116,31 @@ export class GeometryBuilder {
     }
   }
 
+  /**
+   * A piece of tiled roof: a quad (corners as for `quad`) that tells the renderer where each
+   * corner lies on the roof, so the tiles follow the slope of a house turned any way. `at` is
+   * (tiles along the eave, courses up from the eave) per corner. Stored in aPane with `across`
+   * moved to around -64, below every other mark.
+   */
+  tiles(
+    a: THREE.Vector3Like,
+    b: THREE.Vector3Like,
+    c: THREE.Vector3Like,
+    d: THREE.Vector3Like,
+    normal: THREE.Vector3Like,
+    color: number,
+    surface: number,
+    at: readonly (readonly [number, number])[],
+  ): void {
+    this.panes ??= new Array<number>(this.vertexCount * 2).fill(0);
+    const o = this.vertexCount * 2;
+    this.quad(a, b, c, d, normal, color, surface);
+    for (let k = 0; k < 4; k++) {
+      this.panes[o + k * 2] = at[k]![0] - 64;
+      this.panes[o + k * 2 + 1] = at[k]![1];
+    }
+  }
+
   /** A chimney's top, as a quad across its mouth: drawn like any quad, and marked (aPane
    * below zero) so smoke can be set rising from it (see lamps.ts). */
   chimney(

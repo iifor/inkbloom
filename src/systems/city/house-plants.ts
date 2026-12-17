@@ -11,6 +11,7 @@ const pollen = new THREE.SphereGeometry(1, 7, 3);
 const up = new THREE.Vector3(0, 1, 0);
 const stalk = color('forest');
 const leaf = color('leaf');
+const shade = color('canopy');
 const wood = color('bark');
 const brown = color('brown');
 const yellow = color('yellow');
@@ -75,6 +76,93 @@ const petal = blade([
   [-0.42, 0.36],
 ]);
 
+const FACING = new THREE.Vector3(0, 0, 1);
+const pollenLow = new THREE.SphereGeometry(1, 5, 2);
+/** A shallow five-lobed cup facing +z. */
+const blossom = (() => {
+  const positions = [0, 0, 0];
+  const indices: number[] = [];
+  const rim = 15;
+  for (let i = 0; i < rim; i++) {
+    const a = (i / rim) * Math.PI * 2;
+    const r = i % 3 === 0 ? 0.52 : 1;
+    positions.push(Math.cos(a) * r, Math.sin(a) * r, 0.28 * r * r);
+    const b = 1 + ((i + 1) % rim);
+    indices.push(0, 1 + i, b, 0, b, 1 + i);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  // Both sides take the light of the open face.
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+  geometry.setIndex(indices);
+  return geometry;
+})();
+/** The body of a shrub: a lumpy dome, softly shaded. */
+const mound = (segments: number, rings: number) => {
+  const geometry = new THREE.SphereGeometry(1, segments, rings);
+  const p = geometry.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const r = 1 + 0.07 * Math.sin(5 * x + 2 * y) * Math.cos(4 * z - 3 * y) + 0.05 * Math.sin(9 * y + 4 * x);
+    p.setXYZ(i, x * r, y * r, z * r);
+  }
+  return geometry;
+};
+const moundNear = mound(10, 7);
+const moundFar = mound(6, 4);
+
+/**
+ * A shrub at the foot of a wall, `size` metres across, rooted at `at`. Some flower. The shell
+ * of a distant house keeps the mounds, so nothing springs up as it comes into range.
+ */
+export function appendShrub(
+  g: GeometryBuilder,
+  at: Vec3Like,
+  size: number,
+  surface: number,
+  roll: Variation,
+  detail: boolean,
+): void {
+  const pose = new THREE.Matrix4();
+  const still = new THREE.Quaternion();
+  const centres: { at: THREE.Vector3; r: number }[] = [];
+  const lumps = 3;
+  for (let i = 0; i < lumps; i++) {
+    const a = roll(1) * 6 + (i / lumps) * Math.PI * 2;
+    const r = size * (0.27 + 0.1 * roll(10 + i));
+    const away = size * 0.2;
+    const c = new THREE.Vector3(at.x + Math.cos(a) * away, at.y + r * (0.62 + 0.4 * roll(20 + i)), at.z + Math.sin(a) * away);
+    centres.push({ at: c, r });
+    still.setFromAxisAngle(up, a);
+    pose.compose(c, still, new THREE.Vector3(r, r * 0.88, r));
+    g.meshSmooth(detail ? moundNear : moundFar, pose, i === 1 ? shade : leaf, surface);
+  }
+  if (!detail) return;
+  const plant = plants(g, surface);
+  const blooming = roll(2) < 0.75;
+  // Mostly the coral and rose of the loading picture, now and then cream or yellow.
+  const tint = flowers[[0, 3, 0, 3, 1, 2][Math.floor(roll(3) * 6)]!]!;
+  const count = 30;
+  for (let i = 0; i < count; i++) {
+    const { at: c, r } = centres[i % lumps]!;
+    // Spread leaves evenly over the upper part of each mound.
+    const y = 0.95 - (1.25 * (i + 0.5)) / count;
+    const a = i * 2.39996 + roll(30 + i);
+    const flat = Math.sqrt(1 - y * y);
+    const outward = new THREE.Vector3(Math.cos(a) * flat, y, Math.sin(a) * flat);
+    const base = c.clone().addScaledVector(outward, r * 0.86);
+    const tip = base
+      .clone()
+      .addScaledVector(outward, size * 0.13)
+      .addScaledVector(up, size * (0.02 + 0.1 * roll(70 + i)))
+      .add(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(size * 0.12 * (roll(110 + i) - 0.5)));
+    plant.blade(smallLeaf, base, tip, outward.clone().addScaledVector(up, 0.4), 0.8, i % 4 === 0 ? shade : leaf);
+    if (!blooming || i % 2 === 1 || y < -0.1) continue;
+    const head = c.clone().addScaledVector(outward, r * 1.03 + size * 0.04);
+    plant.bloom(head, outward.clone().addScaledVector(up, 0.3), size * (0.085 + 0.035 * roll(150 + i)), tint);
+  }
+}
+
 function plants(g: GeometryBuilder, surface: number) {
   const pose = new THREE.Matrix4();
   const axis = new THREE.Quaternion();
@@ -109,6 +197,14 @@ function plants(g: GeometryBuilder, surface: number) {
         .scale(scale.set(length * width, length, length))
         .setPosition(a);
       g.meshSmooth(geometry, pose, tint, surface);
+    },
+    /** One open flower, all five petals in a single shape. */
+    bloom(at: THREE.Vector3, face: THREE.Vector3, radius: number, tint: number) {
+      axis.setFromUnitVectors(FACING, normal.copy(face).normalize());
+      pose.compose(at, axis, scale.setScalar(radius));
+      g.meshSmooth(blossom, pose, tint, surface);
+      pose.compose(middle.copy(at).addScaledVector(normal, radius * 0.2), axis, scale.set(radius * 0.22, radius * 0.22, radius * 0.14));
+      g.meshSmooth(pollenLow, pose, yellow, surface);
     },
     centre(at: THREE.Vector3, radius: number) {
       pose.makeScale(radius, radius, radius).setPosition(at);
@@ -216,8 +312,10 @@ export function appendIvy(
   foot: number | undefined,
   surface: number,
   roll: Variation,
+  blooming = false,
 ): void {
   const plant = plants(g, surface);
+  const bloomTint = flowers[Math.floor(roll(5) * 2) * 3]!;
   const outward = vec(p(corner, 0, 1))
     .sub(vec(p(corner, 0, 0)))
     .normalize();
@@ -261,6 +359,14 @@ export function appendIvy(
       );
       tip.add(across);
       plant.blade(ivyLeaf, leafBase, tip, outward, 0.94, (i + j) % 4 === 0 ? stalk : leaf);
+    }
+    // Flowering climbers open toward the tips of their shoots, thickest near the top.
+    if (!blooming || roll(190 + i) > 0.3 + 0.6 * t) continue;
+    for (let j = 0; j < 3; j++) {
+      const at = branch.clone();
+      at.addScaledVector(outward, 0.09 + 0.03 * j).addScaledVector(up, (roll(210 + 3 * i + j) - 0.4) * 0.26);
+      at.addScaledVector(vec(p(1, 0, 0)).sub(vec(p(0, 0, 0))), (roll(250 + 3 * i + j) - 0.5) * 0.3);
+      plant.bloom(at, outward.clone().addScaledVector(up, 0.2 + 0.5 * roll(290 + 3 * i + j)), 0.085 + 0.04 * roll(330 + 3 * i + j), bloomTint);
     }
   }
 }

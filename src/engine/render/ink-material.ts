@@ -10,6 +10,10 @@
 // place of its normal: B = 8 + across, A = the room behind it + up.
 // A footpath's quads carry how far each point is from the path's middle (aPane -3, edge): the
 // earth is cut away raggedly toward the edge, leaving the grass under it.
+// A tiled roof (aPane.x around -64, see GeometryBuilder.tiles) draws its tiles here, where the
+// roof's own coordinates are exact, and packs each in with the normal: half floats keep ten
+// bits for the normal's x in B and y in A, whatever their exponent, so B's power of two (from
+// 16 up) counts the tile's tone and A's its light (see packTile, and unpackTile in the paint pass).
 // The meadow's painted plants (PLANTS: grass tufts and wildflowers from the plant atlas, see
 // painted-textures.ts) are cards that turn to face the eye, cut out by the painting.
 //
@@ -773,6 +777,41 @@ varying float vFieldCover;
 varying vec2 vPlantMark;
 #endif
 
+float tileHash(vec2 p) {
+  vec3 h = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+  h += dot(h, h.yzx + 33.33);
+  return fract((h.x + h.y) * h.z);
+}
+/** Curved tiles in staggered courses, each lapping the one below. x = the tile's tone,
+ * y = its light (about 0.5 plain, less in the joints, more on the lip). Both settle to one wash once a tile is only a pixel or two across. */
+vec2 roofTile(vec2 at) {
+  vec2 wide = max(fwidth(at), 1e-4);
+  float row = floor(at.y);
+  float u = at.x + 0.5 * mod(row, 2.0) + 0.13 * (tileHash(vec2(row, 3.7)) - 0.5);
+  float up = at.y - row;
+  float side = fract(u) - 0.5;
+  // The drooping lower lip leaves two corners where the course below shows through.
+  float lip = 0.05 + 0.62 * side * side + 0.05 * (tileHash(vec2(floor(u), row + 9.0)) - 0.5);
+  float under = 1.0 - smoothstep(lip - wide.y, lip + wide.y, up);
+  if (up < lip) {
+    row -= 1.0;
+    u = at.x + 0.5 * mod(row, 2.0) + 0.13 * (tileHash(vec2(row, 3.7)) - 0.5);
+  }
+  float tone = tileHash(vec2(floor(u), row) + 0.5);
+  float gap = 1.0 - smoothstep(0.02, 0.05 + wide.x, 0.5 - abs(side));
+  float light = 0.5 - 0.42 * max(under, gap * 0.72)
+              + 0.2 * smoothstep(lip, lip + 0.06, up) * (1.0 - smoothstep(lip + 0.06, lip + 0.24, up))
+              + 0.12 * (0.25 - side * side) - 0.1 * smoothstep(0.74, 1.0, up);
+  float fine = 1.0 - smoothstep(0.22, 0.62, max(wide.x, wide.y));
+  return vec2(mix(0.5, tone, fine), mix(0.46, clamp(light, 0.0, 1.0), fine));
+}
+
+vec2 packTile(vec2 n, vec2 tile) {
+  ivec2 level = ivec2(clamp(tile, 0.0, 1.0) * 11.0 + 0.5);
+  vec2 facing = 1.0 + floor(clamp(n * 0.5 + 0.5, 0.0, 1.0) * 1022.0 + 0.5) / 1024.0;
+  return vec2(1 << (4 + level.x), 1 << level.y) * facing;
+}
+
 void main() {
   #ifdef INK_FIRST_PERSON
     if (vFirstPersonWeight < 0.65) discard;
@@ -786,7 +825,7 @@ void main() {
       if (fract((h.x + h.y) * h.z) >= vFieldCover) discard;
     }
   #endif
-  if (vPane.x < -2.5) {
+  if (vPane.x < -2.5 && vPane.x > -32.0) {
     // A path's edge, broken up as a brush leaves it: broad tongues of earth and grass, and a
     // finer raggedness along them. Nothing is cut from the middle half of the path.
     vec2 q = vGroundAt * 1.9;
@@ -1017,7 +1056,8 @@ void main() {
     #ifdef BOAT
       gl_FragColor = vec4(shade, vCode, -8.0 + atan(vPane.x), vPane.y);
     #else
-      gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
+      if (vPane.x < -32.0) gl_FragColor = vec4(shade, vCode, packTile(n.xy, roofTile(vec2(vPane.x + 64.0, vPane.y))));
+      else gl_FragColor = vPane.x > 0.5 ? vec4(shade, vCode, 7.0 + vPane.x, vPane.y) : vec4(shade, vCode, n.x, n.y + 4.0*vTilled);
     #endif
   #endif
     #ifdef CHARACTER_ALBEDO

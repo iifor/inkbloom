@@ -3,7 +3,7 @@
 // country houses turned to face their street on stone plinths, and the low wall round it.
 import * as THREE from 'three';
 import { color } from '@/content/palette';
-import { hashInts } from '@/world/math/hash';
+import { hashInts, unit } from '@/world/math/hash';
 import { BUILDINGS } from '@/content/templates';
 import { type ColliderData, type Vec3Like } from '@/engine/physics/world';
 import { GeometryBuilder, NO_SURFACE } from '@/engine/render/geometry-builder';
@@ -12,6 +12,7 @@ import { ROAD_MAIN, ROAD_NONE, WET, groundAt, type Building, type CityLayout } f
 import { addTrunk } from '../wilderness/build-chunk';
 import { appendTree, treeMatrix, treePalette } from '../wilderness/tree-geometry';
 import { buildCountryHouse } from './country-house';
+import { appendShrub } from './house-plants';
 import { buildCathedral } from './cathedral';
 import { buildBoundarySteps } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
@@ -389,7 +390,7 @@ function buildHouse(
 ): void {
   const h = g && new GeometryBuilder();
   const far = shell && new GeometryBuilder();
-  const stone = color('rock');
+  const stone = color('stone');
   const { hw, hd } = b;
   const inset = 0.25;
   const down = b.foot - b.base - 0.4;
@@ -433,6 +434,7 @@ function buildHouse(
     boxes.push({ min, max, data: { tag: 'walk-surface' } });
   }
   if (b.garden > 0) fenceGarden(h, b, boxes);
+  plantBeds(h, far, city, b, house.appearanceSeed, house.style === 'barn');
   const turn = new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z);
   if (h) g!.append(h, turn);
   if (far) shell!.append(far, turn);
@@ -600,6 +602,37 @@ function buildBridge(
     turnedCollider(physics, group, { x: at.x, z: at.z, angle, hx: 0.8, hz: STEP.tread / 2 }, bottom, y, {
       tag: 'walk-surface',
     });
+  }
+}
+
+/** Shrubs along the foot of the walls, by the front corners and down the sides: never before
+ * the door. They only dress the house, so they take no part in collision. */
+function plantBeds(
+  near: GeometryBuilder | null,
+  far: GeometryBuilder | null,
+  city: CityLayout,
+  b: Building,
+  seed: number,
+  barn: boolean,
+): void {
+  const { hw, hd } = b;
+  const beds: readonly (readonly [number, number, number])[] = [
+    [-hw + 0.5, hd + 0.62, b.walls.pz],
+    [hw - 0.5, hd + 0.62, b.walls.pz],
+    [-hw - 0.66, hd * 0.45, b.walls.nx],
+    [-hw - 0.62, -hd * 0.4, b.walls.nx],
+    [hw + 0.66, hd * 0.35, b.walls.px],
+    [hw + 0.62, -hd * 0.5, b.walls.px],
+  ];
+  const c = Math.cos(b.angle),
+    s = Math.sin(b.angle);
+  for (const [i, [x, z, surface]] of beds.entries()) {
+    const roll = (salt: number) => unit(hashInts(seed, 0x5b0d + i, salt));
+    if (roll(0) > (barn ? 0.35 : i < 2 ? 0.8 : 0.55)) continue;
+    const at = { x: b.x + c * x + s * z, z: b.z - s * x + c * z };
+    const y = groundAt(city, at.x, at.z) - b.base - 0.04;
+    const size = 0.95 + 0.5 * roll(4);
+    for (const g of [near, far]) if (g) appendShrub(g, { x, y, z }, size, surface, roll, g === near);
   }
 }
 
