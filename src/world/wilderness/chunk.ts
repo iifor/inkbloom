@@ -3,6 +3,7 @@ import { BIOMES, BIOME_INDEX } from '@/content/biomes';
 import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
+import { lerp, smoothstep } from '../math/noise';
 import { type Wilderness, WATER_LEVEL } from './generator';
 import { aridityAt, rareException, treelineFactor } from './ecology-rules';
 import { grovesNear, patchMask, seasNear, prepareGroves } from './groves';
@@ -13,6 +14,27 @@ import { type ScenerySite, sourcesInChunk } from './sources';
 import { type Ruin, ruinsInChunk } from './ruins';
 import { type Farmstead, farmsteadInChunk, onFarmApproach } from './farmsteads';
 import { groundPropsInChunk, type GroundProp } from './ground-props';
+
+
+/** Trees per 4 m cell right at a bank (v10), tapering to nothing 50 m from the water. */
+const RIPARIAN_DENSITY = 0.075;
+/** The most any clumped wood reaches (0.12 × the densest clump): cells rolling above it skip the
+ * climate lookups. */
+const MAX_WOOD_DENSITY = 0.2;
+
+/** 0.3..1.6, smooth over ~40 m: where trees gather and where a wood opens into a glade. */
+function woodClump(seed: number, x: number, z: number): number {
+  const gx = x / 40,
+    gz = z / 40;
+  const ix = Math.floor(gx),
+    iz = Math.floor(gz);
+  const tx = smoothstep(0, 1, gx - ix),
+    tz = smoothstep(0, 1, gz - iz);
+  const v = (i: number, k: number): number => unit(hashAt(seed, 'wood-clump', i, k));
+  const top = lerp(v(ix, iz), v(ix + 1, iz), tx);
+  const bottom = lerp(v(ix, iz + 1), v(ix + 1, iz + 1), tx);
+  return 0.3 + 1.3 * lerp(top, bottom, tz);
+}
 
 export interface Tree {
   readonly x: number;
@@ -104,6 +126,7 @@ export function* generateWildChunkSteps(
   }
 
   const trees: Tree[] = [];
+  const shapedWoods = w.terrainVersion >= 10;
   // bamboo stands in place of the trees in a grove; a flower sea is open ground
   const mid = { x: x0 + size / 2, z: z0 + size / 2 };
   yield* prepareGroves(w, mid.x, mid.z, size * 0.75);
@@ -120,7 +143,20 @@ export function* generateWildChunkSteps(
       const cxz = { x: x0 + (ix + 0.5) * cell, z: z0 + (iz + 0.5) * cell };
       const grove = groves.reduce((m, g) => Math.max(m, patchMask(g, cxz.x, cxz.z)), 0);
       const bamboo = grove > 0.2;
-      if (unit(h) >= (bamboo ? BAMBOO.density * grove : biome.treeDensity)) continue;
+      let density = bamboo ? BAMBOO.density * grove : biome.treeDensity;
+      /** 0..1: how close the tree stands to fresh water (v10). */
+      let riparian = 0;
+      if (!bamboo && shapedWoods && unit(h) < MAX_WOOD_DENSITY) {
+        if (biome.key === 'forest' || biome.key === 'grassland') {
+          // Woods thicken gradually with moisture and grow in clumps with glades between.
+          const moisture = w.climate(cxz.x, cxz.z).moisture;
+          density = lerp(0.008, 0.12, smoothstep(0.02, 0.32, moisture)) * woodClump(w.seed, cxz.x, cxz.z);
+        }
+        // Banks carry their own strip of trees, even in dry country.
+        riparian = 1 - smoothstep(6, 50, w.waterDistance(cxz.x, cxz.z, 50));
+        density = Math.max(density, RIPARIAN_DENSITY * riparian);
+      }
+      if (unit(h) >= density) continue;
       if (!bamboo && seas.some((f) => patchMask(f, cxz.x, cxz.z) > 0.05)) continue;
       const y = heights[iz * n + ix]!;
       if (y < WATER_LEVEL + 0.5) continue;
@@ -176,7 +212,12 @@ export function* generateWildChunkSteps(
         } else if (continent === '落灯' && shore < 180 && treeRoll < 0.42) {
           kind = 'palm';
           treeColor = color('green');
-        } else if (y < WATER_LEVEL + 2.5 && aridity < 0.22 && treeRoll < 0.48) {
+        } else if (
+          (shapedWoods
+            ? (y < WATER_LEVEL + 2.5 || riparian > 0.35) && aridity < 0.4
+            : y < WATER_LEVEL + 2.5 && aridity < 0.22) &&
+          treeRoll < 0.48
+        ) {
           kind = 'willow';
           treeColor = color('grass');
         } else if (

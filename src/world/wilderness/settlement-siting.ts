@@ -6,6 +6,8 @@ import { WATER_LEVEL } from './water-level';
 export interface SettlementClimate {
   readonly aridity?: (x: number, z: number) => number;
   readonly treeline?: (x: number, z: number) => number;
+  /** Metres to the nearest fresh water (terrain v10). Desert towns then stand by the water. */
+  readonly water?: (x: number, z: number) => number;
 }
 
 /** Cells remain a spatial index, not a row of mandatory settlement sites. */
@@ -73,13 +75,21 @@ export function createSettlementSiting(
       ])
         bank = Math.min(bank, Math.abs(ground(ox + size * u!, oz + size * v!) - WATER_LEVEL));
       const arid = climate?.aridity?.(mx, mz) ?? 0;
-      if (arid >= 0.45) {
+      let thirst = 0;
+      if (climate?.water) {
+        // How far the town's edge is from water. In dry country that decides where it stands.
+        thirst = Math.max(0, climate.water(mx, mz) - size / 2);
+        if (arid >= 0.45 && thirst > 140 && unit(hashAt(seed, 'settlement-desert-site', gx, gz)) >= 0.008)
+          continue;
+        thirst *= smoothstep(0.2, 0.6, arid);
+      } else if (arid >= 0.45) {
         // Desert towns cluster near oases/rivers (sparse) and almost never sit in waterless dunes (<=0.8%).
         const desertChance = bank < 3.5 ? 0.22 : 0.008;
         if (unit(hashAt(seed, 'settlement-desert-site', gx, gz)) >= desertChance) continue;
       }
       const score =
-        (high - low) * 1.4 + avg * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22 + arid * 16;
+        (high - low) * 1.4 + avg * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22 + arid * 16 +
+        Math.min(thirst, 400) * 0.08;
       if (score < bestScore) {
         bestScore = score;
         best = { ox, oz };

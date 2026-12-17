@@ -91,7 +91,16 @@ export interface Wilderness {
    * and its half-width there (zero for an inactive desert corridor). */
   riverAt(lane: number, z: number): RiverSection;
   waterGuidesAt: Drainage['waterGuidesAt'];
+  /** Metres to the nearest fresh water (river bank, lake shore or side stream), capped at
+   * `limit`. Zero in the water. The sea does not count. */
+  waterDistance(x: number, z: number, limit: number): number;
 }
+
+/** How far a desert river's banks stay damp, in metres from the water: wider rivers water more
+ * land (v10). About the inner 40% of this reach is green enough to farm. */
+const riverDampReach = (half: number): number => 120 + 10 * Math.min(half, 24);
+/** The same for a lake shore or a side stream. */
+const SHORE_DAMP_REACH = 220;
 
 const W = TUNING.world;
 const S = TUNING.structures;
@@ -171,8 +180,19 @@ export function createWilderness(
       const lane = Math.round((x - spawn - RIVER_X) / RIVER_LANE);
       const river = Number.isInteger(z) ? riverAt(lane, z) : sampleRiver(lane, z);
       const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
-      const dampReach = 32 + 12 * s.moisture;
-      const aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+      let aridity: number;
+      if (terrainVersion >= 10) {
+        // A river, lake or stream waters a band of land in proportion to its size: reeds and
+        // palms at the water, fields further out, then the dunes.
+        const wet = Math.min(
+          bank / riverDampReach(river.half),
+          drainage.waterDistance(x, z, SHORE_DAMP_REACH) / SHORE_DAMP_REACH,
+        );
+        aridity = lerp(0.1, 0.97 - 0.03 * s.moisture, smoothstep(0.03, 1, wet));
+      } else {
+        const dampReach = 32 + 12 * s.moisture;
+        aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+      }
       if (aridity) s.aridity = aridity;
     }
     s.relief = lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * (region?.relief ?? 1), blend);
@@ -211,6 +231,7 @@ export function createWilderness(
     },
     {
       aridity: (x, z) => climate(x, z).aridity ?? 0,
+      ...(terrainVersion >= 10 ? { water: (x: number, z: number) => waterDistance(x, z, 600) } : {}),
       treeline: (x, z) =>
         TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * (planet?.dryClimate(x, z) ?? 0),
     },
@@ -237,7 +258,13 @@ export function createWilderness(
       if (terrainVersion >= 8 && region.moisture < -0.25) {
         const river = riverAt(Math.round((x - RIVER_ORIGIN) / RIVER_LANE), z);
         const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
-        const chance = lerp(0.9, 0.38, smoothstep(80, 350, bank));
+        // Desert people live by the water. From v10 any water counts, and a cell with none
+        // within reach of its middle is almost always empty (a dry lane no longer gets a town).
+        // The desert stays thinly peopled: about one cell in three along a river is settled.
+        const chance =
+          terrainVersion >= 10
+            ? lerp(0.3, 0.02, smoothstep(220, 460, waterDistance(x, z, 480)))
+            : lerp(0.9, 0.38, smoothstep(80, 350, bank));
         if (unit(hashAt(seed, 'desert-settlements', gx, gz)) >= chance) {
           cache.set(key, null);
           return null;
@@ -614,6 +641,16 @@ export function createWilderness(
     if (!river) rows.set(z, (river = sampleRiver(lane, z)));
     return river;
   };
+  function waterDistance(x: number, z: number, limit: number): number {
+    const lane = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
+    let best = limit;
+    // (the next lane over is 720 m away: look at it only when the reach could get there)
+    for (const l of limit > RIVER_LANE / 2 - 40 ? [lane - 1, lane, lane + 1] : [lane]) {
+      const river = Number.isInteger(z) ? riverAt(l, z) : sampleRiver(l, z);
+      if (river.half > 0) best = Math.min(best, Math.max(0, Math.abs(x - river.x) - river.half));
+    }
+    return Math.min(best, drainage.waterDistance(x, z, best));
+  }
   const world: Wilderness = {
     seed,
     planet,
@@ -638,6 +675,7 @@ export function createWilderness(
       const { basin, branch } = drainage.waterGuidesAt(x, z);
       return { basin: lerp(old, basin, blend), branch };
     },
+    waterDistance,
   };
   return world;
 }

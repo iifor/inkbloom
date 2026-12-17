@@ -46,13 +46,21 @@ describe('regional terrain and saved worlds', () => {
     expect(yards.every(s => s.color === color('grass') || s.color === color('sand'))).toBe(true);
     expect(today.trees.length).toBeLessThan(former.trees.length / 4);
   });
-  it('keeps a narrow green strip along Zhequan rivers and snow only on its high summits in spring', () => {
+  it('keeps a green corridor along Zhequan rivers and snow only on its high summits in spring', () => {
     const world = createWilderness(4242);
     const z = CHARTS[3].z;
     const river = [-1, 0].map(lane => world.riverAt(lane, z)).find(r => r.half > 0)!;
     const bank = river.x + river.half;
     expect(riverbedMeadow(world.climate(bank + 2, z))).toBeGreaterThan(0.6);
-    expect(riverbedMeadow(world.climate(bank + 50, z))).toBeLessThan(0.08);
+    // v10: the damp band is as wide as the river is big, with farmland before the dunes
+    expect(world.climate(bank + 60, z).aridity!).toBeLessThan(0.3);
+    expect(world.climate(bank + 100, z).aridity!).toBeLessThan(0.45);
+    expect(world.climate(bank + 400, z).aridity!).toBeGreaterThan(0.9);
+    expect(riverbedMeadow(world.climate(bank + 400, z))).toBeLessThan(0.08);
+    // older worlds keep their narrow strip
+    const older = createWilderness(4242, [], 9);
+    expect(riverbedMeadow(older.climate(bank + 2, z))).toBeGreaterThan(0.6);
+    expect(riverbedMeadow(older.climate(bank + 50, z))).toBeLessThan(0.08);
     const dry = world.planet!.dryClimate(bank, z);
     expect(dry).toBe(1);
     const hill = meanTemperature(0.125, 50);
@@ -144,9 +152,9 @@ describe('regional terrain and saved worlds', () => {
     const state = createWorldState('terrain-qa', 4242);
     state.clock = 1234;
     state.discovered.push('c2_1');
-    expect(deserializeWorld(serializeWorld(state)).terrainVersion).toBe(9);
+    expect(deserializeWorld(serializeWorld(state)).terrainVersion).toBe(10);
     const json = JSON.parse(serializeWorld(state));
-    for (const terrainVersion of [2, 3, 4, 5, 6, 7, 8]) {
+    for (const terrainVersion of [2, 3, 4, 5, 6, 7, 8, 9]) {
       const surveyed = deserializeWorld(JSON.stringify({ ...json, terrainVersion }));
       expect(deserializeWorld(serializeWorld(surveyed)).terrainVersion).toBe(terrainVersion);
     }
@@ -157,7 +165,7 @@ describe('regional terrain and saved worlds', () => {
       expect(old.discovered.includes('c2_1')).toBe(true);
       expect(deserializeWorld(serializeWorld(old)).terrainVersion).toBe(1);
     }
-    for (const terrainVersion of [undefined, 0, 10, '2'])
+    for (const terrainVersion of [undefined, 0, 11, '2'])
       expect(() => deserializeWorld(JSON.stringify({ ...json, terrainVersion }))).toThrow('地形版本');
   });
 

@@ -41,7 +41,7 @@ export interface Weather {
 
 /** The parts of the land the weather reads. */
 export type WeatherLand = Pick<Wilderness, 'seed' | 'climate' | 'heightAt'> &
-  Partial<Pick<Wilderness, 'terrainHeightAt' | 'planet'>>;
+  Partial<Pick<Wilderness, 'terrainHeightAt' | 'planet' | 'waterDistance'>>;
 
 export type WeatherAt = (clock: number, x: number, z: number) => Weather;
 
@@ -133,10 +133,12 @@ export function createWeather(land: WeatherLand): WeatherAt {
     const c = land.climate(x, z);
     const dry = land.planet?.dryClimate(x, z) ?? 0;
     const precipitationShare = 1 - 0.7 * dry;
+    // Dry country has dry air: fewer clouds form over it and rain is rare, not just lighter.
+    const air = W.dryAir * dry;
     // Local road excavation does not change regional weather or trigger road surveys.
     const height = Math.max(0, (land.terrainHeightAt ?? land.heightAt)(x, z));
     const cal = calendarAt(clock);
-    const h = humidity(clock, x, z, c.moisture);
+    const h = humidity(clock, x, z, c.moisture) - air;
     const cloud = smoothstep(W.cloudFrom, W.cloudFull, h);
     const precip = precipOf(h) * precipitationShare;
     const warmth = coastalWarmth(land.planet, x, z);
@@ -148,12 +150,12 @@ export function createWeather(land: WeatherLand): WeatherAt {
     let shower = 0;
     for (let k = 0; k < LOOKBACK; k++) {
       const tw = clock - k * WET_STEP;
-      const fell = precipOf(humidity(tw, x, z, c.moisture)) * precipitationShare;
+      const fell = precipOf(humidity(tw, x, z, c.moisture) - air) * precipitationShare;
       wetness = Math.max(wetness, fell * 0.8 ** k);
       // rain in the last few minutes (not now): what a rainbow is made of
       if (k > 0 && k <= RAINBOW_STEPS) shower = Math.max(shower, fell);
       const ts = clock - k * SNOW_STEP;
-      const fall = precipOf(humidity(ts, x, z, c.moisture)) * smoothstep(2, -1, temperature(ts, height, warmth));
+      const fall = precipOf(humidity(ts, x, z, c.moisture) - air) * smoothstep(2, -1, temperature(ts, height, warmth));
       fresh = Math.max(fresh, fall * precipitationShare * 0.9 ** k);
     }
     // a fresh fall melts off once it is above freezing; settled snow follows the day's mean
@@ -173,8 +175,11 @@ export function createWeather(land: WeatherLand): WeatherAt {
 
     // morning mist on damp, still ground; a haze in any rain
     const morning = smoothstep(3, 5, cal.hour) * (1 - smoothstep(7, 10, cal.hour));
-    // `water` is small along rivers and lakes
-    const nearWater = smoothstep(0.12, 0.03, c.water);
+    // Mist rises off rivers and lakes. (The old `water` field only marks them in the valley
+    // round spawn; out in the regions it is held above that, so measure the distance instead.)
+    const nearWater = land.waterDistance
+      ? 1 - smoothstep(25, 140, land.waterDistance(x, z, 140))
+      : smoothstep(0.12, 0.03, c.water);
     const damp = Math.min(1, 0.4 * Math.max(0, c.moisture) + 0.6 * wetness + 0.3 * cloud + 0.4 * nearWater);
     const fog = Math.max(smoothstep(0.35, 0.8, damp) * morning * (1 - smoothstep(3, 8, speed)), 0.4 * precip);
 

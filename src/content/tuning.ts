@@ -306,6 +306,8 @@ export const TUNING = {
     rainFull: 0.45,
     /** How much the land's own moisture (forests, lakes) adds to humidity. */
     landMoisture: 0.15,
+    /** Humidity taken off over fully dry country (the desert), so it is mostly clear. */
+    dryAir: 0.18,
     /** °C: warmest in mid-afternoon, coldest before dawn; plus a slow wander (warm spells,
      * cold snaps) over a couple of days. */
     dayNight: 4,

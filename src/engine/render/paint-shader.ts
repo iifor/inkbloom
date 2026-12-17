@@ -198,6 +198,7 @@ vec3 atLightness(vec3 target, vec3 c) {
   float l = dot(c, vec3(0.3, 0.59, 0.11)) / max(dot(target, vec3(0.3, 0.59, 0.11)), 0.01);
   return target * mix(1.0, l, 0.7);
 }
+float evergreen() { return max(uCoastClimate.z, 0.8 * uDryClimate); }
 /** Only the two seasons bracketing the local date contribute to this pixel. */
 vec3 seasonColour(vec3 c, float kind, int k, float pick) {
   vec4 key = kind < 1.5 ? uMeadow[k] : uLeaf[k];
@@ -214,7 +215,9 @@ vec3 seasonal(vec3 c, float kind, vec2 xz) {
   int b = a == 3 ? 0 : a + 1;
   float t = smoothstep(0.0, 1.0, fract(p));
   float pick = kind > 1.5 ? vnoise(xz * 0.17 + 31.0) : 0.0;
-  return mix(seasonColour(c, kind, a, pick), seasonColour(c, kind, b, pick), t);
+  vec3 year = mix(seasonColour(c, kind, a, pick), seasonColour(c, kind, b, pick), t);
+  // Tropical coasts and desert water keep summer's green (calendar.ts evergreenness).
+  return mix(year, seasonColour(c, kind, 1, pick), evergreen());
 }
 /** A single bilinear read of the seamless, precomputed wet brush marks. */
 float dabs(vec2 p) {
@@ -1143,7 +1146,7 @@ void main() {
     if (crown) {
       // Carry autumn colour through the penumbra of a broadleaf canopy.
       if (foliage && !cedar && (seasonKind > 1.5 || pigment == uGrass)) {
-        float fall = (1.0 - smoothstep(0.04, 0.185, abs(uYear - 0.625))) * (1.0 - cover);
+        float fall = (1.0 - smoothstep(0.04, 0.185, abs(uYear - 0.625))) * (1.0 - cover) * (1.0 - evergreen());
         vec3 amber = mix(vec3(1.0, 0.41, 0.16), vec3(1.0, 0.80, 0.30), smoothstep(0.17, 0.83, big + 0.24 * dab));
         painted = mix(painted, atLightness(amber, painted), fall * (0.32 + 0.26 * lit) * daylight);
       }

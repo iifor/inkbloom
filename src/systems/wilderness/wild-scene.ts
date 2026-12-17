@@ -16,7 +16,8 @@ import { CountrysideProps } from './countryside';
 import { RiverBoats } from './river-boats';
 import { disposeTree } from '@/engine/resources';
 import type { GameContext, GameScene } from '@/game/types';
-import { calendarAt, calendarClock, grassCoverAt, seasonBlend } from '@/world/climate/calendar';
+import { calendarAt, calendarClock, evergreenness, grassCoverAt, seasonBlend } from '@/world/climate/calendar';
+import { coastalWarmth } from '@/world/climate/temperature';
 import { villageLawnKind } from '@/world/city/lawn';
 import { chunkKey, generateWildChunkSteps } from '@/world/wilderness/chunk';
 import { waterCurrentsOf } from '@/world/wilderness/water-current';
@@ -336,7 +337,9 @@ export class WildScene implements GameScene {
     const phase = calendarAt(calendarClock(this.ctx.state, !!this.ctx.net)).yearPhase;
     const year = seasonBlend(phase);
     const flowers = SEASONS[year.from]!.flowers * (1 - year.t) + SEASONS[year.to]!.flowers * year.t;
-    this.grass.update(p, flowers, grassCoverAt(phase), phase, budgetMs);
+    const planet = this.ctx.wilderness.planet;
+    const evergreen = planet ? evergreenness(coastalWarmth(planet, p.x, p.z), planet.dryClimate(p.x, p.z)) : 0;
+    this.grass.update(p, flowers, grassCoverAt(phase, evergreen), phase, budgetMs);
   }
 
   private firstStep = true;

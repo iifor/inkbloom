@@ -56,8 +56,16 @@ export function seasonBlend(yearPhase: number): { from: number; to: number; t: n
 
 /** Meadow tufts return through the first half of spring and die back through late autumn.
  * The ground stays bare for the entire calendar winter, including days without snow. */
-export function grassCoverAt(yearPhase: number): number {
-  return smoothstep(0, 0.125, yearPhase) * (1 - smoothstep(0.625, 0.75, yearPhase));
+export function grassCoverAt(yearPhase: number, evergreen = 0): number {
+  const seasonal = smoothstep(0, 0.125, yearPhase) * (1 - smoothstep(0.625, 0.75, yearPhase));
+  return seasonal + (1 - seasonal) * evergreen;
+}
+
+/** 0..1: how little the plants here follow the temperate year. A warm tropical coast has no
+ * winter to die back in; a desert's plants keep the water's green all year. The paint shader
+ * reads the same mix from its climate uniforms. */
+export function evergreenness(coastWarmth: number, dryClimate: number): number {
+  return Math.max(coastWarmth, 0.8 * dryClimate);
 }
 
 export function calendarAt(clock: number): Calendar {

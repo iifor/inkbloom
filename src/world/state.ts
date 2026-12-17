@@ -422,7 +422,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
-  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some((version) => version === json.terrainVersion))
+  if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some((version) => version === json.terrainVersion))
     throw new SaveError(`不支持的地形版本 ${json.terrainVersion}`);
   const hasPlanet = (json.terrainVersion ?? 0) >= 7;
   if (hasPlanet && json.circumference !== PLANET_CIRCUMFERENCE)

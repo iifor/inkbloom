@@ -214,9 +214,20 @@ function createNetwork(w: Wilderness): PathNetwork {
     const ford = WATER_LEVEL;
     const channel = WATER_LEVEL - DEEP;
     let pops = 0;
+    // v10: a node is settled the first time it comes off the heap. Before, its stale copies
+    // (left behind each time a cheaper way to it was found) used up the search budget, and about
+    // half of all links between towns ran out before reaching the far gate.
+    const settled = w.terrainVersion >= 10 ? new Uint8Array(n) : null;
     while (heap.size && pops++ < n * 2) {
       if (pops % 32 === 0) yield;
       const i = heap.pop();
+      if (settled) {
+        if (settled[i]) {
+          pops--;
+          continue;
+        }
+        settled[i] = 1;
+      }
       if (i === goal) break;
       const ix = i % nx;
       const iz = Math.floor(i / nx);
@@ -244,9 +255,12 @@ function createNetwork(w: Wilderness): PathNetwork {
           // Contour walking can have zero ascent but still cling to a cliff. Price the
           // bank's steepness too: a shallow cut/fill bench is preferable to a tall embankment.
           const bank = inWater || inDeep ? 0 : Math.max(0, Math.max(steepness(i), steepness(j)) - 0.18);
+          // v10: past about one in six a climb gets steeply dearer, so a road winds round a hill
+          // rather than going straight up it
+          const steep = settled ? 900 * Math.max(0, slope - 0.16) ** 2 : 0;
           const c =
             cost[i]! +
-            run * ease * (1 + 45 * slope * slope + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
+            run * ease * (1 + 45 * slope * slope + steep + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
           if (c >= cost[j]!) continue;
           cost[j] = c;
           from[j] = i;
@@ -443,6 +457,8 @@ function createNetwork(w: Wilderness): PathNetwork {
       if (!r) return null;
       const desert = inDesert(r.x, r.z);
       if (desert && hashAt(w.seed, 'desert-ruin-track', rx, rz) % 4 !== 0) return null;
+      // v10: most ruins are forgotten, off the beaten way; only some still have a track
+      if (!desert && w.terrainVersion >= 10 && hashAt(w.seed, 'ruin-track', rx, rz) % 3 !== 0) return null;
       const towns = w.entrancesNear(r.x, r.z, 1);
       if (!towns.length) return null;
       const town = towns.reduce((m, e) =>

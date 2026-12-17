@@ -13,7 +13,10 @@ export interface SettlementLinks {
 }
 
 /** A bounded relative-neighbourhood graph: nearby villages connect unless a third
- * village provides a shorter route on both sides. Includes diagonals and skips empty cells. */
+ * village provides a shorter route on both sides. Includes diagonals and skips empty cells.
+ * From terrain v10 a village with no neighbour in reach (sparse desert towns) joins its nearest
+ * one within two cells instead of standing alone. Paths gather links from every town round a
+ * query, so a link listed by one end only is still built. */
 export function createSettlementLinks(w: Wilderness): SettlementLinks {
   const cache = new Map<string, readonly SettlementLink[]>();
   const chunkSize = TUNING.world.chunkSize;
@@ -21,11 +24,15 @@ export function createSettlementLinks(w: Wilderness): SettlementLinks {
   const distance = (a: Entrance, b: Entrance) => Math.hypot(a.x - b.x, a.z - b.z);
   const buildFrom = (a: Entrance, candidates: readonly Entrance[]): readonly SettlementLink[] => {
     const nearby = candidates.filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
-    const links = nearby
-      .filter((b) => {
-        const ab = distance(a, b);
-        return !nearby.some((c) => c !== b && distance(a, c) < ab && distance(b, c) < ab);
-      })
+    let joined = nearby.filter((b) => {
+      const ab = distance(a, b);
+      return !nearby.some((c) => c !== b && distance(a, c) < ab && distance(b, c) < ab);
+    });
+    if (!joined.length && w.terrainVersion >= 10) {
+      const others = candidates.filter((b) => b.cityId !== a.cityId);
+      if (others.length) joined = [others.reduce((m, b) => (distance(a, b) < distance(a, m) ? b : m))];
+    }
+    const links = joined
       .map((b) => {
         const [from, to] = a.cityId < b.cityId ? [a, b] : [b, a];
         return { id: `t:${from.cityId}:${to.cityId}`, a: from, b: to };

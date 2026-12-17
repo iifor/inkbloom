@@ -508,6 +508,8 @@ var Rules = (() => {
       rainFull: 0.45,
       /** How much the land's own moisture (forests, lakes) adds to humidity. */
       landMoisture: 0.15,
+      /** Humidity taken off over fully dry country (the desert), so it is mostly clear. */
+      dryAir: 0.18,
       /** °C: warmest in mid-afternoon, coldest before dawn; plus a slow wander (warm spells,
        * cold snaps) over a couple of days. */
       dayNight: 4,
@@ -2266,10 +2268,15 @@ var Rules = (() => {
     const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
     const buildFrom = (a, candidates) => {
       const nearby = candidates.filter((b) => b.cityId !== a.cityId && distance(a, b) <= reach);
-      const links = nearby.filter((b) => {
+      let joined = nearby.filter((b) => {
         const ab = distance(a, b);
         return !nearby.some((c) => c !== b && distance(a, c) < ab && distance(b, c) < ab);
-      }).map((b) => {
+      });
+      if (!joined.length && w.terrainVersion >= 10) {
+        const others = candidates.filter((b) => b.cityId !== a.cityId);
+        if (others.length) joined = [others.reduce((m, b) => distance(a, b) < distance(a, m) ? b : m)];
+      }
+      const links = joined.map((b) => {
         const [from, to] = a.cityId < b.cityId ? [a, b] : [b, a];
         return { id: `t:${from.cityId}:${to.cityId}`, a: from, b: to };
       }).sort((a2, b) => a2.id.localeCompare(b.id));
@@ -2454,9 +2461,17 @@ var Rules = (() => {
       const ford = WATER_LEVEL;
       const channel = WATER_LEVEL - DEEP;
       let pops = 0;
+      const settled = w.terrainVersion >= 10 ? new Uint8Array(n) : null;
       while (heap.size && pops++ < n * 2) {
         if (pops % 32 === 0) yield;
         const i = heap.pop();
+        if (settled) {
+          if (settled[i]) {
+            pops--;
+            continue;
+          }
+          settled[i] = 1;
+        }
         if (i === goal) break;
         const ix = i % nx;
         const iz = Math.floor(i / nx);
@@ -2479,7 +2494,8 @@ var Rules = (() => {
             let ease = easeCache[j];
             if (ease === 0) easeCache[j] = ease = 1 + 0.4 * (fbm(wobble, px(j) / 220, pz(j) / 220, 2) + 1);
             const bank = inWater || inDeep ? 0 : Math.max(0, Math.max(steepness(i), steepness(j)) - 0.18);
-            const c = cost[i] + run * ease * (1 + 45 * slope * slope + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
+            const steep = settled ? 900 * Math.max(0, slope - 0.16) ** 2 : 0;
+            const c = cost[i] + run * ease * (1 + 45 * slope * slope + steep + 24 * bank * bank) * (inDeep ? 40 : inWater ? 3 : 1);
             if (c >= cost[j]) continue;
             cost[j] = c;
             from[j] = i;
@@ -2644,6 +2660,7 @@ var Rules = (() => {
       if (!r) return null;
       const desert = inDesert(r.x, r.z);
       if (desert && hashAt(w.seed, "desert-ruin-track", rx, rz) % 4 !== 0) return null;
+      if (!desert && w.terrainVersion >= 10 && hashAt(w.seed, "ruin-track", rx, rz) % 3 !== 0) return null;
       const towns = w.entrancesNear(r.x, r.z, 1);
       if (!towns.length) return null;
       const town = towns.reduce(
@@ -2974,6 +2991,19 @@ var Rules = (() => {
   }
   var CROSS_BANK = 24;
   var STARTER_CENTER = RIVER_ORIGIN - RIVER_X;
+  function polylineDistance(channel, x, z, limit) {
+    if (x < channel.minX - limit || x > channel.maxX + limit || z < channel.minZ - limit || z > channel.maxZ + limit)
+      return Infinity;
+    let best = Infinity;
+    for (let i = 0; i + 1 < channel.points.length; i++) {
+      const a = channel.points[i], b = channel.points[i + 1];
+      const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+      const t = Math.max(0, Math.min(length, (x - a.x) * dx + (z - a.z) * dz));
+      best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
+    }
+    return best;
+  }
   function createDrainage(seed, elevation, connected = false, shapedBed = false, hasRiver) {
     const pairKey = (lane, row) => (lane + 2097152) * 4194304 + (row + 2097152);
     const reaches = new FifoCache(256);
@@ -3226,6 +3256,29 @@ var Rules = (() => {
         }
         return { basin, branch };
       },
+      waterDistance(x, z, limit) {
+        let best = limit;
+        const nearest = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
+        const low = Math.floor((z - limit) / DRAINAGE_REACH), high = Math.floor((z + limit) / DRAINAGE_REACH);
+        for (let row = low; row <= high; row++) {
+          for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
+            if (Math.abs(x - (RIVER_ORIGIN + lane * RIVER_LANE)) > 450 + limit) continue;
+            if (hasRiver && !hasRiver(lane, z)) continue;
+            const { lake, tributary } = reach(lane, row);
+            if (lake) {
+              const d = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz);
+              best = Math.min(best, Math.max(0, (d - 1) * Math.min(lake.rx, lake.rz)));
+            }
+            best = Math.min(best, Math.max(0, polylineDistance(tributary, x, z, best) - 6));
+          }
+          if (connected)
+            for (let lane = nearest - 1; lane <= nearest; lane++) {
+              const channel = crossChannel(lane, row);
+              if (channel) best = Math.min(best, Math.max(0, polylineDistance(channel, x, z, best) - 5));
+            }
+        }
+        return best;
+      },
       riverGround(h, x, z, course = riverAt, valleyStrength = 1) {
         const nearest = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
         const useDefault = course === riverAt;
@@ -3311,7 +3364,7 @@ var Rules = (() => {
   }
 
   // src/world/wilderness/terrain-version.ts
-  var TERRAIN_VERSION = 9;
+  var TERRAIN_VERSION = 10;
 
   // src/world/wilderness/settlement-siting.ts
   function createSettlementSiting(seed, ground, climate) {
@@ -3360,11 +3413,17 @@ var Rules = (() => {
         ])
           bank = Math.min(bank, Math.abs(ground(ox + size * u, oz + size * v2) - WATER_LEVEL));
         const arid = (_d = (_c = climate == null ? void 0 : climate.aridity) == null ? void 0 : _c.call(climate, mx, mz)) != null ? _d : 0;
-        if (arid >= 0.45) {
+        let thirst = 0;
+        if (climate == null ? void 0 : climate.water) {
+          thirst = Math.max(0, climate.water(mx, mz) - size / 2);
+          if (arid >= 0.45 && thirst > 140 && unit(hashAt(seed, "settlement-desert-site", gx, gz)) >= 8e-3)
+            continue;
+          thirst *= smoothstep(0.2, 0.6, arid);
+        } else if (arid >= 0.45) {
           const desertChance = bank < 3.5 ? 0.22 : 8e-3;
           if (unit(hashAt(seed, "settlement-desert-site", gx, gz)) >= desertChance) continue;
         }
-        const score = (high - low) * 1.4 + avg * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22 + arid * 16;
+        const score = (high - low) * 1.4 + avg * 0.12 + wet * 20 + Math.min(bank, 12) * 0.22 + arid * 16 + Math.min(thirst, 400) * 0.08;
         if (score < bestScore) {
           bestScore = score;
           best = { ox, oz };
@@ -3608,6 +3667,8 @@ var Rules = (() => {
     const dz = Math.max(e.oz - z, 0, z - e.oz - e.size);
     return Math.hypot(dx, dz);
   }
+  var riverDampReach = (half) => 120 + 10 * Math.min(half, 24);
+  var SHORE_DAMP_REACH = 220;
   var W = TUNING.world;
   var S3 = TUNING.structures;
   var unit2 = (h) => (h & 1023) / 1024;
@@ -3665,8 +3726,17 @@ var Rules = (() => {
         const lane = Math.round((x - spawn - RIVER_X) / RIVER_LANE);
         const river2 = Number.isInteger(z) ? riverAt(lane, z) : sampleRiver(lane, z);
         const bank = river2.half > 0 ? Math.abs(x - river2.x) - river2.half : Infinity;
-        const dampReach = 32 + 12 * s.moisture;
-        const aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+        let aridity;
+        if (terrainVersion >= 10) {
+          const wet = Math.min(
+            bank / riverDampReach(river2.half),
+            drainage.waterDistance(x, z, SHORE_DAMP_REACH) / SHORE_DAMP_REACH
+          );
+          aridity = lerp(0.1, 0.97 - 0.03 * s.moisture, smoothstep(0.03, 1, wet));
+        } else {
+          const dampReach = 32 + 12 * s.moisture;
+          aridity = lerp(0.28, 0.97 - 0.03 * s.moisture, smoothstep(2, dampReach, bank));
+        }
         if (aridity) s.aridity = aridity;
       }
       s.relief = lerp(s.relief, landforms.mountainAt(x, z) * 0.9 * ((_c = region == null ? void 0 : region.relief) != null ? _c : 1), blend);
@@ -3701,16 +3771,17 @@ var Rules = (() => {
         if (planet && planet.shore(x, z) < 60) return WATER_LEVEL - 1;
         return drainage.basinGround(drainage.riverGround(rawHeightAt(x, z), x, z), x, z);
       },
-      {
+      __spreadProps(__spreadValues({
         aridity: (x, z) => {
           var _a2;
           return (_a2 = climate(x, z).aridity) != null ? _a2 : 0;
-        },
+        }
+      }, terrainVersion >= 10 ? { water: (x, z) => waterDistance(x, z, 600) } : {}), {
         treeline: (x, z) => {
           var _a2;
           return TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * ((_a2 = planet == null ? void 0 : planet.dryClimate(x, z)) != null ? _a2 : 0);
         }
-      }
+      })
     );
     const cellKey = (gx, gz) => (gx + 32768) * 65536 + (gz + 32768);
     const cache3 = /* @__PURE__ */ new Map();
@@ -3731,7 +3802,7 @@ var Rules = (() => {
         if (terrainVersion >= 8 && region.moisture < -0.25) {
           const river2 = riverAt(Math.round((x - RIVER_ORIGIN) / RIVER_LANE), z);
           const bank = river2.half > 0 ? Math.abs(x - river2.x) - river2.half : Infinity;
-          const chance = lerp(0.9, 0.38, smoothstep(80, 350, bank));
+          const chance = terrainVersion >= 10 ? lerp(0.3, 0.02, smoothstep(220, 460, waterDistance(x, z, 480))) : lerp(0.9, 0.38, smoothstep(80, 350, bank));
           if (unit2(hashAt(seed, "desert-settlements", gx, gz)) >= chance) {
             cache3.set(key, null);
             return null;
@@ -4056,6 +4127,15 @@ var Rules = (() => {
       if (!river2) rows.set(z, river2 = sampleRiver(lane, z));
       return river2;
     };
+    function waterDistance(x, z, limit) {
+      const lane = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
+      let best = limit;
+      for (const l of limit > RIVER_LANE / 2 - 40 ? [lane - 1, lane, lane + 1] : [lane]) {
+        const river2 = Number.isInteger(z) ? riverAt(l, z) : sampleRiver(l, z);
+        if (river2.half > 0) best = Math.min(best, Math.max(0, Math.abs(x - river2.x) - river2.half));
+      }
+      return Math.min(best, drainage.waterDistance(x, z, best));
+    }
     const world = {
       seed,
       planet,
@@ -4079,7 +4159,8 @@ var Rules = (() => {
         if (!blend) return { basin: old, branch: null };
         const { basin, branch } = drainage.waterGuidesAt(x, z);
         return { basin: lerp(old, basin, blend), branch };
-      }
+      },
+      waterDistance
     };
     return world;
   }
@@ -5218,7 +5299,7 @@ var Rules = (() => {
     }
     if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== 19 && json.version !== 20 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
-    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some((version) => version === json.terrainVersion))
+    if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
     const hasPlanet = ((_a2 = json.terrainVersion) != null ? _a2 : 0) >= 7;
     if (hasPlanet && json.circumference !== PLANET_CIRCUMFERENCE)
@@ -7554,8 +7635,10 @@ var Rules = (() => {
       const front = paths.edgeDistance(x, z + hd + 5) <= paths.edgeDistance(x, z - hd - 5) ? 1 : -1;
       const yard = groundRange(w, x, z, hw + 2, hd + 2);
       if (yard.low < WATER_LEVEL + 0.65 || yard.high - yard.low > 2.1) continue;
-      const harshClimate = isDesert(w, x, z, 0.45) || yard.high > treelineAt(w, x, z) - 4;
+      const desert = isDesert(w, x, z, 0.45);
+      const harshClimate = desert || yard.high > treelineAt(w, x, z) - 4;
       if (harshClimate && !rareException(w.seed, "farm-harsh", x, z, 8e-3)) continue;
+      if (desert && w.terrainVersion >= 10) continue;
       if (w.planet && !nearest && paths.edgeDistance(x, z) > 95 && !towns.some((t) => townDistance(t, x, z) < 480) && !rareException(w.seed, "farm-remote", x, z, 8e-3))
         continue;
       let clear2 = true;
@@ -7702,6 +7785,17 @@ var Rules = (() => {
   }
 
   // src/world/wilderness/chunk.ts
+  var RIPARIAN_DENSITY = 0.075;
+  var MAX_WOOD_DENSITY = 0.2;
+  function woodClump(seed, x, z) {
+    const gx = x / 40, gz = z / 40;
+    const ix = Math.floor(gx), iz = Math.floor(gz);
+    const tx = smoothstep(0, 1, gx - ix), tz = smoothstep(0, 1, gz - iz);
+    const v2 = (i, k) => unit(hashAt(seed, "wood-clump", i, k));
+    const top = lerp(v2(ix, iz), v2(ix + 1, iz), tx);
+    const bottom = lerp(v2(ix, iz + 1), v2(ix + 1, iz + 1), tx);
+    return 0.3 + 1.3 * lerp(top, bottom, tz);
+  }
   var BAMBOO = { density: 0.75, maxSlope: 2.2, height: [7, 11], crown: [1.3, 2.1] };
   var PATH_ROOM = 2.5;
   function generateWildChunk(w, cx, cz) {
@@ -7755,6 +7849,7 @@ var Rules = (() => {
       yield;
     }
     const trees = [];
+    const shapedWoods = w.terrainVersion >= 10;
     const mid = { x: x0 + size / 2, z: z0 + size / 2 };
     yield* __yieldStar(prepareGroves(w, mid.x, mid.z, size * 0.75));
     const groves2 = grovesNear(w, mid.x, mid.z, size * 0.75);
@@ -7767,7 +7862,17 @@ var Rules = (() => {
         const cxz = { x: x0 + (ix + 0.5) * cell, z: z0 + (iz + 0.5) * cell };
         const grove = groves2.reduce((m, g) => Math.max(m, patchMask(g, cxz.x, cxz.z)), 0);
         const bamboo = grove > 0.2;
-        if (unit(h) >= (bamboo ? BAMBOO.density * grove : biome.treeDensity)) continue;
+        let density = bamboo ? BAMBOO.density * grove : biome.treeDensity;
+        let riparian = 0;
+        if (!bamboo && shapedWoods && unit(h) < MAX_WOOD_DENSITY) {
+          if (biome.key === "forest" || biome.key === "grassland") {
+            const moisture = w.climate(cxz.x, cxz.z).moisture;
+            density = lerp(8e-3, 0.12, smoothstep(0.02, 0.32, moisture)) * woodClump(w.seed, cxz.x, cxz.z);
+          }
+          riparian = 1 - smoothstep(6, 50, w.waterDistance(cxz.x, cxz.z, 50));
+          density = Math.max(density, RIPARIAN_DENSITY * riparian);
+        }
+        if (unit(h) >= density) continue;
         if (!bamboo && seas2.some((f) => patchMask(f, cxz.x, cxz.z) > 0.05)) continue;
         const y = heights[iz * n + ix];
         if (y < WATER_LEVEL + 0.5) continue;
@@ -7817,7 +7922,7 @@ var Rules = (() => {
           } else if (continent === "\u843D\u706F" && shore < 180 && treeRoll < 0.42) {
             kind = "palm";
             treeColor = color("green");
-          } else if (y < WATER_LEVEL + 2.5 && aridity < 0.22 && treeRoll < 0.48) {
+          } else if ((shapedWoods ? (y < WATER_LEVEL + 2.5 || riparian > 0.35) && aridity < 0.4 : y < WATER_LEVEL + 2.5 && aridity < 0.22) && treeRoll < 0.48) {
             kind = "willow";
             treeColor = color("grass");
           } else if (continent === "\u843D\u706F" && treeRoll > 0.68 || continent !== "\u8D6D\u6CC9" && groveHueRoll > 0.88 && treeRoll < 0.55) {

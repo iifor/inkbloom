@@ -86,6 +86,24 @@ export interface Drainage {
   basinGround(h: number, x: number, z: number): number;
   crossChannelGround(h: number, x: number, z: number): number;
   waterGuidesAt(x: number, z: number): { basin: number; branch: ChannelGuide | null };
+  /** Metres to the nearest lake shore, side stream or cross channel (not the main river),
+   * or `limit` when none is that close. Zero inside a lake. */
+  waterDistance(x: number, z: number, limit: number): number;
+}
+
+/** Distance from a point to a polyline, or Infinity outside its box grown by `limit`. */
+function polylineDistance(channel: Channel<Point>, x: number, z: number, limit: number): number {
+  if (x < channel.minX - limit || x > channel.maxX + limit || z < channel.minZ - limit || z > channel.maxZ + limit)
+    return Infinity;
+  let best = Infinity;
+  for (let i = 0; i + 1 < channel.points.length; i++) {
+    const a = channel.points[i]!, b = channel.points[i + 1]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+    const t = Math.max(0, Math.min(length, (x - a.x) * dx + (z - a.z) * dz));
+    best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
+  }
+  return best;
 }
 
 export function createDrainage(
@@ -373,6 +391,31 @@ export function createDrainage(
         }
       }
       return { basin, branch };
+    },
+    waterDistance(x, z, limit) {
+      let best = limit;
+      const nearest = Math.round((x - ORIGIN) / LANE);
+      const low = Math.floor((z - limit) / DRAINAGE_REACH),
+        high = Math.floor((z + limit) / DRAINAGE_REACH);
+      for (let row = low; row <= high; row++) {
+        for (let lane = nearest - 1; lane <= nearest + 1; lane++) {
+          if (Math.abs(x - (ORIGIN + lane * LANE)) > 450 + limit) continue;
+          if (hasRiver && !hasRiver(lane, z)) continue;
+          const { lake, tributary } = reach(lane, row);
+          if (lake) {
+            // (scaled ellipse distance: exact on both axes, close enough between them)
+            const d = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz);
+            best = Math.min(best, Math.max(0, (d - 1) * Math.min(lake.rx, lake.rz)));
+          }
+          best = Math.min(best, Math.max(0, polylineDistance(tributary, x, z, best) - 6));
+        }
+        if (connected)
+          for (let lane = nearest - 1; lane <= nearest; lane++) {
+            const channel = crossChannel(lane, row);
+            if (channel) best = Math.min(best, Math.max(0, polylineDistance(channel, x, z, best) - 5));
+          }
+      }
+      return best;
     },
     riverGround(h, x, z, course = riverAt, valleyStrength = 1) {
       const nearest = Math.round((x - ORIGIN) / LANE);

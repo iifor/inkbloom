@@ -51,11 +51,12 @@ describe('wilderness', () => {
     let maxJump = 0;
     for (let iz = 0; iz < n; iz++)
       maxJump = Math.max(maxJump, Math.abs(left.heights[iz * n + n - 1]! - right.heights[iz * n]!));
-    // adjacent cells across the seam differ no more than adjacent cells inside a chunk do
+    // adjacent cells across the seam differ no more than adjacent cells inside either chunk do
     let inner = 0;
-    for (let iz = 0; iz < n; iz++)
-      for (let ix = 0; ix < n - 1; ix++)
-        inner = Math.max(inner, Math.abs(left.heights[iz * n + ix]! - left.heights[iz * n + ix + 1]!));
+    for (const chunk of [left, right])
+      for (let iz = 0; iz < n; iz++)
+        for (let ix = 0; ix < n - 1; ix++)
+          inner = Math.max(inner, Math.abs(chunk.heights[iz * n + ix]! - chunk.heights[iz * n + ix + 1]!));
     expect(maxJump).toBeLessThanOrEqual(Math.max(inner, 1));
   });
 

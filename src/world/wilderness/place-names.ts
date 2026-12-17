@@ -26,6 +26,8 @@ const SNOW_PREFIX = ['听雪', '寒岚', '素云', '飞霜', '玉峰', '琼台',
 const SNOW_SUFFIX = ['雪岭', '寒峰', '雪原', '冰巅'] as const;
 const DESERT_PREFIX = ['鸣沙', '赤霞', '长风', '落日', '赭石', '流金', '孤烟', '瀚海', '苍漠', '红砂'] as const;
 const DESERT_SUFFIX = ['沙原', '荒原', '戈壁', '沙海', '大漠'] as const;
+const OASIS_PREFIX = ['椰影', '甘泉', '月牙', '金穗', '绿荫', '沙柳', '清渠', '枣林'] as const;
+const OASIS_SUFFIX = ['绿洲', '河湾', '泉谷', '沃野'] as const;
 const COAST_PREFIX = ['落霞', '听涛', '白鸥', '晴汐', '珊瑚', '浮光', '星潮', '碧湾'] as const;
 const COAST_SUFFIX = ['沙湾', '海岸', '浅滩', '长滩'] as const;
 
@@ -33,6 +35,7 @@ const SUBS = {
   sea: ['海阔天空', '碧波万顷', '潮平岸阔'],
   coast: ['潮声拍岸', '海风拂沙', '浪卷白滩'],
   desert: ['黄沙漫漫', '大漠孤烟', '风沙起伏'],
+  oasis: ['河绕绿洲', '棕影摇曳', '沙岸田畴'],
   snow: ['雪覆云巅', '银装素裹', '寒风凛冽'],
   mountain: ['层峦叠翠', '云雾缭绕', '山高水长'],
   forest: ['林深鸟鸣', '绿荫如海', '松风入耳'],
@@ -75,9 +78,11 @@ export function townSubtitle(
   const arid = aridityAt(w, e.x, e.z);
   const y = w.heightAt(e.x, e.z);
   const shore = w.planet?.shore(e.x, e.z) ?? Infinity;
+  // Named for where the town actually stands, not for its continent's theme: a 落灯 town a
+  // hundred kilometres inland is no fishing harbour, and a 枕岚 valley town is not a snow village.
   if (arid >= 0.4 || region === '赭泉') return '明澜 · ' + pick(TOWN_SUBS.desert, h);
-  if (y > treelineAt(w, e.x, e.z) - 18 || region === '枕岚') return '明澜 · ' + pick(TOWN_SUBS.alpine, h);
-  if (shore < 260 || region === '落灯') return '明澜 · ' + pick(TOWN_SUBS.coast, h);
+  if (y > treelineAt(w, e.x, e.z) - 18) return '明澜 · ' + pick(TOWN_SUBS.alpine, h);
+  if (shore < 260) return '明澜 · ' + pick(TOWN_SUBS.coast, h);
   return '明澜 · ' + pick(TOWN_SUBS.valley, h);
 }
 
@@ -108,6 +113,10 @@ export function wildernessPlaceAt(w: Wilderness, x: number, z: number): Wilderne
   } else if (arid >= 0.45) {
     kind = 'desert';
     local = `${pick(DESERT_PREFIX, h)}${pick(DESERT_SUFFIX, h >>> 5)}`;
+  } else if ((w.planet?.dryClimate(x, z) ?? 0) > 0.5) {
+    // green, watered ground in dry country: the river's oasis
+    kind = 'oasis';
+    local = `${pick(OASIS_PREFIX, h)}${pick(OASIS_SUFFIX, h >>> 5)}`;
   } else if (y > snowLine - 6) {
     kind = 'snow';
     local = `${pick(SNOW_PREFIX, h)}${pick(SNOW_SUFFIX, h >>> 5)}`;
