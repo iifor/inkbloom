@@ -19,6 +19,8 @@ import {
   wakeGLSL,
   waterGLSL,
 } from './water-paint';
+import { mountainPaintGLSL, RELIEF_PERIOD } from './mountain-paint';
+import { plantPaintGLSL } from './plant-paint';
 import { snowPaintGLSL } from './snow-paint';
 import { puddleGLSL } from './puddle-paint';
 import { sandPaintGLSL } from './sand-paint';
@@ -171,6 +173,8 @@ float vnoise(vec2 p) {
 }
 ${sandPaintGLSL}
 ${snowPaintGLSL}
+${mountainPaintGLSL(NOISE_SIZE)}
+${plantPaintGLSL}
 ${puddleGLSL}
 ${riverGLSL}
 float fbm3(vec2 p) {
@@ -384,7 +388,7 @@ void main() {
     vec2 survey = texture2D(uCruiseCoast, uv).rg;
     float shore = survey.r;
     distantShore = mix(distantShore, (shore - 0.5) * 16384.0, cruise);
-    vec3 sea = mix(vec3(0.13,0.34,0.49), vec3(0.31,0.55,0.60), shore);
+    vec3 sea = mix(vec3(0.16,0.39,0.48), vec3(0.37,0.60,0.59), shore);
     vec3 land = mix(vec3(0.27,0.46,0.21), vec3(0.60,0.57,0.38), smoothstep(0.25,0.76,survey.g));
     land = mix(land, mix(vec3(0.70,0.52,0.32), vec3(0.48,0.33,0.23), smoothstep(0.30,0.85,survey.g)), uDryClimate);
     land = mix(land, vec3(0.83,0.86,0.81), uFreshSnow);
@@ -431,7 +435,10 @@ void main() {
       // when walking or turning, with only a slow drift along the arc.
       float arc = rd.y - 0.28 - 0.12 * sin(4.0 * rd.x + 2.3 * rd.z + uTime * 0.038);
       float veil = (1.0 - smoothstep(0.0, 0.24, abs(arc))) * smoothstep(0.0, 0.22, rd.y);
-      vec3 skyInk = domainWash(painted) + vec3(0.014, 0.12, 0.106) * veil * (1.0 - uOvercast);
+      // The clear sky is a pale wash; under ink it closes in, with only the clouds left light.
+      float paleness = smoothstep(0.62, 0.84, dot(painted, vec3(0.30, 0.59, 0.11)));
+      vec3 gloom = painted * mix(1.0, mix(0.76, 1.0, paleness), 1.0 - uNight);
+      vec3 skyInk = domainWash(gloom) + vec3(0.014, 0.12, 0.106) * veil * (1.0 - uOvercast);
       col = mix(skyInk, painted, skySat);
     }
     seaVisibility = max(seaward, cruise);
@@ -746,6 +753,9 @@ void main() {
     if (masonry) {
       // Warm and lavender blocks side by side, worn pale on top.
       base *= mix(vec3(0.93, 0.86, 0.88), vec3(1.05, 0.95, 0.81), smoothstep(0.3, 0.7, big + (leaf - 0.5) * 0.5));
+      // Upright faces are mostly seen in shade, where a plain grey would turn olive.
+      // Each house is quarried a little rosier or more golden than its neighbours.
+      if (an.y < 0.02) base *= mix(vec3(1.14, 1.0, 1.02), vec3(1.16, 1.05, 0.93), smoothstep(0.35, 0.65, vnoise(lpos.xz * 0.05 + 3.0)));
       base *= 1.0 + laid * 0.7 * near;
     }
     // Stone (boulders, cairns, rims, old walls): broken into planes by the brush, pale lichen
@@ -765,6 +775,9 @@ void main() {
       crack *= smoothstep(0.55, 0.7, vnoise(bp * 1.3 + 2.0));
       base *= 1.0 - 0.2 * crack * near * (1.0 - smoothstep(4.0, 20.0, d));
     }
+    // high ground: how far it is painted as mountain, its bare rock, relief and extra light
+    float alpine = 0.0, barren = 0.0, hillside = 0.0, cragLight = 0.0;
+    vec3 crag = vec3(0.0);
     // where meadow ground gets steep, bare rock shows through, with a ragged painted edge
     if (grassBlade) {
       // Keep the base of a leaf in the shade and let its lit edge separate from the soil
@@ -772,6 +785,22 @@ void main() {
       base *= mix(0.79, 1.06, smoothstep(0.24, 0.84, s.r));
       tex *= 0.48;
     } else if (!crown && indexOf(s.g) == uGrass) {
+      if (ground && wpos.y > 12.0) {
+        // Less on level shoulders and summits, so high pastures stay open.
+        hillside = smoothstep(0.995, 0.93, wn.y);
+        alpine = smoothstep(12.0, 42.0, wpos.y) * mix(0.35, 1.0, hillside);
+        vec2 q = lpos.xz + mod(uOrigin, ${RELIEF_PERIOD}.0);
+        crag = cragSlope(q, d);
+        // A long steep face still holds snow in its folds: judge them mostly against the face.
+        float lean = (0.80 - wn.y) * 0.62;
+        vec3 turnedRock = normalize(wn - vec3(crag.x, 0.0, crag.y) * alpine * 0.82);
+        cragLight = dot(turnedRock - wn, uSun);
+        wn = turnedRock;
+        barren = alpine * smoothstep(0.715, 0.60, wn.y + lean + (leaf - 0.5) * 0.12 + (big - 0.5) * 0.08 - (crag.z - 0.6) * 0.22);
+        // Snow lodges on the ledges of a bare face, in short streaks along the beds.
+        float ledge = vnoise(vec2(dot(lpos.xz, vec2(0.21, 0.17)), lpos.y * 0.9)) + (leaf - 0.5) * 0.5 - crag.z * 0.22;
+        barren *= 1.0 - 0.85 * smoothstep(0.52, 0.60, ledge) * (1.0 - smoothstep(60.0, 260.0, d));
+      }
       float steep = 1.0 - smoothstep(0.65, 0.86, wn.y + (big - 0.5) * 0.18 + (leaf - 0.5) * 0.08);
       vec3 bedrock = paletteColor(float(uRock));
       if (steep > 0.0 && ground) {
@@ -784,6 +813,14 @@ void main() {
       }
       base = mix(base, bedrock, steep);
       tex = mix(tex, 0.7, steep);
+      if (alpine > 0.0) {
+        // Above the meadows the turf thins to dry olive and scree before the snow.
+        vec3 turf = mix(vec3(0.50, 0.49, 0.30), vec3(0.67, 0.60, 0.44), smoothstep(0.3, 0.75, leaf * 0.5 + big * 0.5));
+        base = mix(base, turf, smoothstep(16.0, 44.0, wpos.y) * 0.72 * (1.0 - steep));
+        vec3 rock = cragRock(wpos, lpos.xz + mod(uOrigin, ${RELIEF_PERIOD}.0), crag.z, leaf, tileOf(${surfaceLayer('drybrush')}, bp / 9.5 + 0.31), d);
+        base = mix(base, rock, max(barren, steep * alpine));
+        tex = mix(tex, 0.25, barren);
+      }
       // the meadow floor is mostly seen between the grass, down in its shade
       base *= mix(0.78, 1.0, steep);
       if (ground) {
@@ -791,9 +828,16 @@ void main() {
         // tideline without shifting either the water surface or the player's footing.
         float height = wpos.y - (${WATER_LEVEL});
         float bank = height + (big - 0.5) * 0.76 + (leaf - 0.5) * 0.22;
-        meadow *= smoothstep(-0.045, ${BANK_HEIGHT} * 0.69, bank) * smoothstep(-0.09, 0.12, height);
+        // The grass thins out raggedly over a band of bare bank before it reaches the water.
+        meadow *= smoothstep(0.06, ${BANK_HEIGHT} * 0.80, bank) * smoothstep(-0.02, 0.26, height);
         float wet = 1.0 - smoothstep(-0.04, 0.32, height + (leaf - 0.5) * 0.16);
-        vec3 sand = paletteColor(float(uSand)) * mix(vec3(1.0), vec3(0.58, 0.69, 0.76), wet);
+        vec3 sand = paletteColor(float(uSand)) * mix(vec3(1.0), vec3(0.74, 0.72, 0.68), wet);
+        // Peach and coral run through the sand where the picture's two washes meet.
+        float blush = smoothstep(0.38, 0.70, fbm2(lpos.xz * 0.23 + 8.0) + 0.3 * (leaf - 0.5));
+        vec3 shoreWash = mix(vec3(0.93, 0.85, 0.70), vec3(0.97, 0.79, 0.67), blush) * mix(1.0, 0.82, wet);
+        // Under the surface the same sand pales to a cool celadon, so the shallows stay clear.
+        shoreWash = mix(shoreWash, vec3(0.76, 0.81, 0.69), smoothstep(0.02, -0.30, height));
+        sand = mix(sand, shoreWash * 1.06, 0.84 * (1.0 - uDryClimate));
         if (abs(height) < 1.0 && d < 28.0 && !uCheapPaint) {
           // Small pockets of shingle, visible through the shallows between
           // the actual stones. Fade before the gravel can shimmer.
@@ -833,7 +877,10 @@ void main() {
       float coast = localShore(wpos.xz, uCoastClimate.x);
       warmth = uCoastClimate.y * (1.0 - smoothstep(${WARM_COAST.inlandStart.toFixed(1)}, ${WARM_COAST.inlandEnd.toFixed(1)}, coast));
     }
-    float cover = groundSnow(wpos, warmth);
+    // Down a hillside snow reaches along the hollows and stays off the crests, never ending on
+    // one contour. Level ground keeps its own line: villages, roads and yards whiten together.
+    float snowRise = alpine > 0.0 ? hillside * smoothstep(12.0, 34.0, wpos.y) * (30.0 * crag.z - 9.0 + 16.0 * (big - 0.5)) : 0.0;
+    float cover = groundSnow(wpos - vec3(0.0, max(snowRise, 0.0), 0.0), warmth) * (1.0 - barren);
     if ((ground || grassBlade) && uSeas[0].z > 0.0 && cover < 0.55) {
       float bloom = 0.0;
       float hue = 0.0;
@@ -1026,6 +1073,8 @@ void main() {
     // full sun on what faces it squarely. The edge between shade and light is firm, and broken
     // by the brush, as a painter leaves it.
     float ndl = s.r * 2.0 - 1.0;
+    // The painted relief catches the sun too, except inside a cast shadow.
+    if (alpine > 0.0) ndl += cragLight * smoothstep(-0.45, -0.15, ndl - dot(wn, uSun) + cragLight);
     // each dab catches the light a little differently, so a crown reads as many clumps
     float turned = ndl + (leaf - 0.5) * (ground ? 0.16 * grazing : 0.25) * tex + dab * 0.55 * dabFade
                  + brush * (figure ? 0.08 : ground ? 0.28 * mix(0.45, 1.0, grazing) : 0.45)
@@ -1165,7 +1214,7 @@ void main() {
     // at the foot of a wall, under the eaves, in corners and joints
     if (!figure && !petal && !ground && !grassBlade && !crown && !fish) {
       float grime = smoothstep(0.93, 0.62, ao) * (0.7 + 0.6 * (big - 0.5));
-      painted = mix(painted, painted * vec3(0.7, 0.74, 0.58), grime * (timber ? 0.25 : 0.65));
+      painted = mix(painted, painted * (masonry || boulder ? vec3(0.80, 0.73, 0.69) : vec3(0.7, 0.74, 0.58)), grime * (timber ? 0.25 : 0.65));
     }
     if (petal) {
       // Dense colour at the throat, a thin irregular wash at the lip. Let skylight fill
@@ -1253,11 +1302,41 @@ void main() {
       float excess = max(0.0, peak - 0.72);
       painted *= (0.72 + excess / (1.0 + 3.8 * excess)) / max(0.72, peak);
     }
+    // Leaves and grass end in the loading picture's pigments, whatever mixed them above.
+    bool greenery = seasonKind > 0.5 && !ground && !grassBlade && !crown && !figure;
+    if (crown || greenery || grassWash > 0.0) {
+      vec2 kind = plantKind(base) * daylight * (1.0 - cover);
+      float light = plantLight(painted);
+      if (crown) {
+        // Whole clumps stand forward pale and round, with blue-green hollows between them.
+        float clump = fbm2(bp * 0.62 + vec2(19.0, 4.0)) - 0.5 + 0.35 * (leaf - 0.5) + 0.3 * wn.y * lit;
+        // (a broadleaf turning in autumn keeps its own gold and russet)
+        if (seasonKind > 1.5) kind.y = 0.0;
+        // Dark woodland greens are lifted towards the same middle tone before the clumps are cut.
+        if (!cedar) light = mix(light, 0.10 + light * 0.95, kind.x * smoothstep(0.1, 0.3, light));
+        light *= 1.0 + (0.08 + clamp(clump, -0.4, 0.5) * 0.80) * (kind.x + kind.y * 0.5);
+        // Even in full sun a leaf stays a pigment: butter, never bare paper.
+        float glare = max(0.0, light - 0.62);
+        light -= (glare - glare / (1.0 + 2.6 * glare)) * max(kind.x, kind.y);
+        painted = mix(painted, redPigment(light), kind.y * 0.8);
+        // Conifers stay a step deeper than the broadleaves round them.
+        vec3 leaves = cedar ? greenPigment(light * 0.84) / 0.84 : greenPigment(light);
+        painted = mix(painted, leaves, kind.x * 0.86);
+      } else {
+        // A meadow is one pale wash; only its hollows and shadows are left deep.
+        light = mix(light, 0.66, 0.34 * lit * directSun);
+        float turning = grassWash * autumnAt(uYear) * daylight * (1.0 - cover);
+        float amount = greenery ? kind.x : kind.x * grassWash;
+        painted = mix(painted, mix(greenPigment(light), strawPigment(light), turning * 0.8), max(amount, turning) * 0.82);
+      }
+    }
     if (snowLayer > 0.0) {
       vec3 snowColour = snowSurface(lpos, wn, d, lit * directSun, ao, leaf, broadBrush);
       if (ground || (built && pigment == uSand && wn.y > 0.65)) {
         snowColour = footPrints(snowColour, lpos.xz, d, false, 0.0, 0.0);
       }
+      // High snowfields face a clearer sun: cream on the lit side, still blue in the folds.
+      snowColour *= mix(vec3(1.0), vec3(1.17, 1.10, 1.0), alpine * lit * directSun * daylight);
       painted = mix(painted, snowColour, snowLayer);
     }
     // A short contact wash under the visible player, including when clouds
@@ -1476,7 +1555,14 @@ ${waterGLSL}
       vec3 sunSlope = mix(valley, uSunColor, 0.34 * daylight) * vec3(0.94, 0.96, 1.0);
       vec3 slope = mix(blueSlope, sunSlope, smoothstep(0.15, 0.88, facet));
       float mist = 1.0 - smoothstep(4.0, 62.0, wpos.y + 18.0 * (field - 0.5));
-      slope = mix(slope, haze, mist * 0.36 + cover * 0.23);
+      if (alpine > 0.0) {
+        // Snow stays paler than the rock that breaks it, so a far range keeps its faces.
+        float sunny = smoothstep(0.05, 0.75, facet) * daylight;
+        vec3 farRock = mix(mix(uShade, valley, 0.3) * vec3(0.70, 0.66, 0.80), uSunColor * vec3(0.70, 0.61, 0.58), sunny);
+        vec3 farSnow = mix(mix(uShade, valley, 0.55) * vec3(0.94, 0.98, 1.06), uSunColor * vec3(0.97, 0.95, 0.94), sunny);
+        slope = mix(slope, mix(farRock, farSnow, cover), alpine * 0.8 * max(barren, cover));
+      }
+      slope = mix(slope, haze, mist * 0.36 + cover * 0.10);
       haze = mix(haze, slope, ridge * (1.0 - smoothstep(1500.0, 2900.0, airDistance)) * 0.85);
     }
     // Only rays crossing the low cloud deck see wisps. Sample at the

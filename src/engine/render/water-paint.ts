@@ -25,6 +25,10 @@ float breakerPhase(vec2 q, float shore) {
 }
 
 vec3 oceanPaint(vec3 water, vec2 p, vec3 view, float footprint, float shore) {
+  // Only the surplus blue of the open sea is washed towards grey teal; the green of the
+  // shallows and the warm water of a low sun are already the right paint.
+  float surplus = smoothstep(0.0, 0.16, water.b - water.g) * (1.0 - uNight);
+  water = mix(water, dot(water, vec3(0.3, 0.59, 0.11)) * vec3(0.66, 1.13, 1.23), 0.72 * surplus);
   if (footprint > 25.0) return water;
   vec2 q = waterCoord(p);
   float wind = smoothstep(0.25, 7.8, length(uWind));
@@ -176,15 +180,24 @@ float foamThreads(vec2 p, float age) {
  * of something seen in the water's mirror, and sunWeb, the web of light on a shallow bed. */
 export const mirrorGLSL = /* glsl */ `
 vec3 naturalWaterTint(float clear, float sediment) {
-  vec3 clean = mix(vec3(0.055, 0.37, 0.46), vec3(0.38, 0.81, 0.65), clear);
-  vec3 ochre = mix(vec3(0.44, 0.40, 0.28), vec3(0.61, 0.54, 0.37), clear);
+  vec3 clean = mix(vec3(0.22, 0.52, 0.53), vec3(0.62, 0.86, 0.75), clear);
+  vec3 ochre = mix(vec3(0.50, 0.49, 0.36), vec3(0.72, 0.65, 0.46), clear);
   return mix(clean, ochre, sediment * 0.54);
 }
 // Soften blue skylight while keeping warm reflections at sunrise and dusk.
 vec3 naturalWaterSky(vec3 sky) {
   float blueCast = smoothstep(0.0, 0.24, sky.b - sky.r);
   float gray = dot(sky, vec3(0.2126, 0.7152, 0.0722));
-  return mix(sky, vec3(gray) * vec3(0.92, 1.02, 1.02), blueCast * 0.28);
+  return mix(sky, vec3(gray) * vec3(0.90, 1.04, 0.99), blueCast * 0.5);
+}
+/** The loading picture's wash of grey teal, at the brightness the light and ripples gave it:
+ * deep jade in the troughs, celadon across the open water, cream where it catches the sky. */
+vec3 tealWash(vec3 c) {
+  float light = dot(c, vec3(0.3, 0.59, 0.11));
+  vec3 wash = mix(vec3(0.25, 0.49, 0.51), vec3(0.45, 0.67, 0.64), smoothstep(0.28, 0.56, light));
+  wash = mix(wash, vec3(0.70, 0.84, 0.78), smoothstep(0.54, 0.78, light));
+  wash = mix(wash, vec3(0.97, 0.97, 0.89), smoothstep(0.78, 0.97, light));
+  return wash * light / dot(wash, vec3(0.3, 0.59, 0.11));
 }
 /** The colour of what the G-buffer holds at one pixel, painted quickly (its pigment in the
  * season's colour, in sun or in shade): enough for a reflection broken up by ripples. */
@@ -606,7 +619,7 @@ export const waterGLSL = /* glsl */ `
         if (submerged && ground && eye.y > surfaceY) {
           float overlook = smoothstep(45.0, 145.0, d) * smoothstep(5.0, 28.0, eye.y - surfaceY)
                          * (1.0 - uOpenSea);
-          vec3 channel = mix(vec3(0.20, 0.43, 0.48), vec3(0.45, 0.64, 0.59), clear);
+          vec3 channel = mix(vec3(0.32, 0.55, 0.52), vec3(0.62, 0.76, 0.64), clear);
           vec3 ambientWater = channel * mix(uShade, uSunColor, 0.42 * (1.0 - uNight));
           water = mix(water, mix(ambientWater, reflected, 0.24 + 0.22 * grazing), overlook * 0.78);
           opacity = max(opacity, overlook * smoothstep(0.0, 0.40, waterDepth) * 0.86);
@@ -632,6 +645,16 @@ export const waterGLSL = /* glsl */ `
                     * (1.0 - 0.28 * uOvercast));
           vec3 pearl = mix(vec3(0.87, 0.98, 0.98), vec3(0.40, 0.69, 0.88), uNight);
           water = mix(water, pearl, silverEdge * energy * 0.42 * (1.0 - 0.39 * uOvercast));
+        }
+        if (submerged && eye.y > surfaceY && !figure) {
+          // Wet pigment settles unevenly: broad pale blooms, and a darker line where the
+          // wash dried a little way in from the bank. Mirrored trees keep their own colours.
+          float bloom = vnoise(wp * 0.0625 + 4.7) * 0.6 + vnoise(wp * 0.21875 + 0.5 * still) * 0.4;
+          float settled = smoothstep(0.10, 0.24, waterDepth + 0.14 * (bloom - 0.5))
+                        * (1.0 - smoothstep(0.24, 0.62, waterDepth + 0.14 * (bloom - 0.5)));
+          water *= 1.0 + (0.34 * (bloom - 0.5) - 0.13 * settled * (1.0 - tide)) * (1.0 - 0.6 * bankWeight);
+          float washed = daylight * (1.0 - 0.62 * bankWeight) * (1.0 - 0.35 * marine) * (1.0 - 0.6 * sediment);
+          water = mix(water, tealWash(water) * 1.07, washed * 0.80);
         }
         // A thin sheet still reads as water when seen from above, even over sand.
         float wash = bankRange * (1.0 - smoothstep(0.18, 0.45, abs(meanDepth)));

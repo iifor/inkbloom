@@ -193,9 +193,9 @@
     "file": "animated/BaseCharacter.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_BaseCharacter.usda",
     "sourceSha256": "a4a6a4f1a8f650eb502c7d2f2d0744316444255c95d89a1d4869e7320b65512c",
-    "outputSha256": "e0ebbaec40886155fed4bb769610cb6741153caed3ba58240b360e857f60a9f8",
+    "outputSha256": "c10d390f9bc91dfef8d9ebf3fcda9cd3aa864356e2105e7298c3174e1523afab",
     "playerFile": "players/animated/BaseCharacter.glb",
-    "playerSha256": "19123107abad8a26ab5636903d30318bf779fd7dfab48906aa115d8df0008ae4",
+    "playerSha256": "79bec636882f617551e60ba46c9790f9697c710bf5a8d03168090cb09f49a225",
     "motionSources": [
       {
         "clip": "Death",
@@ -299,459 +299,459 @@
     "file": "animated/BlueSoldierFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_BlueSoldierFemale.usda",
     "sourceSha256": "67ebe6d8528685a298d4c42f57e24e4e7af7fb687cc62c9894d837df82bad27e",
-    "outputSha256": "716f229d6421bf8a2851f49f134726bc03738868bdf4607f37c32c36b0c95a56",
+    "outputSha256": "e6be9031755ae4af4d4a88890555062a9ff5e53df476272aef3d06b2948c431a",
     "playerFile": "players/animated/BlueSoldierFemale.glb",
-    "playerSha256": "32158f687d43703e754806d3149261ceaef1113938ed1b52e143c32c7e485482"
+    "playerSha256": "1675cbddd3c1c30ea47c40c7cdeb2cbec07543c21a64f4be35a7442888b47616"
   },
   {
     "character": "BlueSoldierMale",
     "file": "animated/BlueSoldierMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_BlueSoldierMale.usda",
     "sourceSha256": "8cfe242e935ae5851e1e1ee0e3f2edd2ce935d7a2c9c75a24c361bd4db599a06",
-    "outputSha256": "b867023dbd9342c4a8a17b70c7d56bb9b0b2f1a723a8aec580c9a7a39e237814",
+    "outputSha256": "eb68eec372576f16d5c4330e6e1988cf4d04d4ed914054f5cd79b0055b53ecaa",
     "playerFile": "players/animated/BlueSoldierMale.glb",
-    "playerSha256": "9276d08d85218caeb3d548e992c32e1a5280fc81395f2c78a57f7c9928f861b5"
+    "playerSha256": "36a2883842e9fbeff0dc319a48faf36ea6a75903ca7149d4a575ca36f7ec96e7"
   },
   {
     "character": "Casual2Female",
     "file": "animated/Casual2Female.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Casual2Female.usda",
     "sourceSha256": "62eec4da00766d698306b446dd662ca3c76d281dc8de38f717f547dac63a184b",
-    "outputSha256": "3e3280e30111889c63df48c121166e0ed3324f571d3f7d7b6bd6c48bb38c28d4",
+    "outputSha256": "f816b3d21314389e3a0ada65a6394b7c120c170fd5ff2e0eb01bcba4fb0401ea",
     "playerFile": "players/animated/Casual2Female.glb",
-    "playerSha256": "d5f8facb9b9a420df53cbdfc20bba30f61c969b0771d4914bc1ee59a6b09ef18"
+    "playerSha256": "08bef819a54c4b7a8cd6cf883da282f54b6a01174a30f65cfc928224667b5e87"
   },
   {
     "character": "Casual2Male",
     "file": "animated/Casual2Male.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Casual2Male.usda",
     "sourceSha256": "2b4f5bb250b6c69b65e2160e3516ca2badb0258cc0cd1cb56cb5566acac26e2c",
-    "outputSha256": "675d879490d6161920653525dbff62feb351d6b972cbb6b9ee4bfc14eeb769d6",
+    "outputSha256": "51a2635aeed3a27598da466b3991cc4ec49af993f952513323231ee05081de3a",
     "playerFile": "players/animated/Casual2Male.glb",
-    "playerSha256": "87737a9299a070eac192fb2694ece85f3c46203f463929fd3c5da0810f12f9af"
+    "playerSha256": "5d2c52ff31c40dbc436e5204fcceb3fa59ca6097474b2f74d854f3a97b39c552"
   },
   {
     "character": "Casual3Female",
     "file": "animated/Casual3Female.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Casual3Female.usda",
     "sourceSha256": "ce2ec5908ddc0cdc0c5e39acf7fe4f903648a300932c5d753e51468e6d31a9ce",
-    "outputSha256": "a11542753d59f60c45b828bd904958f3d3fa0b84cb4d11b6c49cb2fdd37558d9",
+    "outputSha256": "780fcbedb8c2d6ef40db03cedfb19bfccb9bf8df5fdf7497ddc9077d62c933d3",
     "playerFile": "players/animated/Casual3Female.glb",
-    "playerSha256": "d9c06e5b6722cd5ed5ab512a486b66ce54cdeb3a78ff2f015180bf2dc3acf3d9"
+    "playerSha256": "6c85b63723007e2c4f47514b7bc80e72b85b18558c32e075134da11179667944"
   },
   {
     "character": "Casual3Male",
     "file": "animated/Casual3Male.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Casual3Male.usda",
     "sourceSha256": "2bc7db6665d65264316d051d1487b291e7e4e2f189a7d161839b8bcb269cb36a",
-    "outputSha256": "59954ab9ff4dafd6af2e547cca51ca969eb4a60a486958666246073bdce739a9",
+    "outputSha256": "fdfc41922cfe826f25f8daafca9fb71921918a382014c967f5b0a3734540410d",
     "playerFile": "players/animated/Casual3Male.glb",
-    "playerSha256": "e440f0c1487803d1bdc294b3f498ff3b6e3488ff535574196881b77b56040a43"
+    "playerSha256": "cb213dbf0b8b3d79b050def6c32ac8e3789fa9a0cdedc40777f55b180a4a3262"
   },
   {
     "character": "CasualBald",
     "file": "animated/CasualBald.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CasualBald.usda",
     "sourceSha256": "115b803dd922ae4b46b657d7660bde8f16ceaabdaa78fd9de7405420c883e592",
-    "outputSha256": "928ff2ce3b7f4dcaa9ef742c48ea4ce055c30eee262cb2f948a290ec2d70ae99",
+    "outputSha256": "28ad13a67383d8ba30b0caecd3733c60690ce8893f85a938374ad5f43db78281",
     "playerFile": "players/animated/CasualBald.glb",
-    "playerSha256": "11a0865f5f375b626b15fe9ef80932fb66426be2b2edd4805c1237fe9f4d6126"
+    "playerSha256": "9c0c8fe014bba08f33dc8e84c51688f22a9a5bcbdc221d7be33ad71df404655e"
   },
   {
     "character": "CasualFemale",
     "file": "animated/CasualFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CasualFemale.usda",
     "sourceSha256": "118b10a875e67d11a0f62420b093ab1218b694910ca571941f78e007262ee08f",
-    "outputSha256": "8cd0e8134427df6225cbd80b8a17a087f6cdf96f8ca77558a13e2bf2658eb263",
+    "outputSha256": "54ca029a605e263feb513fcd98e9c6f687829c2a94343d7c15ddee78b837c1d2",
     "playerFile": "players/animated/CasualFemale.glb",
-    "playerSha256": "b9b6d775c64f96bfd8163e74c163a893ab4122c7990f6507f5c35d0caedfcba2"
+    "playerSha256": "5404f1420633e9a9ab81a1a540c017556e9a3f9eab721e53ebe8e29a5bcf230b"
   },
   {
     "character": "CasualMale",
     "file": "animated/CasualMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CasualMale.usda",
     "sourceSha256": "eaf4915e8f68c1bd9b98676608a8d833117a8bea35db07d0773b3b99ac7399be",
-    "outputSha256": "0c0202fc6387ab32c1ec059b7bf6d7015d2844bf0cc97dd3f7b291ed9a6a2bf6",
+    "outputSha256": "100e69d40e4de474b17861a946a3ba37372c4aa5af7414bd05e57fdfed61b624",
     "playerFile": "players/animated/CasualMale.glb",
-    "playerSha256": "ec47d5b6a54f1201a3acbac4472aed5034a669ff25b121c736213f9f451469dd"
+    "playerSha256": "80c538bde53c1562a7eb901f582332f5ca92138c05e598e8e06fe5ad102e9c3c"
   },
   {
     "character": "ChefFemale",
     "file": "animated/ChefFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_ChefFemale.usda",
     "sourceSha256": "fc29a841323e54f9b2b66c8fc85f34a3ef58a1ae2b42ec85a2ea2873c76731a2",
-    "outputSha256": "931c41769467b6a90c40ae8c451f274ffa4452cec5655cd162a8085252bc1986",
+    "outputSha256": "84aaf0f58efe5608580045afbeb45db34fc58ebccb035ee7e89a1896d76e882e",
     "playerFile": "players/animated/ChefFemale.glb",
-    "playerSha256": "d1579914255532efcf263b5c6fb6dc3b32bd19af7b81e3c9167dbd45126051bb"
+    "playerSha256": "37107a878791388bfcaebedca0a74f89b534e80ff34a8ef36c27d2aaa06e3cdf"
   },
   {
     "character": "ChefHat",
     "file": "animated/ChefHat.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_ChefHat.usda",
     "sourceSha256": "489fbe99da9815e2633ac7248280034f5033b08bed10d42e002ebc3a41031197",
-    "outputSha256": "cb2fade13bf868030ff926a355edeec6b09405fb0b8ff3a34150c29c756790e8",
+    "outputSha256": "33482c0fd7691422f6065ed89f3bd1ea7988bc15c4b26c89c7967d85e5d204f3",
     "playerFile": "players/animated/ChefHat.glb",
-    "playerSha256": "2639b0eb2330da9b51222025f0e71e1b1de94ee1eded519ee622407ee9d281c2"
+    "playerSha256": "24996678553d6474081087b5b62590c898906f27ed9ae52c61f1f63d1a09dddc"
   },
   {
     "character": "ChefMale",
     "file": "animated/ChefMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_ChefMale.usda",
     "sourceSha256": "1b3dc10adc780e319dc01dba4b435a83aafe6e6d4e0caaa14319742256739154",
-    "outputSha256": "c5b52da3793b3f2090dfcf068ab564270878595df81f37a41d345c647de86f59",
+    "outputSha256": "deab871d1473bc57f4ad8eef7b5a21cb3d4677cbfe0d54376ac1893de159021b",
     "playerFile": "players/animated/ChefMale.glb",
-    "playerSha256": "7edb9c0b0ca0e31313445f518d9a03ee0c916f92cef4cdc6f9aeadb21f058c1d"
+    "playerSha256": "47a3056c5ecbef5e1f74c81b5f6fe2c31402a07f2e6caaf501e152d7a5e1b408"
   },
   {
     "character": "Cow",
     "file": "animated/Cow.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Cow.usda",
     "sourceSha256": "0296eb65f5682ad7ff22d53af7583c4409b8978d545c612d57c36d9dbecaecfd",
-    "outputSha256": "5c9638496d2194ea72ef7a46c2ac2cb3417e7eb5601d917891ac2212de631b2a",
+    "outputSha256": "a6277625eb64771b69c3f708489159f33f56b28094f20dff4ff318b150e585ba",
     "playerFile": "players/animated/Cow.glb",
-    "playerSha256": "dd01dddbf1253518c7229112ecf0fbef922bccde2d9621e0bc6d285c9bbdd1e3"
+    "playerSha256": "eb7a0e282a3f8c3aaf19b3fd2ac483c785c52d4839fbc9a5aa396e506087a355"
   },
   {
     "character": "CowboyFemale",
     "file": "animated/CowboyFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CowboyFemale.usda",
     "sourceSha256": "7c4c85cb45a8e766662f900c5ca6e06d2419ae484b6c0cf22422dddc0da6ad9a",
-    "outputSha256": "da08404bb85578bf8f6e8709406b2fac35eafeb7a7eff67666bd37d881d4b40b",
+    "outputSha256": "e229136e14da9e382c0cbee9b9af2be08d72bfdca63f38b075a29aaf863fafd8",
     "playerFile": "players/animated/CowboyFemale.glb",
-    "playerSha256": "6ab4ef6f3c8213dd56baca263d9bf7fc427aa785d302b786cf473e1786c0d767"
+    "playerSha256": "b30a5cf42df36f117b07ca3a57ba4abb3908c4373981abcf9034f45936e6d98d"
   },
   {
     "character": "CowboyHair",
     "file": "animated/CowboyHair.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CowboyHair.usda",
     "sourceSha256": "c07c2a752453d8ee6cade7a47029501bb674a2fe6c6eb16f949621123772c0e4",
-    "outputSha256": "2baafd7ba7d7541ea78f39b5828930cfc41b285feb1a53f1a132c9d1746f9bdd",
+    "outputSha256": "682d064dd844aa84e8703351e0130dc325b41707debceace481bd1b17bcb07d9",
     "playerFile": "players/animated/CowboyHair.glb",
-    "playerSha256": "980548b9174c8387001641fdab5ca5a2066818d9784496960e503c0a06d6b2a6"
+    "playerSha256": "bf3ff653b47b43b13fc47ea9d0674d134861d44551c8bb21eff8da05732fad06"
   },
   {
     "character": "CowboyMale",
     "file": "animated/CowboyMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_CowboyMale.usda",
     "sourceSha256": "f0ccd87c1d3c9f10b8007474a8adcca957f0199045a17f3399a189753667c8bf",
-    "outputSha256": "b4da1f7cfc2c2d529023d834c149dcc6790bfb16e202824c26ea22bff99fcb91",
+    "outputSha256": "27c619931e1289c904da52adce696f3b8886b76c16aa7c842c1f1bc483175295",
     "playerFile": "players/animated/CowboyMale.glb",
-    "playerSha256": "620f14c9f7a1ebcd46f3c9eefd1d2d192eae4d01ef2bbeda2f1b763582638e45"
+    "playerSha256": "132fe9aa16c906c788fbee35f723dc22f17f766ce4a216d93b1d49c23fd87aeb"
   },
   {
     "character": "DoctorFemaleOld",
     "file": "animated/DoctorFemaleOld.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_DoctorFemaleOld.usda",
     "sourceSha256": "5ac6991ea3e062e3e4c8c5a06c3c9f64b5a19b73e27361df51ed32f6174f499b",
-    "outputSha256": "255ac41c10a3bd826cf1910876c9f250172d7032f6ae1089f5b37e9c415c74e0",
+    "outputSha256": "a6bd9de766de0eafe5e2054985d1d97fe6cf020820e901b66dc4cc66592bc3b6",
     "playerFile": "players/animated/DoctorFemaleOld.glb",
-    "playerSha256": "26a2c1b188a2727879102e8313cad9e0c476da50acb4435d6c736fb8b4f1a52f"
+    "playerSha256": "9a5f50441752a7ee7b81838d20e9d242845385fae5da9bdd367d0fcc1a7e6a14"
   },
   {
     "character": "DoctorFemaleYoung",
     "file": "animated/DoctorFemaleYoung.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_DoctorFemaleYoung.usda",
     "sourceSha256": "0eec8987be1e5e12632685ffc68189be29c39bb7d82ef6e6d153cbdc94a1d34e",
-    "outputSha256": "af34cb15512181872a0e91322dc4a86fa4b421fa33bf872cef58341a6eb5ca9f",
+    "outputSha256": "d053ee24499480eda2ef9c122afba9cec10f56293192433f085a70b18368aec0",
     "playerFile": "players/animated/DoctorFemaleYoung.glb",
-    "playerSha256": "56923608888c2c50a03d9fbe810589438bee70d3aec25ab2dd57ea321ae69dab"
+    "playerSha256": "47af0434acd9a77f25a4f0cafcf52ba349165ceff59cdadc91acf81f03546577"
   },
   {
     "character": "DoctorMaleOld",
     "file": "animated/DoctorMaleOld.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_DoctorMaleOld.usda",
     "sourceSha256": "6fc37766b9895f87508c3056553cc45babda33dc3258b43ac9fa4055933abfb3",
-    "outputSha256": "112f217d6824a9fae3c8928aa9f4f807b7dd1d27249c85982d321fda9d681fe1",
+    "outputSha256": "e2d9f730f6b9e88923d4ea93fb4f831f2d16e98841e26d3f7d00ba501a264254",
     "playerFile": "players/animated/DoctorMaleOld.glb",
-    "playerSha256": "311170a42962f125a64a09d93e529ebffd0ad9e162c56ccb35af0bbe335b5620"
+    "playerSha256": "9f5656d63807180ebe7326f879414571ff9bf368679610982a497d64c36f8824"
   },
   {
     "character": "DoctorMaleYoung",
     "file": "animated/DoctorMaleYoung.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_DoctorMaleYoung.usda",
     "sourceSha256": "a0b20f204db6c1adc12798e1a4e18f6243de4c95df9ade137c5686f19bfcfd89",
-    "outputSha256": "85ae4cf4899b2466b27097ae0ec3734eaf28575ac6cf6382918b3359936bb8d3",
+    "outputSha256": "f07be907ae76a01c4b848c5a724d14a82cbea0a990d2246e981e794bf1beced9",
     "playerFile": "players/animated/DoctorMaleYoung.glb",
-    "playerSha256": "0ab4beaf9b5953a0cf6777cc52f6c7047526a2b102ef4ca4d3181f5d0ddf8415"
+    "playerSha256": "4c7850625b5a886ae87d3adeb10a4b0717dd0bca6417b65376616ccfcd7e2df7"
   },
   {
     "character": "Elf",
     "file": "animated/Elf.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Elf.usda",
     "sourceSha256": "8ba0be13039227cca585b1362a98eac20ba0beb6b97a57b96eed42d12d0221ff",
-    "outputSha256": "f8d169b72a3a353756a3d69913570f0be0f630e09d2fadc2cb807baa77ef359a",
+    "outputSha256": "7cbdeda19affe5fa764cbce872aaf2b728843f3eaddb338ca48c49a72ed0984f",
     "playerFile": "players/animated/Elf.glb",
-    "playerSha256": "d467c3bddd069031388c545dc314a8990e341776664bdf18472ab74636671349"
+    "playerSha256": "d6097b83c7dfcb5aefc53e21b0b7657275e848eb4dde83e98d8eca33ba073a2d"
   },
   {
     "character": "GoblinFemale",
     "file": "animated/GoblinFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_GoblinFemale.usda",
     "sourceSha256": "b82cfc5e36d82ad8af573faa4c56b67f2a3fc34f156b0fc57b7e1970c621ea16",
-    "outputSha256": "fd8c0e5e5d9cb90a1bb9c1db77d427d0510c9a0b7a07245ae28e9079bfe92214",
+    "outputSha256": "38e805fff3adbcadf034a1c3a31744e8f174e9b3453f7cdba2bf7ceb0b0ba34c",
     "playerFile": "players/animated/GoblinFemale.glb",
-    "playerSha256": "d09526408c928b4edcbb1fc202656e4055bc82eb4f88bfd74d0fb8fbcde9de0e"
+    "playerSha256": "5e254ebca89c54b6f93fa8098bf1cc5876549bb6aeb3b7349e5f1b0fc9561d50"
   },
   {
     "character": "GoblinMale",
     "file": "animated/GoblinMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_GoblinMale.usda",
     "sourceSha256": "56cbf4624d854cd80f7a359ff5839f85f1a1e3e3dc10d636736ce8066f18a04f",
-    "outputSha256": "d6bf4df72975b0b15476c42d070bcef4226307d77da897c708dfd2e6894087d3",
+    "outputSha256": "a1cbb2630cd459d72849088782fccfe441fda63c30e8b5b08556b485e58dd22a",
     "playerFile": "players/animated/GoblinMale.glb",
-    "playerSha256": "136ac4cfb3dc1c2e3d4b661f328a873f58c0881d55cac27d352d393e75c42738"
+    "playerSha256": "7178630c15ffcdd1c7c22f1e9d7c777e2b7667c5e8252e11624ef5f530ca5334"
   },
   {
     "character": "KimonoFemale",
     "file": "animated/KimonoFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_KimonoFemale.usda",
     "sourceSha256": "6367557359097bd606496ed2a7ab4ea79077366ef02071541d26b329e25bf7c5",
-    "outputSha256": "29bd0f37351cddc00f51ac5399ab41f42acd5d8c8675befe23e4422c092d14ce",
+    "outputSha256": "f64dabc3f74e62b3d75b0e12402c9bcf6e11aa02a5c2b8ee31dfb27bfc154a4d",
     "playerFile": "players/animated/KimonoFemale.glb",
-    "playerSha256": "f58e74db068955564ad517b1036b994112f8f636b04ac788bbf88bf28f30495f"
+    "playerSha256": "ff45da74f6383fa7171e8574e0c6ec98e16da73d411d79e970faa3533400dd4b"
   },
   {
     "character": "KimonoMale",
     "file": "animated/KimonoMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_KimonoMale.usda",
     "sourceSha256": "491143e4b5db95904c6014e9da73a8cabd69064723f5ca2fd3020f11b333f0a7",
-    "outputSha256": "13e47fc14a277928a8558194b23f5fdf30e8c3fc46ab2b11103c20d803a977d8",
+    "outputSha256": "cefb674b45e3f741c8e1a78fbd3e7227f6eb6696b8aa6f03af65d563826d4563",
     "playerFile": "players/animated/KimonoMale.glb",
-    "playerSha256": "2497c0d3b359159ee282aabbb65aa695e4163f77286ad2d9acf256b5a89b11c4"
+    "playerSha256": "bcec33cc14526981fa7b8c4f0e6a302514ba9b7f044cf9d80a12a05268a64a8f"
   },
   {
     "character": "KnightGoldenFemale",
     "file": "animated/KnightGoldenFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_KnightGoldenFemale.usda",
     "sourceSha256": "c2567397debf14cf55f26eb3e7286deb11679a72d1274b312aff541f78513bfb",
-    "outputSha256": "c38e3f6b3931d3071949b9682a36f1844eb74ad9e640709687fc2163f0936edf",
+    "outputSha256": "feb7025ab486f8b1b2da8c9137045b20cd6c0aa00ca2ec5c57937e2f4ff027b0",
     "playerFile": "players/animated/KnightGoldenFemale.glb",
-    "playerSha256": "a9a4ff45b45df47abe34be1fe1a7dffd0a0554723adb7d27a6104e725c256962"
+    "playerSha256": "cf4efd1cce683e4ce45c97bc4350e7c46f9a45484d88d917facb6d8745ef87bd"
   },
   {
     "character": "KnightGoldenMale",
     "file": "animated/KnightGoldenMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_KnightGoldenMale.usda",
     "sourceSha256": "cd6fe0ec584e6e00c4dfb2dfd54797ae110f6daa84c8b1de8e70e3e79990f121",
-    "outputSha256": "a8c3ab7fc2967d8cb4e3dda9b30c1bcb8ae8623b8d1e5d8befb0696856f39609",
+    "outputSha256": "c1beeea45646a50eca36f73b3d4858b38ba8682912cfb7f526eca4ac3ecf65b9",
     "playerFile": "players/animated/KnightGoldenMale.glb",
-    "playerSha256": "1acd5ec8972d3c5f3936ae91459c1021f4d74ebf2073aa3e62e957ff625b67a9"
+    "playerSha256": "61fb8f426dca3eb5b3308b57e170e8726001e82d80ca86ac7c13081ceaae6b36"
   },
   {
     "character": "KnightMale",
     "file": "animated/KnightMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_KnightMale.usda",
     "sourceSha256": "1d7667f1b599cf051404243bcbcd4202cd94a6302807695fec9c62c5002c0ee4",
-    "outputSha256": "e76e9850fbc4528e11217772b3f07cbe320277596994a8f5d130200b33de5187",
+    "outputSha256": "8c710d02b9e9892396bf1f3df0dd10e6e9063951e9779750e842776b29403898",
     "playerFile": "players/animated/KnightMale.glb",
-    "playerSha256": "e5910e740bc2e7076b71c5f68c32efea268efc62a51f74313e8b0263b2989da9"
+    "playerSha256": "6dd55af2a51a98cd604625a4666ca9f68027f99b9f1b359399a769e144dc50c8"
   },
   {
     "character": "NinjaFemale",
     "file": "animated/NinjaFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_NinjaFemale.usda",
     "sourceSha256": "b84236d4ad33e75114b65ee21dc024a1a4e0a7cc1fb4fab29ee46e61f105ab42",
-    "outputSha256": "bd5b6ca5f1ffbb87c65a43eb4826b623229c41e1f412da28e154b677c2483a75",
+    "outputSha256": "7437c81ff722d3b264f181191387a805974d4ee24cc803fb377dffae2f3f5438",
     "playerFile": "players/animated/NinjaFemale.glb",
-    "playerSha256": "3f7d4b311c8c414b3c82ba27530a596c119d7944d9d4e29dd7c5ad1cc82d7ab4"
+    "playerSha256": "63da0562957a0e448048db02a9a41e6e0f5b100d525344c9aca6f79a3435c6d8"
   },
   {
     "character": "NinjaMale",
     "file": "animated/NinjaMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_NinjaMale.usda",
     "sourceSha256": "67dc0f2e49d5b5c876927db663a19885fe617c2eb8d45e380b43e4b6840c4507",
-    "outputSha256": "4bdb978d312a731a7e36ab5f7e461e42330780e3fcf4af8adcfef60d1307df4f",
+    "outputSha256": "8751248972c8b1dfb6d7c66e011ca29eda6a32b84a56abf8298edfa57471b58c",
     "playerFile": "players/animated/NinjaMale.glb",
-    "playerSha256": "a8477578e94faacbeb282c107b7c1a2e978a667e60e1a3b66ff333e4a21d1709"
+    "playerSha256": "d5d03a49917e55df22cc5d7b97c39c656e72765dd08a366ddb38be518f676f98"
   },
   {
     "character": "NinjaMaleHair",
     "file": "animated/NinjaMaleHair.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_NinjaMaleHair.usda",
     "sourceSha256": "643b2c95aa22efe03dea270a8a5e97ba14fbda2a9b8eecde980d4d607d5d4112",
-    "outputSha256": "3d28c3b417a3eb46c6a6c744332baf4e273c10058494206a2c71678d0b3331bf",
+    "outputSha256": "02ca3e3144642cae6e52c6a2a7f2266da2091ba0b84e04c92854f55c13f19bb4",
     "playerFile": "players/animated/NinjaMaleHair.glb",
-    "playerSha256": "e582aeef266acedf250f2202acf3b93fc5beb397f62f2993739d2a9897313c8f"
+    "playerSha256": "de67d5d6b7086b7e0c81d67e5735fec7c6e106061b57026bbf182f9608a054cd"
   },
   {
     "character": "NinjaSand",
     "file": "animated/NinjaSand.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_NinjaSand.usda",
     "sourceSha256": "b0ddc9e42f5d4ee85c1e815cf76553a129382d2185f95e3f96c3980277ac7c54",
-    "outputSha256": "43dca7d0c640441a1933bc2e086ec7f02b39af9f7fcd4ee36035dec116ab155b",
+    "outputSha256": "88838684c9b88840c0b248ac03e4d1f00127da127f73ab52e1796655cb30b48e",
     "playerFile": "players/animated/NinjaSand.glb",
-    "playerSha256": "e79dda52a5999a31263ebaa85db3c47f41d76363ff1f88927628de5e66ab9758"
+    "playerSha256": "9ec4f6ee64350fca5f1c28613c19e9ff8ccb25ac3d455c2feeaeb97d3c71053b"
   },
   {
     "character": "NinjaSandFemale",
     "file": "animated/NinjaSandFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_NinjaSandFemale.usda",
     "sourceSha256": "609f71cc0e152c16a4458eef7fd1f13d13067a169105e4d076188582ca9de3ad",
-    "outputSha256": "238920d1bdb3865ccc74648bcf1769c5244d600878a13b4e78476df85201d36e",
+    "outputSha256": "4c056be9e85090cd0b9c8260b0784611182b773c22f33b79b588270e61fd0356",
     "playerFile": "players/animated/NinjaSandFemale.glb",
-    "playerSha256": "22fe48f9e68c2b63e8cfe9f76553e747755c11a13f1317fad3e85726edf6b31c"
+    "playerSha256": "79f03a1eb5a806216639f66de41518cc99511e88fa06997c80444729f93a5ac0"
   },
   {
     "character": "OldClassyFemale",
     "file": "animated/OldClassyFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_OldClassyFemale.usda",
     "sourceSha256": "bf278730e03909fdd29a9ceca52464c38938a4e9ea04f0a27517c225ecde8a31",
-    "outputSha256": "1f32ac49c13e4b96c243d5734dfed8811332f55807bba44e6b5d9ae2da585ba6",
+    "outputSha256": "5b0155a90517655a5937d27e7aa5b3da5ac50d778288688cb9b9c8bf6f91fe35",
     "playerFile": "players/animated/OldClassyFemale.glb",
-    "playerSha256": "cbf6acd1c474b45235f2d173b159a58e74e401d59ab75403023cc2ce6a95883c"
+    "playerSha256": "f3b29fe9f6f50a7cc3f5e354ca5779992f7a0115edb39ad20448ac9f9df6fbde"
   },
   {
     "character": "OldClassyMale",
     "file": "animated/OldClassyMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_OldClassyMale.usda",
     "sourceSha256": "ab65ff70cb0d356bbce3c3aa8339f199714e73dd60c57ca52ecfda39c2baab6d",
-    "outputSha256": "2b7a1035457932a5300c1b844ef65eb9e4881232e6dde1b02fef25f69ad066a9",
+    "outputSha256": "71369c98b6620ccb8222ff01364a3e57e8fe2a40b4546c05aa4fc2bb42b5ec0e",
     "playerFile": "players/animated/OldClassyMale.glb",
-    "playerSha256": "dd20d41379cb9975bfc2b623b8bdf3e344c75a2b0b18002c5669215b4959e17e"
+    "playerSha256": "41fcd10dcf606b0493c163f697fa625140b8c21c544e92ec44ddf0e253550d36"
   },
   {
     "character": "PirateFemale",
     "file": "animated/PirateFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_PirateFemale.usda",
     "sourceSha256": "2e7f90cb290fdd79b326706f39df6cce55dd085906892ecd0817bb20e7f8d56d",
-    "outputSha256": "6e099975cf38c353aa4599aab44c8f70242ca1e689c92c155010e371db69a74b",
+    "outputSha256": "966d0a90ffea702d09d3ec36b3ff474bd78748f4e43358847088d9416334f89b",
     "playerFile": "players/animated/PirateFemale.glb",
-    "playerSha256": "36d156cb065b2325f8b62cf18ab700ae86143299b32605d387ca438ec92b7dbf"
+    "playerSha256": "a4459418b92567f5ec56279d0931c043a1bc3642ce2ba15a5306e6c2ce3f6256"
   },
   {
     "character": "PirateMale",
     "file": "animated/PirateMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_PirateMale.usda",
     "sourceSha256": "c4cc1e39b0282792cfe25e22c3836d4b303d8db9b215da2ee90bd324e6018f4f",
-    "outputSha256": "4303d6aec14ff7bfdbd42e00b222f1797784becb0bbc4e9342ddc58a1177d6f7",
+    "outputSha256": "f665a6cc41e96d4f8c0f787ea51abd1c09fe3964be8ea9936edcb0cf6fc49a80",
     "playerFile": "players/animated/PirateMale.glb",
-    "playerSha256": "8c4135e0dbd67e6507de0a8b25f545aa91e531a246b15a2c37c7490914aece56"
+    "playerSha256": "bfd3d9d15d797ad0227c60115bdedf3392bbda7f2dcda766570e6b2cd017c970"
   },
   {
     "character": "Pug",
     "file": "animated/Pug.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Pug.usda",
     "sourceSha256": "b8b5f6c37c3a9d07963b0da2e58475f33553bfa89ce8400e3ca3cf96e71effad",
-    "outputSha256": "ed2eb1ca9f9ea5d5db81560251eb64a7984ec2007394c79becb7633a1d438845",
+    "outputSha256": "ab9cd1952a6efa289c0c0eca0708ec8935a7a735cbfa257d2c5cf8902ea1e74e",
     "playerFile": "players/animated/Pug.glb",
-    "playerSha256": "c873088bc78202f22d45209f3342da558ed4a0e0e7d60a3b8f4f2efec23ec2ac"
+    "playerSha256": "a9ebe08d27e7985fd58d6f3a8655334ad7875c8f190bf74e85f11f5945ed2318"
   },
   {
     "character": "SoldierFemale",
     "file": "animated/SoldierFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_SoldierFemale.usda",
     "sourceSha256": "19315af8acc449a6cefc8dc727336d01d20e3fb9ba86169af47d47b10bb7da23",
-    "outputSha256": "19539b1ca480aae03c4ab85c9ff7fa4188ee91fd1dcb9b3a9285f07ad42dc7ca",
+    "outputSha256": "64ef7658f98b53f208b45a6e700b2375b4ae5499d4bdf6f66faf9154091c590d",
     "playerFile": "players/animated/SoldierFemale.glb",
-    "playerSha256": "415e901e44a99db6fbf86a824a9e343ed89217ac3784c01741f54e484e74f81c"
+    "playerSha256": "82ed3eb04b7d7e6c76c7d47920a8a2c07cfe365c883508ce85ceada4be014725"
   },
   {
     "character": "SoldierMale",
     "file": "animated/SoldierMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_SoldierMale.usda",
     "sourceSha256": "f4bdfc98c7b3c99efb914250d002c377ad004eb14720a85713ad0bf2ee67d2ef",
-    "outputSha256": "cb42ecef51670a40a6ceb64d8ec321d3ee0c3252aedd9e616e4c6ff76f09f855",
+    "outputSha256": "696e13700c65a8aab79e0044eb6d83cda5dd153a3b44c210c5bcc683ac3f5fa4",
     "playerFile": "players/animated/SoldierMale.glb",
-    "playerSha256": "cd9f8e43098e465794f922e1e028a17d374095aef56afc81414eb215e3773ba4"
+    "playerSha256": "e04af5799a0077d750a19c294aaffc9cebfb08648946e26455d809d65c1a10ee"
   },
   {
     "character": "SuitFemale",
     "file": "animated/SuitFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_SuitFemale.usda",
     "sourceSha256": "c227d776fa14cc928ae17c4b7cebd5c03bc38a878fbfcc207558be5c14f8b4c4",
-    "outputSha256": "5689dfe718452278a2a950c9c9e8ef4a5e23b8d6dc2c44bf6345ce0c492de1a4",
+    "outputSha256": "51c7ea85c7d7ae1c7391832012e118c49d7eb3438a0e3814e122c63cb7fd2582",
     "playerFile": "players/animated/SuitFemale.glb",
-    "playerSha256": "1c8fb745d22b5da07bfa26743cc04d3a497d0c65e2899b214222a386e30f55b8"
+    "playerSha256": "e6bf96836b5f9bb976de6873df8a25446f71fa1064cc67b04d38dea3d39f5497"
   },
   {
     "character": "SuitMale",
     "file": "animated/SuitMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_SuitMale.usda",
     "sourceSha256": "97eeade0ccde730485e37fd57e0baf47e43fb15872ab3e0bcf52a97e478eea50",
-    "outputSha256": "4451cb0f9fa1fb0b1d03460bcaa6ad15b09ec6e9746c34d5bec3c28e4000b5fb",
+    "outputSha256": "b442a4cf631ad73e7862b1a8dd175ae92b2ebf1285d2bf1bcd6b73bac299c64b",
     "playerFile": "players/animated/SuitMale.glb",
-    "playerSha256": "f87d8daa06dc90d1ae90eb8ca4d77902a957e1ea1c6a576bb0fb619452328313"
+    "playerSha256": "017748d8a341a96e7445555417e9adcc5dc88918ea622ca6da61c340e7f1fe59"
   },
   {
     "character": "VikingFemale",
     "file": "animated/VikingFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_VikingFemale.usda",
     "sourceSha256": "5d68f5939ec1ef4d160509923e8d2015b9c739c20aa02c4cd0d7829c740b2bbb",
-    "outputSha256": "f146091449ca416fcfdeb6c558041713f245056b682b6948c4288319df687264",
+    "outputSha256": "68b66d466a6564628c678f66105b62d26e2656d9bcf4c63f388d128dffbeab90",
     "playerFile": "players/animated/VikingFemale.glb",
-    "playerSha256": "baf2a9645691e2f7bb005042acfa91c352c8cf4e9eaf152b7d99a99d625f64ab"
+    "playerSha256": "eac136b49f54477aa37a66da47e0a52a0c482a6c47164ce2235a9255f023217b"
   },
   {
     "character": "VikingHelmet",
     "file": "animated/VikingHelmet.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_VikingHelmet.usda",
     "sourceSha256": "538dc2d2850260f4c896f8cedb015b4a1e33625393bf5ef85c93113993ec2a9e",
-    "outputSha256": "f3b48232404b0b553e7429fe53469dc73d7e7bbc8207121d8f4955607446e485",
+    "outputSha256": "4af3e7a89a390c360d851bc910bebd94727517d44789aebfc6dd1b64f14f0c2e",
     "playerFile": "players/animated/VikingHelmet.glb",
-    "playerSha256": "ef68c85fb0ca6673bce3b11b615441f56fd51c56b75e4e31ed0505ae3c735321"
+    "playerSha256": "8f963b1eda1617f4c1611065e4c28d608fade1130277914d943b52757a4f2f85"
   },
   {
     "character": "VikingMale",
     "file": "animated/VikingMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_VikingMale.usda",
     "sourceSha256": "3b04742fae01451e85a2068b4b384792ebef41ba008f23bff9322c63dfb6cb04",
-    "outputSha256": "90b0203e011fd29775bf0a40963b31d364d6c4817384a3daf041ff63bc32eaaf",
+    "outputSha256": "e53ee194654215c7c1c6b40b823779f757aac3a96cba0f07e4483f3b2e38853f",
     "playerFile": "players/animated/VikingMale.glb",
-    "playerSha256": "d9c2709ff4a3f470d9de0dfa73e6a4d6525e5d2e6719ca0abac7ea17aeed1b6b"
+    "playerSha256": "05d1ff9945b79e201eb5846887fd8bde634b0359cb77ca178c5fe7ed4311646d"
   },
   {
     "character": "Witch",
     "file": "animated/Witch.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Witch.usda",
     "sourceSha256": "d8fe4769d6149b7ce69bfdeff2e9bbfe63f2abe40fe85c409242d9c7a4db6967",
-    "outputSha256": "7f410c7ec84ac7693686df44d981134f2c4d15aa8a37ae7802128f1f2e3956c1",
+    "outputSha256": "f9eb61778b128c1f3b831e2db1cc299ff56098b7179c4e5203a6d4727d3a0f81",
     "playerFile": "players/animated/Witch.glb",
-    "playerSha256": "00c41e3bbc7926f2fc4bade37cc057b63ceec2ddb4aaeac09dd6ed47f618c1da"
+    "playerSha256": "e3934f2614a71e19db38502f89b0bcd3eb86efdce95eb9a759a5651690c8b934"
   },
   {
     "character": "Wizard",
     "file": "animated/Wizard.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_Wizard.usda",
     "sourceSha256": "0bbac079f3dcbe846aa844b6a007d8b4024086341299d9cf077dc83a43d62783",
-    "outputSha256": "5a21b1fc9af7f915475c6826a7c78e153167e28a42d6a9af7c3d4eb3089199d1",
+    "outputSha256": "420b6f229fe7cae60d28fcf2d8bf7114adba9e445b1df9d8b8b73f4bf93daac8",
     "playerFile": "players/animated/Wizard.glb",
-    "playerSha256": "402a262e3d7a129e10ab8eaadcb49590eaf1dd0ff8f3763d239f3fb892b010a9"
+    "playerSha256": "5a6d53493168bd1764e700ded163c677168aad75f74ede8b6449367e68921bb7"
   },
   {
     "character": "WorkerFemale",
     "file": "animated/WorkerFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_WorkerFemale.usda",
     "sourceSha256": "6ecbcf15a4ff2638af7695ff9e1dfe4bc9eb32bd4c645b347f1acac965782fdc",
-    "outputSha256": "48c924ba48fb1524c9475348727d2ae28f40dc006276da66d427e2a5e44e0f4c",
+    "outputSha256": "9c42e2c22406e9d8ebd72ffbd776ca7b6d0b5138e7080b0403e3b07a756d4905",
     "playerFile": "players/animated/WorkerFemale.glb",
-    "playerSha256": "698e35bf89376c3b04c3685492e9437ae59dbf184d7f7a8a42848ed43e29de26"
+    "playerSha256": "694436901ea80e8b6d97800eea794226252e7c9f132f55036020644c6b7cedd7"
   },
   {
     "character": "WorkerMale",
     "file": "animated/WorkerMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_WorkerMale.usda",
     "sourceSha256": "ff242f2c4ef8a00339f7600fab7f91c6d8f7a06db3562b0826bd29ccf7eb00d6",
-    "outputSha256": "df7932ba6ce6eadce638a59468c627524d3618e072bd6282dc307c3eafde46ce",
+    "outputSha256": "15c29e6bf75b3d8c73d86022af0e26b001599435b60a0ba16e7fdd9dddb1f7a1",
     "playerFile": "players/animated/WorkerMale.glb",
-    "playerSha256": "66d5f52f655a0991bb01cf3ef0a3053aa57f1b86993c555921941a52f2eae5ba"
+    "playerSha256": "5eacfb4bd1ba53bc9abf642c63f1a1fcbea84430f472e07f4829bbd36f4b350c"
   },
   {
     "character": "ZombieFemale",
     "file": "animated/ZombieFemale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_ZombieFemale.usda",
     "sourceSha256": "bfdd937bdeeb4fd72f2b196b2f3849ebcbf325795fa1768655030f5c00f20c9e",
-    "outputSha256": "aa9fa989b4363c49b7ad50b3b228450116e76f408023736371bca69e4f873e24",
+    "outputSha256": "90a69554f7f7c6b47e6855f389f36bc0d353103c976b9efe7b49fda3c1b3b748",
     "playerFile": "players/animated/ZombieFemale.glb",
-    "playerSha256": "346e85f9f323b89474d9a3c67873d523707956f34f629bd5672591c9c76b6be5"
+    "playerSha256": "ff34703216db5fc984e1258866b21f88f6a796c0d687879b7380576143fef8b6"
   },
   {
     "character": "ZombieMale",
     "file": "animated/ZombieMale.glb",
     "sourceUrl": "https://raw.githubusercontent.com/chibifire-stages/quaternius-stage/ed5dc51b1e44006c0fc843e6c7b4a840dfb498ab/models/UltimateAnimatedCharacter/SK_ZombieMale.usda",
     "sourceSha256": "5baa20d41c91ec2ebb16e2d30ee989b17eee1880f1dfd6ffb32637fc26f5d3b7",
-    "outputSha256": "a7c7b5cdc78a0a8ecee56400892fa8e230766534f4e87528dcd7686861e6db4b",
+    "outputSha256": "438fcf0d980c46c15053fea87bc6d39c7a7cd747b3520ae2cc442dbea1b6ffb0",
     "playerFile": "players/animated/ZombieMale.glb",
-    "playerSha256": "9e380e9fd0f715b97754d45fbbdd868461d161847a7d956a8d9571f2277d59bb"
+    "playerSha256": "8d6268bc3ca81a697ea21989e200ac8d2f4016d54b639781e56d14ab53f73118"
   },
   {
     "character": "Cleric",

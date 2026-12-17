@@ -24,7 +24,11 @@ void skyLighting() {
   vec3 rainGrey = vec3(0.54, 0.63, 0.73) * mix(1.0, 0.3, uNight);
   cloudLit = mix(cloudLit, rainGrey, uOvercast * 0.75 + uCloud * 0.15);
   cloudShade = mix(cloudShade, rainGrey * 0.72, uOvercast * 0.8);
-  cloudShade = mix(cloudShade, vec3(0.58, 0.69, 0.84), 0.47 * openSky);
+  // By day a cloud is bare paper with a thin lavender wash under it.
+  // (the closed grey deck of bad weather keeps its own even tone)
+  float deck = smoothstep(0.62, 0.95, uCloud);
+  cloudShade = mix(cloudShade, mix(vec3(0.66, 0.67, 0.78), vec3(0.58, 0.69, 0.84), deck), mix(0.66, 0.47, deck) * openSky);
+  cloudLit = mix(cloudLit, vec3(1.0, 0.975, 0.91), 0.5 * openSky * (1.0 - amber));
   cloudShade += vec3(0.075, -0.065, -0.025) * amber;
   cloudLit += vec3(0.018, 0.009, 0.003) * openSky;
   vCloudLight = vec4(cloudLit, openSky);
@@ -47,11 +51,19 @@ flat in vec4 vCloudShade;
 flat in vec4 vSkyPhase;
 flat in vec4 vValleyLight;
 flat in vec4 vSunPhase;
+/** Brightest the sky is painted by day. Past this the glow pass burns cream out to white. */
+vec3 onPaper(vec3 c, float day) {
+  float peak = max(c.r, max(c.g, c.b));
+  float over = max(0.0, peak - 0.74);
+  return c * mix(1.0, (min(peak, 0.74) + over / (1.0 + 2.6 * over)) / max(peak, 1e-3), day);
+}
 /** Sky colour near the horizon, which is also the colour of distant haze. */
 vec3 horizonOf(vec3 rd) {
   // warmer towards the sun
   float toward = pow(max(0.0, dot(normalize(rd.xz + 1e-5), vSunPhase.xy)), 3.0);
-  return uHorizon + (uSunColor - vec3(0.9)) * 0.12 * toward * (1.0 - uNight);
+  // and cream rather than white by day, like the unpainted foot of the loading picture
+  vec3 paper = uHorizon * mix(vec3(1.0), vec3(1.02, 0.965, 0.87), vCloudLight.w * (1.0 - vCloudShade.w));
+  return onPaper(paper + (uSunColor - vec3(0.9)) * 0.12 * toward * (1.0 - uNight), vCloudLight.w);
 }
 
 /**
@@ -120,13 +132,35 @@ vec3 skyPaint(vec3 rd, vec3 haze) {
   vec3 c = mix(haze, mix(uHorizon, uZenith, 0.49), smoothstep(-0.02, 0.2, e));
   c = mix(c, uZenith, smoothstep(0.2, 0.85, e));
   c *= mix(vec3(1.0), vec3(0.78, 0.95, 1.04), openSky * smoothstep(0.04, 0.42, e));
-  c += openSky * (1.0 - smoothstep(0.0, 0.18, e)) * vec3(0.064, 0.025, 0.0);
-  c += uSunColor * (0.11 * halo + 0.19 * pow(towardSun, 55.0)) * openSky;
+  c += openSky * (1.0 - smoothstep(0.0, 0.18, e)) * vec3(0.034, 0.012, 0.0);
+  float grain = 0.5;
+  if (openSky > 0.0) {
+    // The loading picture's sky: cream at its foot, celadon above it and a quiet blue overhead,
+    // laid on wet. The pigment gathers in some places, leaves the paper bare in others, and
+    // dries to a faint line where one wash ran into the next.
+    float noon = openSky * (1.0 - amber);
+    vec3 wash = mix(vec3(0.97, 0.92, 0.81), vec3(0.69, 0.84, 0.83), smoothstep(0.0, 0.26, e));
+    wash = mix(wash, vec3(0.40, 0.65, 0.75), smoothstep(0.16, 0.86, e));
+    c = mix(c, wash, 0.74 * noon);
+    // With the sun low the same washes turn coral and rose under a dusty violet.
+    vec3 ember = mix(vec3(0.97, 0.72, 0.55), vec3(0.89, 0.75, 0.74), smoothstep(0.02, 0.28, e));
+    ember = mix(ember, vec3(0.48, 0.57, 0.73), smoothstep(0.20, 0.80, e));
+    float sunward = 0.5 + 0.5 * dot(normalize(rd.xz + 1e-5), vSunPhase.xy);
+    c = mix(c, ember * mix(vec3(0.94, 0.97, 1.02), vec3(1.0), sunward), amber * (0.44 + 0.34 * sunward));
+    grain = vnoise(cuv * 5.3 + 2.0);
+    float wet = fbm2(cuv * 0.87 + vec2(7.1, 2.6)) + 0.10 * (grain - 0.5);
+    float lift = smoothstep(0.04, 0.34, e) * openSky;
+    c = mix(c, vec3(0.95, 0.94, 0.88) * mix(vec3(1.0), uHorizon, amber), 0.34 * (1.0 - smoothstep(0.26, 0.60, wet)) * lift);
+    float dried = smoothstep(0.0, 0.035, wet - 0.50) * (1.0 - smoothstep(0.035, 0.16, wet - 0.50));
+    c *= 1.0 - vec3(0.055, 0.030, 0.016) * dried * lift;
+  }
+  // The sun is paper left bare: a warm clearing in the wash, not light added on top.
+  c = mix(c, vec3(1.0, 0.93, 0.79) * mix(vec3(1.0), uSunColor, 0.4 * amber), (0.30 * halo + 0.52 * pow(towardSun, 55.0)) * openSky);
   if (openSky > 0.0 && storm < 1.0 && e > 0.08) {
-    vec2 strands = vec2(2.6 * cuv.x + 1.9 * cuv.y, 24.0 * e + 2.6 * cuv.y + broad * 1.32);
+    vec2 strands = vec2(2.6 * cuv.x + 1.9 * cuv.y, 11.0 * e + 2.6 * cuv.y + broad * 2.1);
     float fibre = fbm2(strands + 4.7);
     float veil = smoothstep(0.48, 0.85, fibre * 0.64 + broad * 0.36);
-    c = mix(c, cloudLit, veil * openSky * (1.0 - storm) * smoothstep(0.08, 0.36, e) * 0.42);
+    c = mix(c, cloudLit, veil * openSky * (1.0 - storm) * smoothstep(0.08, 0.36, e) * 0.34);
   }
   // stars, only on clear nights (hidden by thick cloud cover, rain and thunderstorms)
   if (uNight > 0.0 && vSkyPhase.w > 0.0 && e > 0.02) {
@@ -138,7 +172,7 @@ vec3 skyPaint(vec3 rd, vec3 haze) {
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck
   // covers them. They sail round with the wind, the near ones fastest.
   // Every ring starts above the lowest possible cloud foot (0.035 * 0.75 radians).
-  if (e <= 0.026 || e >= 0.92) return mix(c, cloud, body);
+  if (e <= 0.026 || e >= 0.92) return mix(onPaper(c, openSky), cloud, body);
   float turn = atan(rd.z, rd.x) / 6.2832;
   float sunTurn = vSkyPhase.x;
   float el = asin(clamp(e, -1.0, 1.0));
@@ -156,14 +190,19 @@ vec3 skyPaint(vec3 rd, vec3 haze) {
     if (k.y <= 0.0) continue;
     // A pearl midtone separates the cool foot from the sunny cap. Backlit
     // edges catch warm light just inside the atlas silhouette.
-    float cap = 0.70 * smoothstep(0.47, 0.99, k.x) + 0.30 * smoothstep(0.77, 0.90, k.x);
+    float tone = k.x + (grain - 0.5) * 0.22 * openSky;
+    float cap = 0.74 * smoothstep(0.44, 0.98, tone) + 0.26 * smoothstep(0.74, 0.93, tone);
     vec3 heap = mix(cloudShade, cloudLit, cap);
-    heap += (1.0 - k.y) * (0.05 + 0.38 * halo) * openSky * uSunColor;
+    heap += (1.0 - k.y) * (0.03 + 0.22 * halo) * openSky * uSunColor;
     heap += vec3(0.052, 0.024, -0.012) * amber * cap;
     heap = mix(heap, haze, 0.5 * far);
-    c = mix(c, heap, k.y * above);
+    // The foot is washed out with clean water: peach from the land below, then nothing.
+    float foot = smoothstep(base * 0.8, base * 1.25 + 0.9 / count, el);
+    heap = mix(heap, vec3(0.97, 0.86, 0.77) * mix(vec3(1.0), uHorizon, amber), 0.42 * (1.0 - foot) * openSky);
+    float body = k.y * mix(1.0, mix(0.30, 0.95, foot), openSky);
+    c = mix(c, heap, body * above);
   }
-  return mix(c, cloud, body);
+  return mix(onPaper(c, openSky), cloud, body);
 }
 
 /**

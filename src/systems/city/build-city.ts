@@ -391,6 +391,7 @@ function buildHouse(
   const h = g && new GeometryBuilder();
   const far = shell && new GeometryBuilder();
   const stone = color('stone');
+  const walls = city.surfaces[b.walls.px]!.color;
   const { hw, hd } = b;
   const inset = 0.25;
   const down = b.foot - b.base - 0.4;
@@ -407,7 +408,8 @@ function buildHouse(
     front: 'pz',
     doorAt: 0,
     style: BUILDINGS[b.template]!.key,
-    plaster: city.surfaces[b.walls.px]!.color,
+    // field stone is dressed for a house: raw rock is painted with a boulder's moss and lichen
+    plaster: walls === color('rock') ? stone : walls,
     tile: city.surfaces[b.roof]!.color,
     doorColor: city.surfaces[b.door]!.color,
     surfaces: b,

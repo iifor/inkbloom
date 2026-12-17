@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { kaykitDyeRole, residentDyes } from '@/systems/figures/resident-dyes';
-import { PALETTE } from '@/content/palette';
+import { PALETTE, color } from '@/content/palette';
 import {
   ResidentFigure,
   type VillagerMotion,
@@ -260,5 +260,30 @@ it.each(['rogue', 'animated/CasualFemale', 'rpg/Wizard'] as const)(
     actor.workPose(undefined, 3);
     expect(actor.root.children[1]!.visible).toBe(false);
     actor.dispose();
+  },
+);
+
+// Ink-black skin reads as a person taken by the tide. tools/dress_quaternius_residents.mjs paints it.
+it.each(RESIDENT_MODELS.filter((key) => key.startsWith('animated/') && !/\/(Cow|Pug|Goblin.*|Zombie.*)$/.test(key)))(
+  '%s has skin instead of a body painted like ink',
+  async (key) => {
+    for (const folder of ['quaternius', 'quaternius/players']) {
+      const model = await readModel(key, folder);
+      let ink = 0, skin = 0, total = 0;
+      model.scene.traverse((part) => {
+        if (!(part instanceof THREE.Mesh)) return;
+        const pigment = part.geometry.getAttribute('_inkcolor');
+        const dye = part.geometry.getAttribute('_inkdye');
+        for (let i = 0; i < pigment.count; i++) {
+          total++;
+          if (pigment.getX(i) === color('ink')) ink++;
+          if (pigment.getX(i) !== color('skinWarm')) continue;
+          skin++;
+          if (dye && !key.includes('Cowboy') && !key.includes('Viking')) expect(dye.getX(i)).toBe(5);
+        }
+      });
+      expect(skin).toBeGreaterThan(300);
+      expect(ink / total).toBeLessThan(0.2);
+    }
   },
 );

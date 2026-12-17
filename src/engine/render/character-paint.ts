@@ -124,6 +124,8 @@ export function characterAlbedoMaterial(mesh: THREE.Mesh, base: THREE.Material):
     });
     Object.assign(material.defaultAttributeValues, base.defaultAttributeValues, { aCharacterTint: [1, 1, 1] });
     material.onBeforeRender = base.onBeforeRender;
+    // The Quaternius RPG pack is painted for a darker game than this picture book.
+    if (/_Texture$/.test(source.name)) material.defines.FADED_ALBEDO = '';
     if (mesh.geometry.hasAttribute('_inkweather') && mesh.geometry.hasAttribute('color')) {
       material.defines.DUO_FINISH = '';
       const scale = portraitScale(mesh);

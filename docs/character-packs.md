@@ -4,13 +4,13 @@
 
 打开 `?preview=witch` 可直接预览游历女巫。选择「第一人称」可看她的手部动作，选择「第三人称」可看全身动作。点「确认选择」后即可用她进入游戏。
 
-打开 `?preview=animated/ChefHat` 或 `?preview=rpg/Ranger` 可直接对照高帽厨师和弓手。动画角色包的握点落在各自的拳形手掌内，RPG 角色使用原有握点、拇指和联动指节。两包保留原造型配色。
+打开 `?preview=animated/ChefHat` 或 `?preview=rpg/Ranger` 可直接对照高帽厨师和弓手。动画角色包的握点落在各自的拳形手掌内，RPG 角色使用原有握点、拇指和联动指节。两包保留原造型；动画角色包原作把人物皮肤画成近黑色，容易被看成墨侵染，游戏里改用肤色、深色眼睛和炭灰布料。
 
 选择角色后，动作面板支持第一、第三人称，以及待机、走、慢跑、跑、跳、挥刀、步枪、滑翔、游泳。摄像机手部裁自同一模型，独立骨架；KayKit 使用原握点和短臂适配。其素材本身是简化手形，没有 Quaternius 的独立五指关节。
 
 在「选择角色 → 查看村民动作」中，可按素材包筛选 69 个居民造型。KayKit 的 5 个居民支持双视角。Quaternius 的 52 个动画角色共用 19 段动作，6 个 RPG 角色可预览各自的完整原版动作，包括弓手的拉弓、射箭和法师的施法。村民模式用第三人称播放原包动作；在玩家模式，同一造型使用游戏的双视角和玩家动作。方块世界的四位旅人、霓虹行者和跃台兔也会在普通居民中出现，支持待机、行走、招手和出拳。预览村民后可返回自己的玩家外观。
 
-城镇、农庄按居民身份从 12 套衣料配色中取一套，有独立头发区域的角色还会从 6 种发色中取一种。野外旅行者按世界与路线确定配色。同一人读档或从农庄迁回城镇时会保留原来的衣服和发色。素模村民只有皮肤和五官，没有可染区域。
+城镇、农庄按居民身份从 12 套衣料配色中取一套，有独立头发区域的角色还会从 6 种发色中取一种。野外旅行者按世界与路线确定配色。同一人读档或从农庄迁回城镇时会保留原来的衣服和发色。素模村民穿素色上衣和长裤，同样参与配色。肤色按居民身份从三档里取一档。
 
 Easy Enemy 包的墨蛙、墨鼠、墨蛇、怒墨蛇、墨蛛、墨蜂会在野外生成。普通蛇和怒蛇分别使用原版两份网格，墨蜂使用飞行动作。六种造型共用野外墨怪的追击、受击与击败规则。玩家亲自击败时，墨和经验直接入账，详见[玩法设计](game-design.md)。
 
@@ -39,6 +39,7 @@ Easy Enemy 包的墨蛙、墨鼠、墨蛇、怒墨蛇、墨蛛、墨蜂会在野
 3. 在 Blender 中运行 `tools/build_modular_adventurer.py -- source.glb --no-render`。女性包加上 `--women`。
 4. 将清单中的动画角色 USDA、动作 FBX、RPG glTF 分别放入 `artifacts/quaternius/animated`、`animated-motions`、`rpg` 子目录。动作文件按清单的 clip 名命名，扩展名为 `.fbx`。在 Blender 中运行 `tools/build_quaternius_residents.py`。
 5. 用 Blender 后台运行 `--python-exit-code 1 --python tools/build_quaternius_player_rigs.py`，从上一步的 58 份居民 GLB 生成 `players/animated/` 和 `players/rpg/` 下的玩家模型。
+   两步完成并压缩模型后，运行 `node tools/dress_quaternius_residents.mjs <USDA 目录> <meshoptimizer npm 包目录>`，把原包的近黑皮肤换成肤色、白眼换成深色眼睛，并补上鞋和缺少的衣裤。
 6. 将原版 Wasp.glb 放入 `artifacts/quaternius/enemies/`，运行 `python3 tools/repair_quaternius_wasp.py` 修复六个无效蒙皮权重。其余五个怪物直接使用清单对应的 GLB。
 7. 将清单列出的 8 份 Ultimate Space Kit 源 GLB 放入 `artifacts/quaternius/space/`，按原文件名去掉 `-transformed` 后缀。在 Blender 中运行 `tools/build_quaternius_space.py`。
 8. 运行 `python3 tools/character_asset_manifest.py` 更新来源与 SHA-256。

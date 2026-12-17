@@ -1078,6 +1078,13 @@ void main() {
         albedo += (0.05 * sheen + 0.055 * smoothstep(0.74, 1.0, vCardUv.y)) * vec3(0.78, 0.93, 1.0);
       #else
         vec3 albedo = sRGBTransferOETF(texture2D(uCharacterAlbedo, vCardUv)).rgb * vCharacterTint;
+        #ifdef FADED_ALBEDO
+          // Sun-faded dyes: open the near-black folds, keep the light parts where they are.
+          float depth = max(dot(albedo, vec3(0.30, 0.59, 0.11)), 0.02);
+          albedo *= pow(depth, -0.38) * mix(0.80, 1.0, smoothstep(0.1, 0.5, depth));
+          albedo = mix(min(albedo, 0.96), vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), 0.24);
+          albedo = mix(albedo, vec3(0.90, 0.83, 0.69), 0.07);
+        #endif
       #endif
       #if defined(CHARACTER_PAINT) && defined(CLOTH)
         // Vary the pigments as well as the lighting so the weave survives

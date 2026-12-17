@@ -58,7 +58,8 @@ export function growTree(habit: Habit) {
     // from the lower ones so light can reach the interior of the crown.
     if (habit === 'maple') return [1.21 * x - 0.24 * y, y * 0.76 + 0.09, z * 1.12, r * 1.16, h * 0.79];
     if (tall) return [x * (1.14 - 0.13 * y), y, z, r, h * 1.05];
-    return [x + 0.16 * z, y + 0.14 * Math.sin(x * 2 + z), z * 1.06, r * 1.11, h * 1.03];
+    // Round, full clumps that close over the forks, as broad as they are deep.
+    return [x + 0.16 * z, y + 0.14 * Math.sin(x * 2 + z), z * 1.06, r * 1.20, h * 1.38];
   };
   const banks = (tall ? UPRIGHT : BROADLEAF).map(shape);
   const fans = (tall ? UPRIGHT_FANS : FANS).map(shape);
