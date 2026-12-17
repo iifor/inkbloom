@@ -1,6 +1,6 @@
 # Painted character materials
 
-`painted-materials-v1.png` was generated with the built-in imagegen tool on 2026-11-23 for InkBloom. It is a four-quadrant diffuse-detail atlas: top-left linen, top-right leather, bottom-left skin, bottom-right hair. The original generated image is retained without pixel edits.
+`painted-materials-v1.webp` was generated with the built-in imagegen tool on 2026-11-23 for InkBloom. It is a four-quadrant diffuse-detail atlas: top-left linen, top-right leather, bottom-left skin, bottom-right hair. It is a lossless copy, pixel for pixel, of the original in `art/textures/character-materials-v1.png`.
 
 The character shader samples each quadrant independently with inset mirrored repeats and rest-space triplanar projection. Pigment variation modulates diffuse shading; authored material regions and player-selected colors supply the base color. It is not a normal or roughness map. The skin region intentionally has lower contrast. The same texture is used on full bodies and cropped first-person arms.
 

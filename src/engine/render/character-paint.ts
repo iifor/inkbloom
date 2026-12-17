@@ -169,7 +169,7 @@ let atlas: Promise<void> | undefined;
 export function loadCharacterPaint(): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
   return (atlas ??= new THREE.TextureLoader()
-    .loadAsync(`${import.meta.env.BASE_URL}textures/characters/painted-materials-v1.png`)
+    .loadAsync(`${import.meta.env.BASE_URL}textures/characters/painted-materials-v1.webp`)
     .then(
       (texture) => {
         texture.colorSpace = THREE.NoColorSpace; // Atlas channels encode pigment variation, not lighting.

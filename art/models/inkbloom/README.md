@@ -236,4 +236,7 @@ node tools/inkbloom-duo/verify.mjs
 
 ```powershell
 Copy-Item -LiteralPath 'art/models/inkbloom/Yanzhou.glb','art/models/inkbloom/Zhutang.glb' -Destination 'public/models/inkbloom'
+node tools/pack_inkbloom_models.mjs <装有 meshoptimizer 和 sharp 的目录>
 ```
+
+第二条命令无损压缩模型数据和贴图，并去掉游戏不显示的 `Rain` 材质；写入前逐字节、逐像素核对。

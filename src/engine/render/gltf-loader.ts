@@ -25,6 +25,7 @@ const loader = new TrackedGLTFLoader();
 loader.setMeshoptDecoder?.(MeshoptDecoder);
 // Geometry/animation consumers can inspect the same GLB in Node without a browser image decoder.
 if (typeof document === 'undefined' && typeof createImageBitmap === 'undefined') {
-  loader.register?.(() => ({ name: 'headless-textures', loadTexture: async () => new Texture() }));
+  // Under this name it also replaces Three's WebP plugin, which probes for support with an <img>.
+  loader.register?.(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new Texture() }));
 }
 export const sharedGltfLoader = loader;
