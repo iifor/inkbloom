@@ -1,3 +1,3 @@
 # 《弥澜》世界观
 
-[世界观工作稿](milan/worldview.md)、[原本小说大纲](milan/novel-outline.md)和[创作底稿](milan/story-notes.md)已集中到同一目录。
+[世界观](milan/worldview.md)与[主线](milan/mainline.md)放在同一目录。
