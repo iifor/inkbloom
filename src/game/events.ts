@@ -134,7 +134,11 @@ export class EventBus<E extends object> {
     return () => set.delete(fn as Listener<never>);
   }
 
+  /** Diagnostics only (the stall recorder): sees the type of every event emitted. */
+  tap?: (type: keyof E) => void;
+
   emit<K extends keyof E>(type: K, payload: E[K]): void {
+    this.tap?.(type);
     for (const fn of this.listeners.get(type) ?? []) (fn as Listener<E[K]>)(payload);
   }
 

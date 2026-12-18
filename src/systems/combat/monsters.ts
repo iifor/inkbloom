@@ -13,6 +13,7 @@
 // Hits: a big enough hit during the wind-up breaks the attack (破招) and leaves it reeling;
 // blades and shells shove it back; a heavy hit freezes its drawn pose for a moment.
 // design: docs/game-design.md section 8
+import { perfCounter } from '@/game/perf-counters';
 import { monsterSize, npcInk } from '@/systems/figures/ink-transition';
 import * as THREE from 'three';
 import { localDetourSteps } from '@/world/nav/local-detour';
@@ -231,6 +232,10 @@ export class MonsterGroup implements TargetSource {
   private readonly figures: MonsterFigures;
   private readonly contacts: MonsterContacts<Monster>;
   private readonly nearby: Monster[] = [];
+  private readonly stopCounters = [
+    perfCounter('monsters', () => this.monsters.length),
+    perfCounter('monster path plans', () => this.pathPlans.size + this.detourPlans.size),
+  ];
   /** Walkability of the scene, optional for local routes. */
   nav: NavGrid | null = null;
 
@@ -1268,6 +1273,7 @@ export class MonsterGroup implements TargetSource {
   }
 
   dispose(): void {
+    for (const stop of this.stopCounters) stop();
     for (const m of this.pathPlans.keys()) this.cancelPlan(this.pathPlans, m);
     for (const m of this.detourPlans.keys()) this.cancelPlan(this.detourPlans, m);
     this.release();

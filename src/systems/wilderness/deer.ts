@@ -5,6 +5,7 @@
 // settles to graze wherever it stops. Scenery only: no colliders, nothing synced; each client
 // sees its own deer. A herd is put out while the player is still well away from it, and taken
 // in again once far behind, so none appear or vanish in plain sight.
+import { perfCounter } from '@/game/perf-counters';
 import * as THREE from 'three';
 import { deerGeometry, POLL, WITHERS } from './deer-mesh';
 import type { GameContext } from '@/game/types';
@@ -114,6 +115,11 @@ export class WildDeer {
   private readonly coat: THREE.Material;
   private readonly looks = [deerGeometry(false), deerGeometry(true)];
   private readonly out = new Map<string, Out>();
+  private readonly stopCounter = perfCounter('deer', () => {
+    let n = 0;
+    for (const o of this.out.values()) n += o.deer.length;
+    return n;
+  });
   /** Where herds taken in were last grazing, so they come back out there. */
   private readonly spots = new Map<string, { x: number; z: number }>();
   private checkT = 0;
@@ -399,6 +405,7 @@ export class WildDeer {
   }
 
   dispose(): void {
+    this.stopCounter();
     this.survey?.steps.return();
     this.survey = null;
     for (const o of this.out.values()) for (const d of o.deer) removeDeer(d);

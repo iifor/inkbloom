@@ -61,7 +61,7 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
   let lastSubmission: number | undefined;
   let lastDeferred = initialDeferred;
   let submitted = initial.frames;
-  loop.onProfileFrame = (at, duration, count) => {
+  const onFrame = (at: number, duration: number, count: number) => {
     durations.push(duration);
     substeps[count] = (substeps[count] ?? 0) + 1;
     const end = at + duration;
@@ -93,6 +93,9 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
     lastSubmission = end;
   };
   if (manual) loop.stop();
+  // The always-on stall recorder steps aside while an explicit profile runs.
+  const recorder = { profile: loop.profile, onFrame: loop.onProfileFrame };
+  loop.onProfileFrame = onFrame;
   loop.profile = cpu;
   renderer.passTimes = gpu;
   const start = performance.now();
@@ -124,8 +127,8 @@ export async function profileLoop(loop: Loop, renderer: InkRenderer, seconds: nu
       else requestAnimationFrame(count);
     });
   } finally {
-    loop.onProfileFrame = undefined;
-    loop.profile = null;
+    loop.onProfileFrame = recorder.onFrame;
+    loop.profile = recorder.profile;
     renderer.passTimes = null;
     if (manual && running) loop.start();
   }

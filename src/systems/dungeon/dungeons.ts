@@ -125,6 +125,18 @@ export class Dungeons implements System {
   get active() {
     return !!this.visit;
   }
+  /** The realm is loaded and the player is inside (debug tooling). */
+  get inside(): boolean {
+    return !!this.visit?.ready;
+  }
+  /** Debug tooling: go through the nearest realm gate within reach, as pressing E there
+   * would. False when there is none. */
+  enterNearest(): boolean {
+    const gate = this.nearest;
+    if (!gate || this.active) return false;
+    void this.enter(gate.variant, gate.seed);
+    return true;
+  }
 
   updateOverworld() {
     this.trail.update();

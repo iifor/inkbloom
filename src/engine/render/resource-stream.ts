@@ -15,6 +15,11 @@ export class ResourceStream {
     private readonly budget = 32 * 1024 * 1024,
   ) {}
 
+  /** Downloads queued or in flight (diagnostics). */
+  get backlog(): number {
+    return this.queued.size + this.flights.size;
+  }
+
   prefetch(url: string, priority = 0): void {
     if (this.consumed.has(url) || this.cache.has(url) || this.flights.has(url)) return;
     if (Date.now() < (this.retryAfter.get(url) ?? 0)) return;

@@ -11,6 +11,8 @@ export class PassTimer {
   /** GPU milliseconds per pass, summed over the frames measured (`frames`); null when not
    * profiling. */
   private totals: Map<string, number> | null = null;
+  /** Record `submissionTimes` even without GPU queries (the always-on stall recorder). */
+  trackSubmission = false;
   frames = 0;
   private readonly pending: { name: string; query: WebGLQuery }[][] = [];
   private frame: { name: string; query: WebGLQuery }[] | null = null;
@@ -21,6 +23,11 @@ export class PassTimer {
 
   get times(): Map<string, number> | null {
     return this.totals;
+  }
+
+  /** Whether submission wall times are being recorded this frame. */
+  get timing(): boolean {
+    return this.totals !== null || this.trackSubmission;
   }
 
   set times(times: Map<string, number> | null) {
@@ -76,12 +83,16 @@ export class PassTimer {
 
   /** End the pass being timed, if any, and start timing `next` (null: the frame is done). */
   pass(renderer: THREE.WebGLRenderer, next: string | null): void {
-    if (!this.times) return;
+    if (!this.timing) return;
     const now = performance.now();
     const times = this.submissionTimes;
     if (this.stage) times.set(this.stage, (times.get(this.stage) ?? 0) + now - this.began);
-    this.query(renderer, next);
     this.stage = next;
+    if (!this.totals) {
+      this.began = now;
+      return;
+    }
+    this.query(renderer, next);
     this.began = performance.now();
     times.set('(queries)', (times.get('(queries)') ?? 0) + this.began - now);
   }

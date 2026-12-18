@@ -1,4 +1,5 @@
 import { modelLoading } from '@/engine/render/model-loading';
+import { perfCounter } from '@/game/perf-counters';
 import { modelResources } from '@/engine/render/resource-stream';
 import { animalModelUrl } from '@/systems/combat/ink-animal';
 import { npcInfected } from '@/world/infection';
@@ -173,6 +174,15 @@ export class WildAmbientLife {
   }
   private readonly sites = new Map<string, LifeSite[]>();
   private readonly actors = new Map<string, Resident>();
+  private readonly stopCounters = [
+    perfCounter('wild people', () => this.count('person')),
+    perfCounter('wild animals', () => this.count('animal')),
+  ];
+  private count(kind: 'person' | 'animal'): number {
+    let n = 0;
+    for (const a of this.actors.values()) if (a[kind]) n++;
+    return n;
+  }
   private wanted: { id: string; site: LifeSite; index: number }[] = [];
   private readonly preload = new ResidentPreload();
   private readonly visitors: NpcVisitors;
@@ -784,6 +794,7 @@ export class WildAmbientLife {
     return this.ctx.scenes.active.physics.query(this.lower, this.upper, this.boxes).length === 0;
   }
   dispose(): void {
+    for (const stop of this.stopCounters) stop();
     this.stopSurvey();
     this.preload.dispose();
     for (const a of this.actors.values()) this.release(a);

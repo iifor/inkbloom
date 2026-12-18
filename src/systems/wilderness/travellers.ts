@@ -1,4 +1,5 @@
 import { npcInfected } from '@/world/infection';
+import { perfCounter } from '@/game/perf-counters';
 import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { type NpcFighter, inkFighter, populationSurvey } from '@/systems/combat/npc-combat';
@@ -84,6 +85,7 @@ export class WildTravellers {
   private readonly fighters = new Map<Journey, NpcFighter>();
   private journeys = new Map<string, Journey[]>();
   private readonly actors = new Map<Journey, KayKitVillager>();
+  private readonly stopCounter = perfCounter('travellers', () => this.actors.size);
   /** The pack on each traveller's back, and the bed it becomes at a camp. */
   private readonly packs = new Map<Journey, { pack: THREE.Object3D; bed: THREE.Mesh }>();
   /** Travellers stop for the night and for storms: camping by the road, or lodging in a town. */
@@ -394,6 +396,7 @@ export class WildTravellers {
   }
 
   dispose(): void {
+    this.stopCounter();
     this.stopSurvey();
     this.preload.dispose();
     for (const fighter of this.fighters.values()) fighter.dispose();

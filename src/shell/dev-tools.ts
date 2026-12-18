@@ -5,11 +5,26 @@ import type { OpenWorld } from '@/modes/open-world';
 import { CityScene } from '@/systems/city/city-scene';
 import { FigureLineup, type LineupAct } from '@/systems/figures/lineup';
 import { profileLoop } from './profile-loop';
+import { PerfRecorder } from './perf-recorder';
+import { runPerfScenario } from './perf-scenario';
 
 export function installDevTools(game: OpenWorld): void {
   if (!import.meta.env.DEV) return;
   const { ctx, scenes } = game;
+  // Always-on stall recording, except in AI iframes or with ?perf=0.
+  const params = new URLSearchParams(location.search);
+  const recorder = params.get('perf') === '0' || params.has('embedded') || params.has('ai') ? null : new PerfRecorder(game);
+  recorder?.start();
   const api = {
+    /** The stall recorder: `perf.status()`, `perf.mark('note')` (F8 in game). Records are
+     * written to artifacts/perf/<session>.jsonl; summarise with scripts/perf-report.ts. */
+    perf: recorder,
+    /** Play the fixed performance route (stand, walk, town, fight, realm, flight) and record
+     * each stretch as a phase; compare runs with scripts/perf-report.ts -- compare. */
+    scenario() {
+      if (!recorder) throw new Error('The stall recorder is off (?perf=0)');
+      return runPerfScenario(game, recorder);
+    },
     game,
     ctx,
     /** Move the player; y defaults to the ground. */

@@ -536,6 +536,14 @@ export class InkRenderer {
   get submissionTimes(): ReadonlyMap<string, number> {
     return this.timer.submissionTimes;
   }
+  /** Keep per-pass submission wall times without GPU queries (the stall recorder reads and
+   * clears them every frame). */
+  set trackSubmission(on: boolean) {
+    this.timer.trackSubmission = on;
+  }
+  clearSubmissionTimes(): void {
+    this.timer.submissionTimes.clear();
+  }
   get pendingGpuFrames(): number {
     return this.frameQueue.depth;
   }
@@ -705,7 +713,7 @@ export class InkRenderer {
 
   /** Gameplay output: keep input/world updates running when the GPU queue is full. */
   renderFrame(playerPosition?: THREE.Vector3Like, camera = this.camera, preparePose?: () => void): boolean {
-    const times = this.timer.times && this.timer.submissionTimes;
+    const times = this.timer.timing ? this.timer.submissionTimes : null;
     const pollStart = times ? performance.now() : 0;
     const ready = this.frameQueue.ready();
     if (times) times.set('(queue poll)', (times.get('(queue poll)') ?? 0) + performance.now() - pollStart);

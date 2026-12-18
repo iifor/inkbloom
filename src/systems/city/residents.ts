@@ -1,4 +1,5 @@
 import { NEWCOMER_SETTLE_SECONDS, npcInfected } from '@/world/infection';
+import { perfCounter } from '@/game/perf-counters';
 import { startsPeaceful } from '@/world/city/origin';
 import { partySize } from '@/world/counterattack';
 import { humanMelt, npcInk, recoveryMelt } from '@/systems/figures/ink-transition';
@@ -273,6 +274,11 @@ export class Residents {
   private spots: ResidentSpot[] = empty;
   private readonly attention = new WeakMap<ResidentSpot, NpcAttention>();
   private readonly visitors: NpcVisitors;
+  private readonly stopCounters = [
+    perfCounter('town residents', () => this.actors.size),
+    perfCounter('resident models loading', () => this.loading.size),
+    perfCounter('resident routes to plan', () => this.toPlan.length + (this.planning ? 1 : 0)),
+  ];
   constructor(
     private readonly ctx: GameContext,
     private readonly population: () => ResidentSpot[],
@@ -817,6 +823,7 @@ export class Residents {
   }
 
   dispose(): void {
+    for (const stop of this.stopCounters) stop();
     npcBattles(this.ctx).paths.removeOutings(this.planner);
     this.inFlight = undefined;
     this.buildingArea = undefined;

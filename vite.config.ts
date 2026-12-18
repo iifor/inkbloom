@@ -2,10 +2,11 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { offlineBuild } from './scripts/offline-build';
+import { perfSink } from './scripts/perf-sink';
 
 export default defineConfig({
   base: './',
-  plugins: [offlineBuild()],
+  plugins: [offlineBuild(), perfSink()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

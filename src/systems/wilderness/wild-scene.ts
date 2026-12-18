@@ -1,5 +1,6 @@
 // The infinite wilderness streams chunks, owns the collision world shared with towns,
 // and hosts local wildlife, landmarks and the guardians of ink wells.
+import { perfCounter } from '@/game/perf-counters';
 import type { Trail } from '@/world/wilderness/paths';
 import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
 import { springsNear } from '@/world/wilderness/landmarks';
@@ -103,6 +104,10 @@ export class WildScene implements GameScene {
     return this.ambientLife.startupReady && [...this.households].every(household => household.startupReady);
   }
   private readonly loaded = new Map<string, Loaded>();
+  private readonly stopCounters = [
+    perfCounter('wild chunks loaded', () => this.loaded.size),
+    perfCounter('wild chunk building', () => (this.building ? 1 : 0)),
+  ];
   /** The chunk being built a little each frame, if any; see update(). */
   private building: {
     readonly key: string;
@@ -830,6 +835,7 @@ export class WildScene implements GameScene {
   }
 
   dispose(): void {
+    for (const stop of this.stopCounters) stop();
     // Closing the generator rolls back anything it registered before its last yield.
     this.building?.steps.return();
     this.building = null;
