@@ -1,6 +1,5 @@
-// Continent-based unlock mapping for human character outfits and 3D Ink Monster appearances.
-// Players start with 洄禾 unlocked; visiting 枕岚, 落灯 or 赭泉 permanently unlocks that continent's
-// human outfits and 3D ink beast forms.
+// The continents a player has set foot on, kept with the profile. Everyone starts with 洄禾.
+// Nothing is gated by the list yet: players have two heroes, and no continent owns an outfit.
 import { inkPlayerModel } from './player-model-roster';
 import type { WildModelKey } from './wild-models';
 

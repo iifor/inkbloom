@@ -350,7 +350,9 @@ async function boot(): Promise<void> {
     dress(profile.look);
     game.setInkModel(profile.inkModel);
   }
-  const unlockContinent = (name: string | undefined): void => {
+  /** Records the first arrival on a continent. Nothing is gated by it yet. */
+  const visitContinent = (region: { name: string; landscape: string } | undefined): void => {
+    const name = region?.name;
     if (!name || !profile) return;
     const known = normalizeContinents(profile.continents);
     if (known.includes(name as ContinentName)) return;
@@ -359,14 +361,14 @@ async function boot(): Promise<void> {
     profile = { ...profile, continents: next };
     if (!aiName) saveProfile(kv, profile);
     game.ctx.events.emit('toast', {
-      text: `踏足【${name}】！已永久解锁当地明澜装束与玄墨形态`,
+      text: `踏足【${name}】· ${region.landscape}`,
       seconds: 6,
     });
   };
   game.ctx.events.on('title', () => {
     if (game.scenes.active.ref.kind === 'arena') return;
     const pos = game.player.position;
-    unlockContinent(game.ctx.wilderness.planet?.region(pos.x, pos.z)?.name);
+    visitContinent(game.ctx.wilderness.planet?.region(pos.x, pos.z));
   });
   loading.focus('frame');
   await loadingFrame();
