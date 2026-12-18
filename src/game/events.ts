@@ -19,6 +19,7 @@ export interface GameEvents {
   'monster:stroke': { at: Point3; forward: Point3; model?: string; kind: 'melee' | 'lunge' | 'spit'; stage: 'ready' | 'release' | 'impact'; size: number; tint: number };
   'villager:healed': { readonly id: number; readonly anchor: Point3; readonly hp: number };
   'npc:alarm': { readonly at: Point3; readonly voice: number; readonly radius: number; readonly stage: 'attack' | 'repeat' | 'altar' };
+  'player:joinedFaction': { readonly faction: 'ink' | 'villager' };
   'player:cheer': { readonly village: string };
   'travel:charge': { readonly from: string; readonly progress: number };
   'travel:picker': { readonly from?: string; readonly atGate?: boolean };

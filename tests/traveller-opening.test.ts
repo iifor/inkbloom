@@ -1,3 +1,4 @@
+import { TUNING } from '@/content/tuning';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CityScene } from '@/systems/city/city-scene';
 import { Input } from '@/engine/input/input';
@@ -264,4 +265,59 @@ it('points out of a village through the gate facing the next destination', () =>
   // Facing the Xuanmo village, the chosen exit gate should lie ahead (↑ / ↖ / ↗), not behind.
   expect(objectives.text).toMatch(/[↑↖↗]/);
   clearTravellerSights(key);
+});
+
+it.each(['villager', 'ink'] as const)('protects a traveller joining %s only once, even before the next frame', faction => {
+  const { ctx, combat, log } = headless();
+  ctx.state.observing = true;
+  ctx.state.player = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0, yaw: 0 };
+  combat.update(0);
+  expect(ctx.apply({ kind: 'chooseFaction', faction }).ok).toBe(true);
+  expect(combat.damagePlayer(20)).toBe(0);
+  combat.update(TUNING.combat.respawnGrace - 0.01);
+  expect(combat.damagePlayer(20)).toBe(0);
+  combat.update(0.02);
+  expect(combat.damagePlayer(20)).toBeGreaterThan(0);
+  ctx.state.infectedAt = faction === 'ink' ? null : ctx.state.player;
+  combat.update(0);
+  expect(combat.damagePlayer(20)).toBeGreaterThan(0);
+  expect(log.filter(e => e.type === 'player:joinedFaction')).toHaveLength(1);
+  expect(log).toContainEqual({ type: 'toast', payload: expect.objectContaining({ seconds: TUNING.combat.respawnGrace }) });
+});
+
+it.each(['villager', 'ink'] as const)('routes %s out of the enemy village only on the initial visit', faction => {
+  const { ctx, combat } = headless();
+  const wild = ctx.scenes.active;
+  const objectives = new ObjectiveSystem(ctx, ctx.scenes as SceneManager);
+  const wilderness = createWilderness(ctx.state.seed);
+  Object.assign(ctx, { wilderness, cities: { byId: () => undefined, nameOf: () => undefined } });
+  const town = wilderness.entrancesNear(0, 0, 3).find(e => peacefulVillage(ctx.state, e.cityId) === (faction === 'ink'))!;
+  const layout = {
+    ...placeCity(generateCity(town.cityId, town.seed, town.chunks, town.gate), { x: town.ox, z: town.oz }),
+    gates: [{ ix: 0, iz: 16, dir: 0, main: true }, { ix: 31, iz: 16, dir: 2, main: false }],
+  };
+  cityStates(ctx.state, layout.id, layout);
+  const city = Object.assign(Object.create(CityScene.prototype), {
+    ctx, layout, ref: { kind: 'city', id: layout.id }, physics: {}, monsters: { group: { living: () => [] } },
+  });
+  Object.assign(ctx.scenes, { active: city });
+  ctx.player.position.set(layout.ox + 31.5 * layout.cell - 12, 0, layout.oz + 16.5 * layout.cell);
+  ctx.state.observing = true;
+  combat.update(0);
+  objectives.update(0);
+  // As with a server reply, no local patch event.
+  ctx.state.observing = false;
+  if (faction === 'ink') ctx.state.infectedAt = { scene: city.ref, x: 0, y: 0, z: 0 };
+  combat.update(0);
+  objectives.update(0);
+  expect(objectives.text).toMatch(/先从最近的村门出村.*12 米/);
+  combat.update(TUNING.combat.respawnGrace + 1);
+  objectives.update(0.3);
+  expect(objectives.text).toContain('最近的村门');
+  Object.assign(ctx.scenes, { active: wild });
+  objectives.update(0.01);
+  expect(objectives.text).not.toContain('最近的村门');
+  Object.assign(ctx.scenes, { active: city });
+  objectives.update(0.3);
+  expect(objectives.text).not.toContain('最近的村门');
 });

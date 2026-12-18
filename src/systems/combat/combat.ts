@@ -26,6 +26,7 @@ export class CombatSystem implements System, CombatApi {
   private readonly sources = new Set<TargetSource>();
   private sinceHurt = Infinity;
   private grace = 0;
+  private wasObserving: boolean;
   private deadFor = 0;
   private readonly fellAt = new THREE.Vector3();
   shieldLeft = 0;
@@ -38,6 +39,7 @@ export class CombatSystem implements System, CombatApi {
 
   constructor(private readonly ctx: GameContext, private readonly inkModel: () => string = () => STARTING_INK_MODEL,
     private readonly character: () => string | HeroSelection | undefined = () => ctx.player?.currentLook) {
+    this.wasObserving = ctx.state.observing;
     this.appliedInkHealth = this.inkHealth;
     this.wasInfected = this.infected;
     this.lastRole = this.roleKey();
@@ -250,11 +252,23 @@ export class CombatSystem implements System, CombatApi {
     this.shieldT = seconds;
   }
 
+  // Online choices arrive as a player slice. A hit can arrive before the next update.
+  private syncTraveller(): void {
+    const { state, events } = this.ctx;
+    if (state.observing === this.wasObserving) return;
+    this.wasObserving = state.observing;
+    if (state.observing || this.byServer || this.ctx.arena?.inside) return;
+    this.grace = Math.max(this.grace, C.respawnGrace);
+    events.emit('player:joinedFaction', { faction: state.infectedAt ? 'ink' : 'villager' });
+    events.emit('toast', { text: `入潮保护 · ${C.respawnGrace} 秒内免受伤害`, seconds: C.respawnGrace });
+  }
+
   damagePlayer(
     amount: number,
     from?: THREE.Vector3,
     opts: { readonly melee?: boolean; readonly fall?: boolean; readonly inkMonster?: boolean; readonly inkBlow?: number; readonly duelMaxHp?: number } = {},
   ): number {
+    this.syncTraveller();
     // in the arena only the server hurts the player
     if (this.ctx.state.observing || !this.alive || this.grace > 0 || this.byServer || (opts.inkMonster && this.infected)) return 0;
     const melee = opts.melee === true;
@@ -333,6 +347,7 @@ export class CombatSystem implements System, CombatApi {
   update(dt: number): void {
     this.syncInkHealth();
     this.grace = Math.max(0, this.grace - dt);
+    this.syncTraveller();
     this.shieldT -= dt;
     if (this.shieldT <= 0) this.shieldLeft = 0;
     if (!this.alive) {

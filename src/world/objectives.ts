@@ -54,6 +54,7 @@ export interface Situation {
     readonly name: string;
     readonly completed: boolean;
     readonly peaceful?: boolean;
+    readonly escaping?: boolean;
     readonly gate: Point;
     readonly nearestGuard: Point | null;
     readonly liberation?: ReturnType<typeof liberation> & { readonly altar: Point };
@@ -98,6 +99,7 @@ export function objective(s: Situation): Objective {
   if (s.scene === 'city' && s.city) {
     const c = s.city;
     const friendly = villageControl(c).owner === (s.faction ?? 'villager');
+    if (!friendly && c.escaping) return { text: '这里是敌方村庄 · 先从最近的村门出村', target: c.gate };
     if (c.altar === null) return {
       text: ink ? '这里没有可以相连的地方 · 出村，循着墨脉去别处' : '这里没有祭坛 · 出村去找下一座村子',
       target: c.gate,

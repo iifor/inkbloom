@@ -36,12 +36,29 @@ export class ObjectiveSystem implements System {
   private sights?: { altar: boolean; ink: boolean };
   private sightsKey?: string;
 
+  private escapeFrom?: CityScene;
+  private readonly release: () => void;
+
   constructor(
     private readonly ctx: GameContext,
     private readonly scenes: SceneManager,
-  ) {}
+  ) {
+    this.release = ctx.events.on('player:joinedFaction', ({ faction }) => {
+      const scene = scenes.active;
+      if (scene instanceof CityScene && villageControl(scene).owner !== faction) this.escapeFrom = scene;
+      this.t = 0;
+    });
+  }
+
+  dispose(): void {
+    this.release();
+  }
 
   update(dt: number): void {
+    if (this.escapeFrom && (this.scenes.active !== this.escapeFrom || !this.ctx.combat.alive)) {
+      this.escapeFrom = undefined;
+      this.t = 0;
+    }
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.25;
@@ -97,10 +114,12 @@ export class ObjectiveSystem implements System {
       const saved = state.cities.get(l.id)!;
       const control = villageControl(scene);
       const defending = control.owner === base.faction;
+      if (defending) this.escapeFrom = undefined;
+      const escaping = this.escapeFrom === scene;
       const assault = !defending && base.faction === 'ink';
       const progress = altar && !defending && !assault ? liberation(l, saved) : undefined;
       const outside =
-        l.gates.length > 1 ? this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity, l.id) : null;
+        !escaping && l.gates.length > 1 ? this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity, l.id) : null;
       let nearestGuard: Point | null = null;
       if (progress && !progress.unlocked) {
         let best = Infinity;
@@ -125,6 +144,7 @@ export class ObjectiveSystem implements System {
           name: l.name,
           completed: scene.completed,
           peaceful: scene.peaceful,
+          escaping,
           gate: this.exitGate(l, p, outside?.entrance),
           nearestGuard,
           liberation: altar && progress ? { altar, ...progress } : undefined,
