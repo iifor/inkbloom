@@ -277,7 +277,8 @@ export class Hud implements System {
       this.el.title.style.opacity = fade;
       this.el.title.style.transform = `translate(-50%, ${((1 - Number(fade)) * 8).toFixed(1)}px)`;
     }
-    const goalOn = !this.ctx.state.observing && (recall || t < this.goalUntil);
+    // A traveller has no J to recall the line with, so it stays up until they choose a side.
+    const goalOn = this.ctx.state.observing ? !!this.objectives.text : recall || t < this.goalUntil;
     // in the arena the quest can wait: the strip at the top says what matters
     const arena = this.ctx.arena?.inside ?? false;
     const saved = !arena && !this.ctx.state.observing && scene.ref.kind === 'city'
@@ -313,7 +314,7 @@ export class Hud implements System {
     this.set('res', this.el.res, this.ctx.state.observing ? '' : recall ? `${summary} · ${parts.ink}` : this.resNews);
     const resOn = !this.ctx.state.observing && (recall || t < this.resUntil);
     this.shown('res', this.el.res, resOn);
-    this.set('goal', this.el.goal, this.ctx.state.observing ? '' : this.objectives.text);
+    this.set('goal', this.el.goal, this.objectives.text);
     this.shown('goal', this.el.goal, goalOn && !arena);
     this.shown('place', this.el.place.parentElement!, goalOn || resOn);
     const { hp, maxHp, alive } = this.ctx.combat;

@@ -20,8 +20,23 @@ export interface Point {
   readonly z: number;
 }
 
+/** What a traveller has stood beside so far. Both sides are worth a look before choosing. */
+export interface Sights {
+  /** A Minglan village's altar. */
+  readonly altar: boolean;
+  /** A Xuanmo village's ink pool, or a seeping ink well. */
+  readonly ink: boolean;
+}
+
+/** The side a traveller has yet to see; Minglan first, as they land beside one of its villages. */
+export function unseenSide(sights: Sights): 'villager' | 'ink' | null {
+  return !sights.altar ? 'villager' : !sights.ink ? 'ink' : null;
+}
+
 export interface Situation {
   readonly faction?: 'villager' | 'ink';
+  /** Set while the player is still a traveller; `nextCity` is then a village of the unseen side. */
+  readonly traveller?: Sights;
   readonly nearbyWell?: Point & { readonly threat: StrongholdThreat };
   readonly scene: 'wild' | 'city';
   /** Any city entered before. */
@@ -53,7 +68,31 @@ export interface Objective {
   readonly teach?: { readonly id: string; readonly text: string };
 }
 
+const CHOOSE = { id: 'traveller-choose', text: '随时可按 J 选一边' } as const;
+
+/** A traveller is only shown the way to things worth seeing, in words for what can be seen. */
+function travellerObjective(s: Situation, sights: Sights): Objective {
+  const unseen = unseenSide(sights);
+  if (!unseen) return { text: '两边都见过了 · 按 J 选一种活法，也可以站上祭坛、墨池或走进泉心', target: null };
+  const elsewhere = unseen === 'ink' ? '去看看地面发黑的地方' : '去看看有炊烟的村子';
+  if (s.scene === 'city' && s.city) {
+    const c = s.city;
+    const here = villageControl(c).owner;
+    if (here !== unseen || !c.altar) return { text: `出村，${elsewhere}`, target: c.gate };
+    return {
+      text: here === 'ink' ? '往村子中间走，那里有一口墨池' : '往村子中间走，看看祭坛和村里的人',
+      target: c.altar,
+    };
+  }
+  if (!s.nextCity) return { text: `沿路走走，${elsewhere}`, target: null, teach: CHOOSE };
+  const name = s.nextCity.name;
+  return unseen === 'ink'
+    ? { text: `前往${name || '那座村子'}，那里的地面是黑的`, target: s.nextCity, teach: CHOOSE }
+    : { text: name ? `沿路走到${name}村口` : '沿路走到前面的村口', target: s.nextCity, teach: CHOOSE };
+}
+
 export function objective(s: Situation): Objective {
+  if (s.traveller) return travellerObjective(s, s.traveller);
   if (s.drop && s.drop.ink > 0) return { text: `捡回掉落的 ${s.drop.ink} 墨`, target: s.drop };
   const ink = s.faction === 'ink';
   if (s.scene === 'city' && s.city) {

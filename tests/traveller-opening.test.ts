@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { CityScene } from '@/systems/city/city-scene';
 import { Input } from '@/engine/input/input';
 import { controlsGuide } from '@/shell/controls-guide';
+import { clearTravellerSights, loadTravellerSights, saveTravellerSights } from '@/shell/hints';
 import { Hud } from '@/shell/hud';
 import { InkTransition, localInk } from '@/systems/figures/ink-transition';
 import { ObjectiveSystem } from '@/shell/objectives';
@@ -9,8 +11,8 @@ import type { SceneManager } from '@/systems/scenes/scene-manager';
 import { ToolBelt } from '@/systems/tools/tool';
 import { createWilderness } from '@/world/wilderness/generator';
 import { headless } from './support/headless';
-import { cityStates } from '@/world/state';
-import { generateCity } from '@/world/city/layout';
+import { cityStates, peacefulVillage } from '@/world/state';
+import { generateCity, placeCity } from '@/world/city/layout';
 
 // Exercise the same named input actions as the game, with a minimal text-only HUD.
 function opening() {
@@ -18,7 +20,9 @@ function opening() {
   ctx.state.observing = true;
   const input = new Input({} as HTMLCanvasElement, new AbortController().signal, false);
   const interactions = new InteractionSystem(ctx);
-  Object.assign(ctx, { input, interactions, wilderness: createWilderness(ctx.state.seed) });
+  // Village names and gates come with layouts worked out in the background; none are ready here.
+  const cities = { byId: () => undefined, nameOf: () => undefined };
+  Object.assign(ctx, { input, interactions, cities, wilderness: createWilderness(ctx.state.seed) });
   const scenes = ctx.scenes as SceneManager;
   const belt = new ToolBelt(ctx, []);
   const objectives = new ObjectiveSystem(ctx, scenes);
@@ -45,13 +49,17 @@ function opening() {
   return { ctx, hud, input, interactions, step, choose, text, objectives };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
-it('starts with just the place name and never binds identity to a tool slot', () => {
+it('starts with the place name and somewhere to walk, and never binds identity to a tool slot', () => {
   const { step, choose, text, ctx } = opening();
   step();
   expect(text('titleText')).toBeTruthy();
-  expect(text('goal')).toBe('');
+  expect(text('goal')).toMatch(/^沿路/);
+  expect(text('goal')).not.toMatch(/明澜|玄墨/);
   step('forward', 'slot1');
   step('slot2');
   expect(text('travellerHint')).toBe('');
@@ -132,7 +140,7 @@ it('distinguishes village control from player faction and current ink bonuses', 
   ctx.state.observing = true;
   step();
   expect(text('place')).toBe('青湾');
-  expect(text('goal')).toBe('');
+  expect(text('goal')).not.toMatch(/明澜|玄墨/);
   expect(text('res')).toBe('');
 });
 
@@ -160,4 +168,100 @@ it.each([
   form.pattern.resolve(ctx.state.clock);
   step();
   expect(text('recast')).toMatch(/秒$/);
+});
+
+it('remembers what a traveller has seen across reloads and clears it after choosing', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  const first = opening();
+  const key = `${first.ctx.state.id}:${first.ctx.state.seed}`;
+  saveTravellerSights(key, { altar: true, ink: false });
+  first.step();
+  expect(first.text('goal')).toContain('地面是黑的');
+  // A fresh session on the same world resumes at Step 3 instead of restarting at Step 1.
+  const reloaded = opening();
+  reloaded.step();
+  expect(reloaded.text('goal')).toContain('地面是黑的');
+  // Choosing a faction clears the persisted tour progress.
+  reloaded.ctx.state.observing = false;
+  reloaded.objectives.update(0.3);
+  expect(loadTravellerSights(key)).toEqual({ altar: false, ink: false });
+  clearTravellerSights(key);
+});
+
+it('guides a traveller toward the nearest loaded gate of the target village', () => {
+  const { ctx, objectives } = opening();
+  const town = ctx.wilderness.entrancesNear(0, 0, 3).find((e) => peacefulVillage(ctx.state, e.cityId))!;
+  const layout = {
+    ...placeCity(generateCity(town.cityId, town.seed, town.chunks, town.gate), { x: town.ox, z: town.oz }),
+    gates: [
+      { ix: 0, iz: 16, dir: 0, main: true },
+      { ix: 31, iz: 16, dir: 2, main: false },
+    ],
+  };
+  Object.assign(ctx.cities, {
+    byId: (id: string) => (id === town.cityId ? layout : undefined),
+    nameOf: (e: { cityId: string }) => (e.cityId === town.cityId ? layout.name : null),
+  });
+  // Stand just outside the east gate (ix = 31), far from the west main gate (ix = 0).
+  ctx.player.position.set(layout.ox + 31.5 * layout.cell + 40, 0, layout.oz + 16.5 * layout.cell);
+  objectives.update(0.3);
+  // Distance should reflect the nearby east gate (~40 m), not the west main gate (~164 m).
+  const match = /(\d+) 米/.exec(objectives.text);
+  expect(match).not.toBeNull();
+  expect(Number(match![1])).toBeLessThan(70);
+});
+
+it('points out of a village through the gate facing the next destination', () => {
+  const { ctx, objectives } = opening();
+  const key = `${ctx.state.id}:${ctx.state.seed}`;
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  saveTravellerSights(key, { altar: true, ink: false });
+  const minglan = ctx.wilderness.entrancesNear(0, 0, 3).find((e) => peacefulVillage(ctx.state, e.cityId))!;
+  const xuanmo = ctx.wilderness
+    .entrancesNear(minglan.x, minglan.z, 3)
+    .filter((e) => !peacefulVillage(ctx.state, e.cityId))
+    .sort((a, b) => Math.hypot(a.x - minglan.x, a.z - minglan.z) - Math.hypot(b.x - minglan.x, b.z - minglan.z))[0]!;
+  const placed = placeCity(generateCity(minglan.cityId, minglan.seed, minglan.chunks, minglan.gate), {
+    x: minglan.ox,
+    z: minglan.oz,
+  });
+  // Place two opposite gates along the dominant axis toward the Xuanmo village; put the FAR gate first as gates[0].
+  const dx = xuanmo.x - minglan.x;
+  const dz = xuanmo.z - minglan.z;
+  const farGate = Math.abs(dx) >= Math.abs(dz)
+    ? { ix: dx > 0 ? 0 : placed.n - 1, iz: Math.floor(placed.n / 2), dir: dx > 0 ? 0 : 2, main: true }
+    : { ix: Math.floor(placed.n / 2), iz: dz > 0 ? 0 : placed.n - 1, dir: dz > 0 ? 1 : 3, main: true };
+  const nearGate = Math.abs(dx) >= Math.abs(dz)
+    ? { ix: dx > 0 ? placed.n - 1 : 0, iz: Math.floor(placed.n / 2), dir: dx > 0 ? 2 : 0, main: false }
+    : { ix: Math.floor(placed.n / 2), iz: dz > 0 ? placed.n - 1 : 0, dir: dz > 0 ? 3 : 1, main: false };
+  const layout = { ...placed, gates: [farGate, nearGate] };
+  cityStates(ctx.state, layout.id, layout);
+  const cityScene = Object.create(CityScene.prototype, {
+    ref: { value: { kind: 'city', id: layout.id } },
+    name: { value: layout.name },
+    layout: { value: layout },
+    completed: { value: false },
+    peaceful: { value: true },
+    physics: { value: {} },
+    monsters: { value: { group: { living: () => [] } } },
+  });
+  Object.assign(ctx.scenes, { active: cityScene });
+  // Stand in the middle of the village, facing toward the Xuanmo village.
+  ctx.player.position.set(minglan.x, 0, minglan.z);
+  ctx.player.yaw = Math.atan2(-(xuanmo.x - minglan.x), -(xuanmo.z - minglan.z));
+  objectives.update(0.3);
+  expect(objectives.text).toContain('出村');
+  // Facing the Xuanmo village, the chosen exit gate should lie ahead (↑ / ↖ / ↗), not behind.
+  expect(objectives.text).toMatch(/[↑↖↗]/);
+  clearTravellerSights(key);
 });

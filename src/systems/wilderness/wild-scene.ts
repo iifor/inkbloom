@@ -234,7 +234,7 @@ export class WildScene implements GameScene {
           !springsNear(w, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) <= s.r + 1) &&
           !inkWellsNear(w, x, z, WELL_POOL_RADIUS + 1).length
         );
-      });
+      }, (town) => peacefulVillage(this.ctx.state, town.cityId));
     }
     const { x, y, z, yaw } = this.birthplace;
     this.ensureAt(x, z);

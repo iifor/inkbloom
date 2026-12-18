@@ -1,21 +1,43 @@
 import { expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { chartAt } from '@/world/planet/surface';
-import { createWilderness, WATER_LEVEL } from '@/world/wilderness/generator';
+import { startsPeaceful } from '@/world/city/origin';
+import { bearing } from '@/world/objectives';
+import { createWilderness, townDistance, WATER_LEVEL } from '@/world/wilderness/generator';
 import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
 import { SPAWN_CENTER } from '@/world/wilderness/spawn-circle';
 
 const clear = () => true;
 
-it('spreads players on the same planet across all four continents, on walkable dry terrain', () => {
+it('lands every player on 洄禾 outside a Minglan village, facing it, on walkable dry terrain', () => {
   const world = createWilderness(4242);
-  const faces = new Set<number>();
   const positions = new Set<string>();
   const half = TUNING.world.cellSize / 2;
   for (let player = 1; player <= 24; player++) {
     const p = choosePlayerSpawn(world, player, clear);
-    faces.add(chartAt(p.x, p.z));
+    expect(chartAt(p.x, p.z)).toBe(0);
     positions.add(`${p.x},${p.z}`);
+    const ahead = world
+      .entrancesNear(p.x, p.z, 2)
+      .filter((town) => startsPeaceful(world.seed, town.cityId) && bearing(p, p.yaw, town).arrow === '↑')
+      .sort((a, b) => townDistance(a, p.x, p.z) - townDistance(b, p.x, p.z));
+    const first = ahead[0]!;
+    const dist = townDistance(first, p.x, p.z);
+    expect(dist).toBeGreaterThan(120);
+    expect(dist).toBeLessThan(420);
+    // The starting Minglan village borders a Xuanmo village so Step 3 is a short walk.
+    const xuanmoGap = Math.min(
+      ...world
+        .entrancesNear(first.x, first.z, 1)
+        .filter((town) => !startsPeaceful(world.seed, town.cityId))
+        .map((town) =>
+          Math.hypot(
+            Math.max(first.ox - (town.ox + town.size), town.ox - (first.ox + first.size), 0),
+            Math.max(first.oz - (town.oz + town.size), town.oz - (first.oz + first.size), 0),
+          ),
+        ),
+    );
+    expect(xuanmoGap).toBeLessThanOrEqual(550);
     expect(world.planet!.valid(p.x, p.z)).toBe(true);
     expect(world.townAt(p.x, p.z)).toBeNull();
     expect(p.y).toBe(world.heightAt(p.x, p.z));
@@ -23,9 +45,17 @@ it('spreads players on the same planet across all four continents, on walkable d
       for (const dz of [-half, half]) expect(world.heightAt(p.x + dx, p.z + dz)).toBeGreaterThan(WATER_LEVEL);
     if (player === 1) expect(choosePlayerSpawn(world, player, clear)).toEqual(p);
   }
-  expect([...faces].sort()).toEqual([0, 1, 2, 3]);
   expect(positions.size).toBe(24);
 }, 15_000);
+
+it('lands beside the village the caller counts as Minglan', () => {
+  const world = createWilderness(4242);
+  const usual = choosePlayerSpawn(world, 3, clear);
+  const occupied = choosePlayerSpawn(world, 3, clear, (town) => !startsPeaceful(world.seed, town.cityId));
+  expect(occupied).not.toEqual(usual);
+  const beside = world.entrancesNear(occupied.x, occupied.z, 2).filter((town) => townDistance(town, occupied.x, occupied.z) < 420);
+  expect(beside.some((town) => !startsPeaceful(world.seed, town.cityId))).toBe(true);
+});
 
 it('finds dry ground on legacy worlds and retries when scenery blocks the first landing', () => {
   const world = createWilderness(8494, [], 1);

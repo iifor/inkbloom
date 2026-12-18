@@ -21,6 +21,57 @@ const city = {
 };
 
 describe('objectives', () => {
+  it('walks a traveller past both sides before asking them to choose', () => {
+    const fresh = { altar: false, ink: false };
+    const first = objective({ ...base, traveller: fresh });
+    expect(first.text).toBe('沿路走到青湾村口');
+    expect(first.target).toEqual(base.nextCity);
+    expect(first.teach?.text).toContain('J');
+
+    const altar = { x: 8, z: 3 };
+    const minglan = { ...city, peaceful: true, altar };
+    const inside = objective({ ...base, scene: 'city', traveller: fresh, city: minglan });
+    expect(inside.text).toContain('祭坛');
+    expect(inside.target).toEqual(altar);
+
+    const seenAltar = { altar: true, ink: false };
+    expect(objective({ ...base, scene: 'city', traveller: seenAltar, city: minglan })).toEqual({
+      text: '出村，去看看地面发黑的地方',
+      target: city.gate,
+    });
+    expect(objective({ ...base, traveller: seenAltar }).text).toBe('前往青湾，那里的地面是黑的');
+    expect(objective({ ...base, nextCity: null, traveller: seenAltar }).target).toBeNull();
+    const pool = objective({ ...base, scene: 'city', traveller: seenAltar, city: { ...city, altar } });
+    expect(pool.text).toContain('墨池');
+    expect(pool.target).toEqual(altar);
+
+    const done = objective({ ...base, traveller: { altar: true, ink: true } });
+    expect(done.text).toContain('按 J');
+    expect(done.text).toContain('墨池');
+    expect(done.target).toBeNull();
+
+    // Before a village's background layout finishes, its name is omitted cleanly.
+    const unnamed = { ...base.nextCity!, name: '' };
+    expect(objective({ ...base, nextCity: unnamed, traveller: fresh }).text).toBe('沿路走到前面的村口');
+    expect(objective({ ...base, nextCity: unnamed, traveller: seenAltar }).text).toBe('前往那座村子，那里的地面是黑的');
+  });
+
+  it('keeps faction words out of what a traveller is told', () => {
+    const sights = [false, true].flatMap((altar) => [false, true].map((ink) => ({ altar, ink })));
+    const altar = { x: 8, z: 3 };
+    for (const traveller of sights)
+      for (const s of [
+        { ...base, traveller },
+        { ...base, nextCity: null, traveller },
+        { ...base, scene: 'city' as const, traveller, city: { ...city, altar } },
+        { ...base, scene: 'city' as const, traveller, city: { ...city, peaceful: true, altar } },
+        { ...base, drop: { x: 1, z: 1, ink: 5 }, traveller },
+      ]) {
+        const { text, teach } = objective(s);
+        expect(`${text}${teach?.text ?? ''}`).not.toMatch(/明澜|玄墨|墨怪|加入|阵营|净化|打退|回应|捡回/);
+      }
+  });
+
   it('sends a new player into the first town', () => {
     const o = objective(base);
     expect(o.text).toContain('走进');
