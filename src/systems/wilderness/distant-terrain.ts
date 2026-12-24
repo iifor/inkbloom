@@ -290,14 +290,17 @@ export class DistantTerrain {
     const size = TUNING.world.chunkSize;
     const cell = `${Math.floor(p.x / size)},${Math.floor(p.z / size)}`;
     // Once published, movement within a chunk changes neither geometry nor LOD masks.
-    // The loaded map is mutated in place, so compare its keys, not its identity or just size.
-    if (
-      cell === this.publishedCell &&
-      cell === this.cell &&
-      detailed.size === this.detailedKeys.size &&
-      [...detailed.keys()].every((key) => this.detailedKeys.has(key))
-    )
-      return;
+    // The loaded map is mutated in place, so compare its keys without allocating an array.
+    if (cell === this.publishedCell && cell === this.cell && detailed.size === this.detailedKeys.size) {
+      let same = true;
+      for (const key of detailed.keys()) {
+        if (!this.detailedKeys.has(key)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
     this.detailedKeys = new Set(detailed.keys());
     if (cell !== this.cell) {
       this.cell = cell;

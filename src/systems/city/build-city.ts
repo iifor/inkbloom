@@ -362,14 +362,18 @@ export function* buildDistrictHouses(
   buildings: readonly Building[],
   origin: { x: number; z: number },
 ): Generator<void, THREE.BufferGeometry[], void> {
-  // Packing attributes and computing bounds is synchronous. Bound that final
-  // step too, especially on dense streets with many cottages and gardens.
-  const batch = 8;
+  // Cluster nearby houses into small 4-house batches so Three.js frustum culling skips
+  // off-screen streets instead of drawing an entire 128 m district when one house is in view.
+  const cell = 24;
+  const sorted = [...buildings].sort(
+    (a, b) => Math.floor(a.z / cell) - Math.floor(b.z / cell) || a.x - b.x,
+  );
+  const batch = 4;
   const meshes: THREE.BufferGeometry[] = [];
-  for (let start = 0; start < buildings.length; start += batch) {
+  for (let start = 0; start < sorted.length; start += batch) {
     const g = new GeometryBuilder();
-    for (let i = start; i < Math.min(start + batch, buildings.length); i++) {
-      buildHouse(g, null, city, buildings[i]!, cityGroup(city.id), null);
+    for (let i = start; i < Math.min(start + batch, sorted.length); i++) {
+      buildHouse(g, null, city, sorted[i]!, cityGroup(city.id), null);
       yield;
     }
     meshes.push(g.build(origin));

@@ -1,20 +1,23 @@
 import * as THREE from 'three';
+import { NO_SHADOW_LAYER, SHADOW_ONLY_LAYER } from '@/engine/render/ink-material';
 import type { Building, CityLayout } from '@/world/city/layout';
 import { buildDistrictHouses } from './build-city';
 
-// Keep the original 105 m LOD switch. Begin building ahead of it and keep a wider
-// buffer on the return trip so walking back and forth never rebuilds the same street.
-const SHELL = 105;
-const PREPARE = 132;
+// Switch to the lightweight shell once window boxes and ivy are sub-pixel (70 m).
+// Begin building ahead of it and keep a wide release buffer so walking back and forth
+// never rebuilds the same street.
+const SHELL = 70;
+const PREPARE = 96;
 const RELEASE = 175;
 const DETAIL_MS = 2;
 
-/** The collision world never depends on these visual levels. Both render passes see
- * the same level, selected by the player camera even when rendering sun shadows. */
+/** The collision world never depends on these visual levels. Detailed house meshes stay off
+ * the sun-shadow layer while the lightweight shell casts identical silhouettes on SHADOW_ONLY_LAYER. */
 export class CityDistrict {
   readonly root = new THREE.Group();
   private readonly near = new THREE.Group();
   private readonly shell: THREE.Mesh;
+  private readonly shadowProxy: THREE.Mesh;
   private readonly landmark?: THREE.Vector3;
   private houses?: THREE.Mesh[];
   private building?: ReturnType<typeof buildDistrictHouses>;
@@ -41,8 +44,13 @@ export class CityDistrict {
     this.near.add(new THREE.Mesh(base, material));
     this.near.visible = false;
     this.shell = new THREE.Mesh(far, material);
+    // Cast sun shadows from the low-poly shell while detailed houses are shown, avoiding
+    // ~10x redundant triangle work (ivy, window boxes, trim) in the shadow pass.
+    this.shadowProxy = new THREE.Mesh(far, material);
+    this.shadowProxy.layers.set(SHADOW_ONLY_LAYER);
+    this.shadowProxy.visible = false;
     this.unlight = light(far);
-    this.root.add(this.near, this.shell);
+    this.root.add(this.near, this.shell, this.shadowProxy);
   }
 
   addDetail(object: THREE.Object3D): void {
@@ -69,6 +77,7 @@ export class CityDistrict {
     const ready = this.houses || !this.buildings.length;
     this.near.visible = !!ready && distance < SHELL * (this.near.visible ? 1 : 0.92);
     this.shell.visible = !this.near.visible;
+    this.shadowProxy.visible = this.near.visible && !!this.houses;
     return !ready && distance <= PREPARE ? distance : Infinity;
   }
 
@@ -78,7 +87,11 @@ export class CityDistrict {
     do {
       const step = this.building.next();
       if (step.done) {
-        this.houses = step.value.map((geometry) => new THREE.Mesh(geometry, this.material));
+        this.houses = step.value.map((geometry) => {
+          const mesh = new THREE.Mesh(geometry, this.material);
+          mesh.layers.set(NO_SHADOW_LAYER);
+          return mesh;
+        });
         this.near.add(...this.houses);
         this.unlight();
         const releases = step.value.map(this.light);

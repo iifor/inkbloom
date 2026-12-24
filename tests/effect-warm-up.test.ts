@@ -14,7 +14,7 @@ it('reuses only one recent shadow map and redraws after a jump, light change or 
   const previous = [shared.uShadowMap.value, shared.uShadowTexel.value, shared.uShadowOn.value] as const;
   const matrix = shared.uShadowMatrix.value.clone();
   const shadows = new SunShadows();
-  const draw = vi.spyOn(shadows, 'draw').mockImplementation(() => {});
+  const draw = vi.spyOn(shadows, 'draw').mockImplementation(() => true);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   const sun = new THREE.Vector3(1, 1, 0).normalize();
   const frame = (now: number) => {

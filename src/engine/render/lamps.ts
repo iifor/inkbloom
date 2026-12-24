@@ -140,11 +140,28 @@ export class Lamps {
     });
   }
 
+  private readonly chimneyOut: { x: number; y: number; z: number; r: number; opacity: number }[] = [];
+
   /** Smoke sources follow the player's location, even when the camera orbits them. */
   chimneysNear(player: THREE.Vector3Like, count: number, hour: number) {
     this.nearest('chimneys', player, count, SMOKE_FADE[1], mealSmoke(hour));
-    return this.near.map(({ x, y, z, d, activity }) => ({
-      x, y, z, r: 0.3, opacity: activity * (1 - THREE.MathUtils.smoothstep(d, ...SMOKE_FADE)),
-    }));
+    const out = this.chimneyOut;
+    const n = this.near.length;
+    out.length = n;
+    for (let i = 0; i < n; i++) {
+      const { x, y, z, d, activity } = this.near[i]!;
+      const opacity = activity * (1 - THREE.MathUtils.smoothstep(d, ...SMOKE_FADE));
+      const item = out[i];
+      if (item) {
+        item.x = x;
+        item.y = y;
+        item.z = z;
+        item.r = 0.3;
+        item.opacity = opacity;
+      } else {
+        out[i] = { x, y, z, r: 0.3, opacity };
+      }
+    }
+    return out;
   }
 }

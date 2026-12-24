@@ -79,6 +79,7 @@ export class Hud implements System {
     HTMLElement
   >;
   private readonly cache = new Map<string, string>();
+  private readonly shownCache = new Map<string, boolean>();
   private readonly release: (() => void)[] = [];
   traveller?: { active(): boolean; choose(): void };
   private arrived = false;
@@ -88,6 +89,18 @@ export class Hud implements System {
   private recallUntil = 0;
   private resUntil = 0;
   private slotsUntil = 0;
+  private nextSyncAt = -Infinity;
+  private lastScene: unknown = null;
+  private lastFocused: unknown = null;
+  private lastHp = NaN;
+  private lastAlive = true;
+  private lastObserving = false;
+  private lastInfected = false;
+  private lastControlKey = -1;
+  private lastArtKey = -1;
+  private lastLevelText = '';
+  private lastInkText = '';
+  private hasLastParts = false;
   private toolUntil = 0;
   private attackUntil = 0;
   private fullSince = 0;
@@ -252,74 +265,119 @@ export class Hud implements System {
 
   /** Show or hide an element with the HUD's fade (only touching the DOM on a change). */
   private shown(key: string, el: HTMLElement, on: boolean): void {
-    const v = on ? '1' : '0';
-    if (this.cache.get(`shown:${key}`) === v) return;
-    this.cache.set(`shown:${key}`, v);
+    if (this.shownCache.get(key) === on) return;
+    this.shownCache.set(key, on);
     el.classList.toggle('quiet', !on);
   }
 
   update(): void {
-    const friend = this.ctx.net?.friendGuide ?? '';
-    this.set('friend', this.el.friend, friend);
-    this.shown('friend', this.el.friend, !!friend);
     const t = now();
     const hideCross = (t >= this.attackUntil && !windups.has(this.ctx)) || !this.ctx.combat.alive;
     if (this.el.cross.hidden !== hideCross) this.el.cross.hidden = hideCross;
     const scene = this.scenes.active;
     if (!this.ctx.state.observing && this.ctx.input.pressed('goal')) this.recallUntil = t + SHOW.recall;
-    if (this.objectives.changedAt !== this.goalSeenAt) {
+    const goalChanged = this.objectives.changedAt !== this.goalSeenAt;
+    if (goalChanged) {
       this.goalSeenAt = this.objectives.changedAt;
       this.goalUntil = t + SHOW.goal;
     }
-    const recall = t < this.recallUntil;
     // driven from here rather than a CSS transition, so it fades the same in every browser
-    const fade = this.titleFade(t).toFixed(2);
-    if (this.cache.get('titleFade') !== fade) {
-      this.cache.set('titleFade', fade);
-      this.el.title.style.opacity = fade;
-      this.el.title.style.transform = `translate(-50%, ${((1 - Number(fade)) * 8).toFixed(1)}px)`;
+    const fadeVal = this.titleFade(t);
+    if (fadeVal > 0 || this.cache.get('titleFade') !== '0.00') {
+      const fade = fadeVal.toFixed(2);
+      if (this.cache.get('titleFade') !== fade) {
+        this.cache.set('titleFade', fade);
+        this.el.title.style.opacity = fade;
+        this.el.title.style.transform = `translate(-50%, ${((1 - Number(fade)) * 8).toFixed(1)}px)`;
+      }
     }
-    // A traveller has no J to recall the line with, so it stays up until they choose a side.
-    const goalOn = this.ctx.state.observing ? !!this.objectives.text : recall || t < this.goalUntil;
-    // in the arena the quest can wait: the strip at the top says what matters
     const arena = this.ctx.arena?.inside ?? false;
-    const saved = !arena && !this.ctx.state.observing && scene.ref.kind === 'city'
+    const { hp, maxHp, alive } = this.ctx.combat;
+    const focused = this.ctx.interactions.focused;
+    const observing = !!this.ctx.state.observing;
+    const infected = !!this.ctx.combat.infected;
+    // Always consume traveller inputs immediately, even between throttled DOM sync ticks.
+    if (observing && !this.arrived) {
+      const firstPlace = arena
+        ? '竞技场'
+        : scene.ref.kind === 'wild'
+          ? wildernessPlaceAt(this.ctx.wilderness, this.ctx.player.position.x, this.ctx.player.position.z).name
+          : scene.name;
+      this.updateTraveller(t, firstPlace);
+    } else if (observing) {
+      this.updateTraveller(t, '');
+    }
+    const saved = !arena && !observing && scene.ref.kind === 'city'
       ? this.ctx.state.cities.get(scene.ref.id)
       : undefined;
+    const controlKey = saved ? (saved.peaceful ? 1 : 0) | (saved.completed ? 2 : 0) : -1;
+    const artPattern = infected ? localInk.get(this.ctx)?.pattern : undefined;
+    const artKey = artPattern
+      ? ((artPattern.pending?.field.marks.length ?? artPattern.marks.length) << 2) | (artPattern.pending ? 2 : 0) | (this.ctx.player.grounded ? 1 : 0)
+      : -1;
+    const urgent =
+      goalChanged ||
+      scene !== this.lastScene ||
+      focused !== this.lastFocused ||
+      hp !== this.lastHp ||
+      alive !== this.lastAlive ||
+      observing !== this.lastObserving ||
+      infected !== this.lastInfected ||
+      controlKey !== this.lastControlKey ||
+      artKey !== this.lastArtKey ||
+      this.belt.index !== this.lastTool ||
+      windups.has(this.ctx);
+    if (!urgent && t < this.nextSyncAt) return;
+    this.nextSyncAt = t + 1 / 15;
+    this.lastScene = scene;
+    this.lastFocused = focused;
+    this.lastHp = hp;
+    this.lastAlive = alive;
+    this.lastObserving = observing;
+    this.lastInfected = infected;
+    this.lastControlKey = controlKey;
+    this.lastArtKey = artKey;
+
+    const friend = this.ctx.net?.friendGuide ?? '';
+    this.set('friend', this.el.friend, friend);
+    this.shown('friend', this.el.friend, !!friend);
+    const recall = t < this.recallUntil;
+    // A traveller has no J to recall the line with, so it stays up until they choose a side.
+    const goalOn = observing ? !!this.objectives.text : recall || t < this.goalUntil;
+    // in the arena the quest can wait: the strip at the top says what matters
     const placeName = arena
       ? '竞技场'
       : scene.ref.kind === 'wild'
         ? wildernessPlaceAt(this.ctx.wilderness, this.ctx.player.position.x, this.ctx.player.position.z).name
         : scene.name;
-    this.updateTraveller(t, placeName);
     this.set('place', this.el.place, saved ? `${placeName} · ${villageControl(saved).label}` : placeName);
     const form = this.ctx.state.infectedAt;
     const inv = this.ctx.state.inventory;
     const g = this.ctx.state.growth;
     const lp = levelProgress(g.xp);
     const points = g.points ? ` · ${g.points} 属性点（Tab）` : '';
-    const parts = {
-      level: form ? `玄墨 Lv ${inkLevel(form.kills)} · 同化加成 ${inkStrength(form)} 层` : `明澜 Lv ${lp.level}${points}`,
-      ink: `墨 ${inv.ink}`,
-    };
+    const levelText = form ? `玄墨 Lv ${inkLevel(form.kills)} · 同化加成 ${inkStrength(form)} 层` : `明澜 Lv ${lp.level}${points}`;
+    const inkText = `墨 ${inv.ink}`;
     // Show changes to level, unspent points and ink, without flashing on each XP gain.
-    if (this.lastParts) {
-      const changed = (Object.keys(parts) as (keyof typeof parts)[]).filter((k) => parts[k] !== this.lastParts![k]);
-      if (changed.length) {
-        this.resNews = changed.map((k) => parts[k]).join(' · ');
+    if (this.hasLastParts) {
+      const levelChanged = levelText !== this.lastLevelText;
+      const inkChanged = inkText !== this.lastInkText;
+      if (levelChanged || inkChanged) {
+        this.resNews = levelChanged && inkChanged ? `${levelText} · ${inkText}` : levelChanged ? levelText : inkText;
         this.resUntil = t + SHOW.res;
       }
     }
-    this.lastParts = parts;
+    this.lastLevelText = levelText;
+    this.lastInkText = inkText;
+    this.hasLastParts = true;
     // J shows the lot
-    const summary = form ? parts.level : `明澜 Lv ${lp.level}${lp.need ? ` (${lp.into}/${lp.need})` : ''}${points}`;
-    this.set('res', this.el.res, this.ctx.state.observing ? '' : recall ? `${summary} · ${parts.ink}` : this.resNews);
-    const resOn = !this.ctx.state.observing && (recall || t < this.resUntil);
+    const summary = form ? levelText : `明澜 Lv ${lp.level}${lp.need ? ` (${lp.into}/${lp.need})` : ''}${points}`;
+    this.set('res', this.el.res, observing ? '' : recall ? `${summary} · ${inkText}` : this.resNews);
+    const resOn = !observing && (recall || t < this.resUntil);
     this.shown('res', this.el.res, resOn);
     this.set('goal', this.el.goal, this.objectives.text);
     this.shown('goal', this.el.goal, goalOn && !arena);
     this.shown('place', this.el.place.parentElement!, goalOn || resOn);
-    const { hp, maxHp, alive } = this.ctx.combat;
     const pct = `${Math.round((hp / maxHp) * 100)}%`;
     if (this.cache.get('hp') !== pct) {
       this.cache.set('hp', pct);
@@ -412,13 +470,16 @@ export class Hud implements System {
     const p = hud?.progress ?? null;
     this.el.bar.style.visibility = p === null ? 'hidden' : 'visible';
     if (p !== null) this.el.barFill.style.width = `${Math.round(p * 100)}%`;
-    const focused = this.ctx.interactions.focused;
-    const label = focused?.label();
-    const prompts = focused ? [
-      label && focused.showPrompt?.(label) !== false ? label : null,
-      focused.alt?.label(), focused.talk?.label(),
-    ] : [];
-    this.setKeys('prompt', this.el.prompt, prompts.filter(Boolean).join('\n'));
+    let promptText = '';
+    if (focused) {
+      const label = focused.label();
+      if (label && focused.showPrompt?.(label) !== false) promptText = label;
+      const alt = focused.alt?.label();
+      if (alt) promptText = promptText ? `${promptText}\n${alt}` : alt;
+      const talk = focused.talk?.label();
+      if (talk) promptText = promptText ? `${promptText}\n${talk}` : talk;
+    }
+    this.setKeys('prompt', this.el.prompt, promptText);
   }
 
   dispose(): void {

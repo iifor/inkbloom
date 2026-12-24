@@ -1,4 +1,4 @@
-import { Bone, Group, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Bone, BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderMaterial, SkinnedMesh, Vector3 } from 'three';
 import type { Camera, WebGLRenderer } from 'three';
 import { expect, it, vi } from 'vitest';
 import { InkRenderer } from '@/engine/render/renderer';
@@ -9,7 +9,7 @@ it('reuses one airborne shadow frame only within the motion, light and age limit
   const map = shared.uShadowMap.value, on = shared.uShadowOn.value, texel = shared.uShadowTexel.value;
   const matrix = shared.uShadowMatrix.value.clone();
   const shadows = new SunShadows();
-  const draw = vi.spyOn(shadows, 'draw').mockImplementation(() => {});
+  const draw = vi.spyOn(shadows, 'draw').mockImplementation(() => true);
   const scene = new Scene(), camera = new PerspectiveCamera();
   const sun = new Vector3(0, 1, 1).normalize();
   const update = (x: number, time: number, height = 24) => {
@@ -101,6 +101,79 @@ it('traverses a moving scene once per view, including cached and disabled shadow
     updates.mockRestore();
     shadows.dispose();
     material.dispose();
+    shared.uShadowMap.value = map;
+    shared.uShadowOn.value = on;
+    shared.uShadowTexel.value = texel;
+    shared.uShadowMatrix.value.copy(matrix);
+  }
+});
+
+it('uses a discard-free depth shader and caches static shadows while redrawing dynamic SkinnedMeshes', () => {
+  const map = shared.uShadowMap.value, on = shared.uShadowOn.value, texel = shared.uShadowTexel.value;
+  const matrix = shared.uShadowMatrix.value.clone();
+  const shadows = new SunShadows();
+  const staticMesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
+  const dynamicMesh = new SkinnedMesh(new BufferGeometry(), new MeshBasicMaterial());
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  scene.add(staticMesh, dynamicMesh);
+  const sun = new Vector3(0, 1, 1).normalize();
+  const rawGl = {
+    READ_FRAMEBUFFER: 1,
+    DRAW_FRAMEBUFFER: 2,
+    DEPTH_BUFFER_BIT: 256,
+    NEAREST: 9728,
+    bindFramebuffer: vi.fn(),
+    blitFramebuffer: vi.fn(),
+  };
+  const fbos = new Map<object, { __webglFramebuffer: object }>();
+  let staticDraws = 0, dynamicDraws = 0;
+  const gl = {
+    state: { buffers: { depth: { setMask() {} } } },
+    getContext: () => rawGl,
+    properties: {
+      get(target: object) {
+        let entry = fbos.get(target);
+        if (!entry) fbos.set(target, (entry = { __webglFramebuffer: {} }));
+        return entry;
+      },
+    },
+    setRenderTarget() {},
+    clear() {},
+    render() {
+      if (staticMesh.visible) staticDraws++;
+      if (dynamicMesh.visible) dynamicDraws++;
+    },
+  } as unknown as WebGLRenderer;
+  try {
+    expect((shadows['material'] as ShaderMaterial).fragmentShader).not.toContain('discard');
+    // Frame 0: draws static into staticRt, blits, then draws dynamic into rt.
+    camera.position.set(0, 0, 0);
+    camera.updateMatrixWorld();
+    expect(shadows.update(gl, scene, camera, sun, undefined, 0)).toBe(true);
+    expect(staticDraws).toBe(1);
+    expect(dynamicDraws).toBe(1);
+    expect(rawGl.blitFramebuffer).toHaveBeenCalledTimes(1);
+    // Frame at t=50 ms, moved 0.8 m (< 1.8 m static reuse radius): reuses static cache, only redraws dynamic.
+    camera.position.set(0.8, 0, 0);
+    camera.updateMatrixWorld();
+    expect(shadows.update(gl, scene, camera, sun, undefined, 50)).toBe(true);
+    expect(staticDraws).toBe(1);
+    expect(dynamicDraws).toBe(2);
+    expect(rawGl.blitFramebuffer).toHaveBeenCalledTimes(2);
+    // Frame at t=500 ms (> 400 ms TTL): refreshes static cache too.
+    camera.position.set(0.9, 0, 0);
+    camera.updateMatrixWorld();
+    expect(shadows.update(gl, scene, camera, sun, undefined, 500)).toBe(true);
+    expect(staticDraws).toBe(2);
+    expect(dynamicDraws).toBe(3);
+    expect(staticMesh.visible).toBe(true);
+    expect(dynamicMesh.visible).toBe(true);
+  } finally {
+    shadows.dispose();
+    staticMesh.geometry.dispose();
+    (staticMesh.material as MeshBasicMaterial).dispose();
+    dynamicMesh.geometry.dispose();
+    (dynamicMesh.material as MeshBasicMaterial).dispose();
     shared.uShadowMap.value = map;
     shared.uShadowOn.value = on;
     shared.uShadowTexel.value = texel;

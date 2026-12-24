@@ -122,18 +122,23 @@ it('keeps a shell while building, retains nearby detail and releases distant hou
     return () => lit.delete(g);
   });
   const select = (x: number) => updateDistricts([district], new THREE.Vector3(x, 0, 0), 1);
-  const [near, far] = district.root.children;
+  const [near, far, shadowProxy] = district.root.children;
   expect(select(250)).toBe(true);
+  expect(shadowProxy!.visible).toBe(false);
   expect(select(0)).toBe(false);
   expect(far!.visible).toBe(true);
   for (let i = 0; i < 200 && !select(0); i++) { /* finish in slices */ }
   expect(near!.visible).toBe(true);
   expect(far!.visible).toBe(false);
+  expect(shadowProxy!.visible).toBe(true);
   const house = near!.children[1] as THREE.Mesh;
+  expect(house.layers.mask).not.toBe(1);
+  expect(shadowProxy!.layers.mask).not.toBe(1);
   const disposed = vi.spyOn(house.geometry, 'dispose');
   expect([...lit]).toEqual(near!.children.slice(1).map((mesh) => (mesh as THREE.Mesh).geometry));
   select(145);
   expect(far!.visible).toBe(true);
+  expect(shadowProxy!.visible).toBe(false);
   expect(disposed).not.toHaveBeenCalled();
   select(180);
   expect(disposed).toHaveBeenCalledOnce();

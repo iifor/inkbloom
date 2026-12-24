@@ -64,6 +64,7 @@ const look = (): WeatherLook => ({
 /** An instance's hour and weather: a clear spring afternoon with a light wind. */
 const STILL = { hour: 15.4, declination: 0.1, year: 0.2, seaTemp: 26 };
 const CALM = { ...look(), cloud: 0.3, windX: 1.6, windZ: 0.7, flash: 0 };
+const WEATHER_KEYS = Object.keys(look()) as (keyof WeatherLook)[];
 
 export class AtmosphereSystem implements System {
   readonly id = 'atmosphere';
@@ -74,6 +75,8 @@ export class AtmosphereSystem implements System {
   private readonly weather: WeatherAt;
   private readonly weatherNow = look();
   private readonly weatherTarget = look();
+  private readonly moodTarget: [number, number, number] = [1, 1, 1];
+  private warmth = 0;
   private weatherT = 0;
   /** Jump straight to the weather on the next sample instead of easing (start, scene change). */
   private snap = true;
@@ -118,6 +121,27 @@ export class AtmosphereSystem implements System {
     // the shader lays settled snow by height itself; it only needs the fresh fall on top
     const dry = this.ctx.wilderness.planet?.dryClimate(x, z) ?? 0;
     const warmth = coastalWarmth(this.ctx.wilderness.planet, x, z);
+    this.warmth = warmth;
+    const continent = this.ctx.wilderness.planet?.region(x, z)?.name;
+    const aridRegion = aridityAt(this.ctx.wilderness, x, z);
+    const alpineRegion = this.ctx.player.position.y > treelineAt(this.ctx.wilderness, x, z) - 16;
+    if (aridRegion >= 0.4 || continent === '赭泉') {
+      this.moodTarget[0] = 1.07;
+      this.moodTarget[1] = 1.0;
+      this.moodTarget[2] = 0.87;
+    } else if (alpineRegion || continent === '枕岚') {
+      this.moodTarget[0] = 0.93;
+      this.moodTarget[1] = 0.98;
+      this.moodTarget[2] = 1.07;
+    } else if (continent === '落灯') {
+      this.moodTarget[0] = 0.95;
+      this.moodTarget[1] = 1.03;
+      this.moodTarget[2] = 1.06;
+    } else {
+      this.moodTarget[0] = 1;
+      this.moodTarget[1] = 1;
+      this.moodTarget[2] = 1;
+    }
     const settled = snowCover(meanTemperature(calendarAt(clock).yearPhase, ground, warmth), dry);
     const alpine = alpinePack(ground, dry, warmth);
     const snow = Math.max(w.snow, alpine);
@@ -200,7 +224,7 @@ export class AtmosphereSystem implements System {
     // weather eases in over a few seconds, so nothing pops when the field crosses a threshold
     const k = Math.min(1, dt * 0.6);
     const now = this.weatherNow;
-    for (const key of Object.keys(now) as (keyof WeatherLook)[])
+    for (const key of WEATHER_KEYS)
       now[key] += (this.weatherTarget[key] - now[key]) * k;
     const clock = calendarClock(this.ctx.state, !!this.ctx.net);
     const second = Math.floor(clock);
@@ -216,26 +240,14 @@ export class AtmosphereSystem implements System {
     a.hour = cal.hour;
     a.declination = cal.declination;
     a.year = cal.yearPhase;
-    const { x: px, z: pz, y: py } = this.ctx.player.position;
-    const wld = this.ctx.wilderness;
-    a.seaTemp = meanTemperature(cal.yearPhase, 0, coastalWarmth(wld.planet, px, pz));
+    a.seaTemp = meanTemperature(cal.yearPhase, 0, this.warmth);
     Object.assign(a.weather, now);
     a.weather.flash = this.flash;
     a.weather.litterSeason = this.litterSeason;
-    // Ease subtle regional atmospheric tint based on continent & climate so each land feels distinct.
-    const continent = wld.planet?.region(px, pz)?.name;
-    const arid = aridityAt(wld, px, pz);
-    const alpine = py > treelineAt(wld, px, pz) - 16;
-    let tr = 1,
-      tg = 1,
-      tb = 1;
-    if (arid >= 0.4 || continent === '赭泉') [tr, tg, tb] = [1.07, 1.0, 0.87];
-    else if (alpine || continent === '枕岚') [tr, tg, tb] = [0.93, 0.98, 1.07];
-    else if (continent === '落灯') [tr, tg, tb] = [0.95, 1.03, 1.06];
     const mk = Math.min(1, dt * 0.7);
-    a.moodTint[0] += (tr - a.moodTint[0]) * mk;
-    a.moodTint[1] += (tg - a.moodTint[1]) * mk;
-    a.moodTint[2] += (tb - a.moodTint[2]) * mk;
+    a.moodTint[0] += (this.moodTarget[0] - a.moodTint[0]) * mk;
+    a.moodTint[1] += (this.moodTarget[1] - a.moodTint[1]) * mk;
+    a.moodTint[2] += (this.moodTarget[2] - a.moodTint[2]) * mk;
     this.critters(dt, cal.hour, cal.declination, cal.yearPhase, now);
     this.springs(dt, cal.hour, now);
   }
