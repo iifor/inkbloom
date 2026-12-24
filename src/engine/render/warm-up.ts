@@ -62,13 +62,16 @@ export async function warmShaders(
   // a city's surfaces read their colour state from a small texture of their own; the first
   // such texture also costs a one-off setup, so give it one here
   const state = new SurfaceStateTexture(4, 0);
-  // A summit flag can be the first cloth in view long after spawn. Compile its distinct
-  // fragment shader here too, instead of pausing movement when that summit streams in.
+  // A summit flag can be the first cloth in view long after spawn; hero gear, wildlife
+  // and un-painted characters use FrontSide cloth (rigid and skinned).
   const cloth = makeInkMaterial({ cloth: true, side: THREE.DoubleSide });
+  const clothFront = makeInkMaterial({ cloth: true });
   const viewModel = makeInkMaterial({ cloth: true, viewModel: true });
   const inkPool = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
-  materials.push(cloth, viewModel, inkPool);
+  materials.push(cloth, clothFront, viewModel, inkPool);
   group.add(new THREE.Mesh(geometry, cloth));
+  group.add(new THREE.Mesh(geometry, clothFront));
+  skinned(clothFront);
   group.add(new THREE.Mesh(geometry, viewModel));
   group.add(new THREE.Mesh(geometry, inkPool));
   const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
@@ -77,6 +80,24 @@ export async function warmShaders(
   // must stay referenced after the last wearer leaves the streamed area.
   const source = new THREE.MeshBasicMaterial({ map: wind });
   const textured = new THREE.Mesh(geometry, source);
+  // Duo-finish hero meshes (e.g. Yanzhou) carry vertex colours and weather attributes.
+  const duoGeo = geometry.clone();
+  duoGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9).fill(1), 3));
+  duoGeo.setAttribute('_inkweather', new THREE.Float32BufferAttribute(new Float32Array(3), 1));
+  const duoTextured = new THREE.Mesh(duoGeo, source);
+  const duoByteSkin = duoGeo.clone();
+  duoByteSkin.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(new Uint8Array(12), 4));
+  const skinnedWith = (material: THREE.Material, shortGeo: THREE.BufferGeometry, byteGeo: THREE.BufferGeometry): void => {
+    for (const src of [shortGeo, byteGeo]) {
+      const mesh = new THREE.SkinnedMesh(src, material);
+      const bone = new THREE.Bone();
+      mesh.add(bone);
+      const skeleton = new THREE.Skeleton([bone]);
+      mesh.bind(skeleton);
+      skeletons.push(skeleton);
+      group.add(mesh);
+    }
+  };
   for (const kind of ['wild', 'crew', 'resident'] as const) {
     const character = makeInkMaterial({ cloth: kind === 'resident' });
     materials.push(character);
@@ -89,6 +110,20 @@ export async function warmShaders(
     materials.push(albedo);
     group.add(new THREE.Mesh(geometry, albedo));
     skinned(albedo);
+    if (kind === 'resident') {
+      // Quaternius RPG residents use FADED_ALBEDO; duo heroes use DUO_FINISH.
+      const fadedBase = makeInkMaterial({ cloth: true });
+      enableCharacterPaint(fadedBase);
+      const faded = characterAlbedoMaterial(textured, fadedBase, 'faded');
+      const duoBase = makeInkMaterial({ cloth: true });
+      enableCharacterPaint(duoBase);
+      const duo = characterAlbedoMaterial(duoTextured, duoBase);
+      materials.push(fadedBase, faded, duoBase, duo);
+      group.add(new THREE.Mesh(geometry, faded));
+      skinned(faded);
+      group.add(new THREE.Mesh(duoGeo, duo));
+      skinnedWith(duo, duoGeo, duoByteSkin);
+    }
   }
   source.dispose();
   // First takeoff should not compile the double-sided wing variant.
@@ -106,8 +141,23 @@ export async function warmShaders(
   treeMesh.setMatrixAt(0, new THREE.Matrix4());
   group.add(treeMesh);
   const reeds = makeInkMaterial({ wind, reeds: true, side: THREE.DoubleSide });
-  materials.push(reeds);
+  // Lakeside reed beds use WIND without REEDS; deer and countryside mills use PROP_ALBEDO.
+  const windFoliage = makeInkMaterial({ wind, side: THREE.DoubleSide });
+  const propBase = makeInkMaterial();
+  const propAlbedo = new THREE.ShaderMaterial({
+    vertexShader: propBase.vertexShader,
+    fragmentShader: propBase.fragmentShader,
+    defines: { ...propBase.defines, PROP_ALBEDO: '' },
+    uniforms: propBase.uniforms,
+    side: propBase.side,
+  });
+  materials.push(reeds, windFoliage, propBase, propAlbedo);
   group.add(new THREE.Mesh(geometry, reeds));
+  group.add(new THREE.Mesh(geometry, windFoliage));
+  group.add(new THREE.Mesh(geometry, propAlbedo));
+  const propInstanced = new THREE.InstancedMesh(geometry, propAlbedo, 1);
+  propInstanced.setMatrixAt(0, new THREE.Matrix4());
+  group.add(propInstanced);
   // These can first enter view far from the spawn point. Match their actual geometry
   // and instance-colour variants, not just their material defines.
   const boat = makeInkMaterial({ boat: true });
@@ -151,6 +201,8 @@ export async function warmShaders(
     for (const o of group.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const o of shadowed.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const skeleton of skeletons) skeleton.dispose();
+    duoByteSkin.dispose();
+    duoGeo.dispose();
     byteSkin.dispose();
     geometry.dispose();
   }

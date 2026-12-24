@@ -49,12 +49,12 @@ import { RiverTable } from './water-paint';
 import { WakeField } from './wake-field';
 import { WaterSpray } from './water-spray';
 
-/** Most pixels drawn a frame at each quality, to start with: about 2300 x 1400, and 1900 x 1100.
+/** Most pixels drawn a frame at each quality, to start with: about 1800 x 1100, and 1550 x 970.
  * When frames keep up, automatic resolution raises it along with the pixel ratio. */
-const PIXEL_BUDGET = { high: 2.3e6, low: 1.5e6 } as const;
-/** Pixel ratio each quality starts at, and the most it goes up to while frames keep up (a
- * retina screen's own 2 on high: sharper brushwork where the GPU has room for it). */
-const PIXEL_RATIO = { high: { start: 1.2, most: 1.75 }, low: { start: 1, most: 1 } } as const;
+const PIXEL_BUDGET = { high: 2.0e6, low: 1.5e6 } as const;
+/** Pixel ratio each quality starts at, and the most it goes up to while frames keep up (kept
+ * below full retina 2x because the brush pass softens pixel edges while running per pixel). */
+const PIXEL_RATIO = { high: { start: 1.1, most: 1.4 }, low: { start: 1, most: 1 } } as const;
 const _grey = new THREE.Vector3();
 const _avg = new THREE.Vector3();
 const _eye = new THREE.Vector3();
@@ -114,6 +114,7 @@ export class InkRenderer {
   private pixelBudget: number = PIXEL_BUDGET.high;
   /** Automatic resolution: how much of maxPixelRatio is drawn now. */
   private readonly governor = new ResolutionGovernor();
+  private lastDeferred = 0;
   private readonly resumeResolution = new ResumeResolution();
   private resumeScale = 1;
   private quality: 'high' | 'low' = 'high';
@@ -172,6 +173,24 @@ export class InkRenderer {
   private cloudShade = 0;
   /** Rain, snow and lightning over the painted frame. */
   private readonly precipitation: Precipitation;
+  /** Reused per-frame weather view passed to precipitation (avoids spreading `atmosphere.weather`). */
+  private readonly precipWeather = {
+    cloud: 0,
+    rain: 0,
+    snowfall: 0,
+    flurry: 0,
+    fog: 0,
+    wet: 0,
+    freshSnow: 0,
+    windX: 0,
+    windZ: 0,
+    flash: 0,
+    litter: 0,
+    litterSeason: 0,
+    rainbow: 0,
+    frost: 0,
+    night: 0,
+  };
   /** Fireflies and butterflies in the air round the player (moved by the atmosphere system). */
   readonly critters: Critters;
   /** Steam off nearby hot springs (set by the atmosphere system). */
@@ -854,7 +873,10 @@ export class InkRenderer {
     this.drift.addScaledVector(shared.uWind.value, dt);
     shared.uWindDrift.value.copy(this.drift);
     shared.uTime.value = now / 1000;
-    const adjusted = this.governor.frame(now);
+    const deferred = this.frameQueue.deferred;
+    const withheld = Math.max(0, deferred - this.lastDeferred);
+    this.lastDeferred = deferred;
+    const adjusted = this.governor.frame(now, withheld);
     if (adjusted) {
       this.pixelRatio = this.maxPixelRatio * this.governor.scale;
     }
@@ -973,9 +995,23 @@ export class InkRenderer {
     // Fair-weather spindrift follows the ground. It should not darken
     // the sky, change the forecast or follow the player up into high flight.
     const flurry = w.flurry * (1 - THREE.MathUtils.smoothstep(this.flightAltitude, 10, 42));
-    this.precipitation.render(r, camera, {
-      ...w, snowfall: Math.max(w.snowfall, flurry), night: this.day.night,
-    }, u.uTime!.value);
+    const pw = this.precipWeather;
+    pw.cloud = w.cloud;
+    pw.rain = w.rain;
+    pw.snowfall = Math.max(w.snowfall, flurry);
+    pw.flurry = w.flurry;
+    pw.fog = w.fog;
+    pw.wet = w.wet;
+    pw.freshSnow = w.freshSnow;
+    pw.windX = w.windX;
+    pw.windZ = w.windZ;
+    pw.flash = w.flash;
+    pw.litter = w.litter;
+    pw.litterSeason = w.litterSeason;
+    pw.rainbow = w.rainbow;
+    pw.frost = w.frost;
+    pw.night = this.day.night;
+    this.precipitation.render(r, camera, pw, u.uTime!.value);
     if (this.flightAltitude < 90 && !this.enclosed) {
       if (lift > 0.001) this.sand.render(r, camera, lift, this.day.sun,
         this.atmosphere.colour, this.quality === 'low');

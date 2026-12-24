@@ -20,29 +20,34 @@ uniform vec2 uTexel;
 uniform float uSpread;
 uniform float uAspect;
 uniform float uTime;
-const float PI = 3.14159265;
 
-/** Mean and spread of colour in one wedge of the circle around the pixel: the centre plus
- * one inner dab and three outer rays, 15 degrees apart. dir is the middle direction. */
-void wedge(vec2 dir, vec3 centre, out vec3 mean, out float variance) {
-  // ±15 degrees, without trigonometry per tap
-  const float C = 0.9659258;
-  const float S = 0.2588190;
-  vec2 rays[3];
-  rays[0] = vec2(dir.x * C - dir.y * S, dir.x * S + dir.y * C);
-  rays[1] = dir;
-  rays[2] = vec2(dir.x * C + dir.y * S, -dir.x * S + dir.y * C);
+/** Mean and spread of colour in one cardinal wedge around the pixel: the centre plus
+ * one inner dab (returned so the gradient reuses it) and outer rays along the wedge. */
+vec3 wedge(vec2 dir, vec3 centre, out vec3 mean, out float variance) {
   vec3 innerDab = texture2D(tSrc, vUv + dir * uSpread * uTexel).rgb;
   vec3 sum = centre + innerDab;
   vec3 sum2 = centre * centre + innerDab * innerDab;
-  for (int ray = 0; ray < 3; ray++) {
-    vec3 c = texture2D(tSrc, vUv + rays[ray] * (2.0 * uSpread) * uTexel).rgb;
-    sum += c;
-    sum2 += c * c;
-  }
-  mean = sum / 5.0;
-  vec3 v = abs(sum2 / 5.0 - mean * mean);
+  #ifdef CHEAP
+  vec3 outer = texture2D(tSrc, vUv + dir * (2.0 * uSpread) * uTexel).rgb;
+  sum += outer;
+  sum2 += outer * outer;
+  mean = sum / 3.0;
+  vec3 v = abs(sum2 / 3.0 - mean * mean);
+  #else
+  // ±22.5 degrees, without trigonometry per tap
+  const float C = 0.9238795;
+  const float S = 0.3826834;
+  vec2 r0 = vec2(dir.x * C - dir.y * S, dir.x * S + dir.y * C);
+  vec2 r1 = vec2(dir.x * C + dir.y * S, -dir.x * S + dir.y * C);
+  vec3 c0 = texture2D(tSrc, vUv + r0 * (2.0 * uSpread) * uTexel).rgb;
+  vec3 c1 = texture2D(tSrc, vUv + r1 * (2.0 * uSpread) * uTexel).rgb;
+  sum += c0 + c1;
+  sum2 += c0 * c0 + c1 * c1;
+  mean = sum / 4.0;
+  vec3 v = abs(sum2 / 4.0 - mean * mean);
+  #endif
   variance = v.r + v.g + v.b;
+  return innerDab;
 }
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -73,30 +78,24 @@ void main() {
   } else {
     vec3 acc = vec3(0.0);
     float total = 0.0;
-    #ifdef CHEAP
-    const int WEDGES = 4;
-    const float WEDGE_STEP = PI / 2.0;
-    #else
-    const int WEDGES = 6;
-    const float WEDGE_STEP = PI / 3.0;
-    #endif
-    for (int k = 0; k < WEDGES; k++) {
+    vec2 dirs[4];
+    dirs[0] = vec2(1.0, 0.0);
+    dirs[1] = vec2(0.0, 1.0);
+    dirs[2] = vec2(-1.0, 0.0);
+    dirs[3] = vec2(0.0, -1.0);
+    float innerLum[4];
+    for (int k = 0; k < 4; k++) {
       vec3 mean;
       float variance;
-      float ang = float(k) * WEDGE_STEP;
-      wedge(vec2(cos(ang), sin(ang)), centre.rgb, mean, variance);
+      innerLum[k] = lum(wedge(dirs[k], centre.rgb, mean, variance));
       float w = 1.0 / (variance * 400.0 + 1e-3);
       w *= w;
       acc += mean * w;
       total += w;
     }
     col = mix(acc / total, centre.rgb, 0.26);
-    // brush streaks: fine ridges of paint dragged along the forms (across the local gradient),
-    // stronger where the picture has structure, a soft cross-hatch of strokes where it is flat
-    vec2 e = uTexel * uSpread * 2.0;
-    vec2 grad = vec2(
-      lum(texture2D(tSrc, vUv + vec2(e.x, 0.0)).rgb) - lum(texture2D(tSrc, vUv - vec2(e.x, 0.0)).rgb),
-      lum(texture2D(tSrc, vUv + vec2(0.0, e.y)).rgb) - lum(texture2D(tSrc, vUv - vec2(0.0, e.y)).rgb));
+    // brush streaks: reuse the four cardinal inner taps for the local gradient
+    vec2 grad = vec2(innerLum[0] - innerLum[2], innerLum[1] - innerLum[3]);
     float edge = smoothstep(0.01, 0.08, length(grad));
     vec2 pp0 = gl_FragCoord.xy / max(uSpread, 1.0);
     // where it is flat the strokes turn this way and that in patches and cross over each

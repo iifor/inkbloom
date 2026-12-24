@@ -37,6 +37,7 @@ export class WildMonsterCamps {
   private readonly blocked = new Set<string>();
   private readonly navigation: ReturnType<typeof cachedTerrainNav>;
   private readonly occupation = new OccupationWatch();
+  private readonly nearOccupations: { x: number; z: number; radius: number; amount: number; dist: number }[] = [];
 
   constructor(
     private readonly ctx: GameContext,
@@ -213,20 +214,24 @@ export class WildMonsterCamps {
           seconds: 4,
         });
     }
-    const nearest =
-      rule.enabled && !this.ctx.arena?.inside
-        ? [...state.wildOccupations.values()]
-            .map((a) => ({ a, amount: occupationAmount(a, state.clock) }))
-            .filter((v) => v.amount > 0)
-            .sort(
-              (a, b) =>
-                Math.hypot(a.a.x - player.position.x, a.a.z - player.position.z) -
-                Math.hypot(b.a.x - player.position.x, b.a.z - player.position.z),
-            )
-            .slice(0, shared.uWildOccupations.value.length)
-        : [];
-    shared.uWildOccupationCount.value = nearest.length;
-    nearest.forEach(({ a, amount }, i) => shared.uWildOccupations.value[i]!.set(a.x, a.z, a.radius, amount));
+    if (!rule.enabled || this.ctx.arena?.inside || state.wildOccupations.size === 0) {
+      shared.uWildOccupationCount.value = 0;
+      return;
+    }
+    const near = this.nearOccupations;
+    near.length = 0;
+    const px = player.position.x, pz = player.position.z;
+    for (const a of state.wildOccupations.values()) {
+      const amount = occupationAmount(a, state.clock);
+      if (amount > 0) near.push({ x: a.x, z: a.z, radius: a.radius, amount, dist: Math.hypot(a.x - px, a.z - pz) });
+    }
+    near.sort((a, b) => a.dist - b.dist);
+    const limit = Math.min(near.length, shared.uWildOccupations.value.length);
+    shared.uWildOccupationCount.value = limit;
+    for (let i = 0; i < limit; i++) {
+      const item = near[i]!;
+      shared.uWildOccupations.value[i]!.set(item.x, item.z, item.radius, item.amount);
+    }
   }
 
   dispose(): void {

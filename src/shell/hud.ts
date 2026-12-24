@@ -95,6 +95,8 @@ export class Hud implements System {
   private lastParts: { level: string; ink: string } | null = null;
   private resNews = '';
   private lastTool = -1;
+  private lastSlotsIndex = -1;
+  private lastSlotsCount = -1;
   private lastToolLine = '';
 
   constructor(
@@ -339,12 +341,16 @@ export class Hud implements System {
       this.el.hp.classList.toggle('inked', inked === '1');
     }
 
-    const slots = this.belt.tools
-      .map((tool, i) => `<span${i === this.belt.index ? ' class="on"' : ''}><kbd>${i + 1}</kbd> ${escapeHtml(tool.name)}</span>`)
-      .join('');
-    if (this.cache.get('slots') !== slots) {
-      this.cache.set('slots', slots);
-      this.el.slots.innerHTML = slots;
+    if (this.lastSlotsIndex !== this.belt.index || this.lastSlotsCount !== this.belt.tools.length) {
+      this.lastSlotsIndex = this.belt.index;
+      this.lastSlotsCount = this.belt.tools.length;
+      const slots = this.belt.tools
+        .map((tool, i) => `<span${i === this.belt.index ? ' class="on"' : ''}><kbd>${i + 1}</kbd> ${escapeHtml(tool.name)}</span>`)
+        .join('');
+      if (this.cache.get('slots') !== slots) {
+        this.cache.set('slots', slots);
+        this.el.slots.innerHTML = slots;
+      }
     }
     // which slot is which: shown for a moment after switching
     if (this.belt.index !== this.lastTool) {

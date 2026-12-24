@@ -92,4 +92,22 @@ describe('automatic resolution', () => {
     run(g, t, 1000 / 60, 9);
     expect(g.scale).toBeCloseTo(0.5);
   });
+
+  it('still steps down during sustained 10-20 fps GPU stalls above 100 ms per frame', () => {
+    const g = new ResolutionGovernor();
+    let t = run(g, 0, 105, 4);
+    expect(g.scale).toBeLessThan(1);
+    run(g, t, 110, 12);
+    expect(g.scale).toBe(0.5);
+  });
+
+  it('refuses to climb while the GPU queue is withholding frames and steps down under sustained backpressure', () => {
+    const g = new ResolutionGovernor();
+    g.reset(0.7);
+    let t = 0;
+    for (let i = 0; i < 600; i++) g.frame((t += 1000 / 60), 1);
+    expect(g.scale).toBe(0.7);
+    for (let i = 0; i < 120; i++) g.frame((t += 1000 / 60), 2);
+    expect(g.scale).toBeLessThan(0.7);
+  });
 });

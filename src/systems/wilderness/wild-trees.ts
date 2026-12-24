@@ -9,10 +9,10 @@ import type { WildChunk } from '@/world/wilderness/chunk';
 import { setBatchOrigin } from './batch-origin';
 import { appendRemoteTree, appendTree, treeMatrix, treePalette } from './tree-geometry';
 
-const ENTER = 31,
-  LEAVE = 39;
+const ENTER = 24,
+  LEAVE = 30;
 /** Beyond this (metres, give or take MARGIN) a tree is drawn in a few dozen triangles. */
-const REMOTE = 120;
+const REMOTE = 95;
 const MARGIN = 6;
 /** Added to a palette to key specialized tree kinds' batches apart from ordinary trees. */
 const KIND_LOOK = { great: 1000, bamboo: 2000, palm: 3000, willow: 4000, blossom: 5000 } as const;

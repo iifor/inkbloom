@@ -72,7 +72,7 @@ void main() {
 
 /** Half the side of the square of ground that gets sun shadows, metres. */
 const SHADOW_REACH = 56;
-const SHADOW_SIZE = 1536;
+const SHADOW_SIZE = 1024;
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();

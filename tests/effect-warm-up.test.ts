@@ -51,6 +51,7 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
   scene.add(camera);
   const variants = new Set<string>();
   const wilderness = new Set<string>();
+  const extras = new Set<string>();
   const renderer = {
     scene,
     camera,
@@ -65,6 +66,10 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
         }
         const defines = (object.material as THREE.ShaderMaterial).defines;
         if ('BOAT' in defines) wilderness.add('boat');
+        if ('PROP_ALBEDO' in defines) extras.add(object instanceof THREE.InstancedMesh ? 'prop-instanced' : 'prop-mesh');
+        if ('WIND' in defines && !('REEDS' in defines)) extras.add('wind-foliage');
+        if ('FADED_ALBEDO' in defines) extras.add('faded-albedo');
+        if ('DUO_FINISH' in defines) extras.add('duo-finish');
         if (object instanceof THREE.InstancedMesh) {
           if ('TREE' in defines && !object.instanceColor) wilderness.add('tree');
           if ('WATERWEED' in defines && !object.instanceColor) wilderness.add('weed');
@@ -87,10 +92,11 @@ it('keeps all character probes until asynchronous preparation finishes, then rem
   expect(camera.children.length).toBeGreaterThan(0);
   await preparation;
   expect([...wilderness].sort()).toEqual(['boat', 'fish', 'ink-pool', 'tree', 'web', 'weed']);
+  expect([...extras].sort()).toEqual(['duo-finish', 'faded-albedo', 'prop-instanced', 'prop-mesh', 'wind-foliage']);
   for (const kind of ['character', 'plain', 'albedo-character', 'albedo-plain'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
       expect(variants.has(`${kind}:bare:${joints}`)).toBe(true);
-  for (const kind of ['character', 'albedo-character'])
+  for (const kind of ['character', 'plain', 'albedo-character'])
     for (const joints of ['rigid', 'Uint8Array', 'Uint16Array'])
       expect(variants.has(`${kind}:cloth:${joints}`)).toBe(true);
   expect(scene.children).toEqual([camera]);

@@ -227,15 +227,24 @@ export class InfectionSystem implements System {
         area.target = target;
       } else if (!target && inkCoverage(area, this.colourTime) === 0) this.areaColours.delete(id);
     }
-    this.visibleAreas = [...this.areaColours.values()]
-      .sort(
-        (a, b) =>
-          Math.hypot(a.site.x - player.position.x, a.site.z - player.position.z) -
-          Math.hypot(b.site.x - player.position.x, b.site.z - player.position.z),
-      )
-      .slice(0, shared.uInkAreas.value.length);
+    if (this.areaColours.size === 0) {
+      if (this.visibleAreas.length) this.visibleAreas.length = 0;
+      shared.uInkAreaCount.value = 0;
+      return;
+    }
+    this.visibleAreas.length = 0;
+    for (const area of this.areaColours.values()) this.visibleAreas.push(area);
+    const px = player.position.x, pz = player.position.z;
+    this.visibleAreas.sort((a, b) =>
+      Math.hypot(a.site.x - px, a.site.z - pz) - Math.hypot(b.site.x - px, b.site.z - pz),
+    );
+    const maxAreas = shared.uInkAreas.value.length;
+    if (this.visibleAreas.length > maxAreas) this.visibleAreas.length = maxAreas;
     shared.uInkAreaCount.value = this.ctx.arena?.inside ? 0 : this.visibleAreas.length;
-    this.visibleAreas.forEach(({ site }, i) => shared.uInkAreas.value[i]!.set(site.x, site.z));
+    for (let i = 0; i < this.visibleAreas.length; i++) {
+      const site = this.visibleAreas[i]!.site;
+      shared.uInkAreas.value[i]!.set(site.x, site.z);
+    }
   }
 
   /** Share preparation across frames; already present monsters keep fighting normally. */

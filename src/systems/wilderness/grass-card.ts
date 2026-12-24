@@ -26,7 +26,7 @@ export function makeBladeClump(close = false): THREE.BufferGeometry {
     indices: number[] = [];
   // Group the short blades into loose rosettes. Curved outer blades
   // overlap the next clump and taller leaves catch a band of sunlight.
-  for (let i = 0; i < (close ? 37 : 10); i++) {
+  for (let i = 0; i < (close ? 22 : 10); i++) {
     const fine = i >= 10;
     const angle = i * 2.4 + rand() * 0.7;
     const dx = Math.cos(angle),

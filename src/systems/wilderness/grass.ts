@@ -21,7 +21,7 @@ import { setBatchOrigin } from './batch-origin';
 import { makeBladeClump, makePlantCard } from './grass-card';
 import { meadowFlower } from './meadow-flower';
 
-const RADIUS = 48;
+const RADIUS = 40;
 // Neighbouring patches share a render origin, so their model/view matrices can be reused
 // between draws. Local float precision stays below 0.13 mm; no live buffer rebasing is needed.
 const ORIGIN_SPAN = 1024;

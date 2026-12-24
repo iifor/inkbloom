@@ -38,7 +38,7 @@ import { irisProjection, portraitLight } from './duo-portrait';
 /** Cleansed ink wells the xuanmo shader knows about at once (the nearest). */
 export const MAX_WELLS = 4;
 /** Fine grass fades out before a patch switches to its simpler mesh. */
-export const FINE_GRASS_RANGE = 15;
+export const FINE_GRASS_RANGE = 11;
 
 export const shared = {
   uCharacterRain: { value: 0 },

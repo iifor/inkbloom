@@ -4,15 +4,16 @@
 // It starts where it is told (below full when the screen could take more than is safe to start
 // with). Under about 45 fps for 1.5 s it steps down by a tenth (to half at most); a steady 55 fps
 // or better for 8 s steps up, as far as full. A step up that turns slow again within 8 s caps the scale below
-// it, so it does not flip back and forth. Gaps over 100 ms (a paused or hidden tab, a one-off
-// hitch such as building a city) are ignored.
+// it, so it does not flip back and forth. Gaps over 350 ms (a paused or hidden tab, a one-off
+// hitch such as building a city) are ignored, while sustained 10–30 fps GPU stalls still step down.
 
 const SLOW_MS = 1000 / 45;
 const FAST_MS = 1000 / 55;
 const SLOW_FOR = 1500;
 const FAST_FOR = 8000;
 const SETTLE = 8000;
-const GAP = 100;
+const PAUSE_GAP = 350;
+const MAX_SAMPLE_MS = 150;
 /** Average over ordinary cadence jitter, including frames withheld by the GPU queue. */
 const SMOOTH_MS = 250;
 const STEP = 0.1;
@@ -47,19 +48,25 @@ export class ResolutionGovernor {
     this.frameMs = 0;
   }
 
-  /** Call once per frame with the current time in ms; true when the scale changed. */
-  frame(now: number): boolean {
+  /** Call once per drawn frame with the current time in ms and how many frames were withheld
+   * by a full GPU queue since the last draw; true when the scale changed. */
+  frame(now: number, withheld = 0): boolean {
     const dt = this.last < 0 ? -1 : now - this.last;
     this.last = now;
-    if (dt <= 0 || dt > GAP) {
+    if (dt <= 0 || dt > PAUSE_GAP) {
       this.slowFor = 0;
       this.fastFor = 0;
       this.frameMs = 0;
       return false;
     }
-    this.frameMs = this.frameMs ? this.frameMs + (dt - this.frameMs) * -Math.expm1(-dt / SMOOTH_MS) : dt;
-    if (this.frameMs > SLOW_MS) {
+    const sample = Math.min(dt, MAX_SAMPLE_MS);
+    this.frameMs = this.frameMs ? this.frameMs + (sample - this.frameMs) * -Math.expm1(-dt / SMOOTH_MS) : sample;
+    // A saturated GPU queue means we are already dropping views: never climb while withheld,
+    // and treat repeated backpressure as slow even on high-refresh displays.
+    if (this.frameMs > SLOW_MS || withheld >= 2) {
       this.slowFor += dt;
+      this.fastFor = 0;
+    } else if (withheld > 0) {
       this.fastFor = 0;
     } else if (this.frameMs < FAST_MS) {
       this.fastFor += dt;
