@@ -9,6 +9,7 @@ import { makeInkAnimalMaterial, makeInkCreatureMaterial } from '@/engine/render/
 import type { EnemyDef } from '@/content/enemies';
 import type { RestMotion } from '@/world/net/protocol';
 import { FigureRenderer, type Part, RigBuilder, rigTop } from '@/systems/figures/figure';
+import { bakeVatTemplate, VatCrowdBatch } from '@/engine/render/vat-crowd';
 import { animalTemplate, isInkAnimal, InkAnimal, type InkAnimalKey } from './ink-animal';
 
 /** What a monster is doing this frame, for posing. */
@@ -470,19 +471,23 @@ function pose(r: Rig, p: Pose, fit = r.fit): void {
 const INK = color('ink');
 /** Spread synchronous SkeletonUtils clones across frames so large hordes never hitch on arrival. */
 const MAX_ANIMAL_CLONES_PER_FRAME = 1;
-/** Cap simultaneous skinned InkAnimal draw calls; distant/excess monsters fall back to instanced blobs. */
-const MAX_ANIMALS_DRAWN = 18;
+const MAX_VAT_BAKES_PER_FRAME = 1;
+/** Cap simultaneous skinned InkAnimal draw calls; distant/excess monsters use GPU-instanced VAT batches. */
+const MAX_ANIMALS_DRAWN = 10;
+const SKINNED_DETAIL_DIST_SQ = 26 * 26;
 const ANIMAL_DETAIL_DIST_SQ = 75 * 75;
 const ANIMAL_SHADOW_DIST_SQ = 38 * 38;
 
-/** Every monster of a group, drawn as two instanced meshes. */
+/** Every monster of a group, drawn via skinned meshes up close and GPU-instanced VAT batches in hordes/distance. */
 export class MonsterFigures {
   private readonly rigs = new Map<string, Rig>();
   private ink?: THREE.ShaderMaterial;
   private animalInk?: THREE.ShaderMaterial;
   private figures?: FigureRenderer;
   private readonly animals = new Map<InkAnimalKey, { instances: InkAnimal[]; used: number }>();
+  private readonly vatBatches = new Map<InkAnimalKey, VatCrowdBatch>();
   private animalClones = 0;
+  private vatBakes = 0;
   private animalsUsed = 0;
 
   constructor(
@@ -501,37 +506,63 @@ export class MonsterFigures {
 
   begin(): void {
     this.animalClones = 0;
+    this.vatBakes = 0;
     this.animalsUsed = 0;
     for (const pool of this.animals.values()) pool.used = 0;
+    for (const batch of this.vatBatches.values()) batch.begin();
     this.figures?.begin();
   }
 
   draw(def: EnemyDef, p: Pose, distanceSquared = 0): InkAnimal | undefined {
     const nativeModel = isInkAnimal(def.key);
-    if (nativeModel && (p.nativeOnly || (distanceSquared <= ANIMAL_DETAIL_DIST_SQ && this.animalsUsed < MAX_ANIMALS_DRAWN))) {
+    if (nativeModel) {
       const source = animalTemplate(def.key);
       if (source) {
-        let pool = this.animals.get(def.key);
-        if (!pool) {
-          pool = { instances: [], used: 0 };
-          this.animals.set(def.key, pool);
-        }
-        let animal = pool.instances[pool.used];
-        if (!animal && this.animalClones < MAX_ANIMAL_CLONES_PER_FRAME) {
-          this.animalClones++;
-          animal = new InkAnimal(def.key, source,
-            // A player's own body keeps the material its owner passed in.
-            p.worldActor === undefined ? this.material : (this.animalInk ??= makeInkAnimalMaterial()), { inked: true });
-          pool.instances.push(animal);
-          this.parent.add(animal.root);
-        }
-        if (animal) {
-          pool.used++;
-          this.animalsUsed++;
-          animal.setShadow(distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
-          if (p.localEyes) animal.firstPersonAnchor();
-          animal.pose({ ...p, nativeOnly: true }, (p.height ?? def.height) * (p.emergence ?? 1), undefined, distanceSquared);
-          return animal;
+        const activeCombat = p.attack >= 0 || p.hurt > 0 || p.dying >= 0;
+        const useSkinned =
+          p.nativeOnly ||
+          (this.animalsUsed < MAX_ANIMALS_DRAWN &&
+            (distanceSquared <= SKINNED_DETAIL_DIST_SQ || (activeCombat && distanceSquared <= ANIMAL_DETAIL_DIST_SQ)));
+        if (useSkinned) {
+          let pool = this.animals.get(def.key);
+          if (!pool) {
+            pool = { instances: [], used: 0 };
+            this.animals.set(def.key, pool);
+          }
+          let animal = pool.instances[pool.used];
+          if (!animal && this.animalClones < MAX_ANIMAL_CLONES_PER_FRAME) {
+            this.animalClones++;
+            animal = new InkAnimal(def.key, source,
+              // A player's own body keeps the material its owner passed in.
+              p.worldActor === undefined ? this.material : (this.animalInk ??= makeInkAnimalMaterial()), { inked: true });
+            pool.instances.push(animal);
+            this.parent.add(animal.root);
+          }
+          if (animal) {
+            pool.used++;
+            this.animalsUsed++;
+            animal.setShadow(distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
+            if (p.localEyes) animal.firstPersonAnchor();
+            animal.pose({ ...p, nativeOnly: true }, (p.height ?? def.height) * (p.emergence ?? 1), undefined, distanceSquared);
+            return animal;
+          }
+        } else {
+          // Distant or excess horde member: draw via single-draw-call GPU-instanced VAT batch.
+          let batch = this.vatBatches.get(def.key);
+          if (!batch && this.vatBakes < MAX_VAT_BAKES_PER_FRAME) {
+            this.vatBakes++;
+            const template = bakeVatTemplate(def.key, source);
+            if (template) {
+              batch = new VatCrowdBatch(this.parent, template);
+              this.vatBatches.set(def.key, batch);
+            }
+          }
+          if (batch) {
+            const clipIndex: 0 | 1 | 2 = p.stride > 0.8 ? 2 : p.stride > 0.1 ? 1 : 0;
+            const phase = clipIndex === 0 ? p.t / batch.template.clipDurations[0] : p.walk / (2 * Math.PI);
+            batch.add(p.x, p.y, p.z, p.yaw, (p.height ?? def.height) * (p.emergence ?? 1), clipIndex, phase, p.flash ? 1 : 0);
+            return;
+          }
         }
       }
     }
@@ -564,11 +595,14 @@ export class MonsterFigures {
   end(): void {
     for (const { instances, used } of this.animals.values())
       for (let i = used; i < instances.length; i++) instances[i]!.root.visible = false;
+    for (const batch of this.vatBatches.values()) batch.end();
     this.figures?.end();
   }
 
   dispose(): void {
     for (const { instances } of this.animals.values()) for (const animal of instances) animal.dispose();
+    for (const batch of this.vatBatches.values()) batch.dispose();
+    this.vatBatches.clear();
     this.figures?.dispose();
     this.ink?.dispose();
     this.animalInk?.dispose();

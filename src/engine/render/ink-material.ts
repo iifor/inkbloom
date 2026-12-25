@@ -221,6 +221,12 @@ varying vec3 vPaintNormal;
 #ifdef VIEW_MODEL
 uniform float uViewScale;
 #endif
+#ifdef VAT_ANIM
+uniform sampler2D uVatTex;
+uniform vec2 uVatGrid;
+attribute float aVatVertex;
+attribute vec4 aVatAnim;
+#endif
 #ifdef PLANTS
 varying float vPlantCell;
 #endif
@@ -253,6 +259,16 @@ void main() {
   #endif
   vec3 transformed = position;
   vec3 objectNormal = normal;
+  #ifdef VAT_ANIM
+    int vatIdx = int(aVatVertex + 0.5);
+    int vatW = int(uVatGrid.x + 0.5);
+    int vatRows = int(uVatGrid.y + 0.5);
+    int vatRow = vatIdx / vatW;
+    int vatCol = vatIdx - vatRow * vatW;
+    vec3 vatA = texelFetch(uVatTex, ivec2(vatCol, int(aVatAnim.x + 0.5) * vatRows + vatRow), 0).xyz;
+    vec3 vatB = texelFetch(uVatTex, ivec2(vatCol, int(aVatAnim.y + 0.5) * vatRows + vatRow), 0).xyz;
+    transformed = mix(vatA, vatB, aVatAnim.z);
+  #endif
   #include <morphnormal_vertex>
   #include <morphtarget_vertex>
   #ifdef DUO_PORTRAIT
@@ -1357,6 +1373,20 @@ export function makeInkCreatureMaterial(): THREE.ShaderMaterial {
 export function makeInkAnimalMaterial(): THREE.ShaderMaterial {
   const material = makeInkMaterial();
   material.defines.INK_EYES = '';
+  return material;
+}
+
+/** GPU-instanced VAT crowd material for hordes of identical monsters (0 CPU skinning). */
+export function makeVatAnimalMaterial(
+  vatTexture: THREE.DataTexture,
+  texWidth: number,
+  rowsPerFrame: number,
+): THREE.ShaderMaterial {
+  const material = makeInkMaterial();
+  material.defines.INK_EYES = '';
+  material.defines.VAT_ANIM = '';
+  material.uniforms.uVatTex = { value: vatTexture };
+  material.uniforms.uVatGrid = { value: new THREE.Vector2(texWidth, rowsPerFrame) };
   return material;
 }
 

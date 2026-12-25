@@ -6,7 +6,7 @@
 // each kind at start-up (behind the start menu) compiles them all up front. The materials are
 // kept: three.js frees a program as soon as no material uses it, which would undo the work.
 import * as THREE from 'three';
-import { SurfaceStateTexture, makeInkMaterial, makeWingMaterial } from './ink-material';
+import { SurfaceStateTexture, makeInkMaterial, makeVatAnimalMaterial, makeWingMaterial } from './ink-material';
 import { characterAlbedoMaterial, enableCharacterPaint } from './character-paint';
 import type { InkRenderer } from './renderer';
 import type { WorkProgress } from '@/game/loading';
@@ -76,6 +76,17 @@ export async function warmShaders(
   group.add(new THREE.Mesh(geometry, inkPool));
   const wind = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   wind.needsUpdate = true;
+  // Precompile GPU-instanced VAT crowd shader so the first distant horde does not hitch.
+  const vatTex = new THREE.DataTexture(new Float32Array(12), 3, 1, THREE.RGBAFormat, THREE.FloatType);
+  vatTex.needsUpdate = true;
+  const vatMat = makeVatAnimalMaterial(vatTex, 3, 1);
+  materials.push(vatMat);
+  const vatGeo = geometry.clone();
+  vatGeo.setAttribute('aVatVertex', new THREE.Float32BufferAttribute([0, 1, 2], 1));
+  vatGeo.setAttribute('aVatAnim', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+  const vatMesh = new THREE.InstancedMesh(vatGeo, vatMat, 1);
+  vatMesh.setMatrixAt(0, new THREE.Matrix4());
+  group.add(vatMesh);
   // A single rig can mix rigid accessories with skinned limbs. Both programs
   // must stay referenced after the last wearer leaves the streamed area.
   const source = new THREE.MeshBasicMaterial({ map: wind });
@@ -201,6 +212,7 @@ export async function warmShaders(
     for (const o of group.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const o of shadowed.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const skeleton of skeletons) skeleton.dispose();
+    vatGeo.dispose();
     duoByteSkin.dispose();
     duoGeo.dispose();
     byteSkin.dispose();
