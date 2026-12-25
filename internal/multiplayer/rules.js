@@ -6154,6 +6154,7 @@ var Rules = (() => {
       case "baptize":
       case "enterInkWell":
       case "chooseFaction":
+      case "claimRealm":
       case "occupyWild":
       case "overrun":
       case "residentArrived":
@@ -6471,6 +6472,13 @@ var Rules = (() => {
         if (state.growth.points < 1) return fail("\u6CA1\u6709\u5C5E\u6027\u70B9");
         state.growth.points -= 1;
         state.growth.attrs[patch.attr] += 1;
+        return OK;
+      }
+      case "claimRealm": {
+        if (patch.variant !== 0 && patch.variant !== 1 && patch.variant !== 2) return fail("\u672A\u77E5\u7684\u58A8\u5883");
+        const id = `realm:${patch.variant}:relics`;
+        if (!milestone(state.growth, id, 2)) return fail("\u8FD9\u5EA7\u58A8\u5883\u7684\u6B8B\u5FC6\u5956\u52B1\u5DF2\u7ECF\u9886\u8FC7\u4E86");
+        inv.ink += 30;
         return OK;
       }
       default:
@@ -7556,6 +7564,8 @@ var Rules = (() => {
         return typeof p.id === "string" && MARK_ID.test(p.id) ? { kind: "unmark", id: p.id } : null;
       case "assign":
         return ATTRIBUTES.some((a) => a.key === p.attr) ? { kind: "assign", attr: p.attr } : null;
+      case "claimRealm":
+        return p.variant === 0 || p.variant === 1 || p.variant === 2 ? { kind: "claimRealm", variant: p.variant } : null;
       default:
         return null;
     }

@@ -4,11 +4,100 @@
 // are simply shown again next time.
 const KEY = 'inkbloom:hints';
 const SIGHTS_KEY = 'inkbloom:traveller-sights';
+const REALMS_KEY = 'inkbloom:realms';
+const INK_ONBOARD_KEY = 'inkbloom:ink-onboarding';
 const MAX_SIGHT_WORLDS = 20;
+
+let inkOnboardCache: Record<string, boolean> | null = null;
+
+function readInkOnboardMap(): Record<string, boolean> {
+  if (inkOnboardCache) return inkOnboardCache;
+  try {
+    const raw = localStorage.getItem(INK_ONBOARD_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    inkOnboardCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    inkOnboardCache = {};
+  }
+  return inkOnboardCache;
+}
+
+export function loadInkOnboardingDone(worldKey: string): boolean {
+  return readInkOnboardMap()[worldKey] === true;
+}
+
+export function saveInkOnboardingDone(worldKey: string): void {
+  const map = readInkOnboardMap();
+  if (map[worldKey]) return;
+  map[worldKey] = true;
+  try {
+    const keys = Object.keys(map);
+    while (keys.length > MAX_SIGHT_WORLDS) delete map[keys.shift()!];
+    localStorage.setItem(INK_ONBOARD_KEY, JSON.stringify(map));
+  } catch {
+    // remembered for this session only
+  }
+}
 
 export interface SavedSights {
   altar: boolean;
   ink: boolean;
+}
+
+export interface RealmRecord {
+  cleared: boolean;
+  relics: number;
+}
+
+export type SavedRealms = Record<number, RealmRecord>;
+
+let realmsCache: Record<string, SavedRealms> | null = null;
+
+function readRealmsMap(): Record<string, SavedRealms> {
+  if (realmsCache) return realmsCache;
+  try {
+    const raw = localStorage.getItem(REALMS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, SavedRealms>) : {};
+    realmsCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    realmsCache = {};
+  }
+  return realmsCache;
+}
+
+export function loadRealmProgress(worldKey: string): SavedRealms {
+  const entry = readRealmsMap()[worldKey];
+  if (!entry || typeof entry !== 'object') return {};
+  const out: SavedRealms = {};
+  for (const variant of [0, 1, 2]) {
+    const r = entry[variant];
+    if (r && typeof r === 'object') {
+      out[variant] = {
+        cleared: r.cleared === true,
+        relics: Number.isFinite(r.relics) ? Math.max(0, Math.min(3, Math.floor(r.relics))) : 0,
+      };
+    }
+  }
+  return out;
+}
+
+export function saveRealmProgress(worldKey: string, variant: number, cleared: boolean, relics: number): RealmRecord {
+  const map = readRealmsMap();
+  const world = (map[worldKey] ??= {});
+  const prev = world[variant];
+  const next: RealmRecord = {
+    cleared: (prev?.cleared === true) || cleared,
+    relics: Math.max(prev?.relics ?? 0, Math.max(0, Math.min(3, Math.floor(relics)))),
+  };
+  world[variant] = next;
+  try {
+    const keys = Object.keys(map);
+    while (keys.length > MAX_SIGHT_WORLDS) delete map[keys.shift()!];
+    localStorage.setItem(REALMS_KEY, JSON.stringify(map));
+  } catch {
+    // remembered for this session only
+  }
+  return next;
 }
 
 function readSightsMap(): Record<string, SavedSights> {

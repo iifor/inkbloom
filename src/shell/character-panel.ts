@@ -12,8 +12,53 @@ import { STARTING_INK_MODEL, INK_AVATARS } from '@/content/wild-models';
 import { inkLevel, infectionCount, inkStrength } from '@/world/infection';
 import type { GameContext, System } from '@/game/types';
 import { levelProgress, stats } from '@/world/progression';
+import { TUNING } from '@/content/tuning';
+import { CONTINENTS } from '@/world/planet/geography';
+import { REALMS } from '@/systems/dungeon/dungeons';
+import { loadRealmProgress } from './hints';
 
 const SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'] as const;
+const CONTINENT_GOAL = 3;
+
+/** Render concise continent & realm progress tables for the Tab character panel. */
+export function journeySections(ctx: GameContext): string {
+  const { state, player, wilderness } = ctx;
+  const ink = !!state.infectedAt;
+  const planet = wilderness.planet;
+  const currentRegion = planet?.region(player.position.x, player.position.z)?.name;
+  const counts = new Map<string, number>();
+  if (planet) {
+    const cellSize = TUNING.world.chunkSize;
+    for (const [id, saved] of state.cities) {
+      const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+      if (!m) continue;
+      const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
+      if (!name) continue;
+      if (ink ? !saved.completed && !saved.peaceful : saved.completed) {
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+  }
+  const contRows = CONTINENTS.map((c) => {
+    const owned = counts.get(c.name) ?? 0;
+    const here = c.name === currentRegion ? ' · 当前' : '';
+    const status = owned >= CONTINENT_GOAL ? '已立稳' : owned > 0 ? '推进中' : '未立稳';
+    return `<tr><td><b>${c.name}</b><span class="muted">${here}</span></td><td class="n">${owned} / ${CONTINENT_GOAL}</td><td class="muted">${status}</td></tr>`;
+  }).join('');
+
+  const realms = loadRealmProgress(`${state.id}:${state.seed}`);
+  const realmRows = REALMS.map((r, i) => {
+    const rec = realms[i];
+    const relics = rec?.relics ?? 0;
+    const rewarded = state.growth.milestones.includes(`realm:${i}:relics`);
+    const status = rec?.cleared ? (rewarded ? '已通关 · 已领赏' : '已通关') : '未通关';
+    return `<tr><td><b>${r.name}</b></td><td class="n">残忆 ${relics} / 3</td><td class="muted">${status}</td></tr>`;
+  }).join('');
+
+  const contTitle = ink ? '连通四洲 · 墨脉' : '连通四洲 · 祭坛';
+  return `<section><h3>${contTitle}</h3><table aria-label="四洲进度">${contRows}</table></section>` +
+    `<section><h3>访三境 <small>集齐残忆通关可领赏</small></h3><table aria-label="三境残忆">${realmRows}</table></section>`;
+}
 
 export class CharacterPanel implements System {
   readonly id = 'character-panel';
@@ -71,7 +116,7 @@ export class CharacterPanel implements System {
         ${art ? `<h3><kbd>G</kbd> ${art.name} <small>${art.mark} ${count}/3</small></h3>
           <p>${art.tip}</p><p>标记间距小于 ${INK_GAP} 米时会替换旧标记。按 G 后 ${INK_WINDUP} 秒生效，离地会中断。</p>
           <p>一至三处标记的伤害 ${[1,2,3].map(n => Math.round(s.damage * inkMultiplier(n) * 10) / 10).join(' / ')} · 同一目标只结算一次</p>` : ''}
-        </section></div><footer><kbd>Tab</kbd> 关闭</footer>`;
+        </section>${journeySections(this.ctx)}</div><footer><kbd>Tab</kbd> 关闭</footer>`;
       this.show(html, true);
       return;
     }
@@ -133,7 +178,7 @@ export class CharacterPanel implements System {
           <div><dt>变清的墨泉</dt><dd>${state.cleansed.size}</dd></div>
           <div><dt>踏访遗迹</dt><dd>${state.discovered.length}</dd></div>
         </dl>
-      </section></div>
+      </section>${journeySections(this.ctx)}</div>
       <footer><kbd>Tab</kbd> 关闭</footer>`;
     this.show(html, false);
   }

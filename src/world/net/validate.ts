@@ -180,6 +180,10 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
       return ATTRIBUTES.some((a) => a.key === p.attr)
         ? { kind: 'assign', attr: p.attr as (typeof ATTRIBUTES)[number]['key'] }
         : null;
+    case 'claimRealm':
+      return p.variant === 0 || p.variant === 1 || p.variant === 2
+        ? { kind: 'claimRealm', variant: p.variant }
+        : null;
     default:
       return null;
   }

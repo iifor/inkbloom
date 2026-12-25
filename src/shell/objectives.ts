@@ -5,10 +5,20 @@ import { type GameContext, type System, sceneKey } from '@/game/types';
 import { CityScene } from '@/systems/city/city-scene';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
 import { peacefulVillage } from '@/world/state';
-import { bearing, objective, unseenSide, villageControl, type Point, type Situation } from '@/world/objectives';
+import { bearing, objective, unseenSide, villageControl, type ContinentProgress, type Point, type Situation } from '@/world/objectives';
+import { TUNING } from '@/content/tuning';
+import { CONTINENTS } from '@/world/planet/geography';
 import { INFECTION_RADIUS, inInfectionArea } from '@/world/infection';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
-import { clearTravellerSights, lesson, loadTravellerSights, saveTravellerSights } from './hints';
+import {
+  clearTravellerSights,
+  lesson,
+  loadInkOnboardingDone,
+  loadRealmProgress,
+  loadTravellerSights,
+  saveInkOnboardingDone,
+  saveTravellerSights,
+} from './hints';
 import { liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
 import type { CityLayout } from '@/world/city/layout';
@@ -19,6 +29,9 @@ import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 const LESSON_TIMES = 2;
 /** Metres from an altar, ink pool or well at which a traveller has seen it. */
 const SIGHT_RADIUS = 12;
+
+/** Stable per-continent village milestone target (avoids shifting denominator while moving). */
+const CONTINENT_GOAL = 3;
 
 export class ObjectiveSystem implements System {
   readonly id = 'objectives';
@@ -37,21 +50,37 @@ export class ObjectiveSystem implements System {
   private sightsKey?: string;
 
   private escapeFrom?: CityScene;
-  private readonly release: () => void;
+  private firstInkVillage = false;
+  private notedFirstBattle = false;
+  private notedFirstInkKill = false;
+  private readonly releases: (() => void)[] = [];
 
   constructor(
     private readonly ctx: GameContext,
     private readonly scenes: SceneManager,
   ) {
-    this.release = ctx.events.on('player:joinedFaction', ({ faction }) => {
-      const scene = scenes.active;
-      if (scene instanceof CityScene && villageControl(scene).owner !== faction) this.escapeFrom = scene;
-      this.t = 0;
-    });
+    const worldKey = `${ctx.state.id}:${ctx.state.seed}`;
+    this.firstInkVillage = loadInkOnboardingDone(worldKey) || (ctx.state.infectedAt?.kills ?? 0) >= 6;
+    this.notedFirstBattle = ctx.state.growth.xp > 0 || ctx.state.cleansed.size > 0;
+    this.notedFirstInkKill = (ctx.state.infectedAt?.kills ?? 0) > 0;
+    this.releases.push(
+      ctx.events.on('player:joinedFaction', ({ faction }) => {
+        const scene = scenes.active;
+        if (scene instanceof CityScene && villageControl(scene).owner !== faction) this.escapeFrom = scene;
+        this.t = 0;
+      }),
+      ctx.events.on('city:completed', ({ owner, outcome }) => {
+        if (owner === 'ink' && outcome === 'victory') {
+          this.firstInkVillage = true;
+          saveInkOnboardingDone(`${this.ctx.state.id}:${this.ctx.state.seed}`);
+        }
+        this.t = 0;
+      }),
+    );
   }
 
   dispose(): void {
-    this.release();
+    for (const off of this.releases) off();
   }
 
   update(dt: number): void {
@@ -102,9 +131,57 @@ export class ObjectiveSystem implements System {
       clearTravellerSights(sightsKey);
     }
     const wanted = traveller && unseenSide(traveller);
+    const firstBattle = state.growth.xp > 0 || state.cleansed.size > 0;
+    const firstVillage =
+      state.inventory.glider ||
+      state.growth.milestones.some((m) => m.startsWith('city:') && m.endsWith(':restored'));
+    const firstInkKill = (state.infectedAt?.kills ?? 0) > 0;
+    if (!state.observing && !state.infectedAt && firstBattle && !this.notedFirstBattle) {
+      this.notedFirstBattle = true;
+      if (!firstVillage)
+        this.ctx.events.emit('toast', {
+          text: '初试身手完成 · 前往附近被墨漫过的村子修好祭坛，可解锁纸飞机滑翔',
+          seconds: 5,
+        });
+    }
+    if (!state.observing && state.infectedAt && firstInkKill && !this.notedFirstInkKill) {
+      this.notedFirstInkKill = true;
+      if (!this.firstInkVillage)
+        this.ctx.events.emit('toast', {
+          text: '初试身手完成 · 前往明澜村落击倒祭坛守卫，夺下第一座墨池',
+          seconds: 5,
+        });
+    }
+    let nearestMonster: Point | null = null;
+    if (!state.observing && !state.infectedAt && !firstBattle && scene instanceof WildScene) {
+      let best = 120 * 120;
+      for (const m of scene.monsters.group.living()) {
+        const d = (m.x - p.x) ** 2 + (m.z - p.z) ** 2;
+        if (d < best) {
+          best = d;
+          nearestMonster = m;
+        }
+      }
+    }
+    const realms = loadRealmProgress(sightsKey);
+    const clearedAnyRealm = Object.values(realms).some((r) => r.cleared);
+    const firstDone = state.infectedAt ? this.firstInkVillage : firstVillage;
+    const continent = !state.observing ? this.continentProgress(p.x, p.z) : undefined;
     const base = {
       faction: state.infectedAt ? 'ink' as const : 'villager' as const,
       traveller,
+      continent,
+      wellEchoHint: !state.observing && firstDone && !clearedAnyRealm,
+      onboarding: state.observing
+        ? undefined
+        : {
+            firstBattle,
+            firstVillage,
+            unspentPoints: state.growth.points > 0,
+            nearestMonster,
+            firstInkKill,
+            firstInkVillage: this.firstInkVillage,
+          },
       drop: traveller ? null : drop,
       visitedCity: state.cities.size > 0,
     };
@@ -137,6 +214,7 @@ export class ObjectiveSystem implements System {
         nextCity: null,
         city: {
           altar,
+          well: l.square,
           atCentre: !!altar && assault && inInfectionArea(altar, p),
           threat: altar && (defending || assault)
             ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt, assault ? INFECTION_RADIUS : undefined)
@@ -162,6 +240,33 @@ export class ObjectiveSystem implements System {
       nextCity: next ? { ...this.entryGate(next.entrance, p), name, peaceful: next.peaceful } : null,
       nearbyWell: well ? { ...well, threat: strongholdThreats(this.ctx, scene.physics, well, true) } : undefined,
     };
+  }
+
+  private continentProgress(x: number, z: number): ContinentProgress | undefined {
+    const { state, wilderness } = this.ctx;
+    const planet = wilderness.planet;
+    if (!planet) return undefined;
+    const current = planet.region(x, z);
+    if (!current) return undefined;
+    // Count only villages already recorded in WorldState belonging to this continent, so the
+    // progress counter stays monotonic and never jumps as streaming cells enter/leave range.
+    const cellSize = TUNING.world.chunkSize;
+    let owned = 0;
+    for (const [id, saved] of state.cities) {
+      const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+      if (!m) continue;
+      const cx = (Number(m[1]) + 0.5) * cellSize;
+      const cz = (Number(m[2]) + 0.5) * cellSize;
+      if (planet.region(cx, cz)?.name !== current.name) continue;
+      if (state.infectedAt) {
+        if (!saved.completed && !saved.peaceful) owned++;
+      } else if (saved.completed) {
+        owned++;
+      }
+    }
+    const idx = CONTINENTS.findIndex((c) => c.name === current.name);
+    const nextContinent = idx >= 0 ? CONTINENTS[(idx + 1) % CONTINENTS.length]?.name : undefined;
+    return { name: current.name, owned, goal: CONTINENT_GOAL, nextContinent };
   }
 
   private nextVillage(

@@ -6,6 +6,7 @@ import { sceneKey, type GameContext, type System } from '@/game/types';
 import type { SceneRef } from '@/world/state';
 import type { Chamber } from './chamber';
 import { isDeepWell, type RealmSite } from '@/world/wilderness/realm-sites';
+import { saveRealmProgress } from '@/shell/hints';
 import { GATE_REACH, RealmTrail } from './trail';
 
 export const REALMS = [
@@ -486,12 +487,22 @@ export class Dungeons implements System {
     this.panel.hidden = true;
     this.hud.hidden = this.previousHidden;
     this.ctx.input.clear();
-    if (complete) {
-      const n = v.instance?.echoes.filter((e) => e.found).length ?? 0;
-      this.ctx.events.emit('title', {
-        text: REALMS[v.variant]!.name,
-        sub: n === 3 ? '三灯齐明 · 残忆集齐' : '三灯齐明 · 残忆 ' + n + ' / 3',
-      });
+    const found = v.instance?.echoes.filter((e) => e.found).length ?? 0;
+    const worldKey = `${this.ctx.state.id}:${this.ctx.state.seed}`;
+    if (complete || found > 0) {
+      const record = saveRealmProgress(worldKey, v.variant, complete, found);
+      let rewardText = '';
+      if (complete && record.relics >= 3 && (v.variant === 0 || v.variant === 1 || v.variant === 2)) {
+        if (this.ctx.apply({ kind: 'claimRealm', variant: v.variant }).ok) {
+          rewardText = ' · 属性点 +2 / 墨 +30';
+        }
+      }
+      if (complete) {
+        this.ctx.events.emit('title', {
+          text: REALMS[v.variant]!.name,
+          sub: (found === 3 ? '三灯齐明 · 残忆集齐' : '三灯齐明 · 残忆 ' + found + ' / 3') + rewardText,
+        });
+      }
     }
     if (text) this.ctx.events.emit('toast', { text, seconds: 4 });
   }

@@ -76,6 +76,8 @@ export type Patch = { readonly fall?: InkSite } & (
   | { readonly kind: 'assign'; readonly attr: Attribute }
   /** Claim a personal reward after the village altar has been restored. */
   | { readonly kind: 'complete'; readonly city: string }
+  /** Claim a one-time reward after clearing an ink realm with all 3 relics. */
+  | { readonly kind: 'claimRealm'; readonly variant: 0 | 1 | 2 }
 );
 
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -109,7 +111,7 @@ const OK: PatchResult = { ok: true };
 
 function observerAction(patch: Patch): boolean {
   switch (patch.kind) {
-    case 'baptize': case 'enterInkWell': case 'chooseFaction':
+    case 'baptize': case 'enterInkWell': case 'chooseFaction': case 'claimRealm':
     case 'occupyWild': case 'overrun': case 'residentArrived':
     case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
     case 'startCounterattack': case 'finishCounterattack':
@@ -414,6 +416,13 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       if (state.growth.points < 1) return fail('没有属性点');
       state.growth.points -= 1;
       state.growth.attrs[patch.attr] += 1;
+      return OK;
+    }
+    case 'claimRealm': {
+      if (patch.variant !== 0 && patch.variant !== 1 && patch.variant !== 2) return fail('未知的墨境');
+      const id = `realm:${patch.variant}:relics`;
+      if (!milestone(state.growth, id, 2)) return fail('这座墨境的残忆奖励已经领过了');
+      inv.ink += 30;
       return OK;
     }
     default:

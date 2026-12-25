@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { generateCity } from '@/world/city/layout';
 import { bearing, objective, villageControl, type Situation } from '@/world/objectives';
+import { loadInkOnboardingDone, loadRealmProgress, saveInkOnboardingDone, saveRealmProgress } from '@/shell/hints';
+import { applyPatch } from '@/world/patch';
+import { validPatch } from '@/world/net/validate';
+import { createWorldState } from '@/world/state';
+import { journeySections } from '@/shell/character-panel';
+import type { GameContext } from '@/game/types';
 import { controlsGuide } from '@/shell/controls-guide';
 import { STARTING_INK_MODEL } from '@/content/wild-models';
 import { createWilderness } from '@/world/wilderness/generator';
@@ -277,5 +283,183 @@ describe('strongholds', () => {
       if (side > 1) expect(m.chunk).not.toBe(spawnChunk);
       else expect(Math.hypot(m.x - c.spawn.x, m.z - c.spawn.z)).toBeGreaterThan(12);
     }
+  });
+});
+
+describe('post-faction onboarding milestones', () => {
+  it('guides a new villager through first fight, stat points, and first village before retiring', () => {
+    const monster = { x: 12, z: -8 };
+    const step1 = objective({
+      ...base,
+      faction: 'villager',
+      onboarding: {
+        firstBattle: false,
+        firstVillage: false,
+        unspentPoints: false,
+        nearestMonster: monster,
+        firstInkKill: false,
+        firstInkVillage: false,
+      },
+    });
+    expect(step1.text).toBe('试身手 · 击败附近墨怪');
+    expect(step1.target).toEqual(monster);
+    expect(step1.teach?.id).toBe('first-fight-villager');
+
+    const step2 = objective({
+      ...base,
+      faction: 'villager',
+      onboarding: {
+        firstBattle: true,
+        firstVillage: false,
+        unspentPoints: true,
+        nearestMonster: null,
+        firstInkKill: false,
+        firstInkVillage: false,
+      },
+    });
+    expect(step2.text).toBe('首战 · 修好青湾祭坛解锁滑翔');
+    expect(step2.target).toEqual(base.nextCity);
+    expect(step2.teach?.id).toBe('first-points');
+
+    const retired = objective({
+      ...base,
+      faction: 'villager',
+      visitedCity: true,
+      onboarding: {
+        firstBattle: true,
+        firstVillage: true,
+        unspentPoints: false,
+        nearestMonster: null,
+        firstInkKill: false,
+        firstInkVillage: false,
+      },
+    });
+    expect(retired.text).toBe('前往青湾，把祭坛修回来');
+  });
+
+  it('guides a new ink player through first takedown and first village takeover before retiring', () => {
+    const step1 = objective({
+      ...base,
+      faction: 'ink',
+      onboarding: {
+        firstBattle: false,
+        firstVillage: false,
+        unspentPoints: false,
+        firstInkKill: false,
+        firstInkVillage: false,
+      },
+    });
+    expect(step1.text).toBe('试身手 · 去青湾击倒守卫');
+    expect(step1.target).toEqual(base.nextCity);
+    expect(step1.teach?.id).toBe('first-fight-ink');
+
+    const step2 = objective({
+      ...base,
+      faction: 'ink',
+      onboarding: {
+        firstBattle: false,
+        firstVillage: false,
+        unspentPoints: false,
+        firstInkKill: true,
+        firstInkVillage: false,
+      },
+    });
+    expect(step2.text).toBe('首战 · 夺下青湾化为墨池');
+    expect(step2.teach?.id).toBe('first-village-ink');
+
+    const retired = objective({
+      ...base,
+      faction: 'ink',
+      onboarding: {
+        firstBattle: false,
+        firstVillage: false,
+        unspentPoints: false,
+        firstInkKill: true,
+        firstInkVillage: true,
+      },
+    });
+    expect(retired.text).toContain('那里失去了回应');
+
+    const key = `test-ink-onboard-${Date.now()}`;
+    expect(loadInkOnboardingDone(key)).toBe(false);
+    saveInkOnboardingDone(key);
+    expect(loadInkOnboardingDone(key)).toBe(true);
+  });
+
+  it('shows stable continent milestone progress and suggests crossing once the goal is reached', () => {
+    const partial = objective({
+      ...base,
+      faction: 'villager',
+      visitedCity: true,
+      continent: { name: '洄禾', owned: 2, goal: 3, nextContinent: '枕岚' },
+    });
+    expect(partial.text).toBe('洄禾 2/3 · 前往青湾修祭坛');
+
+    const done = objective({
+      ...base,
+      faction: 'villager',
+      visitedCity: true,
+      continent: { name: '洄禾', owned: 3, goal: 3, nextContinent: '枕岚' },
+    });
+    expect(done.text).toBe('洄禾已立稳 · 可向枕岚远行');
+
+    const inkDone = objective({
+      ...base,
+      faction: 'ink',
+      continent: { name: '洄禾', owned: 3, goal: 3, nextContinent: '枕岚' },
+    });
+    expect(inkDone.text).toBe('洄禾墨脉已稳 · 可向枕岚远行');
+  });
+
+  it('points well echo hints at the village well and pays claimRealm once via applyPatch', () => {
+    const altar = { x: 8, z: 3 };
+    const well = { x: 20, z: 15 };
+    const safe = { ...city, peaceful: true, altar, well };
+    const hinted = objective({
+      ...base,
+      faction: 'villager',
+      scene: 'city',
+      city: safe,
+      wellEchoHint: true,
+    });
+    expect(hinted.text).toBe('村井有回声 · 去听井寻境');
+    expect(hinted.target).toEqual(well);
+    expect(hinted.teach?.id).toBe('well-echo');
+
+    const cleared = objective({
+      ...base,
+      faction: 'villager',
+      scene: 'city',
+      city: safe,
+      wellEchoHint: false,
+    });
+    expect(cleared.target).toEqual(city.gate);
+
+    const key = `test-realm-${Date.now()}`;
+    expect(loadRealmProgress(key)).toEqual({});
+    expect(saveRealmProgress(key, 0, false, 2)).toEqual({ cleared: false, relics: 2 });
+    expect(saveRealmProgress(key, 0, true, 1)).toEqual({ cleared: true, relics: 2 });
+
+    expect(validPatch({ kind: 'claimRealm', variant: 1 })).toEqual({ kind: 'claimRealm', variant: 1 });
+    expect(validPatch({ kind: 'claimRealm', variant: 9 })).toBeNull();
+    const state = createWorldState('realm-test', 42);
+    const patchCtx = { cityOf: () => null, wildMonsterOf: () => null, ruinOf: () => null };
+    expect(applyPatch(state, { kind: 'claimRealm', variant: 1 }, patchCtx)).toEqual({ ok: true });
+    expect(state.growth.points).toBe(2);
+    expect(state.inventory.ink).toBe(30);
+    expect(applyPatch(state, { kind: 'claimRealm', variant: 1 }, patchCtx).ok).toBe(false);
+    expect(state.growth.points).toBe(2);
+
+    saveRealmProgress(`${state.id}:${state.seed}`, 1, true, 3);
+    const html = journeySections({
+      state,
+      player: { position: { x: 0, y: 0, z: 0 } },
+      wilderness: { planet: { region: () => ({ name: '洄禾' }) } },
+    } as unknown as GameContext);
+    expect(html).toContain('连通四洲 · 祭坛');
+    expect(html).toContain('洄禾');
+    expect(html).toContain('赤霞断庭');
+    expect(html).toContain('残忆 3 / 3');
+    expect(html).toContain('已通关 · 已领赏');
   });
 });
