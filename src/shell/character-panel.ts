@@ -15,7 +15,7 @@ import { levelProgress, stats } from '@/world/progression';
 import { TUNING } from '@/content/tuning';
 import { CONTINENTS } from '@/world/planet/geography';
 import { REALMS } from '@/systems/dungeon/dungeons';
-import { loadRealmProgress } from './hints';
+import { loadInkCaptures, loadRealmProgress } from './hints';
 
 const SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'] as const;
 const CONTINENT_GOAL = 3;
@@ -26,16 +26,26 @@ export function journeySections(ctx: GameContext): string {
   const ink = !!state.infectedAt;
   const planet = wilderness.planet;
   const currentRegion = planet?.region(player.position.x, player.position.z)?.name;
+  const worldKey = `${state.id}:${state.seed}`;
   const counts = new Map<string, number>();
   if (planet) {
     const cellSize = TUNING.world.chunkSize;
-    for (const [id, saved] of state.cities) {
-      const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-      if (!m) continue;
-      const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
-      if (!name) continue;
-      if (ink ? !saved.completed && !saved.peaceful : saved.completed) {
-        counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (ink) {
+      for (const id of loadInkCaptures(worldKey)) {
+        const saved = state.cities.get(id);
+        if (saved && (saved.completed || saved.peaceful)) continue;
+        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+        if (!m) continue;
+        const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
+        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    } else {
+      for (const [id, saved] of state.cities) {
+        if (!saved.completed) continue;
+        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+        if (!m) continue;
+        const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
+        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
       }
     }
   }
@@ -46,7 +56,7 @@ export function journeySections(ctx: GameContext): string {
     return `<tr><td><b>${c.name}</b><span class="muted">${here}</span></td><td class="n">${owned} / ${CONTINENT_GOAL}</td><td class="muted">${status}</td></tr>`;
   }).join('');
 
-  const realms = loadRealmProgress(`${state.id}:${state.seed}`);
+  const realms = loadRealmProgress(worldKey);
   const realmRows = REALMS.map((r, i) => {
     const rec = realms[i];
     const relics = rec?.relics ?? 0;

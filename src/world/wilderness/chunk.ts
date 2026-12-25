@@ -9,7 +9,7 @@ import { aridityAt, rareException, treelineFactor } from './ecology-rules';
 import { grovesNear, patchMask, seasNear, prepareGroves } from './groves';
 import { inkWellInChunk } from './ink-wells';
 import { type Lookout, lookoutsInChunk, type Spring, springsInChunk, prepareLandmarks } from './landmarks';
-import { type Bridge, type Trail, pathsOf } from './paths';
+import { type Bridge, bridgeRect, type Trail, pathsOf } from './paths';
 import { type ScenerySite, sourcesInChunk } from './sources';
 import { type Ruin, ruinsInChunk } from './ruins';
 import { type Farmstead, farmsteadInChunk, onFarmApproach } from './farmsteads';
@@ -288,10 +288,14 @@ export function* generateWildChunkSteps(
   const trails = paths.trailsNear(x0, z0, x0 + size, z0 + size);
   for (const t of trails)
     for (const b of t.bridges) {
-      const mx = (b.x0 + b.x1) / 2;
-      if (mx < x0 || mx >= x0 + size || b.z < z0 || b.z >= z0 + size) continue;
+      const r = bridgeRect(b);
+      const mx = (r.minX + r.maxX) / 2;
+      const mz = (r.minZ + r.maxZ) / 2;
+      if (mx < x0 || mx >= x0 + size || mz < z0 || mz >= z0 + size) continue;
       // paths that cross the river at the same spot share one bridge: the widest of theirs
-      const at = bridges.findIndex((o) => b.x0 === o.x0 && b.x1 === o.x1 && b.z === o.z);
+      const at = bridges.findIndex(
+        (o) => o.axis === b.axis && b.x0 === o.x0 && b.x1 === o.x1 && b.z === o.z && b.z0 === o.z0 && b.z1 === o.z1,
+      );
       if (at < 0) bridges.push(b);
       else if (b.half > bridges[at]!.half) bridges[at] = b;
     }

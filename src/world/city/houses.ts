@@ -3,6 +3,7 @@
 // and barns sit out towards the fields; some cottages get a fenced front garden.
 import { BUILDINGS } from '@/content/templates';
 import { TUNING } from '@/content/tuning';
+import type { SettlementForm } from './form';
 import type { Square } from './gates';
 import { type Face, type Point, ROAD_NONE, type Site } from './site';
 import { BUCKET, type StreetPlan, bucketKey } from './streets';
@@ -79,6 +80,7 @@ export function placeHouses(
   site: Site,
   plan: StreetPlan,
   square: Square,
+  form?: SettlementForm,
 ): { buildings: Building[]; buildingOf: Uint16Array } {
   const cfg = TUNING.city;
   const H = cfg.houses;
@@ -181,6 +183,7 @@ export function placeHouses(
     const back = roadHalf + setback + hd;
     const x = p.x + out.x * back;
     const z = p.z + out.z * back;
+    if (form && !form.allowCell(Math.floor(x / cell), Math.floor(z / cell))) return 0;
     // the front looks back at the street
     const angle = Math.atan2(-out.x, -out.z);
     const under = cellsUnder(x, z, angle, hw, hd, 0.4);

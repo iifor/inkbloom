@@ -12,6 +12,7 @@ import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { smoothstep } from '../math/noise';
 import { type Wilderness, WATER_LEVEL } from './generator';
+import { DESERT_ARIDITY, isAlpineHarsh } from './ecology-rules';
 import { pathsOf } from './paths';
 import { finishSteps, StepCache } from '../math/steps';
 
@@ -83,7 +84,7 @@ function* open(w: Wilderness, x: number, z: number, r: number, steep: number): G
       pz = z + Math.sin(a) * r * f;
     yield* pathsOf(w).prepareGround(px - 4, pz - 4, px + 4, pz + 4);
     const g = w.heightAt(px, pz);
-    if (g < WATER_LEVEL + 0.6) return false;
+    if (g < WATER_LEVEL + 0.6 || isAlpineHarsh(w, px, pz, g)) return false;
     lo = Math.min(lo, g);
     hi = Math.max(hi, g);
   }
@@ -107,7 +108,7 @@ function* groveSteps(w: Wilderness, gx: number, gz: number): Generator<void, Gro
     const x = gx * span + 40 + unit(h) * (span - 80);
     const z = gz * span + 40 + roll(h, 1) * (span - 80);
     const c = w.climate(x, z);
-    if (c.moisture < 0.12 || c.relief > 0.3 || (c.aridity ?? 0) > 0.5) continue;
+    if (c.moisture < 0.12 || c.relief > 0.3 || (c.aridity ?? 0) >= DESERT_ARIDITY) continue;
     const r = 20 + roll(h, 2) * 16;
     if (!(yield* open(w, x, z, r, 9))) continue;
     return { id: `b${gx}_${gz}`, x, z, r, lobes: lobesOf(h), seed: h };
@@ -129,7 +130,7 @@ function* seaSteps(w: Wilderness, gx: number, gz: number): Generator<void, Flowe
     const x = gx * span + 40 + unit(h) * (span - 80);
     const z = gz * span + 40 + roll(h, 1) * (span - 80);
     const c = w.climate(x, z);
-    if (c.moisture > 0.15 || c.relief > 0.25 || (c.aridity ?? 0) > 0.5) continue;
+    if (c.moisture > 0.15 || c.relief > 0.25 || (c.aridity ?? 0) >= DESERT_ARIDITY) continue;
     const r = 22 + roll(h, 2) * 20;
     if (!(yield* open(w, x, z, r, 5))) continue;
     const kind = Math.floor(roll(h0, 3) * SEA_FLOWERS.length);

@@ -16,7 +16,7 @@ import { SPAWN_CENTER as SPAWN, SPAWN_STONE_RADIUS, spawnStoneDistance } from '.
 import { createSettlementLinks } from './settlement-links';
 import { StepCache } from '../math/steps';
 
-/** A plank bridge carrying a path over a river: a deck along x from x0 to x1 at z. */
+/** A plank bridge carrying a path over deep water: East-West (default) or North-South (`axis: 'z'`, v11+). */
 export interface Bridge {
   readonly x0: number;
   readonly x1: number;
@@ -25,6 +25,16 @@ export interface Bridge {
   readonly y: number;
   /** Half the deck's width. */
   readonly half: number;
+  readonly axis?: 'z';
+  readonly z0?: number;
+  readonly z1?: number;
+  readonly x?: number;
+}
+
+export function bridgeRect(b: Bridge): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  return b.axis === 'z'
+    ? { minX: b.x! - b.half, maxX: b.x! + b.half, minZ: b.z0!, maxZ: b.z1! }
+    : { minX: b.x0, maxX: b.x1, minZ: b.z - b.half, maxZ: b.z + b.half };
 }
 
 export interface Trail {
@@ -246,8 +256,18 @@ function createNetwork(w: Wilderness): PathNetwork {
             hi < channel || hj < channel ? 0 : w.heightAt((px(i) + px(j)) / 2, (pz(i) + pz(j)) / 2);
           const inDeep = hi < channel || hj < channel || between < channel;
           const inWater = hi < ford || hj < ford;
-          // over deep water only straight east–west, so a bridge can carry it
-          if (inDeep && (dz || Math.round(pz(i) / GRID) % CROSSING_ROWS !== 0)) continue;
+          // over deep water straight east–west (and straight north–south from v11 across east–west channels)
+          if (inDeep) {
+            const ew = dz === 0 && Math.round(pz(i) / GRID) % CROSSING_ROWS === 0;
+            const waterZ = hi < channel ? pz(i) : hj < channel ? pz(j) : (pz(i) + pz(j)) / 2;
+            const ns =
+              w.terrainVersion >= 11 &&
+              dx === 0 &&
+              Math.round(px(i) / GRID) % CROSSING_ROWS === 0 &&
+              wet(px(i) - GRID, waterZ) &&
+              wet(px(i) + GRID, waterZ);
+            if (!ew && !ns) continue;
+          }
           const run = GRID * (dx && dz ? Math.SQRT2 : 1);
           const slope = Math.abs(hj - hi) / run;
           let ease = easeCache[j]!;
@@ -349,6 +369,83 @@ function createNetwork(w: Wilderness): PathNetwork {
       while (i > next && wet(pts[i - 1]!.x, pts[i - 1]!.z)) i--;
       const run = pts.slice(i, j + 1);
       const deepest = run.reduce((m, p) => (w.heightAt(p.x, p.z) < w.heightAt(m.x, m.z) ? p : m));
+      let northSouth = false;
+      if (w.terrainVersion >= 11 && Math.abs(pts[j]!.z - pts[i]!.z) > Math.abs(pts[j]!.x - pts[i]!.x)) {
+        // Only bridge north–south when the waterway actually runs east–west (shorter N–S span than E–W).
+        let ewLo = deepest.x,
+          ewHi = deepest.x,
+          nsLo = deepest.z,
+          nsHi = deepest.z;
+        while (wet(ewLo, deepest.z) && deepest.x - ewLo < MAX_BRIDGE) ewLo -= 2;
+        while (wet(ewHi, deepest.z) && ewHi - deepest.x < MAX_BRIDGE) ewHi += 2;
+        while (wet(deepest.x, nsLo) && deepest.z - nsLo < MAX_BRIDGE) nsLo -= 2;
+        while (wet(deepest.x, nsHi) && nsHi - deepest.z < MAX_BRIDGE) nsHi += 2;
+        northSouth = nsHi - nsLo < ewHi - ewLo;
+      }
+      if (northSouth) {
+        const col = Math.round(deepest.x / (GRID * CROSSING_ROWS)) * GRID * CROSSING_ROWS;
+        const x = Math.abs(col - deepest.x) < GRID / 2 ? col : deepest.x;
+        const center = Math.round(deepest.z * 2) / 2;
+        let lo = center;
+        let hi = center;
+        while (wet(x, lo) && deepest.z - lo < MAX_BRIDGE) lo -= 0.5;
+        while (wet(x, hi) && hi - deepest.z < MAX_BRIDGE) hi += 0.5;
+        lo -= 2;
+        hi += 2;
+        if (hi - lo > MAX_BRIDGE) return null;
+        const y = Math.max(w.heightAt(x, lo), w.heightAt(x, hi), WATER_LEVEL + 0.6) + 0.15;
+        for (let k = 0; k < 30 && w.heightAt(x, lo) < y - 0.12; k++) lo -= 0.5;
+        for (let k = 0; k < 30 && w.heightAt(x, hi) < y - 0.12; k++) hi += 0.5;
+        if (hi - lo > MAX_BRIDGE + 6) return null;
+        const south = pts[j]!.z > pts[i]!.z;
+        const entry = { x, z: south ? lo : hi };
+        const exit = { x, z: south ? hi : lo };
+        const sign = south ? 1 : -1;
+        const approachNS = (end: Pt, from: number, dir: -1 | 1, side: number) => {
+          const bank = { x, z: end.z + side * 1.5 };
+          if (!dryLink(end, bank)) return null;
+          for (let k = from; k >= next && k < pts.length && Math.abs(k - from) < APPROACH_POINTS; k += dir) {
+            const p = pts[k]!;
+            if ((p.z - bank.z) * side >= 0 && dryLink(p, bank)) return { k, points: [bank] };
+            if (Math.abs(p.x - x) > width + 1.5) {
+              const corner = { x: x + Math.sign(p.x - x) * (width + 1.5), z: bank.z };
+              if (dryLink(bank, corner) && dryLink(corner, p)) return { k, points: [bank, corner] };
+            }
+            if (dir === 1 && deep(p.x, p.z)) break;
+          }
+          return null;
+        };
+        const before = approachNS(entry, i - 1, -1, -sign);
+        const after = approachNS(exit, j + 1, 1, sign);
+        if (!before || !after) return null;
+        if ([lo, hi].some((zPos) => Math.abs(w.heightAt(x, zPos) - y) > TUNING.player.stepHeight - 0.1))
+          return null;
+        joined.push(...pts.slice(next, before.k));
+        const crossing = [
+          pts[before.k]!,
+          ...before.points.reverse(),
+          entry,
+          exit,
+          ...after.points,
+          pts[after.k]!,
+        ];
+        for (let k = 0; k + 1 < crossing.length; k++) segment(joined, crossing[k]!, crossing[k + 1]!);
+        const half = width / 2 + 0.4;
+        bridges.push({
+          axis: 'z',
+          x,
+          z0: lo,
+          z1: hi,
+          x0: x - half,
+          x1: x + half,
+          z: (lo + hi) / 2,
+          y,
+          half,
+        });
+        next = after.k;
+        i = next - 1;
+        continue;
+      }
       // (on the crossing row the search took, exactly: every path over it then has the same deck)
       const row = Math.round(deepest.z / (GRID * CROSSING_ROWS)) * GRID * CROSSING_ROWS;
       const z = Math.abs(row - deepest.z) < GRID / 2 ? row : deepest.z;
@@ -581,12 +678,15 @@ function createNetwork(w: Wilderness): PathNetwork {
         // at trail ends so existing town gates and ruin foundations remain connected.
         if (
           Math.min(ha, hb) > WATER_LEVEL + 0.5 &&
-          !t.bridges.some(
-            (b) =>
-              Math.max(ax, qx) >= b.x0 - 8 &&
-              Math.min(ax, qx) <= b.x1 + 8 &&
-              Math.min(Math.abs(az - b.z), Math.abs(qz - b.z)) < b.half + 8,
-          )
+          !t.bridges.some((b) => {
+            const r = bridgeRect(b);
+            return (
+              Math.max(ax, qx) >= r.minX - 8 &&
+              Math.min(ax, qx) <= r.maxX + 8 &&
+              Math.max(az, qz) >= r.minZ - 8 &&
+              Math.min(az, qz) <= r.maxZ + 8
+            );
+          })
         ) {
           const fade = (x: number, z: number) =>
             smoothstep(
@@ -649,7 +749,8 @@ function createNetwork(w: Wilderness): PathNetwork {
       // Keep a full terrain-cell margin; interpolate() also reads corners beside the deck.
       let landing = 1;
       for (const b of bridgesBy.get((bx + 32768) * 65536 + bz + 32768) ?? []) {
-        const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(Math.abs(z - b.z) - b.half, 0));
+        const r = bridgeRect(b);
+        const d = Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ));
         landing = Math.min(landing, smoothstep(6, 18, d));
       }
       if (!landing) return natural;
@@ -696,8 +797,10 @@ function createNetwork(w: Wilderness): PathNetwork {
       const bz = Math.floor(z / BUCKET);
       bucket(bx, bz);
       const key = (bx + 32768) * 65536 + (bz + 32768);
-      for (const b of bridgesBy.get(key) ?? [])
-        if (x >= b.x0 && x <= b.x1 && Math.abs(z - b.z) <= b.half) return b;
+      for (const b of bridgesBy.get(key) ?? []) {
+        const r = bridgeRect(b);
+        if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return b;
+      }
       return null;
     },
   };

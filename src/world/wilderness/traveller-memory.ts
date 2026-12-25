@@ -30,7 +30,13 @@ export function landmarks(w: Wilderness, state: WorldState, j: Journey): Stop[] 
   };
   const stops = [endpoint(true), endpoint(false)];
   for (const [index, b] of j.trail.bridges.entries()) {
-    const i = p.findIndex((x, k) => k % 2 === 0 && (x === b.x0 || x === b.x1) && p[k + 1] === b.z);
+    const i = p.findIndex(
+      (x, k) =>
+        k % 2 === 0 &&
+        (b.axis === 'z'
+          ? x === b.x && (p[k + 1] === b.z0 || p[k + 1] === b.z1)
+          : (x === b.x0 || x === b.x1) && p[k + 1] === b.z),
+    );
     if (i >= 0) stops.push({ at: j.lengths[i / 2]!, place: 'bridge:' + index, kind: 'bridge' });
   }
   return stops;

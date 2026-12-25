@@ -6,9 +6,56 @@ const KEY = 'inkbloom:hints';
 const SIGHTS_KEY = 'inkbloom:traveller-sights';
 const REALMS_KEY = 'inkbloom:realms';
 const INK_ONBOARD_KEY = 'inkbloom:ink-onboarding';
+const INK_CAPTURES_KEY = 'inkbloom:ink-captures';
 const MAX_SIGHT_WORLDS = 20;
 
 let inkOnboardCache: Record<string, boolean> | null = null;
+let inkCapturesCache: Record<string, string[]> | null = null;
+
+function readInkCapturesMap(): Record<string, string[]> {
+  if (inkCapturesCache) return inkCapturesCache;
+  try {
+    const raw = localStorage.getItem(INK_CAPTURES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    inkCapturesCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    inkCapturesCache = {};
+  }
+  return inkCapturesCache;
+}
+
+function writeInkCapturesMap(map: Record<string, string[]>): void {
+  try {
+    const keys = Object.keys(map);
+    while (keys.length > MAX_SIGHT_WORLDS) delete map[keys.shift()!];
+    localStorage.setItem(INK_CAPTURES_KEY, JSON.stringify(map));
+  } catch {
+    // remembered for this session only
+  }
+}
+
+export function loadInkCaptures(worldKey: string): readonly string[] {
+  const list = readInkCapturesMap()[worldKey];
+  return Array.isArray(list) ? list : [];
+}
+
+export function recordInkCapture(worldKey: string, cityId: string): void {
+  const map = readInkCapturesMap();
+  const list = (map[worldKey] ??= []);
+  if (list.includes(cityId)) return;
+  list.push(cityId);
+  writeInkCapturesMap(map);
+}
+
+export function removeInkCapture(worldKey: string, cityId: string): void {
+  const map = readInkCapturesMap();
+  const list = map[worldKey];
+  if (!list) return;
+  const idx = list.indexOf(cityId);
+  if (idx < 0) return;
+  list.splice(idx, 1);
+  writeInkCapturesMap(map);
+}
 
 function readInkOnboardMap(): Record<string, boolean> {
   if (inkOnboardCache) return inkOnboardCache;

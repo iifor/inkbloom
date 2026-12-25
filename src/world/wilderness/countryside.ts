@@ -205,7 +205,7 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
           const flow = waterCurrentsOf(w).surfaceAt(x, z);
           if (Math.hypot(flow.x, flow.z) < 0.1) continue;
           const pathDist = paths.edgeDistance(bx, bz);
-          const habitable = !isDesert(w, bx, bz, 0.45) && w.heightAt(bx, bz) < treelineAt(w, bx, bz) - 4;
+          const habitable = !isDesert(w, bx, bz) && w.heightAt(bx, bz) < treelineAt(w, bx, bz) - 4;
           const villageMill =
             habitable &&
             (!w.planet ||
@@ -259,7 +259,7 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
             bank < WATER_LEVEL + 0.85 &&
             hasHumanPresence(w, bx, bz, { hasFarm: !!farm, pathDist, townRange: 280, roadRange: 65 });
           const boatOk =
-            !isDesert(w, bx, bz, 0.5) &&
+            !isDesert(w, bx, bz) &&
             bank < treelineAt(w, bx, bz) - 4 &&
             (!w.planet ||
               coastalCove ||
@@ -279,7 +279,23 @@ export function countrysideSites(w: Wilderness, chunk: WildChunk): CountrySite[]
             )
           )
             continue;
-          place(rng.chance(0.35) ? 'sea_boat_sail_a' : 'sea_rowboat_large', x, z, 4, yaw, WATER_LEVEL - 0.18);
+          // 4 m sailboats need open coastal water or a broad channel, not narrow inland ponds.
+          const openForSail =
+            waterKindAt(w, x, z) !== 'fresh' ||
+            [
+              [10, 0],
+              [-10, 0],
+              [0, 10],
+              [0, -10],
+            ].filter(([ox, oz]) => w.heightAt(x + ox!, z + oz!) < WATER_LEVEL - 0.35).length >= 2;
+          place(
+            openForSail && rng.chance(0.35) ? 'sea_boat_sail_a' : 'sea_rowboat_large',
+            x,
+            z,
+            4,
+            yaw,
+            WATER_LEVEL - 0.18,
+          );
           if (
             bank < WATER_LEVEL + 0.7 &&
             clear(bx, bz, 0.9) &&

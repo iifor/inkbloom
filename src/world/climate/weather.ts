@@ -132,7 +132,7 @@ export function createWeather(land: WeatherLand): WeatherAt {
   return (clock, x, z) => {
     const c = land.climate(x, z);
     const dry = land.planet?.dryClimate(x, z) ?? 0;
-    const precipitationShare = 1 - 0.7 * dry;
+    const precipitationShare = 1 - 0.92 * dry;
     // Dry country has dry air: fewer clouds form over it and rain is rare, not just lighter.
     const air = W.dryAir * dry;
     // Local road excavation does not change regional weather or trigger road surveys.
@@ -180,8 +180,13 @@ export function createWeather(land: WeatherLand): WeatherAt {
     const nearWater = land.waterDistance
       ? 1 - smoothstep(25, 140, land.waterDistance(x, z, 140))
       : smoothstep(0.12, 0.03, c.water);
-    const damp = Math.min(1, 0.4 * Math.max(0, c.moisture) + 0.6 * wetness + 0.3 * cloud + 0.4 * nearWater);
-    const fog = Math.max(smoothstep(0.35, 0.8, damp) * morning * (1 - smoothstep(3, 8, speed)), 0.4 * precip);
+    // Dry desert air evaporates river mist rapidly, keeping arid dunes from turning foggy every dawn.
+    const desertMist = 1 - 0.75 * dry;
+    const damp = Math.min(1, 0.4 * Math.max(0, c.moisture) + 0.6 * wetness + 0.3 * cloud + 0.4 * nearWater * desertMist);
+    const fog = Math.max(
+      smoothstep(0.35, 0.8, damp) * morning * (1 - smoothstep(3, 8, speed)) * desertMist,
+      0.4 * precip,
+    );
 
     // Convection follows the seasonal air mass above the marine layer.
     // Mild winter rain on the coast does not turn into a summer storm.

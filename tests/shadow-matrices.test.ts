@@ -122,6 +122,10 @@ it('uses a discard-free depth shader and caches static shadows while redrawing d
     DRAW_FRAMEBUFFER: 2,
     DEPTH_BUFFER_BIT: 256,
     NEAREST: 9728,
+    SCISSOR_TEST: 3089,
+    isEnabled: vi.fn(() => true),
+    disable: vi.fn(),
+    enable: vi.fn(),
     bindFramebuffer: vi.fn(),
     blitFramebuffer: vi.fn(),
   };
@@ -153,6 +157,8 @@ it('uses a discard-free depth shader and caches static shadows while redrawing d
     expect(staticDraws).toBe(1);
     expect(dynamicDraws).toBe(1);
     expect(rawGl.blitFramebuffer).toHaveBeenCalledTimes(1);
+    expect(rawGl.disable).toHaveBeenCalledWith(rawGl.SCISSOR_TEST);
+    expect(rawGl.enable).toHaveBeenCalledWith(rawGl.SCISSOR_TEST);
     // Frame at t=50 ms, moved 0.8 m (< 1.8 m static reuse radius): reuses static cache, only redraws dynamic.
     camera.position.set(0.8, 0, 0);
     camera.updateMatrixWorld();

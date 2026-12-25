@@ -148,7 +148,7 @@ export class RiverBoats {
       const riverOk =
         !w.planet ||
         (chunk.cz === 0 && lane === 0) ||
-        (!isDesert(w, river.x, z, 0.5) &&
+        (!isDesert(w, river.x, z) &&
           hasHumanPresence(w, river.x, z, {
             pathDist: pathsOf(w).edgeDistance(river.x, z),
             townRange: 380,

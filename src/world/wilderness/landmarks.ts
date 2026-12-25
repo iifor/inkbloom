@@ -8,7 +8,7 @@ import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
-import { hasHumanPresence, isDesert, rareException, treelineAt } from './ecology-rules';
+import { DESERT_ARIDITY, hasHumanPresence, isDesert, rareException, SEMI_ARID, treelineAt } from './ecology-rules';
 import { pathsOf } from './paths';
 import { ruinCellOf, ruinInCell } from './ruins';
 import { finishSteps, StepCache } from '../math/steps';
@@ -68,7 +68,7 @@ function* springSteps(w: Wilderness, gx: number, gz: number): Generator<void, Sp
     if (Math.hypot(x - SIZE / 2, z - SIZE / 2) < 150) continue;
     // in hilly country, above the valley floor; keep hot springs out of arid deserts (<=0.8% oasis exception)
     if (w.climate(x, z).relief < -0.15) continue;
-    if (isDesert(w, x, z, 0.35) && !rareException(w.seed, 'desert-oasis-spring', x, z, 0.008)) continue;
+    if (isDesert(w, x, z, SEMI_ARID) && !rareException(w.seed, 'desert-oasis-spring', x, z, 0.008)) continue;
     yield* pathsOf(w).prepareGround(x - 12, z - 12, x + 12, z + 12);
     const y = w.heightAt(x, z);
     if (y < WATER_LEVEL + 2.5) continue;
@@ -147,7 +147,7 @@ function* lookoutSteps(w: Wilderness, gx: number, gz: number): Generator<void, L
   if (by < LOOKOUT_HEIGHT) return null;
   // Man-made cairns with bright cloth flags belong near human routes/settlements, not every
   // uninhabited desert ridge or frozen glacier summit (keep <=0.8% lone explorer flag).
-  const remoteHarsh = isDesert(w, bx, bz, 0.48) || by > treelineAt(w, bx, bz) + 4;
+  const remoteHarsh = isDesert(w, bx, bz, DESERT_ARIDITY) || by > treelineAt(w, bx, bz) + 4;
   if (
     remoteHarsh &&
     !hasHumanPresence(w, bx, bz, { pathDist: paths.edgeDistance(bx, bz), townRange: 520, roadRange: 140 }) &&

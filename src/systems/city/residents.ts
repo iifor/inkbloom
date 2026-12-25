@@ -24,6 +24,7 @@ import { doorFront } from '@/world/city/features';
 import { type CityLayout, groundAt } from '@/world/city/layout';
 import { hashInts, hashString } from '@/world/math/hash';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
+import { coastalWarmth, meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
 import type { Farmstead } from '@/world/wilderness/farmsteads';
 import { ResidentFigure } from '@/systems/figures/kaykit-villager';
@@ -352,6 +353,7 @@ export class Residents {
   }
 
   private readonly sleepingSeeds = new Set<number>();
+  private coldOutdoors = false;
 
   private schedule(spot: ResidentSpot) {
     return residentSchedule(
@@ -361,6 +363,7 @@ export class Residents {
       this.daylight,
       this.patrol.has(spot),
       this.sheltering,
+      this.coldOutdoors,
     );
   }
 
@@ -395,7 +398,7 @@ export class Residents {
       const { x, z, seed, angle } = spot;
       const { shift, duration, activity } = this.schedule(spot);
       return { home: { x, z, seed, angle }, job: activity === 'patrol' ? 'guard' : occupation(spot),
-        shift, duration, activity };
+        shift, duration, activity, ...(this.coldOutdoors ? { coldOutdoors: true } : {}) };
     });
     const reply = cities.planOutings(city, requests);
     if (!reply) return false;
@@ -455,7 +458,7 @@ export class Residents {
         if (this.routes.get(spot)?.shift === time.shift) continue;
         const job = time.activity === 'patrol' ? 'guard' : occupation(spot);
         this.planning = { spot, shift: time.shift, urgent,
-          steps: planOutingSteps(area, spot, job, time.shift, time.duration, time.activity) };
+          steps: planOutingSteps(area, spot, job, time.shift, time.duration, time.activity, this.coldOutdoors) };
       }
       const pending = this.planning;
       if (!pending) return;
@@ -554,8 +557,16 @@ export class Residents {
         : weather.rain > 0.28 || weather.snowfall > 0.35 || weather.flash > 0.15);
     const shelterChanged = storm !== this.sheltering;
     this.sheltering = storm;
+    const anchor = this.alarmVillage?.altar ?? spots[0];
+    const anchorY = anchor ? (spots[0]?.y ?? this.ctx.wilderness?.heightAt(anchor.x, anchor.z) ?? 0) : 0;
+    const warmth = anchor ? coastalWarmth(this.ctx.wilderness?.planet, anchor.x, anchor.z) : 0;
+    const cold =
+      (!!weather && weather.freshSnow >= 0.45) ||
+      (!!anchor && meanTemperature(this.calendar.yearPhase, anchorY, warmth) <= 1);
+    const coldChanged = cold !== this.coldOutdoors;
+    this.coldOutdoors = cold;
     this.visitors.update();
-    if (spots !== this.spots || this.refreshIn <= 0 || quietNight !== this.quietNight || shelterChanged) {
+    if (spots !== this.spots || this.refreshIn <= 0 || quietNight !== this.quietNight || shelterChanged || coldChanged) {
       if (spots !== this.spots || this.watchNight !== night) {
         if (this.alarmVillage) {
           const seed = hashInts(this.ctx.state.seed, hashString(this.alarmVillage.id), night);

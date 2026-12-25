@@ -24,9 +24,12 @@ export function villageOutline(city: CityLayout): Outline {
   const phase = unit(hashAt(city.seed, 'village-outline')) * TAU;
   const angle = unit(hashAt(city.seed, 'village-axis')) * Math.PI;
   const radii = new Float64Array(SECTORS);
+  // v11 shaped towns hug their actual houses (twin-bank river corridor, ribbon, crescent)
+  // rather than wrapping an empty square/circle around them.
+  const baseScale = city.shaped ? 0.18 : 0.78;
   for (let i = 0; i < SECTORS; i++) {
     const a = (i / SECTORS) * TAU;
-    const ellipse = 0.78 / Math.hypot(Math.cos(a - angle), Math.sin(a - angle) * 1.18);
+    const ellipse = baseScale / Math.hypot(Math.cos(a - angle), Math.sin(a - angle) * 1.18);
     radii[i] = half * ellipse * (1 + 0.075 * Math.sin(a * 3 + phase) + 0.045 * Math.cos(a * 5 - phase));
   }
   const include = (x: number, z: number) => {

@@ -16,9 +16,13 @@ import { TUNING } from '@/content/tuning';
 import { settlementBoundary, type BoundaryKind } from './settlement';
 import type { SurfaceInfo } from './surfaces';
 import { hashInts, unit } from '../math/hash';
+import { alpineLine, coastalWarmth } from '../climate/temperature';
 import { type Entrance, type Wilderness, riverbedMeadow, WATER_LEVEL } from '../wilderness/generator';
+import { waterKindAt } from '../wilderness/ecology-rules';
+import { waterCurrentsOf } from '../wilderness/water-current';
 import type { Tree } from '../wilderness/chunk';
 import { type CitySkeleton, placeFeatures } from './features';
+import { createSettlementForm, type SettlementFormKind } from './form';
 import { type Gate, type Square, placeGates, placeSquare } from './gates';
 import { type Building, placeHouses } from './houses';
 import { type Face, type Point, ROAD_MAIN, ROAD_NONE, type Site, surveySite } from './site';
@@ -86,6 +90,15 @@ export interface CityLayout extends CitySkeleton {
   readonly surfaces: readonly SurfaceInfo[];
   /** Where a player entering through the main gate appears. */
   readonly spawn: { readonly x: number; readonly z: number; readonly yaw: number };
+  /** Regional climate tag for visual and ecological adaptation (undefined in temperate valley). */
+  readonly climate?: 'desert' | 'alpine' | 'coastal';
+  /** True in arid desert provinces: suppresses damp vines, flower boxes, white fences and dry-sand crops. */
+  readonly arid?: boolean;
+  /** True near or above alpine treeline: suppresses temperate vegetable fields. */
+  readonly alpine?: boolean;
+  /** True in terrain v11+: non-square / twin-bank riverside layout with tight organic enclosure. */
+  readonly shaped?: boolean;
+  readonly form?: SettlementFormKind;
 }
 
 /** A mill's waterwheel, metres. */
@@ -99,23 +112,32 @@ const WHEEL_REACH = 12;
  * wall, on ground of the given height (metres, town-local; flat when left out). Pass it through
  * `placeCity` to stand it in the world.
  */
+export interface GenerateCityOptions {
+  /** Terrain v11+: organic non-square / twin-bank riverside layout. */
+  readonly shaped?: boolean;
+  /** Suppress European Gothic cathedrals in desert/coastal cultural regions. */
+  readonly noCathedral?: boolean;
+}
+
 export function generateCity(
   id: string,
   seed: number,
   chunks: number = TUNING.city.chunks,
   main: Face = 'pz',
   height: (x: number, z: number) => number = () => 0,
+  options?: GenerateCityOptions,
 ): CityLayout {
   const site = surveySite(seed, chunks, height);
   const { n, cell, size, heights, water, surfaces, rng } = site;
   // ---- 1. gates and the square --------------------------------------------------------------
   const { gates, gateCell } = placeGates(site, main);
   const { square, at: sq } = placeSquare(site);
+  const form = options?.shaped ? createSettlementForm(site, square) : undefined;
   // ---- 2 and 3. streets ---------------------------------------------------------------------
-  const plan = layStreets(site, gates, gateCell, square, sq);
+  const plan = layStreets(site, gates, gateCell, square, sq, form);
   const { roads, streets } = plan;
   // ---- 4. houses ----------------------------------------------------------------------------
-  const { buildings, buildingOf } = placeHouses(site, plan, square);
+  const { buildings, buildingOf } = placeHouses(site, plan, square, form);
   // ---- 5. yards -----------------------------------------------------------------------------
   const { blockOf, groundOf } = fillYards(site, roads, buildingOf);
   const trees = plantYardTrees(site, roads, blockOf, buildingOf, buildings, square);
@@ -147,9 +169,10 @@ export function generateCity(
     buildings,
     surfaces,
     spawn,
+    ...(form ? { shaped: true, form: form.kind } : {}),
     ...placeFeatures({ seed, n, cell, chunks, roads, water, surfaces, buildings, spawn }),
   };
-  const cathedral = chunks >= 3 ? cathedralSite(city, travelAltar(city)) : null;
+  const cathedral = !options?.noCathedral && chunks >= 3 ? cathedralSite(city, travelAltar(city)) : null;
   if (!cathedral) return city;
   return { ...city, cathedral, trees: trees.filter(t => !onCathedralPlot(cathedral, t, 3.2)) };
 }
@@ -241,10 +264,31 @@ export function placeCity(c: CityLayout, at: Point): CityLayout {
 }
 
 /** A town's layout on the land the wilderness gives it, where the wilderness put it. */
-export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet' | 'climate'>): CityLayout {
-  const local = generateCity(e.cityId, e.seed, e.chunks, e.gate, (x, z) => w.heightAt(e.ox + x, e.oz + z));
-  const city = placeCity(local, { x: e.ox, z: e.oz });
+export function townLayout(
+  e: Entrance,
+  w: Pick<Wilderness, 'heightAt' | 'planet' | 'climate'> & Partial<Pick<Wilderness, 'terrainVersion'>>,
+): CityLayout {
   const continent = w.planet?.region(e.x, e.z)?.name;
+  const v11 = (w.terrainVersion ?? 0) >= 11;
+  const starter = e.cityId === `c${TUNING.structures.firstCityChunk[0]}_${TUNING.structures.firstCityChunk[1]}`;
+  const shaped = v11 && !starter;
+  const noCathedral = v11 && (continent === '赭泉' || continent === '落灯');
+  const local = generateCity(
+    e.cityId,
+    e.seed,
+    e.chunks,
+    e.gate,
+    (x, z) => w.heightAt(e.ox + x, e.oz + z),
+    shaped || noCathedral ? { shaped, noCathedral } : undefined,
+  );
+  let city = placeCity(local, { x: e.ox, z: e.oz });
+  if (v11 && city.wheel && 'riverAt' in w) {
+    const full = w as Wilderness;
+    const flow = waterCurrentsOf(full).surfaceAt(city.wheel.x, city.wheel.z);
+    if (waterKindAt(full, city.wheel.x, city.wheel.z) !== 'fresh' || Math.hypot(flow.x, flow.z) < 0.08) {
+      city = { ...city, wheel: null };
+    }
+  }
   if (w.planet?.dryClimate(e.x, e.z)) {
     // Sample the same water and soil as the land outside the settlement. Keep the
     // surface slots and layout RNG intact so saved village fingerprints stay stable.
@@ -266,7 +310,7 @@ export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet
           ? { ...tree, kind: 'palm' as const, color: color('green') }
           : tree,
       );
-    return { ...city, surfaces, trees };
+    return { ...city, surfaces, trees, climate: 'desert', arid: true };
   }
   if (continent === '枕岚') {
     // Alpine highland palette: weathered stone/slate walls, deep slate & mountain-red roofs, dark timber doors.
@@ -286,7 +330,8 @@ export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet
       if (r < 0.9) return { ...tree, color: r < 0.81 ? color('red') : color('orange') };
       return tree;
     });
-    return { ...city, surfaces, trees };
+    const high = e.y > alpineLine(coastalWarmth(w.planet, e.x, e.z)) + 2;
+    return { ...city, surfaces, trees, climate: 'alpine', ...(high ? { alpine: true } : {}) };
   }
   if (continent === '落灯') {
     // Coastal archipelago palette: sunlit whitewash/cream walls, azure/teal/coral roofs, bright harbour doors.
@@ -306,7 +351,7 @@ export function townLayout(e: Entrance, w: Pick<Wilderness, 'heightAt' | 'planet
       if (r < 0.7) return { ...tree, kind: 'palm' as const, color: color('green') };
       return tree;
     });
-    return { ...city, surfaces, trees };
+    return { ...city, surfaces, trees, climate: 'coastal' };
   }
   return city;
 }

@@ -602,6 +602,13 @@ void main() {
   vCode = idx < 0.0 || idx >= ${MAX_COLORS}.0 ? idx : idx + 0.9 * clamp(sat, 0.0, 1.0);
   vNormalV = normalize(normalMatrix * objectNormal);
   vPane = aPane;
+  #ifdef VAT_ANIM
+    // Hit-flash flag in aVatAnim.w lights the whole silhouette via the INK_EYES bright path.
+    if (aVatAnim.w > 0.5) {
+      vCode = ${color('cream')}.0 + 0.9;
+      vPane.y = 1.0;
+    }
+  #endif
   #ifdef INK_CREATURE
     // No window coordinates on these meshes. Green marks ink, trim or a luminous pigment.
     vPane = vec2(0.0, instanceColor.g);

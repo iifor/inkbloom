@@ -1,7 +1,17 @@
 import { TUNING } from '@/content/tuning';
 import { hashAt, hashInts, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
-import { aridityAt, hasHumanPresence, isDesert, rareException, treelineAt, waterKindAt } from './ecology-rules';
+import {
+  aridityAt,
+  DESERT_ARIDITY,
+  hasHumanPresence,
+  isDesert,
+  isWarmCoast,
+  rareException,
+  SEMI_ARID,
+  treelineAt,
+  waterKindAt,
+} from './ecology-rules';
 import { pathsOf } from './paths';
 import type { WildChunk } from './chunk';
 import { springLevel } from './landmarks';
@@ -231,10 +241,10 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
         z = chunk.z0 + (row + 0.5) * cell;
       if (w.townAt(x, z, 3) || pathsOf(w).bridgeAt(x, z)) continue;
       if (!frogPlaced) {
-        const freshTemperate = waterKindAt(w, x, z) === 'fresh' && !isDesert(w, x, z, 0.45);
+        const freshTemperate = waterKindAt(w, x, z) === 'fresh' && !isDesert(w, x, z, DESERT_ARIDITY);
         if (freshTemperate) add('frog', x, z, 1 + (start % 2));
-        // A second, dry cell inland leaves the amphibians the water's edge; keep penguins out of hot deserts.
-        if (!isDesert(w, x, z, 0.35)) {
+        // A second, dry cell inland leaves the amphibians the water's edge; keep penguins out of hot deserts and warm tropical coasts.
+        if (!isDesert(w, x, z, SEMI_ARID) && !isWarmCoast(w, x, z)) {
           for (const k of [i - n, i + n, i - 1, i + 1]) {
             const px = chunk.x0 + ((k % n) + 0.5) * cell,
               pz = chunk.z0 + (Math.floor(k / n) + 0.5) * cell;
@@ -286,7 +296,7 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
       const z = cz * size + 16 + unit(hashInts(h, 2)) * (size - 32);
       if (!lifeGround(w, x, z) || paths.edgeDistance(x, z) < 6) continue;
       const y = w.heightAt(x, z);
-      const harsh = aridityAt(w, x, z) >= 0.45 || y > treelineAt(w, x, z) - 3;
+      const harsh = aridityAt(w, x, z) >= DESERT_ARIDITY || y > treelineAt(w, x, z) - 3;
       if (harsh && !rareException(w.seed, 'harsh-fauna', x, z, 0.008)) continue;
       const moisture = w.climate(x, z).moisture;
       const kind = harsh ? 'bird' : moisture > 0.18 ? 'boar' : unit(hashInts(h, 3)) < 0.55 ? 'rabbit' : 'bird';
@@ -303,7 +313,7 @@ export function lifeInChunk(w: Wilderness, cx: number, cz: number): LifeSite[] {
       const x = cx * size + 8 + unit(h) * (size - 16);
       const z = cz * size + 8 + unit(hashInts(h, 2)) * (size - 16);
       if (!lifeGround(w, x, z, 7) || paths.edgeDistance(x, z) < 9) continue;
-      const harsh = isDesert(w, x, z, 0.48) || w.heightAt(x, z) > treelineAt(w, x, z) - 2;
+      const harsh = isDesert(w, x, z, DESERT_ARIDITY) || w.heightAt(x, z) > treelineAt(w, x, z) - 2;
       if (
         harsh &&
         !hasHumanPresence(w, x, z, { townRange: 380, roadRange: 90 }) &&
@@ -339,7 +349,7 @@ function roadsideOuting(w: Wilderness, cx: number, cz: number): LifeSite | undef
         const z = az + dz * t + (dx / length) * side;
         if (Math.floor(x / size) !== cx || Math.floor(z / size) !== cz) continue;
         if (!lifeGround(w, x, z, 7) || paths.bridgeAt(x, z)) continue;
-        const extreme = isDesert(w, x, z, 0.55) || w.heightAt(x, z) > treelineAt(w, x, z) + 2;
+        const extreme = isDesert(w, x, z, DESERT_ARIDITY) || w.heightAt(x, z) > treelineAt(w, x, z) + 2;
         if (
           extreme &&
           !hasHumanPresence(w, x, z, { townRange: 380 }) &&

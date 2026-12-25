@@ -8,7 +8,7 @@ import type { GeometryBuilder } from '@/engine/render/geometry-builder';
 import type { Vec3Like } from '@/engine/physics/world';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import { WATER_LEVEL, type Wilderness } from '@/world/wilderness/generator';
-import { type Bridge, pathsOf } from '@/world/wilderness/paths';
+import { type Bridge, bridgeRect, pathsOf } from '@/world/wilderness/paths';
 import { BOULDER } from './stone-shape';
 
 /** How high the trodden middle of a path stands over the ground, metres. Its edges lie just on
@@ -150,18 +150,28 @@ const POLE = new THREE.CylinderGeometry(1, 1, 1, 7);
  * rail along each side sagging between the posts.
  */
 function* bridgePostPairs(b: Bridge, w: Wilderness) {
-  const len = b.x1 - b.x0;
+  const ns = b.axis === 'z';
+  const lo = ns ? b.z0! : b.x0;
+  const hi = ns ? b.z1! : b.x1;
+  const cross = ns ? b.x! : b.z;
+  const len = hi - lo;
   const count = Math.max(2, Math.round(len / 5) + 1);
   for (let i = 0; i < count; i++) {
-    const x = b.x0 + 0.2 + ((len - 0.4) * i) / (count - 1);
-    const posts = [-1, 1].map(side => {
-      const z = b.z + side * (b.half - 0.12);
+    const along = lo + 0.2 + ((len - 0.4) * i) / (count - 1);
+    const posts = [-1, 1].map((side) => {
+      const off = side * (b.half - 0.12);
+      const x = ns ? cross + off : along;
+      const z = ns ? along : cross + off;
       const r = (k: number) => speck(x, z, k + 10);
       const foot = new THREE.Vector3(x, Math.min(w.heightAt(x, z), b.y - 0.3) - 0.4, z);
-      const top = new THREE.Vector3(x + (r(1) - 0.5) * 0.08, b.y + 0.9 + (r(2) - 0.5) * 0.12, z + side * r(3) * 0.05);
+      const top = new THREE.Vector3(
+        x + (ns ? side * r(3) * 0.05 : (r(1) - 0.5) * 0.08),
+        b.y + 0.9 + (r(2) - 0.5) * 0.12,
+        z + (ns ? (r(1) - 0.5) * 0.08 : side * r(3) * 0.05),
+      );
       return { foot, top, radius: 0.1 + 0.025 * r(4) };
     });
-    yield { x, posts };
+    yield { along, cross, ns, posts };
   }
 }
 
@@ -171,7 +181,11 @@ function appendBridge(b: Bridge, w: Wilderness, g: GeometryBuilder): void {
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
-  const len = b.x1 - b.x0;
+  const ns = b.axis === 'z';
+  const lo = ns ? b.z0! : b.x0;
+  const hi = ns ? b.z1! : b.x1;
+  const cross = ns ? b.x! : b.z;
+  const len = hi - lo;
   /** A box from its middle, size and turn. */
   const block = (
     x: number,
@@ -199,46 +213,58 @@ function appendBridge(b: Bridge, w: Wilderness, g: GeometryBuilder): void {
     );
   };
   // the beams
-  for (const side of [-1, 1])
-    block((b.x0 + b.x1) / 2, b.y - 0.17, b.z + side * (b.half - 0.4), len, 0.16, 0.18, e.set(0, 0, 0), dark);
+  for (const side of [-1, 1]) {
+    const off = side * (b.half - 0.4);
+    if (ns) block(cross + off, b.y - 0.17, (lo + hi) / 2, 0.18, 0.16, len, e.set(0, 0, 0), dark);
+    else block((lo + hi) / 2, b.y - 0.17, cross + off, len, 0.16, 0.18, e.set(0, 0, 0), dark);
+  }
   // the planks
   const planks = Math.ceil(len / PLANK);
   const plankWidth = len / planks;
   for (let i = 0; i < planks; i++) {
-    const x = b.x0 + (i + 0.5) * plankWidth;
-    const r = (k: number) => speck(x, b.z, k);
+    const along = lo + (i + 0.5) * plankWidth;
+    const r = (k: number) => speck(ns ? cross : along, ns ? along : cross, k);
     const ragL = (r(1) - 0.3) * 0.12;
     const ragR = (r(2) - 0.3) * 0.12;
-    const zl = b.z - b.half - ragL;
-    const zr = b.z + b.half + ragR;
+    const cLo = cross - b.half - ragL;
+    const cHi = cross + b.half + ragR;
     e.set((r(3) - 0.5) * 0.03, (r(4) - 0.5) * 0.05, (r(5) - 0.5) * 0.04);
     const end = i === 0 || i === planks - 1;
     if (end) e.set(0, 0, 0);
+    const midAcross = (cLo + cHi) / 2;
+    const spanAcross = cHi - cLo;
+    const thickAlong = plankWidth - (end ? 0 : GAP);
     block(
-      x,
+      ns ? midAcross : along,
       b.y - 0.04 + (r(6) - 0.5) * 0.025,
-      (zl + zr) / 2,
-      plankWidth - (end ? 0 : GAP),
+      ns ? along : midAcross,
+      ns ? spanAcross : thickAlong,
       0.075,
-      zr - zl,
+      ns ? thickAlong : spanAcross,
       e,
       woods[Math.floor(r(7) * woods.length)]!,
     );
   }
   // posts, a pair every few metres, each leaning its own way
   const tops: THREE.Vector3[][] = [[], []];
-  for (const { x, posts } of bridgePostPairs(b, w)) {
+  for (const { along, posts } of bridgePostPairs(b, w)) {
     posts.forEach(({ foot, top, radius }, s) => {
       pole(foot, top, radius, dark);
       tops[s]!.push(top);
     });
     // a brace across the pair below the deck, where there is water under it
-    const depth = WATER_LEVEL - w.heightAt(x, b.z);
+    const cx = ns ? cross : along;
+    const cz = ns ? along : cross;
+    const depth = WATER_LEVEL - w.heightAt(cx, cz);
     if (depth > 0.6) {
-      const lo = Math.max(w.heightAt(x, b.z) + 0.2, b.y - 1.6);
+      const loY = Math.max(w.heightAt(cx, cz) + 0.2, b.y - 1.6);
       pole(
-        new THREE.Vector3(x, b.y - 0.3, b.z - b.half + 0.12),
-        new THREE.Vector3(x, lo, b.z + b.half - 0.12),
+        ns
+          ? new THREE.Vector3(cross - b.half + 0.12, b.y - 0.3, along)
+          : new THREE.Vector3(along, b.y - 0.3, cross - b.half + 0.12),
+        ns
+          ? new THREE.Vector3(cross + b.half - 0.12, loY, along)
+          : new THREE.Vector3(along, loY, cross + b.half - 0.12),
         0.05,
         dark,
       );
@@ -271,10 +297,16 @@ export function addBridgeColliders(
           { x: Math.max(foot.x, top.x) + radius, y: top.y, z: Math.max(foot.z, top.z) + radius });
       }
     }
-    physics.addBox(group, { x: b.x0, y: b.y - 0.22, z: b.z - b.half }, { x: b.x1, y: b.y, z: b.z + b.half });
+    const r = bridgeRect(b);
+    physics.addBox(group, { x: r.minX, y: b.y - 0.22, z: r.minZ }, { x: r.maxX, y: b.y, z: r.maxZ });
     for (const side of [-1, 1]) {
-      const z = b.z + side * (b.half - 0.12);
-      physics.addBox(group, { x: b.x0, y: b.y, z: z - 0.1 }, { x: b.x1, y: b.y + 0.95, z: z + 0.1 });
+      if (b.axis === 'z') {
+        const x = b.x! + side * (b.half - 0.12);
+        physics.addBox(group, { x: x - 0.1, y: b.y, z: b.z0! }, { x: x + 0.1, y: b.y + 0.95, z: b.z1! });
+      } else {
+        const z = b.z + side * (b.half - 0.12);
+        physics.addBox(group, { x: b.x0, y: b.y, z: z - 0.1 }, { x: b.x1, y: b.y + 0.95, z: z + 0.1 });
+      }
     }
   }
 }

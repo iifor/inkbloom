@@ -31,7 +31,7 @@ it('bakes Idle/Walk/Run frames into a cached VAT texture and batches hordes into
   const batch = new VatCrowdBatch(root, first!, 4);
   batch.begin();
   for (let i = 0; i < 10; i++) {
-    batch.add(i * 2, 0, 0, i * 0.3, 1.8, (i % 3) as 0 | 1 | 2, i * 0.13);
+    batch.add(i * 2, 0, 0, i * 0.3, 1.8, (i % 3) as 0 | 1 | 2, i * 0.13, i === 0 ? 1 : 0, i === 9 ? 0.5 : -1);
   }
   batch.end();
   expect(batch.count).toBe(10);
@@ -41,7 +41,14 @@ it('bakes Idle/Walk/Run frames into a cached VAT texture and batches hordes into
   expect(instanced.count).toBe(10);
   expect(instanced.visible).toBe(true);
   expect(instanced.layers.isEnabled(NO_SHADOW_LAYER)).toBe(true);
-  expect(instanced.geometry.getAttribute('aVatAnim')).toBeDefined();
+  const animAttr = instanced.geometry.getAttribute('aVatAnim') as THREE.InstancedBufferAttribute;
+  expect(animAttr.getW(0)).toBe(1);
+  expect(animAttr.getW(1)).toBe(0);
+  const dyingMat = new THREE.Matrix4();
+  instanced.getMatrixAt(9, dyingMat);
+  const dyingScale = new THREE.Vector3();
+  dyingMat.decompose(new THREE.Vector3(), new THREE.Quaternion(), dyingScale);
+  expect(dyingScale.x).toBeGreaterThan(dyingScale.y);
 
   batch.begin();
   batch.end();

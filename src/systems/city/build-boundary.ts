@@ -2,8 +2,10 @@ import { color } from '@/content/palette';
 import * as THREE from 'three';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { boundarySpans } from '@/world/city/boundary';
+import { villageOutline } from '@/world/city/outline';
 import { DX } from '@/world/city/site';
 import { groundAt, type CityLayout } from '@/world/city/layout';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { isGrandHubCity } from '@/world/planet/continent-gates';
 import { hashAt, unit } from '@/world/math/hash';
 import type { CityTile, ColliderSink } from './build-city';
@@ -66,6 +68,7 @@ export function* buildBoundarySteps(
   physics: ColliderSink,
 ): Generator<void, void, void> {
   const grand = isGrandHubCity(city.chunks);
+  const adobe = !!(city.arid && city.shaped);
   for (const span of boundarySpans(city)) {
     const { x, z, tx, tz, length, ix, iz } = span;
     const tile = tileAt(x, z);
@@ -133,20 +136,25 @@ export function* buildBoundarySteps(
       // One thin collider per span keeps walking/camera collision cheap and aligned with the rails.
       collider(0.1, base - 0.25, topGround + 1.25);
     } else if (city.boundary === 'wall') {
-      // Warm limewash, a stone footing and a dark coping: distinct from exposed masonry.
+      // Warm limewash, a stone footing and a dark coping (rammed earth + clay in desert v11).
       const top = topGround + 1.8;
-      both(lo, hi, 0.28, base - 0.35, topGround + 0.3, color('rock'));
-      both(lo, hi, 0.24, topGround + 0.22, top, color('limewash'));
-      both(lo, hi, 0.34, top, top + 0.12, color('slateTile'));
+      const wallTint = color(adobe ? 'sand' : 'limewash');
+      const footTint = color(adobe ? 'stone' : 'rock');
+      const capTint = color(adobe ? 'clayTile' : 'slateTile');
+      both(lo, hi, 0.28, base - 0.35, topGround + 0.3, footTint);
+      both(lo, hi, 0.24, topGround + 0.22, top, wallTint);
+      both(lo, hi, 0.34, top, top + 0.12, capTint);
       if ((ix + iz) % 2 === 0) {
-        both(-0.21, 0.21, 0.36, base - 0.25, top + 0.12, color('limewash'));
-        both(-0.27, 0.27, 0.4, top + 0.12, top + 0.24, color('slateTile'));
+        both(-0.21, 0.21, 0.36, base - 0.25, top + 0.12, wallTint);
+        both(-0.27, 0.27, 0.4, top + 0.12, top + 0.24, capTint);
       }
       collider(0.4, base - 0.35, top + 0.24);
     } else {
       // Low dry-stone courses for villages; taller crenellated ramparts for grand cities.
       const top = topGround + (grand ? 3.2 : 1.55);
-      box(tile.far, lo, hi, 0.48, base - 0.35, top, color('rock'));
+      const baseRock = color(adobe ? 'sand' : 'rock');
+      const altStone = color(adobe ? 'clayTile' : 'stone');
+      box(tile.far, lo, hi, 0.48, base - 0.35, top, baseRock);
       const courses = grand ? 5 : 3;
       const stepH = (top - topGround) / courses;
       for (let row = 0; row < courses; row++) {
@@ -165,14 +173,14 @@ export function* buildBoundarySteps(
             0.43 + stone * 0.05,
             bottom,
             endY - 0.012,
-            color(stone < 0.2 ? 'stone' : 'rock'),
+            stone < 0.2 ? altStone : baseRock,
           );
         }
       }
-      both(lo, hi, 0.54, top - 0.05, top + 0.1, color('rock'));
+      both(lo, hi, 0.54, top - 0.05, top + 0.1, baseRock);
       const merlon = grand && (ix + iz) % 2 === 0;
       if (merlon) {
-        both(-0.55, 0.55, 0.56, top + 0.1, top + 0.72, color('stone'));
+        both(-0.55, 0.55, 0.56, top + 0.1, top + 0.72, altStone);
       }
       collider(0.48, base - 0.35, top + 0.1);
       if (merlon)
@@ -188,9 +196,9 @@ export function* buildBoundarySteps(
   }
   // Grand cities (chunks >= 4): add 4 corner watchtowers and tall gatehouses for an unmistakable skyline.
   if (grand) {
-    const stone = color('stone');
-    const rock = color('rock');
-    const slate = color('slateTile');
+    const stone = color(adobe ? 'sand' : 'stone');
+    const rock = color(adobe ? 'clayTile' : 'rock');
+    const slate = color(adobe ? 'clayTile' : 'slateTile');
     const timber = color('bark');
     const gold = color('yellow');
     const addBox = (
@@ -253,22 +261,41 @@ export function* buildBoundarySteps(
       physics.addBox(`city:${city.id}`, { x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, {});
     };
     const inset = city.cell * 0.75;
-    const corners: readonly [number, number][] = [
-      [city.ox + inset, city.oz + inset],
-      [city.ox + city.size - inset, city.oz + inset],
-      [city.ox + inset, city.oz + city.size - inset],
-      [city.ox + city.size - inset, city.oz + city.size - inset],
-    ];
+    let corners: [number, number][];
+    if (city.shaped) {
+      // Anchor watchtowers to the organic village outline (only on dry banks), not empty square corners.
+      const pts = villageOutline(city).points;
+      corners = [];
+      for (let q = 0; q < 4; q++) {
+        const p = pts[Math.floor(((q + 0.5) / 4) * pts.length) % pts.length]!;
+        if (groundAt(city, p.x, p.z) > WATER_LEVEL + 0.5) corners.push([p.x, p.z]);
+      }
+    } else {
+      corners = [
+        [city.ox + inset, city.oz + inset],
+        [city.ox + city.size - inset, city.oz + inset],
+        [city.ox + inset, city.oz + city.size - inset],
+        [city.ox + city.size - inset, city.oz + city.size - inset],
+      ];
+    }
     for (const [cx, cz] of corners) {
       const gy = groundAt(city, cx, cz);
       const tile = tileAt(cx, cz);
-      // Stone watchtower bastion + overhanging timber eaves + tiered slate roof
-      addBox(tile, cx - 2.6, gy - 1.2, cz - 2.6, cx + 2.6, gy + 7.4, cz + 2.6, rock);
-      addBox(tile, cx - 2.9, gy + 7.2, cz - 2.9, cx + 2.9, gy + 7.75, cz + 2.9, stone);
-      addBox(tile, cx - 2.1, gy + 7.75, cz - 2.1, cx + 2.1, gy + 9.4, cz + 2.1, timber);
-      addBox(tile, cx - 3.1, gy + 9.2, cz - 3.1, cx + 3.1, gy + 9.85, cz + 3.1, slate, 1.34);
-      addBox(tile, cx - 2.0, gy + 9.85, cz - 2.0, cx + 2.0, gy + 10.65, cz + 2.0, slate, 1.28);
-      addBox(tile, cx - 0.7, gy + 10.65, cz - 0.7, cx + 0.7, gy + 11.4, cz + 0.7, gold, 0.59);
+      if (adobe) {
+        // Stepped desert mudbrick watchtower with flat parapet & timber framing (no alpine slate roof).
+        addBox(tile, cx - 2.6, gy - 1.2, cz - 2.6, cx + 2.6, gy + 7.4, cz + 2.6, stone);
+        addBox(tile, cx - 2.85, gy + 7.2, cz - 2.85, cx + 2.85, gy + 7.85, cz + 2.85, rock);
+        addBox(tile, cx - 2.2, gy + 7.85, cz - 2.2, cx + 2.2, gy + 9.4, cz + 2.2, stone);
+        addBox(tile, cx - 2.45, gy + 9.4, cz - 2.45, cx + 2.45, gy + 10.05, cz + 2.45, rock);
+      } else {
+        // Stone watchtower bastion + overhanging timber eaves + tiered slate roof
+        addBox(tile, cx - 2.6, gy - 1.2, cz - 2.6, cx + 2.6, gy + 7.4, cz + 2.6, rock);
+        addBox(tile, cx - 2.9, gy + 7.2, cz - 2.9, cx + 2.9, gy + 7.75, cz + 2.9, stone);
+        addBox(tile, cx - 2.1, gy + 7.75, cz - 2.1, cx + 2.1, gy + 9.4, cz + 2.1, timber);
+        addBox(tile, cx - 3.1, gy + 9.2, cz - 3.1, cx + 3.1, gy + 9.85, cz + 3.1, slate, 1.34);
+        addBox(tile, cx - 2.0, gy + 9.85, cz - 2.0, cx + 2.0, gy + 10.65, cz + 2.0, slate, 1.28);
+        addBox(tile, cx - 0.7, gy + 10.65, cz - 0.7, cx + 0.7, gy + 11.4, cz + 0.7, gold, 0.59);
+      }
       yield;
     }
     // Tall double-pier gatehouses spanning each main city gate (leaving the roadway clear below).
@@ -301,38 +328,43 @@ export function* buildBoundarySteps(
       const hx = alongX ? span + pier + 0.6 : pier + 0.9;
       const hz = alongX ? pier + 0.9 : span + pier + 0.6;
       addBox(tile, gx - hx, gy + 5.3, gz - hz, gx + hx, gy + 7.2, gz + hz, stone);
-      addBox(
-        tile,
-        gx - hx * 0.82,
-        gy + 7.2,
-        gz - hz * 0.82,
-        gx + hx * 0.82,
-        gy + 9.0,
-        gz + hz * 0.82,
-        timber,
-      );
-      addBox(
-        tile,
-        gx - hx - 0.5,
-        gy + 8.85,
-        gz - hz - 0.5,
-        gx + hx + 0.5,
-        gy + 9.6,
-        gz + hz + 0.5,
-        slate,
-        1.54,
-      );
-      addBox(
-        tile,
-        gx - hx * 0.65,
-        gy + 9.6,
-        gz - hz * 0.65,
-        gx + hx * 0.65,
-        gy + 10.4,
-        gz + hz * 0.65,
-        slate,
-        1.42,
-      );
+      if (adobe) {
+        addBox(tile, gx - hx * 0.9, gy + 7.2, gz - hz * 0.9, gx + hx * 0.9, gy + 8.6, gz + hz * 0.9, stone);
+        addBox(tile, gx - hx * 0.95, gy + 8.6, gz - hz * 0.95, gx + hx * 0.95, gy + 9.2, gz + hz * 0.95, rock);
+      } else {
+        addBox(
+          tile,
+          gx - hx * 0.82,
+          gy + 7.2,
+          gz - hz * 0.82,
+          gx + hx * 0.82,
+          gy + 9.0,
+          gz + hz * 0.82,
+          timber,
+        );
+        addBox(
+          tile,
+          gx - hx - 0.5,
+          gy + 8.85,
+          gz - hz - 0.5,
+          gx + hx + 0.5,
+          gy + 9.6,
+          gz + hz + 0.5,
+          slate,
+          1.54,
+        );
+        addBox(
+          tile,
+          gx - hx * 0.65,
+          gy + 9.6,
+          gz - hz * 0.65,
+          gx + hx * 0.65,
+          gy + 10.4,
+          gz + hz * 0.65,
+          slate,
+          1.42,
+        );
+      }
       yield;
     }
   }

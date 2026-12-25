@@ -19,7 +19,7 @@ import { lifeInChunk, lifeGround, RIDGE_ORBIT, type LifeSite } from '@/world/wil
 import { chunkMinglanInfluence } from '@/world/wilderness/wild-monsters';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
-import { meanTemperature } from '@/world/climate/temperature';
+import { coastalWarmth, meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
 import { color } from '@/content/palette';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -307,9 +307,14 @@ export class WildAmbientLife {
           )
             continue;
           if (site.kind === 'bat' && !afterSunset) continue;
-          if (site.kind === 'penguin' && cal.season !== 3) continue;
+          if (site.kind === 'penguin') {
+            if (cal.season !== 3) continue;
+            const warmth = coastalWarmth(w.planet, site.x, site.z);
+            if (meanTemperature(cal.yearPhase, w.heightAt(site.x, site.z), warmth) > 3) continue;
+          }
           if (site.kind === 'bee' || site.kind === 'frog' || site.kind === 'grassSnake') {
-            if (meanTemperature(cal.yearPhase, w.heightAt(site.x, site.z)) <= 5 ||
+            const warmth = coastalWarmth(w.planet, site.x, site.z);
+            if (meanTemperature(cal.yearPhase, w.heightAt(site.x, site.z), warmth) <= 5 ||
                 this.ctx.renderer.atmosphere.weather.freshSnow >= 0.2) continue;
             if (site.kind === 'bee' && afterSunset) continue;
           }

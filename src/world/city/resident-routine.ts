@@ -42,6 +42,8 @@ export interface OutingRequest {
   shift: number;
   duration: number;
   activity: Activity;
+  /** Freezing or snow-covered ground: pause outdoor farming and river fishing tasks. */
+  coldOutdoors?: boolean;
 }
 
 function outingRange(seed: number, job: Occupation, duration: number, activity: Activity): number {
@@ -67,6 +69,7 @@ export function residentSchedule(
   daylight: number,
   patrol: boolean,
   sheltering = false,
+  coldOutdoors = false,
 ) {
   const dawn = 12 - daylight / 2, dusk = 12 + daylight / 2;
   let start = dawn, end = dusk, activity: Activity = 'day';
@@ -89,10 +92,10 @@ export function residentSchedule(
   const duration = span / Math.max(1, Math.ceil(span / (activity === 'day' && seed % 5 === 0 ? 600 : SHIFT)));
   const elapsed = (hour - start) * seconds;
   const slot = Math.floor(elapsed / duration);
-  const shift =
-    sheltering && !patrol
-      ? hashInts(day, Math.round(start * 60), slot, 1)
-      : hashInts(day, Math.round(start * 60), slot);
+  const weatherMode = (sheltering && !patrol ? 1 : 0) | (coldOutdoors ? 2 : 0);
+  const shift = weatherMode
+    ? hashInts(day, Math.round(start * 60), slot, weatherMode)
+    : hashInts(day, Math.round(start * 60), slot);
   return { activity, shift, duration, phase: elapsed % duration };
 }
 
@@ -133,14 +136,30 @@ function doorstep(grid: NavGrid, home: ResidentHome): Waypoint | undefined {
   return nearest;
 }
 
-export function planOuting(area: Neighbourhood, home: ResidentHome, job: Occupation, shift: number, duration = SHIFT, activity: Activity = 'day'): Outing {
-  const planning = planOutingSteps(area, home, job, shift, duration, activity);
+export function planOuting(
+  area: Neighbourhood,
+  home: ResidentHome,
+  job: Occupation,
+  shift: number,
+  duration = SHIFT,
+  activity: Activity = 'day',
+  coldOutdoors = false,
+): Outing {
+  const planning = planOutingSteps(area, home, job, shift, duration, activity, coldOutdoors);
   let result = planning.next();
   while (!result.done) result = planning.next();
   return result.value;
 }
 
-export function* planOutingSteps(area: Neighbourhood, home: ResidentHome, job: Occupation, shift: number, duration = SHIFT, activity: Activity = 'day'): Generator<void, Outing> {
+export function* planOutingSteps(
+  area: Neighbourhood,
+  home: ResidentHome,
+  job: Occupation,
+  shift: number,
+  duration = SHIFT,
+  activity: Activity = 'day',
+  coldOutdoors = false,
+): Generator<void, Outing> {
   const { grid } = area;
   const startPoint = doorstep(grid, home);
   const resting = {
@@ -152,10 +171,15 @@ export function* planOutingSteps(area: Neighbourhood, home: ResidentHome, job: O
   };
   if (!startPoint || activity === 'sleep') return resting;
   const range = outingRange(home.seed, job, duration, activity);
+  const seasonalOk = (p: ActivitySite) => !coldOutdoors || (p.task !== 'farm' && p.task !== 'fish');
   // Rotate through nearby destinations; a resident without a reachable workplace takes a street walk.
-  const fields = activity === 'day' && (home.seed % 5 !== 0 || job === 'woodcutter') ? area.fieldwork ?? [] : [];
+  const fields =
+    activity === 'day' && (home.seed % 5 !== 0 || job === 'woodcutter')
+      ? (area.fieldwork ?? []).filter(seasonalOk)
+      : [];
   const preferred = job === 'woodcutter' ? 'chop' : (['farm', 'chop', 'fish'] as const)[home.seed % 3];
-  const passes = [fields.filter(p => p.task === preferred), fields, activity === 'meal' ? [] : area.sites[job], area.streets];
+  const jobSites = activity === 'meal' ? [] : area.sites[job].filter(seasonalOk);
+  const passes = [fields.filter(p => p.task === preferred), fields, jobSites, area.streets];
   // A workplace may occur in several passes. Reuse both successful and failed searches
   // within this outing, without caching across changes to the neighbourhood.
   const paths = new Map<string, Waypoint[] | null>();

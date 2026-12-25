@@ -121,6 +121,8 @@ export function* villageActivitySteps(l: CityLayout, wilderness?: Wilderness): G
   for (const t of l.trees) {
     if (++placed % 128 === 0) yield;
     block(t.x, t.z, 0.65, 0.65);
+    // Preserve scarce oasis and coastal palms rather than sending woodcutters to chop them down.
+    if (t.kind === 'palm') continue;
     timber.push({ x: t.x + 1.6, z: t.z, facing: -Math.PI / 2, task: 'chop' });
   }
   yield;

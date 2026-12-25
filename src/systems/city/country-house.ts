@@ -28,6 +28,10 @@ export interface House {
   tile: number;
   doorColor: number;
   surfaces?: { walls: Readonly<Record<Face, number>>; roof: number; door: number };
+  /** Arid desert climate: omits damp climbing ivy and flowering window boxes. */
+  arid?: boolean;
+  /** Flat mudbrick/adobe roof with parapet and vigas (desert v11 settlements). */
+  flatRoof?: boolean;
 }
 
 export const DOOR_WIDTH = 1.6;
@@ -165,7 +169,50 @@ export function buildCountryHouse(g: GeometryBuilder, h: House, box: BoxSink, de
   addFacade(g, h, box, detail);
   addPorch(g, h, detail);
   if (detail) addIvy(g, h);
-  addRoof(g, h, box, detail);
+  if (h.flatRoof) addFlatRoof(g, h, box, detail);
+  else addRoof(g, h, box, detail);
+}
+
+/** Flat adobe/mudbrick terrace roof with perimeter parapet, corner pilasters and timber vigas. */
+function addFlatRoof(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean): void {
+  const { x0, x1, z0, z1, base, height, surfaces } = h;
+  const eave = base + height;
+  const roof = surfaces?.roof ?? NO_SURFACE;
+  const parapetH = 0.56;
+  const parapetT = 0.26;
+  const overhang = 0.06;
+  const wallTint = h.plaster;
+  const capTint = h.tile;
+  const surf = allFaces(roof);
+
+  // Flat earthen roof terrace slab.
+  g.box(v(x0 - overhang, eave - 0.1, z0 - overhang), v(x1 + overhang, eave + 0.12, z1 + overhang), allFaces(capTint), surf);
+  // Four mudbrick parapet walls around the terrace edge.
+  g.box(v(x0, eave + 0.12, z0), v(x1, eave + parapetH, z0 + parapetT), allFaces(wallTint), surf);
+  g.box(v(x0, eave + 0.12, z1 - parapetT), v(x1, eave + parapetH, z1), allFaces(wallTint), surf);
+  g.box(v(x0, eave + 0.12, z0 + parapetT), v(x0 + parapetT, eave + parapetH, z1 - parapetT), allFaces(wallTint), surf);
+  g.box(v(x1 - parapetT, eave + 0.12, z0 + parapetT), v(x1, eave + parapetH, z1 - parapetT), allFaces(wallTint), surf);
+  // Thin clay coping cap along the parapet crest.
+  g.box(v(x0 - 0.03, eave + parapetH, z0 - 0.03), v(x1 + 0.03, eave + parapetH + 0.07, z0 + parapetT + 0.03), allFaces(capTint), surf);
+  g.box(v(x0 - 0.03, eave + parapetH, z1 - parapetT - 0.03), v(x1 + 0.03, eave + parapetH + 0.07, z1 + 0.03), allFaces(capTint), surf);
+  g.box(v(x0 - 0.03, eave + parapetH, z0 + parapetT), v(x0 + parapetT + 0.03, eave + parapetH + 0.07, z1 - parapetT), allFaces(capTint), surf);
+  g.box(v(x1 - parapetT - 0.03, eave + parapetH, z0 + parapetT), v(x1 + 0.03, eave + parapetH + 0.07, z1 - parapetT), allFaces(capTint), surf);
+  // Raised corner merlons/pilasters.
+  for (const cx of [x0 + 0.18, x1 - 0.18]) {
+    for (const cz of [z0 + 0.18, z1 - 0.18]) {
+      g.box(v(cx - 0.2, eave + parapetH, cz - 0.2), v(cx + 0.2, eave + parapetH + 0.2, cz + 0.2), allFaces(wallTint), surf);
+    }
+  }
+  if (detail) {
+    // Protruding timber vigas (roof beams) under the front & back eaves.
+    const count = Math.max(3, Math.floor((x1 - x0 - 0.8) / 1.15));
+    for (let i = 0; i < count; i++) {
+      const ux = x0 + 0.5 + ((x1 - x0 - 1.0) * i) / Math.max(1, count - 1);
+      g.box(v(ux - 0.07, eave - 0.14, z0 - 0.28), v(ux + 0.07, eave - 0.01, z0 + 0.02), allFaces(beam), surf);
+      g.box(v(ux - 0.07, eave - 0.14, z1 - 0.02), v(ux + 0.07, eave - 0.01, z1 + 0.28), allFaces(beam), surf);
+    }
+  }
+  box(v(x0 - overhang, eave - 0.1, z0 - overhang), v(x1 + overhang, eave + parapetH + 0.08, z1 + overhang), {});
 }
 
 function buildOpenShell(g: GeometryBuilder, h: House, collide: BoxSink): void {
@@ -201,7 +248,7 @@ function buildOpenShell(g: GeometryBuilder, h: House, collide: BoxSink): void {
 
 /** Ivy climbs one front corner of some cottages and shares the wall's appearance. */
 function addIvy(g: GeometryBuilder, h: House): void {
-  if (h.style === 'barn' || roll(h, 1) > (h.style === 'cottage' ? 0.7 : 0.4)) return;
+  if (h.arid || h.style === 'barn' || roll(h, 1) > (h.style === 'cottage' ? 0.7 : 0.4)) return;
   const { front, height } = h;
   const onFace = wallPoint(h);
   const [lo, hi] = xFace(front) ? [h.z0, h.z1] : [h.x0, h.x1];
@@ -267,7 +314,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
       for (const { i, u, winHalf } of windowBays(h, f, lo, hi)) {
         rect(u - winHalf - 0.12, u + winHalf + 0.12, 1.08, windowTop, 0.015, wood);
         rect(u - winHalf, u + winHalf, 1.22, windowTop - 0.13, 0.025, glass, sid, room(i));
-        if (h.style === 'cottage' && f === front)
+        if (h.style === 'cottage' && f === front && !h.arid)
           appendWindowBox(
             null,
             (x, y, d) => onFace(f, x, y, d),
@@ -441,7 +488,7 @@ function addFacade(g: GeometryBuilder, h: House, box: BoxSink, detail: boolean):
           for (const rail of [1.38, y - 0.34])
             rect(shutter - 0.2, shutter + 0.2, rail, rail + 0.075, 0.074, wood);
         }
-        if (f === front) {
+        if (f === front && !h.arid) {
           appendWindowBox(
             g,
             (x, y, depth) => onFace(f, x, y, depth),

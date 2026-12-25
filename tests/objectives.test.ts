@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { TUNING } from '@/content/tuning';
 import { generateCity } from '@/world/city/layout';
 import { bearing, objective, villageControl, type Situation } from '@/world/objectives';
-import { loadInkOnboardingDone, loadRealmProgress, saveInkOnboardingDone, saveRealmProgress } from '@/shell/hints';
+import {
+  loadInkCaptures,
+  loadInkOnboardingDone,
+  loadRealmProgress,
+  recordInkCapture,
+  removeInkCapture,
+  saveInkOnboardingDone,
+  saveRealmProgress,
+} from '@/shell/hints';
 import { applyPatch } from '@/world/patch';
 import { validPatch } from '@/world/net/validate';
 import { createWorldState } from '@/world/state';
@@ -425,6 +433,42 @@ describe('post-faction onboarding milestones', () => {
     expect(hinted.text).toBe('村井有回声 · 去听井寻境');
     expect(hinted.target).toEqual(well);
     expect(hinted.teach?.id).toBe('well-echo');
+
+    const deep = objective({
+      ...base,
+      faction: 'villager',
+      scene: 'city',
+      city: { ...safe, deepWell: true },
+      wellEchoHint: true,
+    });
+    expect(deep.text).toBe('村井可入墨境 · 去井边进入');
+    expect(deep.target).toEqual(well);
+    expect(deep.teach?.id).toBe('well-deep');
+
+    // Never send a villager onboarding warm-up into a peaceful village with no monsters.
+    const peacefulFallback = objective({
+      ...base,
+      faction: 'villager',
+      nextCity: { ...base.nextCity!, peaceful: true },
+      onboarding: {
+        firstBattle: false,
+        firstVillage: false,
+        unspentPoints: false,
+        nearestMonster: null,
+        firstInkKill: false,
+        firstInkVillage: false,
+      },
+    });
+    expect(peacefulFallback.text).not.toContain('打退墨怪');
+
+    // Ink captures count only villages explicitly captured, not naturally occupied villages passed through.
+    const capKey = `test-ink-cap-${Date.now()}`;
+    expect(loadInkCaptures(capKey)).toEqual([]);
+    recordInkCapture(capKey, 'c1_1');
+    recordInkCapture(capKey, 'c1_1');
+    expect(loadInkCaptures(capKey)).toEqual(['c1_1']);
+    removeInkCapture(capKey, 'c1_1');
+    expect(loadInkCaptures(capKey)).toEqual([]);
 
     const cleared = objective({
       ...base,

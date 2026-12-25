@@ -80,6 +80,8 @@ export interface Situation {
     readonly altar?: Point | null;
     /** Central village well (for listening to realm echoes). */
     readonly well?: Point | null;
+    /** True when the village well is a deep well that enters a realm directly on E. */
+    readonly deepWell?: boolean;
     /** The player has reached the central area of an opposing village. */
     readonly atCentre?: boolean;
     readonly name: string;
@@ -142,11 +144,17 @@ export function objective(s: Situation): Objective {
         target: c.threat.nearest ?? c.altar ?? c.gate,
       };
       if (s.wellEchoHint && c.well) {
-        return {
-          text: '村井有回声 · 去听井寻境',
-          target: c.well,
-          teach: { id: 'well-echo', text: '靠近村井按 E 听井' },
-        };
+        return c.deepWell
+          ? {
+              text: '村井可入墨境 · 去井边进入',
+              target: c.well,
+              teach: { id: 'well-deep', text: '靠近村井按 E 进入墨境' },
+            }
+          : {
+              text: '村井有回声 · 去听井寻境',
+              target: c.well,
+              teach: { id: 'well-echo', text: '靠近村井按 E 听井' },
+            };
       }
       return {
         text: ink ? '墨池仍有回应 · 出村，去找失去回应的地方' : '祭坛安稳 · 出村去找被墨漫过的村子',
@@ -241,7 +249,7 @@ export function objective(s: Situation): Objective {
           teach: { id: 'first-fight-villager', text: '左键攻击，右键蓄力，1~4 切武器' },
         };
       }
-      if (s.nextCity) {
+      if (s.nextCity && !s.nextCity.peaceful) {
         return {
           text: `试身手 · 去${s.nextCity.name}打退墨怪`,
           target: s.nextCity,

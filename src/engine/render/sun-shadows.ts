@@ -97,6 +97,7 @@ export class SunShadows {
   });
   private readonly dynamicMeshes: THREE.Object3D[] = [];
   private readonly staticMeshes: THREE.Object3D[] = [];
+  private lastStaticCount = -1;
 
   constructor(reversed = false) {
     // The depth material is shared with non-tree instanced geometry.
@@ -198,18 +199,36 @@ export class SunShadows {
     const dstFbo = (props.get(this.rt) as { __webglFramebuffer?: WebGLFramebuffer } | undefined)?.__webglFramebuffer;
     if (!srcFbo || !dstFbo) return false;
     const raw = gl.getContext() as WebGL2RenderingContext;
-    raw.bindFramebuffer(raw.READ_FRAMEBUFFER, srcFbo);
-    raw.bindFramebuffer(raw.DRAW_FRAMEBUFFER, dstFbo);
-    raw.blitFramebuffer(
-      0, 0, SHADOW_SIZE, SHADOW_SIZE,
-      0, 0, SHADOW_SIZE, SHADOW_SIZE,
-      raw.DEPTH_BUFFER_BIT, raw.NEAREST,
-    );
-    raw.bindFramebuffer(raw.READ_FRAMEBUFFER, null);
+    // WebGL2 blitFramebuffer is affected by SCISSOR_TEST; temporarily disable if active.
+    const hadScissor = typeof raw.isEnabled === 'function' ? raw.isEnabled(raw.SCISSOR_TEST) : false;
+    if (hadScissor) raw.disable(raw.SCISSOR_TEST);
+    try {
+      raw.bindFramebuffer(raw.READ_FRAMEBUFFER, srcFbo);
+      raw.bindFramebuffer(raw.DRAW_FRAMEBUFFER, dstFbo);
+      raw.blitFramebuffer(
+        0, 0, SHADOW_SIZE, SHADOW_SIZE,
+        0, 0, SHADOW_SIZE, SHADOW_SIZE,
+        raw.DEPTH_BUFFER_BIT, raw.NEAREST,
+      );
+      raw.bindFramebuffer(raw.READ_FRAMEBUFFER, null);
+    } finally {
+      if (hadScissor) raw.enable(raw.SCISSOR_TEST);
+    }
     return true;
   }
 
-  /** Partition visible shadow-casting meshes into static geometry and dynamic SkinnedMeshes. */
+  /** Whether a mesh moves independently (skinned rigs, held gear, deer, boats, spinning rotors). */
+  private isDynamicShadowCaster(object: THREE.Object3D): boolean {
+    if ((object as THREE.SkinnedMesh).isSkinnedMesh) return true;
+    if (object.name === 'waterwheel:rotor' || object.name.startsWith('inkbloom-gear') || object.name.startsWith('deer:'))
+      return true;
+    for (let p = object.parent; p; p = p.parent) {
+      if ((p as THREE.Bone).isBone || p.userData?.characterFigure || p.name.startsWith('deer:')) return true;
+    }
+    return false;
+  }
+
+  /** Partition visible shadow-casting meshes into static geometry and dynamic actors/props. */
   private partitionShadowCasters(scene: THREE.Scene): void {
     this.staticMeshes.length = 0;
     this.dynamicMeshes.length = 0;
@@ -217,7 +236,7 @@ export class SunShadows {
     scene.traverseVisible((object) => {
       if (!(object as THREE.Mesh).isMesh) return;
       if ((object.layers.mask & mask) === 0) return;
-      if ((object as THREE.SkinnedMesh).isSkinnedMesh) this.dynamicMeshes.push(object);
+      if (this.isDynamicShadowCaster(object)) this.dynamicMeshes.push(object);
       else this.staticMeshes.push(object);
     });
   }
@@ -259,7 +278,9 @@ export class SunShadows {
         return true;
       }
       this.partitionShadowCasters(scene);
-      if (!reuseStatic) {
+      const staticChanged = this.staticMeshes.length !== this.lastStaticCount;
+      if (!reuseStatic || staticChanged) {
+        this.lastStaticCount = this.staticMeshes.length;
         // Render static geometry only into staticRt.
         for (const m of this.dynamicMeshes) m.visible = false;
         try {

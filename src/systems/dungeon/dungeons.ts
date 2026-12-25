@@ -130,6 +130,10 @@ export class Dungeons implements System {
   get inside(): boolean {
     return !!this.visit?.ready;
   }
+  /** True while the player has listened to a village well and is actively following the realm compass. */
+  get tracking(): boolean {
+    return !!this.trail.target;
+  }
   /** Debug tooling: go through the nearest realm gate within reach, as pressing E there
    * would. False when there is none. */
   enterNearest(): boolean {
@@ -498,9 +502,16 @@ export class Dungeons implements System {
         }
       }
       if (complete) {
+        const rewarded = this.ctx.state.growth.milestones.includes(`realm:${v.variant}:relics`);
+        const baseSub =
+          found === 3
+            ? '三灯齐明 · 残忆集齐'
+            : rewarded
+              ? `三灯齐明 · 残忆 ${found} / 3`
+              : `三灯齐明 · 残忆 ${found} / 3（集齐可领赏）`;
         this.ctx.events.emit('title', {
           text: REALMS[v.variant]!.name,
-          sub: (found === 3 ? '三灯齐明 · 残忆集齐' : '三灯齐明 · 残忆 ' + found + ' / 3') + rewardText,
+          sub: baseSub + rewardText,
         });
       }
     }

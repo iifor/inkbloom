@@ -53,8 +53,8 @@ self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) =>
     if (town) {
       try {
         const area = town.area ??= villageActivities(town.layout, wilderness ?? undefined);
-        outings = requests.map(({ home, job, shift, duration, activity }) =>
-          planOuting(area, home, job, shift, duration, activity));
+        outings = requests.map(({ home, job, shift, duration, activity, coldOutdoors }) =>
+          planOuting(area, home, job, shift, duration, activity, coldOutdoors));
       } catch (error) {
         console.warn('Resident planning failed, falling back to local routes', error);
       }

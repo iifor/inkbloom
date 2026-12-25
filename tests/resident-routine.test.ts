@@ -108,6 +108,14 @@ it('reaches planted gardens, timber and fishing banks and works only on arrival'
     });
     expect(found, task).toBe(true);
   }
+  // Freezing winter pauses outdoor farming and fishing while keeping woodcutting active.
+  for (const h of homes.slice(0, 20)) {
+    const winterOuting = planOuting(area, h, 'villager', 0, 360, 'day', true);
+    expect(winterOuting.task).not.toBe('farm');
+    expect(winterOuting.task).not.toBe('fish');
+  }
+  const winterChop = homes.some((h) => planOuting(area, h, 'woodcutter', 0, 360, 'day', true).task === 'chop');
+  expect(winterChop).toBe(true);
 });
 
 it('routes the four professions through walkable cells in a generated village', () => {

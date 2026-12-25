@@ -1,3 +1,4 @@
+import { color } from '@/content/palette';
 import { groundAt, ROAD_NONE, type CityLayout } from './layout';
 import { outlineDistance } from './outline';
 import { Rng } from '../math/rng';
@@ -18,6 +19,10 @@ export function villageFields(city: CityLayout): VillageField[] {
   const cached = cache.get(city);
   if (cached) return cached;
   const fields: VillageField[] = [];
+  if (city.alpine) {
+    cache.set(city, fields);
+    return fields;
+  }
   const rng = new Rng(city.seed ^ 0x6134b);
   for (let trial = 0; trial < 4600 && !fields.length; trial++) {
     const rows = trial < 3000 ? 9 : 7, length = trial < 3000 ? 17 : 12;
@@ -26,6 +31,22 @@ export function villageFields(city: CityLayout): VillageField[] {
     const distance = outlineDistance(city,x,z);
     if (distance < (trial < 2000 ? 23 : 12) || distance > 55) continue;
     if (city.trees.some(t => Math.abs(t.x-x)<hw+1 && Math.abs(t.z-z)<hd+1)) continue;
+    if (city.arid) {
+      // Desert villages only cultivate irrigated oasis soil near water, never dry sand dunes.
+      const cx = Math.floor((x - city.ox) / city.cell);
+      const cz = Math.floor((z - city.oz) / city.cell);
+      const gIdx = cx >= 0 && cz >= 0 && cx < city.n && cz < city.n ? city.groundOf[cz * city.n + cx]! : -1;
+      let irrigated = gIdx >= 0 && city.surfaces[gIdx]?.color === color('grass');
+      for (let dz = -7; !irrigated && dz <= 7; dz++) {
+        for (let dx = -7; !irrigated && dx <= 7; dx++) {
+          const ix = cx + dx, iz = cz + dz;
+          if (ix >= 0 && iz >= 0 && ix < city.n && iz < city.n && city.water[iz * city.n + ix]) {
+            irrigated = true;
+          }
+        }
+      }
+      if (!irrigated) continue;
+    }
     const y = groundAt(city,x,z);
     let clear = true;
     for (let dx=-hw; clear && dx<=hw; dx+=2) for (let dz=-hd; dz<=hd; dz+=2) {

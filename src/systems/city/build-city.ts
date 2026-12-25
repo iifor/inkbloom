@@ -417,6 +417,8 @@ function buildHouse(
     tile: city.surfaces[b.roof]!.color,
     doorColor: city.surfaces[b.door]!.color,
     surfaces: b,
+    ...(city.arid ? { arid: true } : {}),
+    ...(city.arid && city.shaped ? { flatRoof: true } : {}),
   } as const;
   // the walls reach down through the plinth, so nothing walks in under a house on a slope
   const record = (min: Vec3Like, max: Vec3Like, data: ColliderData) => {
@@ -439,7 +441,7 @@ function buildHouse(
     for (const k of [h, far]) k?.box(min, max, all(stone));
     boxes.push({ min, max, data: { tag: 'walk-surface' } });
   }
-  if (b.garden > 0) fenceGarden(h, b, boxes);
+  if (b.garden > 0) fenceGarden(h, b, boxes, !!city.arid);
   plantBeds(h, far, city, b, house.appearanceSeed, house.style === 'barn');
   const turn = new THREE.Matrix4().makeRotationY(b.angle).setPosition(b.x, b.base, b.z);
   if (h) g!.append(h, turn);
@@ -621,6 +623,13 @@ function plantBeds(
   seed: number,
   barn: boolean,
 ): void {
+  if (city.arid) {
+    // Only houses on damp oasis grass keep garden shrubs; dry desert plots stay bare sand.
+    const ix = Math.floor((b.x - city.ox) / city.cell);
+    const iz = Math.floor((b.z - city.oz) / city.cell);
+    const groundIdx = ix >= 0 && iz >= 0 && ix < city.n && iz < city.n ? city.groundOf[iz * city.n + ix]! : -1;
+    if (groundIdx < 0 || city.surfaces[groundIdx]?.color !== color('grass')) return;
+  }
   const { hw, hd } = b;
   const beds: readonly (readonly [number, number, number])[] = [
     [-hw + 0.5, hd + 0.62, b.walls.pz],
@@ -648,8 +657,9 @@ function fenceGarden(
   h: GeometryBuilder | null,
   b: Building,
   boxes: { min: Vec3Like; max: Vec3Like; data: ColliderData }[],
+  arid = false,
 ): void {
-  const paint = color('limewash');
+  const paint = color(arid ? 'sand' : 'limewash');
   const all = { px: paint, nx: paint, pz: paint, nz: paint, py: paint };
   const foot = b.step - b.base;
   const bottom = foot - 0.4;

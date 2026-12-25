@@ -277,12 +277,18 @@ export class VatCrowdBatch {
     clipIndex: 0 | 1 | 2,
     phase: number,
     flash = 0,
+    dying = -1,
   ): void {
     if (this.used >= this.capacity) this.grow();
     const s = height / this.template.restHeight;
     _pos.set(x, y, z);
     _quat.setFromAxisAngle(_up, yaw);
-    _scale.set(s, s, s);
+    if (dying >= 0) {
+      const d = Math.min(1, dying);
+      _scale.set(s * (1 + 0.8 * d), s * Math.max(0.05, 1 - 0.95 * d), s * (1 + 0.8 * d));
+    } else {
+      _scale.set(s, s, s);
+    }
     _mat.compose(_pos, _quat, _scale);
     const idx = this.used++;
     this.mesh.setMatrixAt(idx, _mat);

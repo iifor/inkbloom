@@ -97,7 +97,7 @@ export function farmsteadInChunk(
     const yard = groundRange(w, x, z, hw + 2, hd + 2);
     if (yard.low < WATER_LEVEL + 0.65 || yard.high - yard.low > 2.1) continue;
     // Keep farms out of arid deserts and snowy peaks (allow <=0.8% rare oasis/alpine hermitage).
-    const desert = isDesert(w, x, z, 0.45);
+    const desert = isDesert(w, x, z);
     const harshClimate = desert || yard.high > treelineAt(w, x, z) - 4;
     if (harshClimate && !rareException(w.seed, 'farm-harsh', x, z, 0.008)) continue;
     // From v10 a river's damp corridor is the desert's farmland; dunes get no farms at all.

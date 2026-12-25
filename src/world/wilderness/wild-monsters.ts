@@ -1,12 +1,12 @@
 // The server can reconstruct wilderness guards from seed, chunk and the
 // surrounding settlements' influence. Isolated packs have their own slots.
 // A chunk with a seeping ink well also has its guards (see ink-wells.ts).
-import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
+import { type WildModelKey } from '@/content/wild-models';
 import { enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { hashAt, unit } from '../math/hash';
 import { type Wilderness, WATER_LEVEL } from './generator';
-import { aridityAt, treelineAt } from './ecology-rules';
+import { aridityAt, DESERT_ARIDITY, treelineAt } from './ecology-rules';
 import { influenceOf, minglanInfluenceAt } from './influence';
 import { inkWellInChunk, wellGuards } from './ink-wells';
 import { pathsOf } from './paths';
@@ -33,7 +33,7 @@ const wildCreatures = [
   'star-brute',
 ] as const;
 
-const REGIONAL_WILD_MODELS = {
+export const REGIONAL_WILD_MODELS = {
   desert: [
     'cute/Cactus',
     'big/Cactoro',
@@ -42,22 +42,14 @@ const REGIONAL_WILD_MODELS = {
     'skeleton/Skeleton_Minion',
     'skeleton/Skeleton_Rogue',
     'skeleton/Skeleton_Warrior',
-    'dinosaurs/Trex',
-    'dinosaurs/Triceratops',
-    'dinosaurs/Velociraptor',
-    'dinosaurs/Stegosaurus',
-    'dinosaurs/Parasaurolophus',
-    'dinosaurs/Apatosaurus',
     'big/Tribal',
     'flying/Tribal',
-    'big/Dino',
+    'flying/Hywirl',
+    'cute/YellowDragon',
     'cube/Skeleton',
     'cube/Skeleton_Armor',
     'cube/Goblin',
     'cube/Giant',
-    'cyber/Enemy_2Legs',
-    'cyber/Enemy_Flying',
-    'cyber/Enemy_Large',
   ],
   alpine: [
     'cute/Yeti',
@@ -127,23 +119,27 @@ const REGIONAL_WILD_MODELS = {
     'blob/Ninja',
     'blob/Orc',
     'blob/Wizard',
-    'outbreak/Zombie_Basic',
-    'outbreak/Zombie_Arm',
-    'outbreak/Zombie_Chubby',
-    'outbreak/Zombie_Ribcage',
-    'cube/Zombie',
   ],
 } as const satisfies Record<string, readonly WildModelKey[]>;
 
+const NATURAL_WILD_MODELS: readonly WildModelKey[] = Array.from(
+  new Set([
+    ...REGIONAL_WILD_MODELS.desert,
+    ...REGIONAL_WILD_MODELS.alpine,
+    ...REGIONAL_WILD_MODELS.coastal,
+    ...REGIONAL_WILD_MODELS.valley,
+  ]),
+);
+
 export function regionalModelKey(w: Wilderness, x: number, z: number, y: number, roll: number): WildModelKey {
-  // 88% native continent/biome ecosystem, 12% wandering cross-region variety.
-  if (unit(hashAt(w.seed, 'wild-native-monster', roll)) >= 0.88) {
-    return WILD_MODELS[roll % WILD_MODELS.length]!.key;
+  // 98% native continent/biome ecosystem, <=2% rare wandering cross-region variety (curated world-fitting pool).
+  if (unit(hashAt(w.seed, 'wild-native-monster', roll)) >= 0.98) {
+    return NATURAL_WILD_MODELS[roll % NATURAL_WILD_MODELS.length]!;
   }
   const region = w.planet?.region(x, z)?.name;
   const shore = w.planet?.shore(x, z) ?? Infinity;
   let pool: readonly WildModelKey[];
-  if (aridityAt(w, x, z) >= 0.42 || region === '赭泉') pool = REGIONAL_WILD_MODELS.desert;
+  if (aridityAt(w, x, z) >= DESERT_ARIDITY || region === '赭泉') pool = REGIONAL_WILD_MODELS.desert;
   else if (y > treelineAt(w, x, z) - 10 || region === '枕岚') pool = REGIONAL_WILD_MODELS.alpine;
   else if (shore < 160 || region === '落灯') pool = REGIONAL_WILD_MODELS.coastal;
   else pool = REGIONAL_WILD_MODELS.valley;
@@ -195,7 +191,7 @@ export function wildMonstersInChunk(
       const kind = unit(hashAt(w.seed, 'wild-kind', cx, cz, k));
       // Amphibious frog monsters only spawn in humid/waterside terrain below snowline, not dry deserts or alpine peaks.
       const frogHabitat =
-        aridityAt(w, x, z) < 0.42 &&
+        aridityAt(w, x, z) < DESERT_ARIDITY &&
         y <= treelineAt(w, x, z) - 6 &&
         (w.climate(x, z).moisture > 0.05 || y < WATER_LEVEL + 5);
       const type = giant

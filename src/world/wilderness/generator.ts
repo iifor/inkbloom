@@ -232,6 +232,27 @@ export function createWilderness(
     {
       aridity: (x, z) => climate(x, z).aridity ?? 0,
       ...(terrainVersion >= 10 ? { water: (x: number, z: number) => waterDistance(x, z, 600) } : {}),
+      ...(terrainVersion >= 11
+        ? {
+            strictSiting: true,
+            dryClimate: (x: number, z: number) => planet?.dryClimate(x, z) ?? 0,
+            nearestRiver: (x: number, z: number) => {
+              const base = Math.round((x - RIVER_ORIGIN) / RIVER_LANE);
+              let best: { x: number; half: number } | null = null;
+              let bestDist = Infinity;
+              for (let dl = -1; dl <= 1; dl++) {
+                const r = riverAt(base + dl, z);
+                if (r.half <= 0) continue;
+                const d = Math.abs(r.x - x);
+                if (d < bestDist) {
+                  bestDist = d;
+                  best = r;
+                }
+              }
+              return best;
+            },
+          }
+        : {}),
       treeline: (x, z) =>
         TUNING.season.meanTemp / TUNING.season.lapse + 6 + DRY_SNOWLINE_RISE * (planet?.dryClimate(x, z) ?? 0),
     },
@@ -258,13 +279,17 @@ export function createWilderness(
       if (terrainVersion >= 8 && region.moisture < -0.25) {
         const river = riverAt(Math.round((x - RIVER_ORIGIN) / RIVER_LANE), z);
         const bank = river.half > 0 ? Math.abs(x - river.x) - river.half : Infinity;
-        // Desert people live by the water. From v10 any water counts, and a cell with none
-        // within reach of its middle is almost always empty (a dry lane no longer gets a town).
-        // The desert stays thinly peopled: about one cell in three along a river is settled.
+        // Desert people live by the water. From v10 any water counts; from v11 desert cells
+        // without water in reach never settle, while river cells settle reliably along the banks.
+        const dist = terrainVersion >= 10 ? waterDistance(x, z, 480) : bank;
         const chance =
-          terrainVersion >= 10
-            ? lerp(0.3, 0.02, smoothstep(220, 460, waterDistance(x, z, 480)))
-            : lerp(0.9, 0.38, smoothstep(80, 350, bank));
+          terrainVersion >= 11
+            ? dist > 420
+              ? 0
+              : lerp(0.42, 0.14, smoothstep(140, 420, dist))
+            : terrainVersion >= 10
+              ? lerp(0.3, 0.02, smoothstep(220, 460, dist))
+              : lerp(0.9, 0.38, smoothstep(80, 350, bank));
         if (unit(hashAt(seed, 'desert-settlements', gx, gz)) >= chance) {
           cache.set(key, null);
           return null;

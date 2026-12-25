@@ -20,20 +20,44 @@ export function rareException(
   return unit(hashAt(seed, `rare:${tag}`, Math.floor(x / 16), Math.floor(z / 16))) < chance;
 }
 
+/** Canonical dryness thresholds so biomes, flora, wildlife and structures share one boundary. */
+export const DESERT_ARIDITY = 0.45;
+export const SEMI_ARID = 0.35;
+/** Max coastal marine warmth (0..1) where winter temperatures still drop low enough for cold-water fauna. */
+export const COLD_COAST_WARMTH = 0.35;
+/** Default elevation buffer (metres below alpine treeline) where lush flora and agriculture taper out. */
+export const ALPINE_BUFFER = 4;
+
 /** Desert dryness in 0..1 (0 = lush/temperate, >=0.45 = arid desert). */
 export function aridityAt(w: Wilderness, x: number, z: number): number {
   return w.climate(x, z).aridity ?? 0;
 }
 
 /** True in arid desert terrain. */
-export function isDesert(w: Wilderness, x: number, z: number, threshold = 0.45): boolean {
+export function isDesert(w: Wilderness, x: number, z: number, threshold = DESERT_ARIDITY): boolean {
   return aridityAt(w, x, z) >= threshold;
+}
+
+/** True on tropical/subtropical coasts whose mild winter never approaches freezing. */
+export function isWarmCoast(w: Wilderness, x: number, z: number, threshold = COLD_COAST_WARMTH): boolean {
+  return coastalWarmth(w.planet, x, z) >= threshold;
 }
 
 /** Persistent snow-peak treeline elevation (metres), matching the temperature/snowline model. */
 export function treelineAt(w: Wilderness, x: number, z: number): number {
   const dry = w.planet?.dryClimate(x, z) ?? 0;
   return alpineLine(coastalWarmth(w.planet, x, z)) + 6 + DRY_SNOWLINE_RISE * dry;
+}
+
+/** True at or near alpine snowline elevations where temperate flora/crops cannot thrive. */
+export function isAlpineHarsh(
+  w: Wilderness,
+  x: number,
+  z: number,
+  y: number,
+  margin = ALPINE_BUFFER,
+): boolean {
+  return y > treelineAt(w, x, z) - margin;
 }
 
 /**

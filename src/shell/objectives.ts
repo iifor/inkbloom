@@ -13,12 +13,16 @@ import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import {
   clearTravellerSights,
   lesson,
+  loadInkCaptures,
   loadInkOnboardingDone,
   loadRealmProgress,
   loadTravellerSights,
+  recordInkCapture,
+  removeInkCapture,
   saveInkOnboardingDone,
   saveTravellerSights,
 } from './hints';
+import { isDeepWell } from '@/world/wilderness/realm-sites';
 import { liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
 import type { CityLayout } from '@/world/city/layout';
@@ -69,10 +73,14 @@ export class ObjectiveSystem implements System {
         if (scene instanceof CityScene && villageControl(scene).owner !== faction) this.escapeFrom = scene;
         this.t = 0;
       }),
-      ctx.events.on('city:completed', ({ owner, outcome }) => {
+      ctx.events.on('city:completed', ({ city, owner, outcome }) => {
+        const key = `${this.ctx.state.id}:${this.ctx.state.seed}`;
         if (owner === 'ink' && outcome === 'victory') {
           this.firstInkVillage = true;
-          saveInkOnboardingDone(`${this.ctx.state.id}:${this.ctx.state.seed}`);
+          saveInkOnboardingDone(key);
+          recordInkCapture(key, city);
+        } else if (owner === 'villager') {
+          removeInkCapture(key, city);
         }
         this.t = 0;
       }),
@@ -166,12 +174,13 @@ export class ObjectiveSystem implements System {
     const realms = loadRealmProgress(sightsKey);
     const clearedAnyRealm = Object.values(realms).some((r) => r.cleared);
     const firstDone = state.infectedAt ? this.firstInkVillage : firstVillage;
-    const continent = !state.observing ? this.continentProgress(p.x, p.z) : undefined;
+    const continent = !state.observing ? this.continentProgress(p.x, p.z, sightsKey) : undefined;
+    const trackingRealm = this.ctx.dungeons?.tracking === true;
     const base = {
       faction: state.infectedAt ? 'ink' as const : 'villager' as const,
       traveller,
       continent,
-      wellEchoHint: !state.observing && firstDone && !clearedAnyRealm,
+      wellEchoHint: !state.observing && firstDone && !clearedAnyRealm && !trackingRealm,
       onboarding: state.observing
         ? undefined
         : {
@@ -196,7 +205,9 @@ export class ObjectiveSystem implements System {
       const assault = !defending && base.faction === 'ink';
       const progress = altar && !defending && !assault ? liberation(l, saved) : undefined;
       const outside =
-        !escaping && l.gates.length > 1 ? this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity, l.id) : null;
+        !escaping && l.gates.length > 1
+          ? this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity || !firstVillage, l.id)
+          : null;
       let nearestGuard: Point | null = null;
       if (progress && !progress.unlocked) {
         let best = Infinity;
@@ -215,6 +226,7 @@ export class ObjectiveSystem implements System {
         city: {
           altar,
           well: l.square,
+          deepWell: isDeepWell(l.seed),
           atCentre: !!altar && assault && inInfectionArea(altar, p),
           threat: altar && (defending || assault)
             ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt, assault ? INFECTION_RADIUS : undefined)
@@ -229,7 +241,7 @@ export class ObjectiveSystem implements System {
         },
       };
     }
-    const next = this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity);
+    const next = this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity || (!state.observing && !firstVillage));
     // the name and the gates come with the city's layout, worked out in the background; until
     // then, fall back to the middle of the main-gate wall
     const name = next ? (cities.nameOf(next.entrance) ?? (traveller ? '' : '一座村庄')) : '';
@@ -242,26 +254,34 @@ export class ObjectiveSystem implements System {
     };
   }
 
-  private continentProgress(x: number, z: number): ContinentProgress | undefined {
+  private continentProgress(x: number, z: number, worldKey: string): ContinentProgress | undefined {
     const { state, wilderness } = this.ctx;
     const planet = wilderness.planet;
     if (!planet) return undefined;
     const current = planet.region(x, z);
     if (!current) return undefined;
-    // Count only villages already recorded in WorldState belonging to this continent, so the
-    // progress counter stays monotonic and never jumps as streaming cells enter/leave range.
+    // Count only villages genuinely restored (villager) or captured by the player (ink),
+    // never unvisited or naturally occupied villages.
     const cellSize = TUNING.world.chunkSize;
     let owned = 0;
-    for (const [id, saved] of state.cities) {
-      const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-      if (!m) continue;
-      const cx = (Number(m[1]) + 0.5) * cellSize;
-      const cz = (Number(m[2]) + 0.5) * cellSize;
-      if (planet.region(cx, cz)?.name !== current.name) continue;
-      if (state.infectedAt) {
-        if (!saved.completed && !saved.peaceful) owned++;
-      } else if (saved.completed) {
-        owned++;
+    if (state.infectedAt) {
+      for (const id of loadInkCaptures(worldKey)) {
+        const saved = state.cities.get(id);
+        if (saved && (saved.completed || saved.peaceful)) continue;
+        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+        if (!m) continue;
+        const cx = (Number(m[1]) + 0.5) * cellSize;
+        const cz = (Number(m[2]) + 0.5) * cellSize;
+        if (planet.region(cx, cz)?.name === current.name) owned++;
+      }
+    } else {
+      for (const [id, saved] of state.cities) {
+        if (!saved.completed) continue;
+        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+        if (!m) continue;
+        const cx = (Number(m[1]) + 0.5) * cellSize;
+        const cz = (Number(m[2]) + 0.5) * cellSize;
+        if (planet.region(cx, cz)?.name === current.name) owned++;
       }
     }
     const idx = CONTINENTS.findIndex((c) => c.name === current.name);

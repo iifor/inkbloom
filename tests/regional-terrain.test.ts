@@ -151,9 +151,9 @@ describe('regional terrain and saved worlds', () => {
     const state = createWorldState('terrain-qa', 4242);
     state.clock = 1234;
     state.discovered.push('c2_1');
-    expect(deserializeWorld(serializeWorld(state)).terrainVersion).toBe(10);
+    expect(deserializeWorld(serializeWorld(state)).terrainVersion).toBe(11);
     const json = JSON.parse(serializeWorld(state));
-    for (const terrainVersion of [2, 3, 4, 5, 6, 7, 8, 9]) {
+    for (const terrainVersion of [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       const surveyed = deserializeWorld(JSON.stringify({ ...json, terrainVersion }));
       expect(deserializeWorld(serializeWorld(surveyed)).terrainVersion).toBe(terrainVersion);
     }
@@ -164,7 +164,7 @@ describe('regional terrain and saved worlds', () => {
       expect(old.discovered.includes('c2_1')).toBe(true);
       expect(deserializeWorld(serializeWorld(old)).terrainVersion).toBe(1);
     }
-    for (const terrainVersion of [undefined, 0, 11, '2'])
+    for (const terrainVersion of [undefined, 0, 12, '2'])
       expect(() => deserializeWorld(JSON.stringify({ ...json, terrainVersion }))).toThrow('地形版本');
   });
 

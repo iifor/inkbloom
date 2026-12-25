@@ -6,6 +6,7 @@ import { TUNING } from '@/content/tuning';
 import { hashInts } from '../math/hash';
 import { createNoise2D } from '../math/noise';
 import { Heap } from '../nav/path';
+import type { SettlementForm } from './form';
 import type { Gate, Square } from './gates';
 import {
   DX,
@@ -82,6 +83,7 @@ export function layStreets(
   gateCell: Uint8Array,
   square: Square,
   sq: number,
+  form?: SettlementForm,
 ): StreetPlan {
   const cfg = TUNING.city;
   const { n, cell, rng, idx, inside, water, slope, centreOf } = site;
@@ -209,9 +211,19 @@ export function layStreets(
   // lanes out to points spread over the town, nearest the square first
   const spacing = cfg.reachSpacing / cell;
   const reaches: number[] = [];
+  if (form?.bankTargets.length) {
+    // Riverside towns seed both banks first so streets and bridges develop along both sides of the river.
+    for (const target of form.bankTargets) {
+      const ix = target % n;
+      const iz = (target - ix) / n;
+      if (reaches.some((j) => Math.hypot((j % n) - ix, Math.floor(j / n) - iz) < spacing * 0.7)) continue;
+      reaches.push(target);
+    }
+  }
   for (let tries = 0; tries < (n * n * 3) / (spacing * spacing); tries++) {
     const ix = rng.int(3, n - 4);
     const iz = rng.int(3, n - 4);
+    if (form && !form.allowCell(ix, iz)) continue;
     const i = idx(ix, iz);
     if (slope[i]! > 0.4 || site.nearWater(ix, iz, 2)) continue;
     if (reaches.some((j) => Math.hypot((j % n) - ix, Math.floor(j / n) - iz) < spacing)) continue;

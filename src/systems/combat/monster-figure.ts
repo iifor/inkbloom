@@ -560,7 +560,17 @@ export class MonsterFigures {
           if (batch) {
             const clipIndex: 0 | 1 | 2 = p.stride > 0.8 ? 2 : p.stride > 0.1 ? 1 : 0;
             const phase = clipIndex === 0 ? p.t / batch.template.clipDurations[0] : p.walk / (2 * Math.PI);
-            batch.add(p.x, p.y, p.z, p.yaw, (p.height ?? def.height) * (p.emergence ?? 1), clipIndex, phase, p.flash ? 1 : 0);
+            batch.add(
+              p.x,
+              p.y,
+              p.z,
+              p.yaw,
+              (p.height ?? def.height) * (p.emergence ?? 1),
+              clipIndex,
+              phase,
+              p.flash ? 1 : 0,
+              p.dying,
+            );
             return;
           }
         }
