@@ -4,7 +4,7 @@ from mathutils import Vector
 import bpy
 import bmesh
 
-ROOT = Path(__file__).resolve().parents[2] / "art/models/inkbloom"
+ROOT = Path(__file__).resolve().parents[2] / "art/models/miralan"
 
 
 def import_form(stem, spirit):

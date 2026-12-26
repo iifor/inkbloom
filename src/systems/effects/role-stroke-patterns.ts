@@ -15,7 +15,7 @@ interface Blade {
 // Cubic paths in the attacker's right/up/forward frame. The end of each stroke follows
 // the model's weapon through contact while the hilt side trails the cutting edge.
 const blades = {
-  'inkbloom/Yanzhou': { path: [[0.78,0.21,0.89],[0.57,0.44,1.36],[-0.34,-0.32,1.58],[-0.76,-0.32,0.97]], life: 0.24, heel: 0.053 },
+  'miralan/Yanzhou': { path: [[0.78,0.21,0.89],[0.57,0.44,1.36],[-0.34,-0.32,1.58],[-0.76,-0.32,0.97]], life: 0.24, heel: 0.053 },
   yongchao: { path: [[-0.85,-0.56,0.8],[-0.47,-0.43,1.45],[0.38,0.1,1.56],[0.76,0.12,0.93]], life: 0.28, heel: 0.086 },
   rogue: { path: [[0.76,0.08,0.85],[0.50,0.19,1.30],[-0.28,-0.18,1.60],[-0.68,-0.41,1.04]], life: 0.19, heel: 0.036 },
   barbarian: { path: [[0.44,0.60,1.04],[0.64,0.18,1.48],[-0.12,-0.65,1.67],[-0.34,-0.54,0.81]], life: 0.32, heel: 0.125 },
@@ -51,7 +51,7 @@ export function chargePoint(out: Vector3, motion: ReturnType<typeof strokeMotion
     case 'bolt': {
       const a = clock*4 + (side < 0 ? Math.PI : 0) + t*2.45;
       const electric = motion.shape === 'bolt';
-      const radius = model === 'inkbloom/Zhutang' ? size * (1 + 0.29 * Math.cos(a * 6))
+      const radius = model === 'miralan/Zhutang' ? size * (1 + 0.29 * Math.cos(a * 6))
         : electric ? size*(0.72 + 0.55*t + 0.26*Math.cos(t*8*Math.PI)) : size*1.3;
       out.set(Math.cos(a)*radius, Math.sin(a)*radius*0.83, size*(t-0.5));
       if (!anchored) out.set(out.x + 0.29, out.y - 0.22, out.z + 0.82);
@@ -104,7 +104,7 @@ export function brushRelease({ from, add }: StrokePen, variant: MoveVariant | un
       return from(Math.sin(angle) * r, -0.15 + Math.cos(angle) * r, 1.46 + 0.41 * t);
     }, tint, width * 0.63, 0.23, 0.016);
   } else {
-    bladeRelease({ from, add }, 'inkbloom/Yanzhou', tint, width, false, false);
+    bladeRelease({ from, add }, 'miralan/Yanzhou', tint, width, false, false);
   }
 }
 
@@ -158,7 +158,7 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
     add(t => from(size*dx*t, size*(dy*t-fall*t*t), size*dz*t), delay ? cream : tint,
       heavy ? 0.045 : 0.031, 0.19 + delay, delay);
   switch (model) {
-    case 'inkbloom/Yanzhou':
+    case 'miralan/Yanzhou':
       if (heavy) {
         arc(0.18, 2.65, 0.87, 0.48);
         arc(3.32, 2.65, 0.87, 0.48, 0.012);
@@ -188,7 +188,7 @@ export function contactMark(pen: StrokePen, model: ModelKey, variant: MoveVarian
     case 'rpg/Ranger':
       for (const side of [-1,1]) { chip(side*0.32,0.22,-1); chip(side*0.19,-0.12,-0.65,0.12,0.03); }
       break;
-    case 'inkbloom/Zhutang':
+    case 'miralan/Zhutang':
       // A field may report several contacts. Only its single release draws the flower.
       for (const side of [-1, 1]) {
         add(t => from(side * t * 0.18, 0.31 * t - 0.14 * t * t, -0.09 * t),

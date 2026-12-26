@@ -9,7 +9,7 @@ import { compressText } from './compress-text';
 
 export function offlineBuild(): Plugin {
   return {
-    name: 'inkbloom-offline-release',
+    name: 'miralan-offline-release',
     apply: 'build',
     async writeBundle({ dir }) {
       if (!dir) throw new Error('Offline packaging requires an output directory');

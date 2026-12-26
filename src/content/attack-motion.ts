@@ -8,8 +8,8 @@ function stroke(shape: Stroke, pigment: ColorKey, tilt: number, width: number, b
 
 // Tilt sets the plane of the stroke. Beat is the impact pose within the source clip.
 export const ATTACK_MOTION = {
-  'inkbloom/Yanzhou': stroke('cut', 'teal', -0.54, 0.044, 0.49),
-  'inkbloom/Zhutang': stroke('bolt', 'red', 0, 0.047, 0.42),
+  'miralan/Yanzhou': stroke('cut', 'teal', -0.54, 0.044, 0.49),
+  'miralan/Zhutang': stroke('bolt', 'red', 0, 0.047, 0.42),
   assassin: stroke('jab', 'purple', -0.22, 0.038, 0.43),
   archer: stroke('arrow', 'teal', 0, 0.034, 0.42),
   yongchao: stroke('sweep', 'teal', 0.2, 0.065, 0.46),
@@ -37,11 +37,11 @@ const petals = stroke('spell', 'pink', 0, 0.051, 0.42);
 const blossom = stroke('spell', 'red', 0, 0.086, 0.42);
 
 export function strokeMotion(model: ModelKey, variant?: MoveVariant) {
-  if (model === 'inkbloom/Yanzhou') {
+  if (model === 'miralan/Yanzhou') {
     if (variant === 'follow') return inkPalm;
     if (variant === 'heavy') return landscape;
   }
-  if (model === 'inkbloom/Zhutang') {
+  if (model === 'miralan/Zhutang') {
     if (variant === 'follow') return petals;
     if (variant === 'heavy') return blossom;
   }

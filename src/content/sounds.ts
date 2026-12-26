@@ -50,18 +50,18 @@ export const BEDS = {
 
 /** M01–M02: occasional complete pieces on calm days in the wild. */
 export const TRACKS: readonly string[] = [
-  'sounds/music/inkbloom-colour-fields.mp3',
-  'sounds/music/inkbloom-blue-distance.mp3',
+  'sounds/music/miralan-colour-fields.mp3',
+  'sounds/music/miralan-blue-distance.mp3',
 ];
 
 /** M03–M07: repeat with a short overlap rather than a hard file-end restart. */
 export const MUSIC_BEDS = {
-  rain: 'sounds/music/inkbloom-grey-world.mp3',
-  calm: 'sounds/music/inkbloom-colour-world.mp3',
-  night: 'sounds/music/inkbloom-night.mp3',
-  winter: 'sounds/music/inkbloom-winter.mp3',
-  occupied: 'sounds/music/inkbloom-ink-tide.mp3',
+  rain: 'sounds/music/miralan-grey-world.mp3',
+  calm: 'sounds/music/miralan-colour-world.mp3',
+  night: 'sounds/music/miralan-night.mp3',
+  winter: 'sounds/music/miralan-winter.mp3',
+  occupied: 'sounds/music/miralan-ink-tide.mp3',
 } as const;
 
 export type MusicMood = keyof typeof MUSIC_BEDS;
-export const LOADING_MUSIC = 'sounds/music/inkbloom-loading.mp3';
+export const LOADING_MUSIC = 'sounds/music/miralan-loading.mp3';

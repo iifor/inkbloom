@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"inkbloom/internal/save"
+	"miralan/internal/save"
 )
 
 type room struct {

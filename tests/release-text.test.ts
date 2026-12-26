@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { compressText } from '../scripts/compress-text';
 
 it('packs code and pages both ways without changing a byte, and leaves the rest alone', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'inkbloom-text-'));
+  const dir = await mkdtemp(join(tmpdir(), 'miralan-text-'));
   try {
     await mkdir(join(dir, 'assets'));
     const code = Buffer.from('const 墨 = 1;\n'.repeat(400));

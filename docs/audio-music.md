@@ -4,13 +4,13 @@
 
 | 编号 | 用途                             | 实测时长   | 运行时文件                                       |
 | ---- | -------------------------------- | ---------- | ------------------------------------------------ |
-| M01  | 日光下的原野，白天野外穿插曲目 | 1 分 58 秒 | `public/sounds/music/inkbloom-colour-fields.mp3` |
-| M02  | 蓝色远山，白天野外穿插曲目       | 2 分 59 秒 | `public/sounds/music/inkbloom-blue-distance.mp3` |
-| M03  | 雨雪中的探索                     | 2 分 1 秒  | `public/sounds/music/inkbloom-grey-world.mp3`    |
-| M04  | 平静天气探索                     | 2 分 2 秒  | `public/sounds/music/inkbloom-colour-world.mp3`  |
-| M05  | 夜间探索                         | 2 分 2 秒  | `public/sounds/music/inkbloom-night.mp3`         |
-| M06  | 冬季白天探索                     | 1 分 55 秒 | `public/sounds/music/inkbloom-winter.mp3`        |
-| M07  | 玄墨控制的村庄                     | 59 秒      | `public/sounds/music/inkbloom-ink-tide.mp3`      |
+| M01  | 日光下的原野，白天野外穿插曲目 | 1 分 58 秒 | `public/sounds/music/miralan-colour-fields.mp3` |
+| M02  | 蓝色远山，白天野外穿插曲目       | 2 分 59 秒 | `public/sounds/music/miralan-blue-distance.mp3` |
+| M03  | 雨雪中的探索                     | 2 分 1 秒  | `public/sounds/music/miralan-grey-world.mp3`    |
+| M04  | 平静天气探索                     | 2 分 2 秒  | `public/sounds/music/miralan-colour-world.mp3`  |
+| M05  | 夜间探索                         | 2 分 2 秒  | `public/sounds/music/miralan-night.mp3`         |
+| M06  | 冬季白天探索                     | 1 分 55 秒 | `public/sounds/music/miralan-winter.mp3`        |
+| M07  | 玄墨控制的村庄                     | 59 秒      | `public/sounds/music/miralan-ink-tide.mp3`      |
 
 ## 播放规则
 

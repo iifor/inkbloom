@@ -16,7 +16,7 @@ import { isKayKit, residentMotions, residentModelForCharacter, type ResidentMode
 
 async function read(key: ResidentModel) {
   const folder = isKayKit(key) ? 'kaykit' : 'quaternius';
-  const bytes = readFileSync(new URL(`../public/models/${key.startsWith('inkbloom/') ? key : `${folder}/${key}`}.glb`, import.meta.url));
+  const bytes = readFileSync(new URL(`../public/models/${key.startsWith('miralan/') ? key : `${folder}/${key}`}.glb`, import.meta.url));
   return sharedGltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
 }
 

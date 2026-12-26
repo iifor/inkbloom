@@ -104,7 +104,7 @@ it('gives swim and flight clips clearance in every preview entry', () => {
 });
 
 it('keeps both of Zhutang’s braids streaming aft through the recovering arm stroke', async () => {
-  const bytes = readFileSync(new URL('../public/models/inkbloom/Zhutang.glb', import.meta.url));
+  const bytes = readFileSync(new URL('../public/models/miralan/Zhutang.glb', import.meta.url));
   const { scene, animations } = await sharedGltfLoader.parseAsync(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '',
   );

@@ -63,7 +63,7 @@ it('loops the supplied loading track using saved master and music volume', async
   const h = fixture();
   await Promise.resolve();
   const audio = h.elements[0]!;
-  expect(audio.src).toMatch(/sounds\/music\/inkbloom-loading\.mp3$/);
+  expect(audio.src).toMatch(/sounds\/music\/miralan-loading\.mp3$/);
   expect(audio.loop).toBe(true);
   expect(audio.volume).toBeCloseTo(0.312);
   expect(audio.paused).toBe(false);

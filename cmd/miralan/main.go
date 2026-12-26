@@ -1,4 +1,4 @@
-// Command inkbloom serves the browser game from a built frontend directory.
+// Command miralan serves the browser game from a built frontend directory.
 package main
 
 import (
@@ -8,9 +8,9 @@ import (
 	"flag"
 	"fmt"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"inkbloom/internal/admin"
-	"inkbloom/internal/multiplayer"
-	"inkbloom/internal/traveller"
+	"miralan/internal/admin"
+	"miralan/internal/multiplayer"
+	"miralan/internal/traveller"
 	"io/fs"
 	"log"
 	"net"
@@ -72,7 +72,7 @@ func main() {
 		}
 		http.Error(w, "联机服务暂不可用", http.StatusServiceUnavailable)
 	}
-	planner := traveller.New(os.Getenv("INKBLOOM_AI_BASE_URL"), os.Getenv("INKBLOOM_AI_MODEL"), os.Getenv("INKBLOOM_AI_API_KEY"))
+	planner := traveller.New(os.Getenv("MIRALAN_AI_BASE_URL"), os.Getenv("MIRALAN_AI_MODEL"), os.Getenv("MIRALAN_AI_API_KEY"))
 	var db *sql.DB
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		db, err = sql.Open("pgx", dsn)
@@ -84,7 +84,7 @@ func main() {
 			planner.UseDatabase(db)
 		}
 	}
-	user := os.Getenv("INKBLOOM_ADMIN_USER")
+	user := os.Getenv("MIRALAN_ADMIN_USER")
 	if user == "" {
 		user = "admin"
 	}
@@ -93,8 +93,8 @@ func main() {
 		Live:               live.Load,
 		Planner:            planner,
 		User:               user,
-		Password:           os.Getenv("INKBLOOM_ADMIN_PASSWORD"),
-		ModelEncryptionKey: os.Getenv("INKBLOOM_AI_PLAYER_ENCRYPTION_KEY"),
+		Password:           os.Getenv("MIRALAN_ADMIN_PASSWORD"),
+		ModelEncryptionKey: os.Getenv("MIRALAN_AI_PLAYER_ENCRYPTION_KEY"),
 	}
 	mux.Handle("/api/admin/v1/", adminAPI)
 	mux.Handle("/api/ai-players/v1/", admin.NewPlayerAPI(adminAPI))
@@ -119,7 +119,7 @@ func main() {
 		}
 		for ctx.Err() == nil {
 			attempt, cancel := context.WithTimeout(ctx, 8*time.Second)
-			s, err := multiplayer.New(attempt, db, *world, os.Getenv("INKBLOOM_PASSWORD"), *maxPlayers, planner)
+			s, err := multiplayer.New(attempt, db, *world, os.Getenv("MIRALAN_PASSWORD"), *maxPlayers, planner)
 			cancel()
 			if err == nil {
 				live.Store(s)

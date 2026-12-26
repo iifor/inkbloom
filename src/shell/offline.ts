@@ -24,12 +24,12 @@ export function prepareOffline(persistent: boolean): void {
   const sw = navigator.serviceWorker;
   const workerURL = new URL('./offline-worker.js', document.baseURI);
   let ready = false;
-  const check = () => sw.controller?.postMessage('inkbloom-offline-check');
+  const check = () => sw.controller?.postMessage('miralan-offline-check');
   sw.addEventListener('controllerchange', check);
   sw.addEventListener('message', (event) => {
     const m = event.data;
     const worker = event.source as ServiceWorker | null;
-    if (m?.type !== 'inkbloom-offline' || worker?.scriptURL !== workerURL.href) return;
+    if (m?.type !== 'miralan-offline' || worker?.scriptURL !== workerURL.href) return;
     if (m.state === 'ready' && worker === sw.controller) {
       if (!browserKeyValue().persistent) {
         ready = false;

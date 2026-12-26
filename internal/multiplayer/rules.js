@@ -8,7 +8,7 @@ var Rules = (() => {
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
+  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);
   var __typeError = (msg) => {
     throw TypeError(msg);
   };
@@ -548,8 +548,8 @@ var Rules = (() => {
   };
   var PLAYER_MODEL_ROSTER = {
     human: [
-      { key: "inkbloom/Yanzhou", look: "yanzhou", name: "\u781A\u821F", ink: "yongchao" },
-      { key: "inkbloom/Zhutang", look: "zhutang", name: "\u6731\u68E0", ink: "feiling" }
+      { key: "miralan/Yanzhou", look: "yanzhou", name: "\u781A\u821F", ink: "yongchao" },
+      { key: "miralan/Zhutang", look: "zhutang", name: "\u6731\u68E0", ink: "feiling" }
     ],
     ink: [
       { key: "yongchao", name: "\u6D8C\u6F6E", file: "Yanzhou-Ink" },
@@ -558,10 +558,10 @@ var Rules = (() => {
   };
   var HERO_CLASSES = ["swordsman", "assassin", "archer", "mage"];
   var combatKeys = {
-    swordsman: "inkbloom/Yanzhou",
+    swordsman: "miralan/Yanzhou",
     assassin: "assassin",
     archer: "archer",
-    mage: "inkbloom/Zhutang"
+    mage: "miralan/Zhutang"
   };
   function isHeroClass(value) {
     return typeof value === "string" && HERO_CLASSES.some((id) => id === value);
@@ -952,8 +952,8 @@ var Rules = (() => {
 
   // src/content/role-combat.ts
   var ROLE_ATTACKS = {
-    "inkbloom/Yanzhou": { name: "\u65AD\u6D6A\u65A9", clip: "Sword_Slash", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 0.92 },
-    "inkbloom/Zhutang": { name: "\u7EEF\u661F", clip: "Shoot_1_Hand", kind: "ranged", hp: 90, damage: 20, range: 24, interval: 1 },
+    "miralan/Yanzhou": { name: "\u65AD\u6D6A\u65A9", clip: "Sword_Slash", kind: "melee", hp: 100, damage: 25, range: 2.3, interval: 0.92 },
+    "miralan/Zhutang": { name: "\u7EEF\u661F", clip: "Shoot_1_Hand", kind: "ranged", hp: 90, damage: 20, range: 24, interval: 1 },
     assassin: { name: "\u75BE\u523A", clip: "Punch", kind: "melee", hp: 85, damage: 15, range: 1.9, interval: 0.61 },
     archer: { name: "\u6D41\u77E2", clip: "Shoot_1_Hand", kind: "ranged", hp: 85, damage: 18, range: 32, interval: 0.84 },
     yongchao: { name: "\u8E0F\u6D6A", clip: "Attack", kind: "melee", hp: 105, damage: 27, range: 2.1, interval: 0.94 },
@@ -977,7 +977,7 @@ var Rules = (() => {
   var isAlternate = (v2) => v2 === "alternate" || v2 === "alternateHeavy";
   var LANDSCAPE_WARD = 16;
   var professions = {
-    "inkbloom/Yanzhou": {
+    "miralan/Yanzhou": {
       name: "\u5251\u58EB",
       weapon: "\u957F\u5251",
       specialty: "\u8FD1\u6218 \xB7 \u51FB\u9000\u4E0E\u62A4\u76FE",
@@ -985,7 +985,7 @@ var Rules = (() => {
       follow: { name: "\u56DE\u950B", clip: "Punch", damage: 29 },
       heavy: "\u5C71\u6CB3\u5370"
     },
-    "inkbloom/Zhutang": {
+    "miralan/Zhutang": {
       name: "\u6CD5\u5E08",
       weapon: "\u6CD5\u6756",
       specialty: "\u8FDC\u7A0B \xB7 \u8303\u56F4\u7EFD\u653E",
@@ -1049,7 +1049,7 @@ var Rules = (() => {
   }
   function meleeAngle(model, variant) {
     switch (model) {
-      case "inkbloom/Yanzhou":
+      case "miralan/Yanzhou":
         return variant === "heavy" ? 1.42 : variant === "follow" ? 0.75 : 1.05;
       case "assassin":
         return variant === "heavy" ? 0.56 : variant === "follow" ? 1.02 : 0.68;
@@ -1068,10 +1068,10 @@ var Rules = (() => {
     }
   }
   var ROLE_TRAITS = {
-    "inkbloom/Yanzhou": "\u6A2A\u626B\u540E\u4EE5\u56DE\u950B\u51FB\u9000\u58A8\u602A",
+    "miralan/Yanzhou": "\u6A2A\u626B\u540E\u4EE5\u56DE\u950B\u51FB\u9000\u58A8\u602A",
     assassin: "\u5FEB\u901F\u8854\u63A5\u53CC\u5203\uFF0C\u7B2C\u4E8C\u51FB\u4F24\u5BB3\u63D0\u9AD8",
     archer: "\u8FDC\u8DDD\u8FDE\u5C04\uFF0C\u7B2C\u4E8C\u51FB\u4F24\u5BB3\u63D0\u9AD8",
-    "inkbloom/Zhutang": "\u8FDC\u7A0B\u70B9\u5C04\uFF0C\u7B2C\u4E8C\u51FB\u5728\u843D\u70B9\u7EFD\u5F00",
+    "miralan/Zhutang": "\u8FDC\u7A0B\u70B9\u5C04\uFF0C\u7B2C\u4E8C\u51FB\u5728\u843D\u70B9\u7EFD\u5F00",
     yongchao: "\u8FD1\u8EAB\u6251\u51FB",
     feiling: "\u58A8\u7130\u5728\u76F8\u90BB\u76EE\u6807\u95F4\u4F20\u9012\uFF0C\u6700\u591A\u547D\u4E2D 3 \u4EBA\uFF0C\u84C4\u529B 5 \u4EBA",
     rogue: "\u5927\u8303\u56F4\u6A2A\u65A9\uFF0C\u84C4\u529B\u6269\u5927\u6247\u9762",
@@ -1349,7 +1349,7 @@ var Rules = (() => {
   }
   var PlanetSurface = class {
     constructor(circumference = PLANET_CIRCUMFERENCE) {
-      __publicField(this, "circumference", circumference);
+      this.circumference = circumference;
       __publicField(this, "radius");
       this.radius = circumference / (2 * Math.PI);
     }
@@ -2941,7 +2941,7 @@ var Rules = (() => {
   // src/world/fifo-cache.ts
   var FifoCache = class {
     constructor(capacity) {
-      __publicField(this, "capacity", capacity);
+      this.capacity = capacity;
       __publicField(this, "values", /* @__PURE__ */ new Map());
       __publicField(this, "order", []);
       __publicField(this, "next", 0);
@@ -5483,13 +5483,13 @@ var Rules = (() => {
   function roleArea(model, variant) {
     const heavy = isHeavy(variant);
     switch (model) {
-      case "inkbloom/Yanzhou":
+      case "miralan/Yanzhou":
         return {
           kind: "sweep",
           radius: ROLE_ATTACKS[model].range,
           factors: heavy ? [0.8, 0.8, 0.8, 0.8] : variant === "follow" ? [0.65] : [0.7, 0.7]
         };
-      case "inkbloom/Zhutang":
+      case "miralan/Zhutang":
         if (variant === "follow") return { kind: "field", radius: 1.7, factors: [0.55, 0.55] };
         if (variant === "heavy") return { kind: "field", radius: 3.2, factors: [0.75, 0.75, 0.75, 0.75] };
         return void 0;
@@ -5516,8 +5516,8 @@ var Rules = (() => {
     return { shape, tint: color(pigment), tilt, width, beat };
   }
   var ATTACK_MOTION = {
-    "inkbloom/Yanzhou": stroke("cut", "teal", -0.54, 0.044, 0.49),
-    "inkbloom/Zhutang": stroke("bolt", "red", 0, 0.047, 0.42),
+    "miralan/Yanzhou": stroke("cut", "teal", -0.54, 0.044, 0.49),
+    "miralan/Zhutang": stroke("bolt", "red", 0, 0.047, 0.42),
     assassin: stroke("jab", "purple", -0.22, 0.038, 0.43),
     archer: stroke("arrow", "teal", 0, 0.034, 0.42),
     yongchao: stroke("sweep", "teal", 0.2, 0.065, 0.46),
@@ -6901,7 +6901,7 @@ var Rules = (() => {
     {
       key: "yanzhou",
       name: "\u781A\u821F",
-      model: "inkbloom/Yanzhou",
+      model: "miralan/Yanzhou",
       blurb: "\u5316\u5F62\u4E3A\u679D\u89D2\u58A8\u517D\u6D8C\u6F6E",
       colors: { coat: "teal", trousers: "charcoal", boots: "brown" },
       defaults: { skin: 1, hair: 0, accent: "orange" }
@@ -6909,7 +6909,7 @@ var Rules = (() => {
     {
       key: "zhutang",
       name: "\u6731\u68E0",
-      model: "inkbloom/Zhutang",
+      model: "miralan/Zhutang",
       blurb: "\u5316\u5F62\u4E3A\u4E09\u5C3E\u58A8\u517D\u7EEF\u7FCE",
       colors: { coat: "red", trousers: "charcoal", boots: "brown" },
       defaults: { skin: 0, hair: 1, accent: "teal" }
@@ -7340,8 +7340,8 @@ var Rules = (() => {
   var STATE = { kind: "state" };
   var ArenaMatch = class {
     constructor(site, where) {
-      __publicField(this, "site", site);
-      __publicField(this, "where", where);
+      this.site = site;
+      this.where = where;
       __publicField(this, "phase", "waiting");
       __publicField(this, "mode", "ffa");
       __publicField(this, "phaseEnds", 0);
@@ -7941,7 +7941,7 @@ var Rules = (() => {
   var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
     constructor(clock) {
-      __publicField(this, "clock", clock);
+      this.clock = clock;
       __publicField(this, "site", ARENA_SITE);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
@@ -8121,7 +8121,7 @@ var Rules = (() => {
   }
   var WaterCurrents = class {
     constructor(world) {
-      __publicField(this, "world", world);
+      this.world = world;
       __publicField(this, "samples", new FifoCache(CACHE_LIMIT));
       __publicField(this, "surfaceSamples", new FifoCache(CACHE_LIMIT));
     }
@@ -8853,8 +8853,8 @@ var Rules = (() => {
   }
   var WorldHost = class _WorldHost {
     constructor(state, players = /* @__PURE__ */ new Map(), max = DEFAULT_MAX_PLAYERS) {
-      __publicField(this, "state", state);
-      __publicField(this, "max", max);
+      this.state = state;
+      this.max = max;
       __publicField(this, "members", /* @__PURE__ */ new Map());
       __publicField(this, "players");
       __publicField(this, "patchContext");

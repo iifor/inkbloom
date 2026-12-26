@@ -9,9 +9,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"inkbloom/internal/conversation"
-	"inkbloom/internal/playeragent"
-	"inkbloom/internal/traveller"
+	"miralan/internal/conversation"
+	"miralan/internal/playeragent"
+	"miralan/internal/traveller"
 	"log"
 	"net"
 	"net/http"
@@ -55,7 +55,7 @@ func (a API) modelCipher() cipher.AEAD {
 	if secret == "" {
 		secret = a.Password
 	}
-	key := sha256.Sum256([]byte("inkbloom-ai-player:" + secret))
+	key := sha256.Sum256([]byte("miralan-ai-player:" + secret))
 	block, _ := aes.NewCipher(key[:])
 	gcm, _ := cipher.NewGCM(block)
 	return gcm

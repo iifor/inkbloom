@@ -61,9 +61,9 @@ it('reports real route ends in either direction and reads changing village condi
 
 it('passes only reachable option facts to a compatible model and rejects invalid choices', async () => {
   const env = {
-    INKBLOOM_AI_BASE_URL: 'https://test.invalid/v1/',
-    INKBLOOM_AI_MODEL: 'fixture',
-    INKBLOOM_AI_API_KEY: 'example',
+    MIRALAN_AI_BASE_URL: 'https://test.invalid/v1/',
+    MIRALAN_AI_MODEL: 'fixture',
+    MIRALAN_AI_API_KEY: 'example',
   };
   const opts = [{ kind: 'bridge', place: 'bridge:0', metres: 85, onward: false } as const];
   const memory = [{ place: 'c2_1', kind: 'infected', at: 12 } as const];

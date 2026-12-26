@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { AnimationMixer, Box3, LoopOnce, Texture, Vector3, Quaternion } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { style, dressedFile, zones } from './wardrobe.mjs';
-const base = new URL('../../art/models/inkbloom/', import.meta.url);
+const base = new URL('../../art/models/miralan/', import.meta.url);
 const loader = new GLTFLoader().register(() => ({
   name: 'test-data',
   loadTexture: async () => new Texture(),

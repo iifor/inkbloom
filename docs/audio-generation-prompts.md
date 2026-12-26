@@ -8,13 +8,13 @@ A02、A05、A06 已改用 AiSHA 免费素材，实际文件、时长及其余未
 
 | 编号 | 内容           | 建议时长 | 播放方式       | 建议交付文件名               | 接入关系             |
 | ---- | -------------- | -------- | -------------- | ---------------------------- | -------------------- |
-| M01  | 日光下的原野 | 120 秒   | 整曲播放       | `inkbloom-colour-fields.ogg` | 替换原向日葵田曲目   |
-| M02  | 蓝色远山       | 180 秒   | 整曲播放       | `inkbloom-blue-distance.ogg` | 替换原 Bleu 曲目     |
-| M03  | 灰色世界探索   | 120 秒   | 循环           | `inkbloom-grey-world.ogg`    | 原为实时配乐状态     |
-| M04  | 彩色世界探索   | 120 秒   | 循环           | `inkbloom-colour-world.ogg`  | 原为实时配乐状态     |
-| M05  | 夜间探索       | 120 秒   | 循环           | `inkbloom-night.ogg`         | 原为实时配乐变化     |
-| M06  | 冬季探索       | 120 秒   | 循环           | `inkbloom-winter.ogg`        | 原为实时配乐变化     |
-| M07  | 墨潮来袭       | 60 秒    | 循环           | `inkbloom-ink-tide.ogg`      | 原为实时配乐状态     |
+| M01  | 日光下的原野 | 120 秒   | 整曲播放       | `miralan-colour-fields.ogg` | 替换原向日葵田曲目   |
+| M02  | 蓝色远山       | 180 秒   | 整曲播放       | `miralan-blue-distance.ogg` | 替换原 Bleu 曲目     |
+| M03  | 灰色世界探索   | 120 秒   | 循环           | `miralan-grey-world.ogg`    | 原为实时配乐状态     |
+| M04  | 彩色世界探索   | 120 秒   | 循环           | `miralan-colour-world.ogg`  | 原为实时配乐状态     |
+| M05  | 夜间探索       | 120 秒   | 循环           | `miralan-night.ogg`         | 原为实时配乐变化     |
+| M06  | 冬季探索       | 120 秒   | 循环           | `miralan-winter.ogg`        | 原为实时配乐变化     |
+| M07  | 墨潮来袭       | 60 秒    | 循环           | `miralan-ink-tide.ogg`      | 原为实时配乐状态     |
 | A01  | 森林鸟鸣底声   | 60 秒    | 循环           | `forest.ogg`                 | 对应现有文件         |
 | A02  | 开阔地鸟鸣底声 | 60 秒    | 循环           | `birds.ogg`                  | 对应现有文件         |
 | A03  | 河流流水       | 60 秒    | 循环           | `river.ogg`                  | 对应现有文件         |

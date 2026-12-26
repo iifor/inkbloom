@@ -74,7 +74,7 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name never equips the retired prop during i
       if (i === 35) pose.stride = 1;
       if (i === 70) pose.glide = true;
       draw();
-      expect(group.getObjectByName('inkbloom-brush')).toBeUndefined();
+      expect(group.getObjectByName('miralan-brush')).toBeUndefined();
       expect(group.getObjectByName('Fist_R')).toBe(hand);
     }
   } finally {

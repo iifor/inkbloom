@@ -69,7 +69,7 @@ export function studioPortrait(mesh: Mesh): MeshStandardMaterial | undefined {
     geometry.setAttribute('aCharacterTint', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
   }
   const mat = source.clone();
-  mat.customProgramCacheKey = () => 'inkbloom-portrait-v9';
+  mat.customProgramCacheKey = () => 'miralan-portrait-v9';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uIrisScale = { value: scale };
     const inputs = 'varying vec3 vDye; varying float vKind;\n';

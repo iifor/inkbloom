@@ -10,7 +10,7 @@ import { makeInkMaterial } from '@/engine/render/ink-material';
 import { NativeOutfit } from '@/systems/figures/native-outfit';
 
 async function load(name: string) {
-  const bytes = await readFile(new URL('../public/models/inkbloom/' + name + '.glb', import.meta.url));
+  const bytes = await readFile(new URL('../public/models/miralan/' + name + '.glb', import.meta.url));
   const gltf = await sharedGltfLoader.parseAsync(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     '',

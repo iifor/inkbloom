@@ -220,7 +220,7 @@ export class SunShadows {
   /** Whether a mesh moves independently (skinned rigs, held gear, deer, boats, spinning rotors). */
   private isDynamicShadowCaster(object: THREE.Object3D): boolean {
     if ((object as THREE.SkinnedMesh).isSkinnedMesh) return true;
-    if (object.name === 'waterwheel:rotor' || object.name.startsWith('inkbloom-gear') || object.name.startsWith('deer:'))
+    if (object.name === 'waterwheel:rotor' || object.name.startsWith('miralan-gear') || object.name.startsWith('deer:'))
       return true;
     for (let p = object.parent; p; p = p.parent) {
       if ((p as THREE.Bone).isBone || p.userData?.characterFigure || p.name.startsWith('deer:')) return true;

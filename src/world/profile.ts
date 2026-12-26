@@ -20,7 +20,7 @@ export interface Profile {
 export const NAME_MAX = 12;
 export const DEFAULT_NAME = '旅人';
 
-const KEY = 'inkbloom:profile';
+const KEY = 'miralan:profile';
 
 const index = (v: unknown, count: number): number | null =>
   Number.isInteger(v) && (v as number) >= 0 && (v as number) < count ? (v as number) : null;

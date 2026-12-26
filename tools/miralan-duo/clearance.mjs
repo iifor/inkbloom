@@ -10,7 +10,7 @@ const loader = new GLTFLoader().register(() => ({ name: 'test', loadTexture: asy
 const weather = process.argv.includes('--wind');
 const direction = process.argv.includes('--reverse') ? -1 : 1;
 const samples = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 0);
-const root = new URL('../../art/models/inkbloom/', import.meta.url);
+const root = new URL('../../art/models/miralan/', import.meta.url);
 let failed = false;
 for (const model of ['Yanzhou', 'Zhutang']) {
   const bytes = readFileSync(new URL(model + '.glb', root));

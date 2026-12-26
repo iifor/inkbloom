@@ -3,8 +3,8 @@ package admin
 import (
 	"context"
 	"database/sql"
-	"inkbloom/internal/conversation"
-	"inkbloom/internal/playeragent"
+	"miralan/internal/conversation"
+	"miralan/internal/playeragent"
 	"time"
 )
 

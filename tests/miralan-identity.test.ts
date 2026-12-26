@@ -6,8 +6,8 @@ import { createWorldState, deserializeWorld, serializeWorld } from '@/world/stat
 
 // Keep stable model keys so a saved appearance and a selected profession can differ.
 it.each([
-  ['inkbloom/Yanzhou', '断浪斩', '回锋', '山河印'],
-  ['inkbloom/Zhutang', '绯星', '飞花', '百花绽'],
+  ['miralan/Yanzhou', '断浪斩', '回锋', '山河印'],
+  ['miralan/Zhutang', '绯星', '飞花', '百花绽'],
 ] as const)('shows the active moves for %s in the same order as combat', (model, first, next, heavy) => {
   const html = controlsGuide(null, model, false);
   expect(roleMove(model)?.name).toBe(first);

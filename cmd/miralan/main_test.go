@@ -9,7 +9,7 @@ import (
 
 func TestFrontend(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("inkbloom"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("miralan"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	handler, err := frontend(dir)
@@ -22,7 +22,7 @@ func TestFrontend(t *testing.T) {
 		if w.Code != status {
 			t.Errorf("%s: got %d, want %d", path, w.Code, status)
 		}
-		if status == 200 && w.Body.String() != "inkbloom" {
+		if status == 200 && w.Body.String() != "miralan" {
 			t.Errorf("unexpected entry body %q", w.Body)
 		}
 	}

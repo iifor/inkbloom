@@ -1,4 +1,4 @@
-module inkbloom
+module miralan
 
 go 1.26.0
 

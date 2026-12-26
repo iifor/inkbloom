@@ -7,7 +7,7 @@
 | brush-model.ts.txt | src/systems/figures/brush-model.ts |
 | brush-grip.ts.txt | src/systems/figures/brush-grip.ts |
 | brush-model.test.ts.txt | tests/brush-model.test.ts |
-| [Brush.jpg](./Brush.jpg) | art/models/inkbloom/Wildlife-and-Tools/Brush.jpg |
+| [Brush.jpg](./Brush.jpg) | art/models/miralan/Wildlife-and-Tools/Brush.jpg |
 
 预览图展示砚舟与朱棠在第一人称和第三人称视角下的握持动作。原图 SHA-256 为 `FFC20244B454E9C5AB78ECA0EC9721394F1475B2DFC32AC8131CC19F08DEB887`。
 

@@ -5,7 +5,7 @@ import { Rng } from '@/world/math/rng';
 
 describe('hash', () => {
   it('is stable and salt-sensitive', () => {
-    expect(hashString('inkbloom')).toBe(hashString('inkbloom'));
+    expect(hashString('miralan')).toBe(hashString('miralan'));
     expect(hashAt(1, 'a', 3, 4)).toBe(hashAt(1, 'a', 3, 4));
     expect(hashAt(1, 'a', 3, 4)).not.toBe(hashAt(1, 'b', 3, 4));
     expect(hashAt(1, 'a', 3, 4)).not.toBe(hashAt(1, 'a', 4, 3));

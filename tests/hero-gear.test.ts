@@ -36,8 +36,8 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name holds the current class ornaments in t
       };
       draw({});
       const hands = profession === 'assassin' ? ['R', 'L'] : [profession === 'archer' ? 'L' : 'R'];
-      const meshes = hands.map(hand => group.getObjectByName('inkbloom-gear-' + hand) as T.Mesh);
-      expect(group.getObjectsByProperty('type', 'Mesh').filter(m => m.name.startsWith('inkbloom-gear-'))).toHaveLength(hands.length);
+      const meshes = hands.map(hand => group.getObjectByName('miralan-gear-' + hand) as T.Mesh);
+      expect(group.getObjectsByProperty('type', 'Mesh').filter(m => m.name.startsWith('miralan-gear-'))).toHaveLength(hands.length);
       const v = new T.Vector3(), w = new T.Vector3();
       for (const [index, mesh] of meshes.entries()) {
         const suffix = hands[index]!;
@@ -116,8 +116,8 @@ it('shares immutable geometry across game and studio while restoring hand animat
   const look = { ...defaultLook('yanzhou'), profession: 'swordsman' as const };
   game.update(look, idle);
   studio.update(look, idle);
-  const first = a.getObjectByName('inkbloom-gear-R') as T.Mesh;
-  const second = b.getObjectByName('inkbloom-gear-R') as T.Mesh;
+  const first = a.getObjectByName('miralan-gear-R') as T.Mesh;
+  const second = b.getObjectByName('miralan-gear-R') as T.Mesh;
   expect(first.geometry).toBe(second.geometry);
   expect(second.material).toBeInstanceOf(T.MeshStandardMaterial);
   expect(second.geometry.getAttribute('color').count).toBe(second.geometry.getAttribute('position').count);

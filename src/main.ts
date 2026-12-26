@@ -76,8 +76,8 @@ function openServer(address: string | null): void {
 }
 
 /** A server's password, as the player last typed it for that server. */
-const passwordKey = (url: string): string => `inkbloom:pw:${url}`;
-const aiRoomPasswordKey = (code: string): string => `inkbloom:ai-room-pw:${code}`;
+const passwordKey = (url: string): string => `miralan:pw:${url}`;
+const aiRoomPasswordKey = (code: string): string => `miralan:ai-room-pw:${code}`;
 
 function openAiPage(mode: 'invite' | 'watch' = 'watch'): void {
   const url = aiEntryUrl(location.href, mode);
@@ -134,7 +134,7 @@ function showJoinFailed(kv: KeyValue, url: string, e: unknown, room?: RoomReques
     const pw = overlay.querySelector<HTMLInputElement>('#pw');
     if (pw && e instanceof JoinRefused && e.roomPassword && room?.action === 'join')
       sessionStorage.setItem(
-        aiRun ? aiRoomPasswordKey(room.code) : `inkbloom:room-pw:${room.code}`,
+        aiRun ? aiRoomPasswordKey(room.code) : `miralan:room-pw:${room.code}`,
         pw.value,
       );
     else if (pw) kv.setItem(passwordKey(url), pw.value);
@@ -231,7 +231,7 @@ async function boot(): Promise<void> {
         : undefined;
   const roomKey = aiRun
     ? aiRoomPasswordKey(aiRun.room)
-    : `inkbloom:room-pw:${room?.action === 'join' ? room.code : 'create'}`;
+    : `miralan:room-pw:${room?.action === 'join' ? room.code : 'create'}`;
   let net: Connection | undefined;
   let token: string;
   let aiToken = '';
@@ -246,7 +246,7 @@ async function boot(): Promise<void> {
     loading.focus('world');
     // Remember the destination for retries and the direct-connect form.
     if (address && !aiRun) {
-      kv.setItem('inkbloom:server', address);
+      kv.setItem('miralan:server', address);
       const clean = new URL(location.href);
       clean.searchParams.delete('server');
       clean.searchParams.delete('room');
@@ -259,7 +259,7 @@ async function boot(): Promise<void> {
       net = await connect(url, {
         room,
         roomPassword: room?.action === 'join' && aiRun
-          ? (sessionStorage.getItem(roomKey) ?? sessionStorage.getItem(`inkbloom:room-pw:${room.code}`) ?? '')
+          ? (sessionStorage.getItem(roomKey) ?? sessionStorage.getItem(`miralan:room-pw:${room.code}`) ?? '')
           : room ? (sessionStorage.getItem(roomKey) ?? '') : undefined,
         token,
         name: p.name,
@@ -277,7 +277,7 @@ async function boot(): Promise<void> {
       history.replaceState(null, '', clean);
       if (room.action === 'create') {
         const password = sessionStorage.getItem(roomKey);
-        if (password) sessionStorage.setItem(`inkbloom:room-pw:${net.welcome.room}`, password);
+        if (password) sessionStorage.setItem(`miralan:room-pw:${net.welcome.room}`, password);
         sessionStorage.removeItem(roomKey);
       }
     }
@@ -547,7 +547,7 @@ async function boot(): Promise<void> {
     trackFriend: (id) => game.net?.trackFriend(id),
     visitFriend: (id) => game.net?.visitFriend(id) ?? false,
     lastServer() {
-      const last = kv.getItem('inkbloom:server');
+      const last = kv.getItem('miralan:server');
       return last && last !== location.hostname ? last : roomServerUrl();
     },
     watchRooms(password, update, failed) {
@@ -567,7 +567,7 @@ async function boot(): Promise<void> {
         const url = new URL(location.href);
         url.searchParams.delete('server');
         url.searchParams.delete('ai');
-        const key = `inkbloom:room-pw:${request.action === 'join' ? request.code : 'create'}`;
+        const key = `miralan:room-pw:${request.action === 'join' ? request.code : 'create'}`;
         if (password) sessionStorage.setItem(key, password);
         else sessionStorage.removeItem(key);
         if (request.action === 'join') url.searchParams.set('room', request.code);
@@ -578,7 +578,7 @@ async function boot(): Promise<void> {
     },
     joinServer(addr) {
       // chosen in this game's own menu: no need to ask again
-      kv.setItem('inkbloom:server', addr);
+      kv.setItem('miralan:server', addr);
       void game.save.flush().then(() => openServer(addr));
     },
     leaveServer() {

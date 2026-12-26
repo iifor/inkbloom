@@ -1,4 +1,4 @@
-"""Normalize a Quaternius modular player outfit for InkBloom.
+"""Normalize a Quaternius modular player outfit for Miralan.
 
 Usage: blender --background --python tools/build_modular_adventurer.py -- source.glb
 Preserves the authored silhouette, clothing geometry, weights and shading.
@@ -154,7 +154,7 @@ used_slots = {paint_slot(o, mat) for o in meshes for mat in o.data.materials}
 for name, rgba in colors.items():
     if name not in used_slots:
         continue
-    mat = bpy.data.materials.new('InkBloom_' + name)
+    mat = bpy.data.materials.new('Miralan_' + name)
     mat.diffuse_color = rgba
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get('Principled BSDF')

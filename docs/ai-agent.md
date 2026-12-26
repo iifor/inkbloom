@@ -111,6 +111,6 @@ npx vitest run tests/ai-
 npm run build
 ```
 
-设置 `INKBLOOM_TEST_DATABASE_URL` 为**空的临时 PostgreSQL 数据库**可运行数据库集成测试；管理后台测试会写入测试玩家、提示词和世界。
+设置 `MIRALAN_TEST_DATABASE_URL` 为**空的临时 PostgreSQL 数据库**可运行数据库集成测试；管理后台测试会写入测试玩家、提示词和世界。
 
 Eino 已承接后端决策，游戏模拟仍由已邀请的客户端运行。关闭邀请页面会结束 AI；这一实现不提供脱离浏览器的常驻机器人。固定模型响应的测试验证协议、执行反馈与上下文隔离，不代表真实大模型的长期游玩质量。

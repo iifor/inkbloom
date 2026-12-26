@@ -15,8 +15,8 @@ interface RoleAttack {
 }
 
 export const ROLE_ATTACKS = {
-  'inkbloom/Yanzhou': { name: '断浪斩', clip: 'Sword_Slash', kind: 'melee', hp: 100, damage: 25, range: 2.3, interval: 0.92 },
-  'inkbloom/Zhutang': { name: '绯星', clip: 'Shoot_1_Hand', kind: 'ranged', hp: 90, damage: 20, range: 24, interval: 1.0 },
+  'miralan/Yanzhou': { name: '断浪斩', clip: 'Sword_Slash', kind: 'melee', hp: 100, damage: 25, range: 2.3, interval: 0.92 },
+  'miralan/Zhutang': { name: '绯星', clip: 'Shoot_1_Hand', kind: 'ranged', hp: 90, damage: 20, range: 24, interval: 1.0 },
   assassin: { name: '疾刺', clip: 'Punch', kind: 'melee', hp: 85, damage: 15, range: 1.9, interval: 0.61 },
   archer: { name: '流矢', clip: 'Shoot_1_Hand', kind: 'ranged', hp: 85, damage: 18, range: 32, interval: 0.84 },
   yongchao: { name: '踏浪', clip: 'Attack', kind: 'melee', hp: 105, damage: 27, range: 2.1, interval: 0.94 },
@@ -55,12 +55,12 @@ interface Profession {
 }
 
 const professions: Record<HeroCombatKey, Profession> = {
-  'inkbloom/Yanzhou': {
+  'miralan/Yanzhou': {
     name: '剑士', weapon: '长剑', specialty: '近战 · 击退与护盾',
     chargedEffect: `扩大横扫范围，获得 ${LANDSCAPE_WARD} 点对怪护盾，持续 2 秒`,
     follow: { name: '回锋', clip: 'Punch', damage: 29 }, heavy: '山河印',
   },
-  'inkbloom/Zhutang': {
+  'miralan/Zhutang': {
     name: '法师', weapon: '法杖', specialty: '远程 · 范围绽放',
     chargedEffect: '在落点绽放，波及附近至多 4 个目标',
     follow: { name: '飞花', clip: 'Shoot_1_Hand', damage: 20 }, heavy: '百花绽',
@@ -118,7 +118,7 @@ export function roleMove(model: ModelKey, variant?: MoveVariant): RoleAttack | u
 
 /** Only local monster damage consumes wards. Outdoor duels retain their normalized HP rules. */
 export function wardFor(model: ModelKey, variant?: MoveVariant) {
-  if (model === 'inkbloom/Yanzhou' && variant === 'heavy') return LANDSCAPE_WARD;
+  if (model === 'miralan/Yanzhou' && variant === 'heavy') return LANDSCAPE_WARD;
   if (model === 'knight' && isHeavy(variant)) return 18;
   if (model === 'rpg/Cleric' && isAlternate(variant)) return isHeavy(variant) ? 14 : 7;
   return 0;
@@ -126,7 +126,7 @@ export function wardFor(model: ModelKey, variant?: MoveVariant) {
 
 export function meleeAngle(model: ModelKey, variant?: MoveVariant) {
   switch (model) {
-    case 'inkbloom/Yanzhou': return variant === 'heavy' ? 1.42 : variant === 'follow' ? 0.75 : 1.05;
+    case 'miralan/Yanzhou': return variant === 'heavy' ? 1.42 : variant === 'follow' ? 0.75 : 1.05;
     case 'assassin': return variant === 'heavy' ? 0.56 : variant === 'follow' ? 1.02 : 0.68;
     case 'rogue': return isHeavy(variant) ? 1.48 : 1.12;
     case 'barbarian': return 0.65;
@@ -138,10 +138,10 @@ export function meleeAngle(model: ModelKey, variant?: MoveVariant) {
 }
 
 export const ROLE_TRAITS = {
-  'inkbloom/Yanzhou': '横扫后以回锋击退墨怪',
+  'miralan/Yanzhou': '横扫后以回锋击退墨怪',
   assassin: '快速衔接双刃，第二击伤害提高',
   archer: '远距连射，第二击伤害提高',
-  'inkbloom/Zhutang': '远程点射，第二击在落点绽开',
+  'miralan/Zhutang': '远程点射，第二击在落点绽开',
   yongchao: '近身扑击',
   feiling: '墨焰在相邻目标间传递，最多命中 3 人，蓄力 5 人',
   rogue: '大范围横斩，蓄力扩大扇面',

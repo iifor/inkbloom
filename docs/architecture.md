@@ -7,7 +7,7 @@
 ```text
 src/
   main.ts          页面入口：读档 / 建档、启动模式、开始遮罩
-  shell/           HUD、样式、开发者工具（window.inkbloom）
+  shell/           HUD、样式、开发者工具（window.miralan）
   modes/           组合根：一个模式 = 一组系统 + 顺序。open-world.ts 是唯一知道所有系统的文件
   systems/         每帧运行的功能模块：player / scenes / wilderness / city / interaction / tools / save / debug
   game/            契约：types.ts（System、GameScene、GameContext…）、events.ts、loop.ts

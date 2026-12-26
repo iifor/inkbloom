@@ -45,22 +45,22 @@ voices/*.mp3: generated with Microsoft Azure Speech on 2026-11-25 using Xiaoxiao
 
 ## User supplied generated music
 
-The seven music/inkbloom-*.mp3 files were supplied by the project owner on 2026-11-26, following docs/audio-generation-prompts.md. They are byte-for-byte copies without re-encoding or loudness processing. These are separate from the CC0 recordings above; the generation service and license were not supplied.
+The seven music/miralan-*.mp3 files were supplied by the project owner on 2026-11-26, following docs/audio-generation-prompts.md. They are byte-for-byte copies without re-encoding or loudness processing. These are separate from the CC0 recordings above; the generation service and license were not supplied.
 
 | Source  | Runtime file                     | Role                           |
 | ------- | -------------------------------- | ------------------------------ |
-| M01.mp3 | music/inkbloom-colour-fields.mp3 | Occasional daytime exploration |
-| M02.mp3 | music/inkbloom-blue-distance.mp3 | Occasional daytime exploration |
-| M03.mp3 | music/inkbloom-grey-world.mp3    | Grey land                      |
-| M04.mp3 | music/inkbloom-colour-world.mp3  | Colourful land                 |
-| M05.mp3 | music/inkbloom-night.mp3         | Night                          |
-| M06.mp3 | music/inkbloom-winter.mp3        | Winter daytime                 |
-| M07.mp3 | music/inkbloom-ink-tide.mp3      | Ink tide                       |
+| M01.mp3 | music/miralan-colour-fields.mp3 | Occasional daytime exploration |
+| M02.mp3 | music/miralan-blue-distance.mp3 | Occasional daytime exploration |
+| M03.mp3 | music/miralan-grey-world.mp3    | Grey land                      |
+| M04.mp3 | music/miralan-colour-world.mp3  | Colourful land                 |
+| M05.mp3 | music/miralan-night.mp3         | Night                          |
+| M06.mp3 | music/miralan-winter.mp3        | Winter daytime                 |
+| M07.mp3 | music/miralan-ink-tide.mp3      | Ink tide                       |
 
 The previous Komiku tracks are preserved outside the shipped assets in art/audio/legacy-komiku/, with their original source information alongside them.
 
 ## Loading music
 
-`music/inkbloom-loading.mp3`: **Tiptoe on Parchment**, supplied by the project owner on 2026-11-28 for the loading screen. The 60.865-second MP3 is copied unchanged from `Tiptoe_on_Parchment.mp3`; playback volume and the exit fade are applied in the game. Source service and licence were not specified. This track is separate from the CC0 recordings above.
+`music/miralan-loading.mp3`: **Tiptoe on Parchment**, supplied by the project owner on 2026-11-28 for the loading screen. The 60.865-second MP3 is copied unchanged from `Tiptoe_on_Parchment.mp3`; playback volume and the exit fade are applied in the game. Source service and licence were not specified. This track is separate from the CC0 recordings above.
 voices/player-cheer.wav was generated with the Microsoft Huihui Desktop Mandarin voice for the player's village defence celebration.
 

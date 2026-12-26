@@ -32,7 +32,7 @@ describe('player profile', () => {
 
   it('drops a profile that no longer fits the game', () => {
     const kv = memory();
-    const bad = (look: object): void => kv.setItem('inkbloom:profile', JSON.stringify({ name: 'x', look }));
+    const bad = (look: object): void => kv.setItem('miralan:profile', JSON.stringify({ name: 'x', look }));
     bad({ ...defaultLook('courier'), character: 'pirate' });
     expect(loadProfile(kv)).toBeNull();
     bad({ ...defaultLook('courier'), skin: 7 });
@@ -40,7 +40,7 @@ describe('player profile', () => {
     // an accent the brush cannot paint (the ink itself)
     bad({ ...defaultLook('courier'), accent: color('ink') });
     expect(loadProfile(kv)).toBeNull();
-    kv.setItem('inkbloom:profile', '{not json');
+    kv.setItem('miralan:profile', '{not json');
     expect(loadProfile(kv)).toBeNull();
   });
 
@@ -53,9 +53,9 @@ describe('player profile', () => {
   it('keeps the player and continent progress when an old ink appearance is NPC-only', () => {
     const kv = memory();
     const profile = { name: '小满', look: defaultLook('boatman'), continents: ['洄禾', '枕岚'] };
-    kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'flying/Demon' }));
+    kv.setItem('miralan:profile', JSON.stringify({ ...profile, inkModel: 'flying/Demon' }));
     expect(loadProfile(kv)).toEqual({ ...profile, look: { ...profile.look, character: 'yanzhou' }, inkModel: 'yongchao' });
-    kv.setItem('inkbloom:profile', JSON.stringify({ ...profile, inkModel: 'mage' }));
+    kv.setItem('miralan:profile', JSON.stringify({ ...profile, inkModel: 'mage' }));
     expect(loadProfile(kv)?.inkModel).toBe('yongchao');
   });
 });

@@ -30,7 +30,7 @@ export const validTimeScale = (v: unknown): number =>
   TIME_SCALES.includes(v as (typeof TIME_SCALES)[number]) ? (v as number) : 1;
 export const SETTING_LIMITS = { sensitivity: [0.3, 3], fov: [60, 100], volume: [0, 1] } as const;
 
-const KEY = 'inkbloom:settings';
+const KEY = 'miralan:settings';
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], d: number): number =>
   Number.isFinite(v) ? Math.min(hi, Math.max(lo, v as number)) : d;
 

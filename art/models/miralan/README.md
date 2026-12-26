@@ -1,37 +1,37 @@
 # 弥澜 · 砚舟与朱棠 V13
 
-[疾跑侧面对照](./Sprint-V13.jpg) · [5.5 秒疾跑演示](./Sprint-V13.mp4) · [离线动作预览](./InkBloom.html)
+[疾跑侧面对照](./Sprint-V13.jpg) · [5.5 秒疾跑演示](./Sprint-V13.mp4) · [离线动作预览](./Miralan.html)
 
 对照图上排为朱棠，下排为砚舟。左列为调整前，右列为调整后。两列取同一时刻的腾空跨步，能看到肩膀和手臂怎么配合抬腿。视频使用游戏里的玩家移动和第三人称动画，按每秒 60 帧演示起步、疾跑、减速和停稳。
 
 - 疾跑时，从髋部到双肩中点的连线向前倾斜，平均角度从约 12° 增至 16.5°。着地承重时上身稍压低，蹬离地面时稍抬起，视线保持向前。
 - 肩膀先带动摆臂，手和对侧腿同时向前。保留原有的 10 米/秒疾跑速度、步频和落脚点。两位角色各自的其余 24 段人形动画均未改动。
-- `tests/duo-stride.test.ts` 检查前倾幅度、手脚配合、步频及支撑脚滑动。运行 `node tools/inkbloom-duo/clearance.mjs --clip=Sprint 144` 可复查疾跑时的衣物穿插。
+- `tests/duo-stride.test.ts` 检查前倾幅度、手脚配合、步频及支撑脚滑动。运行 `node tools/miralan-duo/clearance.mjs --clip=Sprint 144` 可复查疾跑时的衣物穿插。
 
 ## V12 飞行与悬停
 
-[飞行与悬停对照](./Flight-V12.jpg) · [7 秒飞行演示](./Flight-V12.mp4) · [离线动作预览](./InkBloom.html)
+[飞行与悬停对照](./Flight-V12.jpg) · [7 秒飞行演示](./Flight-V12.mp4) · [离线动作预览](./Miralan.html)
 
 对照图左右两列分别为调整前后。上排从背面看砚舟的青色飞翼，下排从正面看朱棠的悬停站姿。相同机位、角色、光照和动画时刻，测试坐标的 X、Z 绝对值均超过 110 万米。
 
 - 游戏内飞翼改用局部坐标绘制，保留远距离的羽尖、羽轴金线和羽片层次。拍翼时翼尖稍后弯曲，转弯、展开与收拢在渲染帧之间平滑过渡。
 - 砚舟和朱棠悬停时双肩放松，手腕落在髋侧，手指微屈。沿用原有两秒漂浮循环和腿部动作。两人的其余 24 段人形动画保持原样。
 - 演示使用游戏渲染器、第三人称角色和预设镜头，依次展现悬停、加速、转向、减速和正面悬停。视频以每秒 60 帧导出。离线预览可单独查看「悬停」动作，带翼效果请看视频或游戏内第三人称。
-- `tests/wing-flight.test.ts` 覆盖远距离羽片、跨区插值、高速侧飞与倒飞、悬停手腕位置和脚部浮动。运行 `node tools/inkbloom-duo/clearance.mjs --clip=Hover 180` 可复查悬停时的衣物穿插。
+- `tests/wing-flight.test.ts` 覆盖远距离羽片、跨区插值、高速侧飞与倒飞、悬停手腕位置和脚部浮动。运行 `node tools/miralan-duo/clearance.mjs --clip=Hover 180` 可复查悬停时的衣物穿插。
 
 ## V11 待机站姿
 
-[待机背面对照](./Idle-V11.jpg) · [正面](./Idle-Front-V11.jpg) · [侧面](./Idle-Side-V11.jpg) · [打开离线预览](./InkBloom.html)
+[待机背面对照](./Idle-V11.jpg) · [正面](./Idle-Front-V11.jpg) · [侧面](./Idle-Side-V11.jpg) · [打开离线预览](./Miralan.html)
 
 对照图左列为 V10，右列为 V11。上排朱棠，下排砚舟。两版采用同一机位、光照和待机时刻。
 
 - 两人待机时放低肩膀，手肘收回，掌心朝向大腿。身体重心稍微偏向一侧，肩膀随呼吸起伏。双脚保持贴地。
 - 待机时衣摆略微收拢，手臂避让范围按站姿单独计算。朱棠右上臂从背面看与竖直方向的夹角约为 14.5° 到 15.8°，原来约为 31° 到 32°。
-- 运行 `node tools/inkbloom-duo/verify.mjs` 可检查待机时的上臂角度、屈肘、手腕和靴底接触。运行 `node tools/inkbloom-duo/clearance.mjs --clip=Idle 255` 可复查衣物穿插，添加 `--wind` 或 `--wind --reverse` 可切换风向。
+- 运行 `node tools/miralan-duo/verify.mjs` 可检查待机时的上臂角度、屈肘、手腕和靴底接触。运行 `node tools/miralan-duo/clearance.mjs --clip=Idle 255` 可复查衣物穿插，添加 `--wind` 或 `--wind --reverse` 可切换风向。
 
 ## V10 动作演示
 
-[8.5 秒双人动作演示](./Motion-V10.mp4) · [打开离线预览](./InkBloom.html)
+[8.5 秒双人动作演示](./Motion-V10.mp4) · [打开离线预览](./Miralan.html)
 
 演示按每秒 60 帧录制。两名角色使用同一组游戏移动输入和预览室灯光。依次查看起步、行走、冲刺、跳跃、减速和后退。画面右上角显示水平移动速度。可在离线预览中选择「冲刺」，再切换到「行走」观察落脚时机。
 
@@ -42,14 +42,14 @@
 
 ## V9 造型对照
 
-[面部对照](./Portrait-V9.png) · [正侧面近景](./Angles-V9.png) · [砚舟全身与换装](./Yanzhou-V9.png) · [朱棠全身与换装](./Zhutang-V9.png) · [离线预览](./InkBloom.html)
+[面部对照](./Portrait-V9.png) · [正侧面近景](./Angles-V9.png) · [砚舟全身与换装](./Yanzhou-V9.png) · [朱棠全身与换装](./Zhutang-V9.png) · [离线预览](./Miralan.html)
 
 面部对照左列为 V8，右列为 V9。两列采用相同的动作时刻、机位和灯光。可在游戏的角色展示界面转动模型，观察刘海亮带、眼睑与领口金线。
 
 - 发束沿曲线渐细，鬓角增加碎发。相邻发束的法线和亮带走向更连贯，转头时保留发束之间的明暗层次。
 - 调整双颊、下颌、耳廓和眼睑轮廓。皮肤的明暗过渡更柔和，眨眼时眼睑遮住虹膜，高光保持原有形状。
 - 披肩和束发带增加立体金线，卷轴露出纸张厚度。织物与金属分别控制反光的宽度和亮度。
-- 砚舟拾取后收手时，右臂略向前绕开衣摆。动作的起点、终点和时长保持不变。可运行 `node tools/inkbloom-duo/clearance.mjs --clip=Pickup 360` 复查拾取动作的 361 个时刻。
+- 砚舟拾取后收手时，右臂略向前绕开衣摆。动作的起点、终点和时长保持不变。可运行 `node tools/miralan-duo/clearance.mjs --clip=Pickup 360` 复查拾取动作的 361 个时刻。
 
 ## V8 站姿与历史对照
 
@@ -75,7 +75,7 @@
 
 [双人全身](./Lineup.png) · [正侧面细节](./Angles.png) · [背面细节](./Behind.png) · [V3 与 V4 的比例对照](./People.png)
 
-[观看 32 秒模型动态演示](./Weather.mp4)，或用桌面浏览器打开 [InkBloom.html](./InkBloom.html)。模型、贴图和 Three.js 已内嵌，可离线使用。点击「面部特写」查看眉眼和发丝，切换「暮色光照」查看暗处的墨纹与宝石。选择单个角色后可调整装束、播放动作、化为墨兽并还原，或导出带当前造型的双形态 GLB。拖动旋转，滚轮缩放，右键拖动平移。
+[观看 32 秒模型动态演示](./Weather.mp4)，或用桌面浏览器打开 [Miralan.html](./Miralan.html)。模型、贴图和 Three.js 已内嵌，可离线使用。点击「面部特写」查看眉眼和发丝，切换「暮色光照」查看暗处的墨纹与宝石。选择单个角色后可调整装束、播放动作、化为墨兽并还原，或导出带当前造型的双形态 GLB。拖动旋转，滚轮缩放，右键拖动平移。
 
 | 角色                     | 双向化形                             | 独立人形                 | 独立墨兽                         | 分件源文件                    |
 | ------------------------ | ------------------------------------ | ------------------------ | -------------------------------- | ----------------------------- |
@@ -170,13 +170,13 @@
 
 ## 动作检查
 
-运行 `node tools/inkbloom-duo/verify.mjs` 会校验头颈边界，并对每个角色的 25 段动作按每秒约 60 个样本检查颈部。检测时轮换八种表情和自然神态，将三角面法线转回随头颈旋转的参考系，比较方向和面积。在每人 1,930 个姿势里，受检三角面未发生方向翻转。最小面积相对绑定姿态分别约为 46% 和 52%。
+运行 `node tools/miralan-duo/verify.mjs` 会校验头颈边界，并对每个角色的 25 段动作按每秒约 60 个样本检查颈部。检测时轮换八种表情和自然神态，将三角面法线转回随头颈旋转的参考系，比较方向和面积。在每人 1,930 个姿势里，受检三角面未发生方向翻转。最小面积相对绑定姿态分别约为 46% 和 52%。
 
 对墨兽的待机、行走、奔跑各取 144 个时刻，每只墨兽共检查 1,140 次承重爪接触。承重时脚垫最低点与地面相距不超过 0.0016 个模型单位。腾空与抬爪阶段不要求贴地。此项以平面为基准，未测试斜坡和台阶上的实时落脚。
 
 ### 穿插
 
-在仓库根目录执行 `node tools/inkbloom-duo/clearance.mjs` 可检查两个独立人形 GLB 的 25 段动作。默认每秒约取 60 个样本，包含每段的首尾帧。加 `--wind` 会叠加实时风向切换、表情和雨水，加 `--wind --reverse` 会反转测试风向。加数字如 `30` 则每段等分 30 份。可用 `--clip=Roll` 单独检查翻滚。
+在仓库根目录执行 `node tools/miralan-duo/clearance.mjs` 可检查两个独立人形 GLB 的 25 段动作。默认每秒约取 60 个样本，包含每段的首尾帧。加 `--wind` 会叠加实时风向切换、表情和雨水，加 `--wind --reverse` 会反转测试风向。加数字如 `30` 则每段等分 30 份。可用 `--clip=Roll` 单独检查翻滚。
 
 本次复测包括每人 25 段人形动作，常规、先左后右强风、先右后左强风分别检查每人 1,930 个姿势。砚舟检查 21 组部件，朱棠检查 30 组。检查项包含手与前后衣摆、裤腿与裙边、靴子与衣尾、长发与袖子等。在上述样本中没有检出这些部件之间的三角面穿越。
 
@@ -219,24 +219,24 @@ function animate(dt) {
 
 人形外观、服装、手部、墨兽、四足骨架与动作和变身效果由本项目脚本生成。人形的走、跑、负重步态和跳跃由程序在拟合后的骨架上生成。其余动作沿用并调整了仓库内 Quaternius 动画包的 CC0 骨架和基础动作，保留项目补充的水中、飞行等动作。见仓库的 `public/models/quaternius/manifest.json` 中的 `animated/BaseCharacter.glb`。程序还加入指骨、眼睑以及头发和衣料的控制骨。没有使用参考作品中的现成人物资产。
 
-生成脚本位于 `tools/inkbloom-duo`，压缩包附带一份副本。它们依赖完整的 InkBloom 仓库。直接浏览或编辑模型只需上面的 HTML 或 Blender 文件。
+生成脚本位于 `tools/miralan-duo`，压缩包附带一份副本。它们依赖完整的 Miralan 仓库。直接浏览或编辑模型只需上面的 HTML 或 Blender 文件。
 
 在仓库根目录使用 Node.js 22 和已有项目依赖执行下列命令。重建将覆盖同名 GLB、HTML 和 Blender 文件。手工修改 Blender 文件前先另存一个副本。
 
 ```powershell
-node tools/inkbloom-duo/human.mjs
-node tools/inkbloom-duo/beast.mjs
-node tools/inkbloom-duo/pair.mjs
-node tools/inkbloom-duo/pack.mjs
-node tools/inkbloom-duo/verify.mjs
-& 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe' -b --factory-startup --python-exit-code 1 --python tools/inkbloom-duo/editable.py
+node tools/miralan-duo/human.mjs
+node tools/miralan-duo/beast.mjs
+node tools/miralan-duo/pair.mjs
+node tools/miralan-duo/pack.mjs
+node tools/miralan-duo/verify.mjs
+& 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe' -b --factory-startup --python-exit-code 1 --python tools/miralan-duo/editable.py
 ```
 
-生成脚本将人形写入 `art/models/inkbloom`。确认预览和检查结果后，用下列命令把两份人形同步到游戏。若外观有变化，另行更新同名的 WebP 头像。
+生成脚本将人形写入 `art/models/miralan`。确认预览和检查结果后，用下列命令把两份人形同步到游戏。若外观有变化，另行更新同名的 WebP 头像。
 
 ```powershell
-Copy-Item -LiteralPath 'art/models/inkbloom/Yanzhou.glb','art/models/inkbloom/Zhutang.glb' -Destination 'public/models/inkbloom'
-node tools/pack_inkbloom_models.mjs <装有 meshoptimizer 和 sharp 的目录>
+Copy-Item -LiteralPath 'art/models/miralan/Yanzhou.glb','art/models/miralan/Zhutang.glb' -Destination 'public/models/miralan'
+node tools/pack_miralan_models.mjs <装有 meshoptimizer 和 sharp 的目录>
 ```
 
 第二条命令无损压缩模型数据和贴图，并去掉游戏不显示的 `Rain` 材质；写入前逐字节、逐像素核对。

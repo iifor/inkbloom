@@ -2,7 +2,7 @@ package multiplayer
 
 import (
 	"encoding/json"
-	"inkbloom/internal/conversation"
+	"miralan/internal/conversation"
 )
 
 // BindAI is called only after the managed profile claim and invitation verify.

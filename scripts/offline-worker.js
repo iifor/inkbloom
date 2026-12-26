@@ -1,7 +1,7 @@
 // VERSION and FILES are supplied by the release build. The worker is installed
 // only after all assets have passed the browser's Subresource Integrity check.
 const scope = self.registration.scope;
-const prefix = 'inkbloom-release:' + scope + ':';
+const prefix = 'miralan-release:' + scope + ':';
 const name = prefix + VERSION;
 const entry = new URL('./', scope).href;
 const assetRoot = new URL('assets/', scope).href;
@@ -11,7 +11,7 @@ let job;
 async function publish(state, extra = {}) {
   const clients = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
   for (const client of clients) {
-    if (client.url.startsWith(scope)) client.postMessage({ type: 'inkbloom-offline', state, ...extra });
+    if (client.url.startsWith(scope)) client.postMessage({ type: 'miralan-offline', state, ...extra });
   }
 }
 
@@ -90,11 +90,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 self.addEventListener('message', (event) => {
-  if (event.data !== 'inkbloom-offline-check') return;
+  if (event.data !== 'miralan-offline-check') return;
   event.waitUntil(
     ensure()
       .then(() => {
-        event.source?.postMessage({ type: 'inkbloom-offline', state: 'ready' });
+        event.source?.postMessage({ type: 'miralan-offline', state: 'ready' });
       })
       .catch(() => {}),
   );

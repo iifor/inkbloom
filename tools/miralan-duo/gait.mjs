@@ -67,7 +67,7 @@ export function animalRig(f) {
   const skins = [{ name: 'Spirit', joints: names.map((_, i) => i), inverseBindMatrices: 0, skeleton: 0 }];
   for (const n of nodes) if (!n.children.length) delete n.children;
   const mesh = nodes.push({ mesh: 0, skin: 0 }) - 1;
-  const scenes = [{ name: 'InkBloom', nodes: [0, mesh] }];
+  const scenes = [{ name: 'Miralan', nodes: [0, mesh] }];
   function pose(key, p) {
     const rot = {},
       pos = {},

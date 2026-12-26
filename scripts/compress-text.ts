@@ -1,5 +1,5 @@
 // Pack the release's code, styles and pages once, at build time, as `.br` and `.gz` beside each
-// file. The Go server sends whichever the browser takes (cmd/inkbloom/static.go): browsers offer
+// file. The Go server sends whichever the browser takes (cmd/miralan/static.go): browsers offer
 // Brotli only over HTTPS or on localhost, so a plain-HTTP server on a LAN needs the gzip copy.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';

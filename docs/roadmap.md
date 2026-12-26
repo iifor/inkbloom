@@ -119,7 +119,7 @@
 - 共享的 figure 模块（`systems/figures/figure.ts`）：关节上挂平滑的圆块和两头圆的锥形肢体，一组人物两个实例化网格；墨怪和玩家都用它
 - 墨怪重做成活的湿墨（`systems/combat/monster-figure.ts`）：墨团是一袋墨，蓄力时拉长约 1.3 倍、从两侧长出手臂、肚子里的颜色胀大；墨吐是长脖子的水滴，喉囊蓄力时鼓起来。画面伸缩，命中盒不变
 - 四个默认玩家角色（`systems/figures/player-figure.ts`，颜色在 `content/characters.ts`）：信使、石匠、学徒、巡林人；肤色 3 种（调色板追加）、发色 4 种、强调色可选；围巾、披风、马尾、兜帽尖、长袍下摆跟着动作摆。动作：待机、走、跑、跳、滑翔、看上看下、受击、被墨吞没
-- 还没接进游戏：玩家模型要等联机才有人看；开发时 `inkbloom.lineup()` 在镜头前摆一排角色和墨怪轮流做动作，`lineup('attack')` 等只做一种，`lineup(false)` 收起
+- 还没接进游戏：玩家模型要等联机才有人看；开发时 `miralan.lineup()` 在镜头前摆一排角色和墨怪轮流做动作，`lineup('attack')` 等只做一种，`lineup(false)` 收起
 - 测试（`tests/figures.test.ts`）：每个角色的头都在共用命中盒的位置，墨怪画出来和碰撞高度一致，墨团蓄力时变高
 
 ## 已完成：打击感（2026-11-16，里程碑 A 第 1 步）
@@ -150,7 +150,7 @@
 
 ## 已完成：性能（2026-11-16）
 
-新增开发工具：`inkbloom.profile(秒)`（每个系统的 CPU 时间、每个渲染步骤的 GPU 时间，用计时查询；浏览器面板在后台时自己推进帧）和 `inkbloom.benchPasses()`。在一座城里同一个视角，每帧三角形 310 万 → 88 万（含阴影那一遍），绘制调用 147 → 53：
+新增开发工具：`miralan.profile(秒)`（每个系统的 CPU 时间、每个渲染步骤的 GPU 时间，用计时查询；浏览器面板在后台时自己推进帧）和 `miralan.benchPasses()`。在一座城里同一个视角，每帧三角形 310 万 → 88 万（含阴影那一遍），绘制调用 147 → 53：
 
 - 墨怪 130 米外、或者不在视野里（留一点余量给影子）就不画也不摆姿势：原来整片已加载的野外的墨怪每个部件都在画，阴影里还画一遍
 - 迸色效果只画还在飞的那些，不再每帧画满 700 个空位；颗粒、墨迹的面数减半左右
@@ -177,7 +177,7 @@
 - 协议（`world/net/protocol.ts`）通过移动消息同步持物，通过 `gesture` 转发攻击和技能动作。
 - 角色（`systems/figures/`）使用 `player-props.ts` 创建道具，用 `arm-ik.ts` 和 `player-hold.ts` 驱动双手。
 - 远处的人（`systems/net/remote-players.ts`）：手势和动作一样晚 100 毫秒播，和画出来的位置对齐；开镜渐入渐出
-- 开发预览：`inkbloom.lineup('slash')`、`'dash'`、`'shoot'`、`'snipe'`、`'launch'`、`'charge'`、`'cast'`、`'field'`；`'attack'` 时每个角色各拿一样
+- 开发预览：`miralan.lineup('slash')`、`'dash'`、`'shoot'`、`'snipe'`、`'launch'`、`'charge'`、`'cast'`、`'field'`；`'attack'` 时每个角色各拿一样
 - 测试：`tests/figures.test.ts`（每个角色每个动作里道具都在手上，刀的轨迹，枪的后坐）、`tests/net-host.test.ts` 和 `tests/net-server.test.ts`（字段检查、手势限速和转发范围、真客户端之间的转发）
 - 还没做：换弹动作；竞技场墙外的人看不到场内的挥刀（`act` 只发给场内）
 
@@ -208,7 +208,7 @@
 - 服务端校验玩家和交互对象的距离。
 - 补丁要么完全生效要么什么都不留下；城镇布局缓存有上限，存档最多记 500 个玩家（最久没来的先忘）
 - 每个连接有消息速率上限，同一地址最多 4 个连接，心跳检测掉线；同一角色重连会顶掉旧连接
-- 检查来源网页（只放行本机、局域网和 `--origin` 指定的）；可选密码（`INKBLOOM_PASSWORD`）
+- 检查来源网页（只放行本机、局域网和 `--origin` 指定的）；可选密码（`MIRALAN_PASSWORD`）
 - 客户端：每个服务器一个身份令牌；从链接加入前先确认；服务器发来的补丁也要过检查；别人在你没去过的城里的操作等后台算好布局再应用，不再卡住画面
 - 测试：`tests/net-host.test.ts`、`tests/net-server.test.ts` 覆盖以上每一条
 
@@ -230,7 +230,7 @@
 - 遗迹：山神小祠（台基、角柱、一圈断墙）和古井驿站（同一个朝向的残墙、一圈井石），共 5 种；遗迹的模板按哈希对模板数取余，加模板会让已有遗迹换个样子（只是外观，编号、位置不变）
 - 物理：盒子绕竖轴转只剩一套（`addBox` 的 `yaw`），`turnedBox` 切片删掉；镇上的房子、台阶、篱笆、桥、竞技场的墙都改成整块斜放的盒子，一个镇的碰撞体约少一半，移动的开销持平或更低。斜放的篱笆现在真的挡人
 - 拆文件：`renderer.ts` 1482 → 470 行（另有 `paint-shader`、`paint-pass`、`sky-paint`、`water-paint`、`brush-pass`、`glow`、`sun-shadows`、`pass-timer`），城镇 `layout.ts` 975 → 253 行（`site`、`gates`、`streets`、`houses`、`yards`），`player-figure.ts` 900 → 122 行（`player-rig`、`player-pose`、`player-hold`、`player-props`、`arm-ik`）。拆分前后城镇逐字节相同、着色器相同、人物每个部件的矩阵相同
-- 开发时 `inkbloom.lineup()` 两头站着全部四种墨怪
+- 开发时 `miralan.lineup()` 两头站着全部四种墨怪
 
 ## 已完成：吉卜力画风第一阶段——光影、色彩和云（2026-11-18）
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 
-const root = 'https://inkbloom.example/';
+const root = 'https://miralan.example/';
 
 function worker(fetch: typeof globalThis.fetch) {
   const handlers = new Map<string, (event: Record<string, unknown>) => void>();

@@ -4,10 +4,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-const server = new McpServer({ name: 'inkbloom-player', version: '1.0.0' });
-const base = new URL(process.env.INKBLOOM_GAME_URL || 'http://127.0.0.1:5190/');
+const server = new McpServer({ name: 'miralan-player', version: '1.0.0' });
+const base = new URL(process.env.MIRALAN_GAME_URL || 'http://127.0.0.1:5190/');
 const chrome =
-  process.env.INKBLOOM_CHROME ||
+  process.env.MIRALAN_CHROME ||
   [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -65,15 +65,15 @@ tool(
       await page.addInitScript(
         ({ origin, socket, room, password, roomPassword }) => {
           if (location.origin !== origin) return;
-          if (password) localStorage.setItem('inkbloom:pw:' + socket, password);
-          if (room && roomPassword) sessionStorage.setItem('inkbloom:room-pw:' + room, roomPassword);
+          if (password) localStorage.setItem('miralan:pw:' + socket, password);
+          if (room && roomPassword) sessionStorage.setItem('miralan:room-pw:' + room, roomPassword);
         },
         {
           origin: base.origin,
           socket: socket.href,
           room: room?.toUpperCase(),
-          password: process.env.INKBLOOM_PASSWORD,
-          roomPassword: process.env.INKBLOOM_ROOM_PASSWORD,
+          password: process.env.MIRALAN_PASSWORD,
+          roomPassword: process.env.MIRALAN_ROOM_PASSWORD,
         },
       );
       await page.goto(url.href, { waitUntil: 'domcontentloaded' });

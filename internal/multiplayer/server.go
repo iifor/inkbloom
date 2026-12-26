@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 
-	"inkbloom/internal/save"
-	"inkbloom/internal/traveller"
+	"miralan/internal/save"
+	"miralan/internal/traveller"
 	"log"
 	"math/big"
 	"sort"

@@ -35,7 +35,7 @@ npm test        # 只跑测试
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/001_world_saves.sql
 go run ./cmd/import-world internal/save/testdata/world-v1.json  # 可选，导入示例世界 migration
-go run ./cmd/inkbloom -assets dist -listen 127.0.0.1:5195 -world migration
+go run ./cmd/miralan -assets dist -listen 127.0.0.1:5195 -world migration
 ```
 
 第一条命令用于首次建表。第二条可替换为旧服存档副本路径。相同文件可重复导入；同一世界 ID 的不同文件会报告冲突。浏览器单机存档独立保存在本机。完整迁移范围见[统一 Go 后端技术方案](docs/admin-backend-design.md)。
@@ -49,7 +49,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/002_admin.sq
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/003_traveller_traces.sql
 ```
 
-启动 Go 时设置 `INKBLOOM_ADMIN_PASSWORD` 和可选的 `INKBLOOM_ADMIN_USER`（默认 `admin`）。构建前端后从游戏同一地址打开 `/admin`。管理登录会话有效期为 8 小时。
+启动 Go 时设置 `MIRALAN_ADMIN_PASSWORD` 和可选的 `MIRALAN_ADMIN_USER`（默认 `admin`）。构建前端后从游戏同一地址打开 `/admin`。管理登录会话有效期为 8 小时。
 
 世界总览每 5 秒更新在线人数、房间人数及准入状态、世界种子、存档序号和各世界的玩家存档数。服主可以暂停或恢复临时房加入；已在房里的玩家继续游戏。持久世界备份将同一版本的共享进度与全部玩家切片写入 PostgreSQL，按操作编号去重并记录 SHA-256 校验值。
 
@@ -62,10 +62,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/003_travelle
 房间各有独立的世界、玩家进度和竞技场。最后一位玩家离开后保留 5 分钟，期间可以用原房间号返回。Go 在内存中推进房间模拟，游玩期间约每两秒将共享世界和各玩家进度在同一事务内保存到 PostgreSQL。退出时也会保存。临时房到期或服务重启后清理，持久世界可用原身份重连。
 
 - 使用 Go 托管前端时，直接打开游戏地址。联机菜单使用同源的 `/multiplayer`，开发用 Vite 时该路径代理到本机 5195 端口。
-- `-max` 设置每房人数，默认 10 人。`INKBLOOM_PASSWORD` 是整个服务的可选访问密码，独立于房间密码。每个游戏数据库运行一个 Go 游戏服实例。
+- `-max` 设置每房人数，默认 10 人。`MIRALAN_PASSWORD` 是整个服务的可选访问密码，独立于房间密码。每个游戏数据库运行一个 Go 游戏服实例。
 - `-world` 选择持久世界 ID，默认为 `default`。旧服 JSON 可在停服后导入。单机存档继续留在浏览器。
 - 协议验证与玩法判定复用浏览器端 TypeScript 源码，esbuild 的 Go API 将规则打包到游戏服，V8 在进程内执行。修改共享规则后运行 `go generate ./internal/multiplayer`，同时提交源代码和更新后的规则包。
-- 可用空的临时数据库运行端到端测试，设置 `INKBLOOM_TEST_DATABASE_URL` 后执行 `go test ./...`。测试会创建表结构并写入两个示例角色。
+- 可用空的临时数据库运行端到端测试，设置 `MIRALAN_TEST_DATABASE_URL` 后执行 `go test ./...`。测试会创建表结构并写入两个示例角色。
 
 联机玩家共享世界进度、时间与天气。竞技场是独立副本，从村庄广场的牌楼或菜单进入，支持混战与组队，命中由服务器判定。
 
@@ -83,7 +83,7 @@ AI 每轮可以记下一条见闻。每位玩家在每个世界保留最多 24 �
 
 后端使用 Eino 进行单轮决策，保存目标、足迹、近期行动反馈和记忆。输入结束和异步世界事件分开记录。升级前按顺序执行缺少的迁移至 `014_miralan_prompts.sql`。014 只更新仍为原始默认值的游戏背景和基础玩法，保留自定义内容。清空记忆也会清除目标、足迹与近期上下文。模块和部署说明见 [AI Agent](docs/ai-agent.md)。
 
-按顺序应用 `internal/save/migrations/` 下的迁移，公共提示词库从 `008_ai_shared_prompts.sql` 开始可用。模型密钥在 Go 服务端加密。编辑手动配置的玩家时，同一模型地址留空会沿用该玩家已保存的密钥。可用 `INKBLOOM_AI_PLAYER_ENCRYPTION_KEY` 单独设置加密密钥。已有模型配置可在后台新建玩家时复用。
+按顺序应用 `internal/save/migrations/` 下的迁移，公共提示词库从 `008_ai_shared_prompts.sql` 开始可用。模型密钥在 Go 服务端加密。编辑手动配置的玩家时，同一模型地址留空会沿用该玩家已保存的密钥。可用 `MIRALAN_AI_PLAYER_ENCRYPTION_KEY` 单独设置加密密钥。已有模型配置可在后台新建玩家时复用。
 
 玩家在游戏菜单选择「邀请 AI 玩家」，勾选伙伴后立即回到游戏；AI 加入当前世界并向邀请者集合。选择「观战 AI」或直接打开 `/ai`，则选择世界与 AI 后进入独立的全屏第三人称观战。游戏顶部和 F6 都可切换视角，切换不会中断其他 AI。同游时 Esc 回到自己，独立观战时 Esc 打开 AI 管理面板。已邀请伙伴时，菜单的观战入口复用现有 AI。无需管理员登录，关闭网页或退出独立观战后结束该页所有 AI。详见 [多 AI 同游](docs/ai-multiplayer.md)。
 
@@ -92,16 +92,16 @@ AI 每轮可以记下一条见闻。每位玩家在每个世界保留最多 24 �
 ```json
 {
   "mcpServers": {
-    "inkbloom": {
+    "miralan": {
       "command": "node",
-      "args": ["C:/Users/Administrator/Desktop/inkbloom/scripts/player-mcp.mjs"],
-      "env": { "INKBLOOM_GAME_URL": "http://127.0.0.1:5190" }
+      "args": ["C:/Users/Administrator/Desktop/Miralan/scripts/player-mcp.mjs"],
+      "env": { "MIRALAN_GAME_URL": "http://127.0.0.1:5190" }
     }
   }
 }
 ```
 
-模型调用 `join_room`（传 `nickname` 和可选 `room`）后，用 `observe` 读取结构化游戏状态、可见对象、左中右三条射线命中的表面和当前可用动作。调用 `act` 时例如传入 `{"action":"forward","right":20,"ms":800}`，会向右转 20 度并前进 800 毫秒，返回动作结束时的新观察。结束时调用 `leave_room`。可用 `INKBLOOM_CHROME` 指定浏览器程序路径，加密房或服务可分别设置 `INKBLOOM_ROOM_PASSWORD` 和 `INKBLOOM_PASSWORD`。独立浏览器在本次 MCP 进程内保留身份。后台托管决策和外部 MCP 客户端共用游戏动作接口，各自使用自己的模型。
+模型调用 `join_room`（传 `nickname` 和可选 `room`）后，用 `observe` 读取结构化游戏状态、可见对象、左中右三条射线命中的表面和当前可用动作。调用 `act` 时例如传入 `{"action":"forward","right":20,"ms":800}`，会向右转 20 度并前进 800 毫秒，返回动作结束时的新观察。结束时调用 `leave_room`。可用 `MIRALAN_CHROME` 指定浏览器程序路径，加密房或服务可分别设置 `MIRALAN_ROOM_PASSWORD` 和 `MIRALAN_PASSWORD`。独立浏览器在本次 MCP 进程内保留身份。后台托管决策和外部 MCP 客户端共用游戏动作接口，各自使用自己的模型。
 
 ### 旅行者对话与 AI 行程
 
@@ -111,9 +111,9 @@ AI 每轮可以记下一条见闻。每位玩家在每个世界保留最多 24 �
 
 | 环境变量               | 用途                                                                               |
 | ---------------------- | ---------------------------------------------------------------------------------- |
-| `INKBLOOM_AI_BASE_URL` | Chat Completions 兼容服务的 API 根地址，例如本机服务的 `http://127.0.0.1:11434/v1` |
-| `INKBLOOM_AI_MODEL`    | 该服务已部署的模型名                                                               |
-| `INKBLOOM_AI_API_KEY`  | 服务要求鉴权时使用的密钥，只在服务端读取                                           |
+| `MIRALAN_AI_BASE_URL` | Chat Completions 兼容服务的 API 根地址，例如本机服务的 `http://127.0.0.1:11434/v1` |
+| `MIRALAN_AI_MODEL`    | 该服务已部署的模型名                                                               |
+| `MIRALAN_AI_API_KEY`  | 服务要求鉴权时使用的密钥，只在服务端读取                                           |
 
 旅行者把最多 10 个可达站点和最近 12 条见闻交给模型，包含地点编号、距离、方向、到访时的村况或路上所见。模型从候选项中选出一个序号，游戏据此生成下一段路。联机玩家会看到同一段行程，见闻随世界存档保留。未配置模型、网络超时或返回无效序号时，旅行者沿原路线继续走。
 

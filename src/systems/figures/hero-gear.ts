@@ -25,7 +25,7 @@ class Grip {
     geometry: T.BufferGeometry, material: T.Material) {
     this.side = suffix === 'R' ? -1 : 1;
     this.mesh = new T.Mesh(geometry, material);
-    this.mesh.name = 'inkbloom-gear-' + suffix;
+    this.mesh.name = 'miralan-gear-' + suffix;
     this.mesh.position.set(this.side * 0.055 * palm, 0.99 * palm, -0.246 * palm);
     this.mesh.scale.setScalar(11.8 * palm);
     this.mesh.visible = false;

@@ -8,8 +8,8 @@ import (
 	"github.com/coder/websocket"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"inkbloom/internal/save"
-	"inkbloom/internal/traveller"
+	"miralan/internal/save"
+	"miralan/internal/traveller"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,9 +55,9 @@ func receive(t *testing.T, c *websocket.Conn, kind string) object {
 
 // Requires an empty disposable database for the startup and restart checks.
 func TestLivePostgres(t *testing.T) {
-	dsn := os.Getenv("INKBLOOM_TEST_DATABASE_URL")
+	dsn := os.Getenv("MIRALAN_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set INKBLOOM_TEST_DATABASE_URL to an empty test database")
+		t.Skip("set MIRALAN_TEST_DATABASE_URL to an empty test database")
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {

@@ -6,7 +6,7 @@ import { compressModels } from '../scripts/compress-models';
 import { unpack } from '@/engine/render/resource-stream';
 
 it('packs nested release models smaller and the game restores every byte', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'inkbloom-models-'));
+  const dir = await mkdtemp(join(tmpdir(), 'miralan-models-'));
   try {
     const model = join(dir, 'models/kaykit/rogue.glb');
     await mkdir(join(dir, 'models/kaykit'), { recursive: true });

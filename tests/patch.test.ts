@@ -97,7 +97,7 @@ describe('saves', () => {
     const legacy = new KeyValueStore(kv);
     await legacy.save(residentWorld('older', 7));
     await legacy.save(residentWorld('played', 8));
-    kv.setItem('inkbloom:last', 'played');
+    kv.setItem('miralan:last', 'played');
     const local = new LocalWorldStore(kv);
     const old = await local.open(99, []);
     expect(old.id).toBe('played');
@@ -131,7 +131,7 @@ describe('saves', () => {
     const kv = new MemoryKeyValue();
     const store = new KeyValueStore(kv);
     expect(await store.load('none')).toBeNull();
-    kv.setItem('inkbloom:world:bad', '{not json');
+    kv.setItem('miralan:world:bad', '{not json');
     await expect(store.load('bad')).rejects.toThrow();
     expect(() =>
       deserializeWorld(
@@ -213,10 +213,10 @@ describe('save recovery', () => {
   it('moves a corrupt save aside so a fresh world can be created', async () => {
     const kv = new MemoryKeyValue();
     const store = new KeyValueStore(kv);
-    kv.setItem('inkbloom:world:w', '{broken');
+    kv.setItem('miralan:world:w', '{broken');
     await expect(store.load('w')).rejects.toBeInstanceOf(SaveError);
     const backup = await store.quarantine('w');
-    expect(backup).toMatch(/^inkbloom:world:w:corrupt-\d+$/);
+    expect(backup).toMatch(/^miralan:world:w:corrupt-\d+$/);
     expect(kv.getItem(backup!)).toBe('{broken');
     expect(await store.load('w')).toBeNull();
     expect(await store.quarantine('w')).toBeNull();

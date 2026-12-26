@@ -11,7 +11,7 @@ const bundle = await esbuild.build({
   write: false,
   legalComments: 'inline',
 });
-const folder = new URL('../../art/models/inkbloom/', import.meta.url);
+const folder = new URL('../../art/models/miralan/', import.meta.url);
 writeFileSync(new URL('motion.mjs', folder), readFileSync(new URL('motion.mjs', import.meta.url)));
 writeFileSync(new URL('player.mjs', folder), readFileSync(new URL('player.mjs', import.meta.url)));
 const models = ['Yanzhou', 'Zhutang'].map((n) =>
@@ -20,7 +20,7 @@ const models = ['Yanzhou', 'Zhutang'].map((n) =>
 const html = readFileSync(new URL('gallery.html', import.meta.url), 'utf8');
 const license = readFileSync(new URL('../../node_modules/three/LICENSE', import.meta.url), 'utf8');
 writeFileSync(
-  new URL('InkBloom.html', folder),
+  new URL('Miralan.html', folder),
   html
     .replace('ASSET_BYTES', () => JSON.stringify(models))
     .replace('BUNDLE_CODE', () => '/* Three.js\n' + license + '*/\n' + bundle.outputFiles[0].text),

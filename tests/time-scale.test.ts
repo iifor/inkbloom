@@ -94,7 +94,7 @@ describe('time preference', () => {
     'safely defaults malformed or older settings: %s',
     (raw) => {
       const store = kv();
-      store.setItem('inkbloom:settings', raw);
+      store.setItem('miralan:settings', raw);
       expect(loadSettings(store).timeScale).toBe(1);
     },
   );

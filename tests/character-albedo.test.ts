@@ -155,7 +155,7 @@ it.each(['Warrior', 'Wizard', 'Cleric', 'Rogue', 'Ranger', 'Monk'] as const)(
 
 it.each(PLAYER_MODEL_ROSTER.ink)('restores the original texture on $name after a whole-body hit flash', async role => {
   const base = makeInkMaterial();
-  const path = 'inkbloom/' + role.file;
+  const path = 'miralan/' + role.file;
   const actor = new InkAnimal(role.key, await loadAsset(path), base);
   const parts = meshes(actor.root);
   const textured = parts.map(part => part.material);

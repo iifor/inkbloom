@@ -53,7 +53,7 @@ export class RoleAttackTool implements Tool {
     if (shot?.hitWorld) this.ctx.events.emit('shot:impact', { at: shot.point });
     if (move.kind === 'melee') {
       // Keep opponents in reach until the return stroke sends them away.
-      const knock = model === 'inkbloom/Yanzhou' ? (variant === 'follow' ? 10 : feel.heavy ? 7 : 1.5)
+      const knock = model === 'miralan/Yanzhou' ? (variant === 'follow' ? 10 : feel.heavy ? 7 : 1.5)
         : model === 'assassin' ? (feel.heavy ? 6 : 0.75)
         : model === 'barbarian' ? (feel.heavy ? 12 : 8)
         : model === 'animated/BaseCharacter' ? (feel.heavy ? 10 : 7) : undefined;

@@ -23,12 +23,12 @@ export async function authorizeAiWatch(
     token,
     name,
     look: defaultLook('yanzhou'),
-    password: kv.getItem(`inkbloom:pw:${url}`) ?? '',
+    password: kv.getItem(`miralan:pw:${url}`) ?? '',
     ...(room && {
       room: { action: 'join' as const, code: room },
       roomPassword:
-        sessionStorage.getItem(`inkbloom:ai-room-pw:${room}`) ??
-        sessionStorage.getItem(`inkbloom:room-pw:${room}`) ??
+        sessionStorage.getItem(`miralan:ai-room-pw:${room}`) ??
+        sessionStorage.getItem(`miralan:room-pw:${room}`) ??
         '',
     }),
   });

@@ -14,7 +14,7 @@ let stage: Scene, camera: OrthographicCamera;
 function visibleGear(scene = stage) {
   const props: Mesh[] = [];
   scene.traverseVisible(node => {
-    if (node instanceof Mesh && node.name.startsWith('inkbloom-gear-')) props.push(node);
+    if (node instanceof Mesh && node.name.startsWith('miralan-gear-')) props.push(node);
   });
   return props;
 }

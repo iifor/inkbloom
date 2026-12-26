@@ -1,6 +1,6 @@
 # 留墨成画
 
-[打开墨兽图志和落笔练习](../art/models/inkbloom/Ink-Painting/index.html)　·　[观看引擎实渲](../art/models/inkbloom/Ink-Painting/Ink-Paint.mp4)
+[打开墨兽图志和落笔练习](../art/models/miralan/Ink-Painting/index.html)　·　[观看引擎实渲](../art/models/miralan/Ink-Painting/Ink-Paint.mp4)
 
 ## 墨身如何感知大地
 

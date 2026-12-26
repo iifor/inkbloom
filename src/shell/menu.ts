@@ -466,7 +466,7 @@ export class Menu {
             const attr = inkMode ? `data-ink-model="${ink}"` : `data-char="${look}"`;
             const file = look === 'yanzhou' ? 'Yanzhou' : 'Zhutang';
             return `<button class="char hero${selected ? ' on' : ''}" aria-pressed="${selected}" ${attr}>
-              <img alt="" src="${import.meta.env.BASE_URL}models/inkbloom/${file}${inkMode ? '-Ink' : ''}.webp">
+              <img alt="" src="${import.meta.env.BASE_URL}models/miralan/${file}${inkMode ? '-Ink' : ''}.webp">
               <span><b>${inkMode ? beast : name}</b><small>${inkMode ? name : heroProfession(heroCombatKey(outfit))?.name ?? ''}</small></span>
               ${selected ? '<i>✓</i>' : ''}</button>`;
           }).join('');

@@ -3,7 +3,7 @@ package admin
 import (
 	"crypto/sha256"
 	"encoding/json"
-	"inkbloom/internal/traveller"
+	"miralan/internal/traveller"
 	"io"
 	"math"
 	"net/http"

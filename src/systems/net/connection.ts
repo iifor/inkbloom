@@ -80,7 +80,7 @@ export class JoinRefused extends Error {
  * a player uses elsewhere and pose as them there.
  */
 export function playerToken(kv: KeyValue, url: string): string {
-  const key = `inkbloom:token:${url}`;
+  const key = `miralan:token:${url}`;
   let t = kv.getItem(key);
   if (!t || !/^[\w-]{8,64}$/.test(t)) {
     t = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(

@@ -9,7 +9,7 @@ const ease = MathUtils.smoothstep;
 // acceleration, keeping the contact frame, gait and recovery on their clocks.
 export function duoAttackPhase(key: HeroCombatKey, phase: number, variant?: MoveVariant): number {
   const native = attackClipPhase(key, phase, variant);
-  if (phase <= 0 || phase >= CONTACT_PHASE || key === 'archer' || key === 'inkbloom/Zhutang') return native;
+  if (phase <= 0 || phase >= CONTACT_PHASE || key === 'archer' || key === 'miralan/Zhutang') return native;
   const linear = strokeMotion(key, variant).beat * phase / CONTACT_PHASE;
   return MathUtils.lerp(native, linear, 0.7);
 }
@@ -162,7 +162,7 @@ export class DuoAttackPose {
     for (const [node, q] of this.saved) q.copy(node.quaternion);
     this.active = true;
     root.getWorldQuaternion(this.frame);
-    const archer = key === 'archer', assassin = key === 'assassin', mage = key === 'inkbloom/Zhutang';
+    const archer = key === 'archer', assassin = key === 'assassin', mage = key === 'miralan/Zhutang';
     const heavy = variant === 'heavy', follow = variant === 'follow';
     const lift = ease(phase, 0, heavy ? DRAW_PHASE : 0.23);
     const gather = lift * (1 - ease(phase, heavy ? DRAW_PHASE : 0.24, CONTACT_PHASE));

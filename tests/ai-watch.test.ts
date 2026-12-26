@@ -79,7 +79,7 @@ describe('watch authorization', () => {
   it('uses a separate observer identity, carries room access and closes the observer before AI gameplay', async () => {
     const close = vi.fn();
     vi.stubGlobal('sessionStorage', {
-      getItem: (key: string) => (key === 'inkbloom:room-pw:AABBCC' ? 'room-pass' : null),
+      getItem: (key: string) => (key === 'miralan:room-pw:AABBCC' ? 'room-pass' : null),
     });
     vi.mocked(connect).mockResolvedValue({ close } as never);
     vi.mocked(aiRequest).mockResolvedValue({ a: 'grant-a', b: 'grant-b' });

@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"inkbloom/internal/multiplayer"
-	"inkbloom/internal/playeragent"
+	"miralan/internal/multiplayer"
+	"miralan/internal/playeragent"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +20,7 @@ import (
 )
 
 func TestManagedAIProfiles(t *testing.T) {
-	dsn := os.Getenv("INKBLOOM_TEST_DATABASE_URL")
+	dsn := os.Getenv("MIRALAN_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires a disposable database")
 	}

@@ -19,7 +19,7 @@ vi.mock('@/shell/name-tags', () => ({ NameTags: class { place() {} remove() {} d
 afterEach(() => vi.restoreAllMocks());
 
 const wild = { kind: 'wild' } as const;
-const painter = 'inkbloom/Yanzhou', colorist = 'inkbloom/Zhutang';
+const painter = 'miralan/Yanzhou', colorist = 'miralan/Zhutang';
 
 function party(model: typeof painter | typeof colorist) {
   const look = defaultLook(model === painter ? 'yanzhou' : 'zhutang');

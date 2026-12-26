@@ -1,6 +1,6 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
 
-// Ankles are independent targets on the InkBloom rigs. Blending their linear
+// Ankles are independent targets on the Miralan rigs. Blending their linear
 // tracks and the leg rotations separately shortens the chain mid-transition.
 // Solve only the two leg rotations, preserving the planted boot and knee plane.
 export class Limb {

@@ -4,7 +4,7 @@ Author: **Quaternius**.
 
 Pack: **Ultimate Modular Men Pack** (February 2022): Adventurer, Beach, Casual, Casual2, Farmer, King, Punk, Spacesuit, Suit, Swat, Worker.
 
-The remaining ten source files were retrieved from the same public mirror on 2026-11-23. `manifest.json` records every source URL and source/export SHA-256. Each outfit retains its original geometry, clothing and weights, with normalized rest bones and InkBloom palette slots. The generated material-detail atlas is shared with KayKit characters; see `public/textures/characters/README.md`.
+The remaining ten source files were retrieved from the same public mirror on 2026-11-23. `manifest.json` records every source URL and source/export SHA-256. Each outfit retains its original geometry, clothing and weights, with normalized rest bones and Miralan palette slots. The generated material-detail atlas is shared with KayKit characters; see `public/textures/characters/README.md`.
 
 - Author's pack page: https://quaternius.com/packs/ultimatemodularcharacters.html
 - Author's original folder: https://drive.google.com/drive/folders/1USAAquX2JJWuA2m6zol0KUkFe3UkZ8zX
@@ -23,9 +23,9 @@ Source Git blob: `14456cd24345ad437840365396b60e82af653507`.
 
 Source file SHA-256: `2CB27A7729954CD463B9E9DD8B3B7E64919F3A41F0613A2075AD910BB14CE324`.
 
-Adaptation: preserved original geometry, proportions, clothing, normals and skin weights; baked imported bind transforms into an arms-down rest pose; normalized facing and floor; renamed bones and mapped material slots to InkBloom's palette; joined the export for ten material primitives. Rebuilt by `tools/build_modular_adventurer.py`.
+Adaptation: preserved original geometry, proportions, clothing, normals and skin weights; baked imported bind transforms into an arms-down rest pose; normalized facing and floor; renamed bones and mapped material slots to Miralan's palette; joined the export for ten material primitives. Rebuilt by `tools/build_modular_adventurer.py`.
 
-The runtime uses InkBloom's procedural poses, not the original pack's animation clips. The mirror's MIT license applies to its showcase code, not these character assets.
+The runtime uses Miralan's procedural poses, not the original pack's animation clips. The mirror's MIT license applies to its showcase code, not these character assets.
 
 ## Additional Quaternius packs
 
@@ -38,10 +38,10 @@ Quaternius lists the four packs below under CC0 1.0. The local manifest records 
 
 The build inputs for the animated residents come from the [Quaternius Stage model mirror](https://github.com/chibifire-stages/quaternius-stage) and the [pack-zoo animation mirror](https://github.com/nginetechnologies/pack-zoo-character.nplugin). The RPG inputs come from the [Cairnfall asset mirror](https://github.com/euuuuuuan/cairnfall-public). All three revisions are pinned in the manifest.
 
-The 58 models in `players/animated/` and `players/rpg/` are playable adaptations of the corresponding resident exports. The Blender build normalizes their skeletons and fits each to player height, preserves the outfit pigments, and fits a brush socket to each fist or RPG weapon grip. The camera uses the same skinned sleeves and hands as the full-body player. Player motion and held tools come from InkBloom. Each resident manifest entry includes the playable file and its SHA-256.
+The 58 models in `players/animated/` and `players/rpg/` are playable adaptations of the corresponding resident exports. The Blender build normalizes their skeletons and fits each to player height, preserves the outfit pigments, and fits a brush socket to each fist or RPG weapon grip. The camera uses the same skinned sleeves and hands as the full-body player. Player motion and held tools come from Miralan. Each resident manifest entry includes the playable file and its SHA-256.
 
 ## Ultimate Space Kit
 
-Quaternius released the [Ultimate Space Kit](https://quaternius.com/packs/ultimatespacekit.html) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). InkBloom ships Barbara the Bee, Fernando the Flamingo, Finn the Frog and Rae the Red Panda as playable astronauts, plus ExtraSmall, Small, Flying and Large as wilderness enemies. Source GLBs come from the [pinned Quaternius Showcase mirror](https://github.com/trebeljahr/quaternius-showcase/tree/0128ca510d653bb04d6d1e4885bd8890b5050b4f/public/glb/ultimate_space_pack). The manifest lists the source and shipped SHA-256 for each model.
+Quaternius released the [Ultimate Space Kit](https://quaternius.com/packs/ultimatespacekit.html) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Miralan ships Barbara the Bee, Fernando the Flamingo, Finn the Frog and Rae the Red Panda as playable astronauts, plus ExtraSmall, Small, Flying and Large as wilderness enemies. Source GLBs come from the [pinned Quaternius Showcase mirror](https://github.com/trebeljahr/quaternius-showcase/tree/0128ca510d653bb04d6d1e4885bd8890b5050b4f/public/glb/ultimate_space_pack). The manifest lists the source and shipped SHA-256 for each model.
 
 The player exports preserve the suits, bake their atlas into the game's palette and fit wrists and brush sockets to the four-finger gloves. The enemy exports preserve their movement, attack, hit and death clips and map the original atlas regions to ink and stolen colours. Rebuild them with `tools/build_quaternius_space.py`.

@@ -1,4 +1,4 @@
-// `window.inkbloom` in development builds: drive the game from the console or from automated
+// `window.miralan` in development builds: drive the game from the console or from automated
 // browser checks without needing pointer lock. Not shipped in production builds.
 import * as THREE from 'three';
 import type { OpenWorld } from '@/modes/open-world';
@@ -138,5 +138,5 @@ export function installDevTools(game: OpenWorld): void {
     },
   };
   let lineup: FigureLineup | null = null;
-  (window as unknown as { inkbloom: typeof api }).inkbloom = api;
+  (window as unknown as { miralan: typeof api }).miralan = api;
 }

@@ -404,10 +404,10 @@ export function saveModel(id, mesh, colors, animal) {
     JSON.stringify({
       asset: {
         version: '2.0',
-        generator: 'InkBloom • ' + id,
+        generator: 'Miralan • ' + id,
         copyright: animal
-          ? 'Original model, rig and animation for InkBloom.'
-          : 'Original mesh and colours for InkBloom. Rig and motion from Quaternius BaseCharacter (CC0) with InkBloom actions.',
+          ? 'Original model, rig and animation for Miralan.'
+          : 'Original mesh and colours for Miralan. Rig and motion from Quaternius BaseCharacter (CC0) with Miralan actions.',
       },
       extensionsUsed: ['KHR_materials_variants'],
       extensions: { KHR_materials_variants: { variants: [{ name: 'Dry' }, { name: 'Rain' }] } },
@@ -438,7 +438,7 @@ export function saveModel(id, mesh, colors, animal) {
     Buffer.from('BIN\0'),
     ...blocks,
   ]);
-  const dir = new URL('../../art/models/inkbloom/', import.meta.url);
+  const dir = new URL('../../art/models/miralan/', import.meta.url);
   mkdirSync(dir, { recursive: true });
   console.log(
     id,

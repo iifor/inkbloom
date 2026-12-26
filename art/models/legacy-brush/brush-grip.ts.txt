@@ -34,7 +34,7 @@ export class BrushGrip {
         this.fingers.push({ node, curl: new Quaternion().setFromEuler(turn) });
       }
     }
-    mesh.name = 'inkbloom-brush';
+    mesh.name = 'miralan-brush';
     mesh.position.set(-0.055 * palm, 0.99 * palm, -0.246 * palm);
     mesh.scale.setScalar(5.8 * palm);
     mesh.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), new Vector3(-1, 0.2, -0.035).normalize());

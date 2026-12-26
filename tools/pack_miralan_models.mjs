@@ -1,11 +1,11 @@
-// Pack the four InkBloom heroes (two people, two ink beasts) for release, without changing what
+// Pack the four Miralan heroes (two people, two ink beasts) for release, without changing what
 // they look like: vertices, skin and clips through the meshopt codec with no filter or
 // quantisation, textures as lossless WebP. The `Rain` material variant, which the game never
 // shows, is left out. Every buffer is decoded again and compared before a file is written.
 //
-//   node tools/pack_inkbloom_models.mjs <folder whose node_modules has meshoptimizer and sharp>
+//   node tools/pack_miralan_models.mjs <folder whose node_modules has meshoptimizer and sharp>
 //
-// Run after copying fresh exports into public/models/inkbloom (art/models/inkbloom/README.md).
+// Run after copying fresh exports into public/models/miralan (art/models/miralan/README.md).
 // Running it twice is harmless.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-if (!process.argv[2]) throw new Error('usage: pack_inkbloom_models.mjs <folder with meshoptimizer and sharp>');
+if (!process.argv[2]) throw new Error('usage: pack_miralan_models.mjs <folder with meshoptimizer and sharp>');
 const require = createRequire(resolve(process.argv[2], 'package.json'));
 const { MeshoptEncoder } = require('meshoptimizer');
 const sharp = require('sharp');
@@ -22,7 +22,7 @@ await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready]);
 const CODEC = 'EXT_meshopt_compression';
 const BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const PARTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-const folder = new URL('../public/models/inkbloom/', import.meta.url);
+const folder = new URL('../public/models/miralan/', import.meta.url);
 const size = (bytes) => gzipSync(bytes, { level: 9 }).length;
 
 /** Keep the default material of each primitive, and only the textures those use. */

@@ -1,7 +1,7 @@
 """Prepare the official CC0 KayKit Adventurers as village residents.
 
 Preserve geometry, skinning and eight authored animations. Bake the texture
-atlas into InkBloom dye indices alongside its original colour texture.
+atlas into Miralan dye indices alongside its original colour texture.
 Run: python tools/build_kaykit_villagers.py <official extracted pack directory>
 """
 import copy

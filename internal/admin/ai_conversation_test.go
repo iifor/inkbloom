@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"inkbloom/internal/conversation"
-	"inkbloom/internal/multiplayer"
-	"inkbloom/internal/playeragent"
+	"miralan/internal/conversation"
+	"miralan/internal/multiplayer"
+	"miralan/internal/playeragent"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,7 +22,7 @@ import (
 )
 
 func TestAIConversationThroughEinoAndLiveWorld(t *testing.T) {
-	dsn := os.Getenv("INKBLOOM_TEST_DATABASE_URL")
+	dsn := os.Getenv("MIRALAN_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires disposable database")
 	}

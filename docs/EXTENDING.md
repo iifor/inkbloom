@@ -240,7 +240,7 @@ const release = ctx.interactions.add({
 
 ## 开发者工具
 
-开发模式下浏览器控制台有 `window.inkbloom`：`teleport(x, z)`、`look(yaw, pitch)`、`fly()`、`enterNearestCity()`、`exitCity()`、`step(帧数)`、`info()`、`save()`、`report()`（试玩报告的 Markdown）。不需要鼠标锁定，适合自动检查。
+开发模式下浏览器控制台有 `window.miralan`：`teleport(x, z)`、`look(yaw, pitch)`、`fly()`、`enterNearestCity()`、`exitCity()`、`step(帧数)`、`info()`、`save()`、`report()`（试玩报告的 Markdown）。不需要鼠标锁定，适合自动检查。
 
 ## 旧版存档记录
 

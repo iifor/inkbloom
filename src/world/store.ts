@@ -24,7 +24,7 @@ export interface KeyValue {
 export class KeyValueStore implements WorldStore {
   constructor(
     private readonly kv: KeyValue,
-    private readonly prefix = 'inkbloom:world:',
+    private readonly prefix = 'miralan:world:',
   ) {}
 
   async load(id: string): Promise<WorldState | null> {
@@ -65,7 +65,7 @@ export class KeyValueStore implements WorldStore {
   }
 }
 
-const ACTIVE_WORLD = 'inkbloom:last';
+const ACTIVE_WORLD = 'miralan:last';
 
 /** Only the current local world can be opened or autosaved by the game. */
 export class LocalWorldStore extends KeyValueStore {
@@ -75,7 +75,7 @@ export class LocalWorldStore extends KeyValueStore {
 
   private exclusive<T>(action: () => Promise<T>): Promise<T> {
     const locks = globalThis.navigator?.locks;
-    return locks ? locks.request('inkbloom:local-world', action) : action();
+    return locks ? locks.request('miralan:local-world', action) : action();
   }
 
   open(seed: number, notices: string[]): Promise<WorldState> {
@@ -127,7 +127,7 @@ export class LocalWorldStore extends KeyValueStore {
  */
 export function browserKeyValue(): { kv: KeyValue; persistent: boolean } {
   try {
-    const probe = 'inkbloom:probe';
+    const probe = 'miralan:probe';
     localStorage.setItem(probe, '1');
     localStorage.removeItem(probe);
     return { kv: localStorage, persistent: true };

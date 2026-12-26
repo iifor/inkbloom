@@ -303,7 +303,7 @@ function weatherMaterial(mesh, uniforms) {
   const iris = mesh.userData.atlas.find((t) => t.kind === 'lagoon' || t.kind === 'citrine');
   const mat = original.clone();
   mesh.material = mat;
-  mat.customProgramCacheKey = () => 'inkbloom-gouache-v5';
+  mat.customProgramCacheKey = () => 'miralan-gouache-v5';
   mat.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, uniforms, {
       inkCheek: { value: mesh.userData.cheek ?? [0, 0] },

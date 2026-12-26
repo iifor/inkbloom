@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Quaternion, Euler, BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
 import { clamp, tau, cos, sin, PI } from './forms.mjs';
-const base = new URL('../../art/models/inkbloom/', import.meta.url);
+const base = new URL('../../art/models/miralan/', import.meta.url);
 const smooth = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t));
 const turn = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z)).toArray();
 const zero = [0, 0, 0],
@@ -240,7 +240,7 @@ function pair(id) {
         scale: hidden,
       }) - 1,
   );
-  const stage = nodes.push({ name: 'InkBloom_' + id, children: [human, spirit, ...drops] }) - 1;
+  const stage = nodes.push({ name: 'Miralan_' + id, children: [human, spirit, ...drops] }) - 1;
   const sequence = (name, times) => {
     const input = attr(times, 'SCALAR', { min: [0], max: [Math.fround(times.at(-1))] });
     const clip = { name, channels: [], samplers: [] };
@@ -340,8 +340,8 @@ function pair(id) {
     JSON.stringify({
       asset: {
         version: '2.0',
-        generator: 'InkBloom',
-        copyright: 'InkBloom. Human motion rig from Quaternius (CC0) with InkBloom actions.',
+        generator: 'Miralan',
+        copyright: 'Miralan. Human motion rig from Quaternius (CC0) with Miralan actions.',
       },
       extensionsUsed: ['KHR_materials_variants'],
       extensions: { KHR_materials_variants: { variants: [{ name: 'Dry' }, { name: 'Rain' }] } },

@@ -19,8 +19,8 @@ export const NPC_MODEL_ROSTER = {
 
 export const PLAYER_MODEL_ROSTER = {
   human: [
-    { key: 'inkbloom/Yanzhou', look: 'yanzhou', name: '砚舟', ink: 'yongchao' },
-    { key: 'inkbloom/Zhutang', look: 'zhutang', name: '朱棠', ink: 'feiling' },
+    { key: 'miralan/Yanzhou', look: 'yanzhou', name: '砚舟', ink: 'yongchao' },
+    { key: 'miralan/Zhutang', look: 'zhutang', name: '朱棠', ink: 'feiling' },
   ],
   ink: [
     { key: 'yongchao', name: '涌潮', file: 'Yanzhou-Ink' },
@@ -35,10 +35,10 @@ export type HeroSelection = { readonly character: string; readonly profession?: 
 
 // Keep the original two combat keys for saved profiles and older peers.
 const combatKeys = {
-  swordsman: 'inkbloom/Yanzhou',
+  swordsman: 'miralan/Yanzhou',
   assassin: 'assassin',
   archer: 'archer',
-  mage: 'inkbloom/Zhutang',
+  mage: 'miralan/Zhutang',
 } as const satisfies Record<HeroClass, string>;
 export type HeroCombatKey = typeof combatKeys[HeroClass];
 

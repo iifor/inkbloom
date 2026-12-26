@@ -214,7 +214,7 @@ export class CharacterPreview {
     this.show(defaultLook('courier'), true);
     this.residentClips.clear();
     this.villagerKey = key;
-    if (key.startsWith('inkbloom/')) this.studio ??= new DuoStudio();
+    if (key.startsWith('miralan/')) this.studio ??= new DuoStudio();
     this.turn = 0;
     this.actionT = 0;
     this.villagerLook = look;
@@ -360,7 +360,7 @@ export class CharacterPreview {
       : this.inkMode
         ? this.inkNativeClips.map((clip): [string, string] => [`clip:${clip.raw}`, clip.label])
         : this.humanNativeClips.map((clip): [string, string] => [`hclip:${clip.raw}`, clip.label]);
-    if (this.villagerKey?.startsWith('inkbloom/') && this.villagerLook) {
+    if (this.villagerKey?.startsWith('miralan/') && this.villagerLook) {
       entries.splice(1, 0, ...heroPreviewEntries(this.villagerLook));
     }
     panel.innerHTML = `<div class="preview-heading">
@@ -417,7 +417,7 @@ export class CharacterPreview {
     const renderer = this.ctx.renderer;
     this.controlsHost = controls;
     stage.append(renderer.renderer.domElement);
-    if (this.studio && (this.villagerKey?.startsWith('inkbloom/') || inkPlayerModel(this.inkKey))) {
+    if (this.studio && (this.villagerKey?.startsWith('miralan/') || inkPlayerModel(this.inkKey))) {
       this.studio.mount(stage, delta => {
         this.turn = THREE.MathUtils.euclideanModulo(this.turn + delta, Math.PI * 2);
         this.automatic = false;
@@ -498,7 +498,7 @@ export class CharacterPreview {
         this.selectMotion(this.motionButtons[(index + 1) % this.motionButtons.length]!);
       }
     }
-    if (this.studio && (this.villagerKey?.startsWith('inkbloom/') || inkPlayerModel(this.inkKey))) {
+    if (this.studio && (this.villagerKey?.startsWith('miralan/') || inkPlayerModel(this.inkKey))) {
       const first = this.perspective === 'first';
       this.controlsHost?.closest('.picker')?.classList.toggle('view-hands', first);
       if (!first) {

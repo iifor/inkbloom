@@ -53,7 +53,7 @@ let nextAnimalSeed = 1;
 
 export function animalModelUrl(key: InkAnimalKey): string {
   const avatar = inkCombatModel(key);
-  const file = avatar && 'file' in avatar ? `inkbloom/${avatar.file}.glb`
+  const file = avatar && 'file' in avatar ? `miralan/${avatar.file}.glb`
     : avatar ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`)
     : countryKeys.has(key)
     ? `countryside/${key}.glb`

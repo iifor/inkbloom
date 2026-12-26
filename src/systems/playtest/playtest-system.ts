@@ -35,7 +35,7 @@ export class PlaytestSystem implements System {
     private readonly kv: KeyValue | null,
   ) {
     const state = ctx.state;
-    this.key = `inkbloom:playtest:v${PLAYTEST_VERSION}:${state.id}`;
+    this.key = `miralan:playtest:v${PLAYTEST_VERSION}:${state.id}`;
     let stored: string | null = null;
     try {
       stored = kv?.getItem(this.key) ?? null;

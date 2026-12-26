@@ -1,7 +1,7 @@
 // A fixed route through the situations that hitch, for comparing builds: stand, walk, a
 // town, a fight with a camp of ink monsters, a realm (in and out) and a fast flight. Every
 // stretch is a recorder phase; `scripts/perf-report.ts` prints them side by side, and
-// `-- compare <a> <b>` compares two runs. Development builds: `await inkbloom.scenario()`
+// `-- compare <a> <b>` compares two runs. Development builds: `await miralan.scenario()`
 // once in game. Run it on the same save to compare builds: the route follows the world.
 import * as THREE from 'three';
 import type { OpenWorld } from '@/modes/open-world';

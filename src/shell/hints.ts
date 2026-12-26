@@ -2,11 +2,11 @@
 // Remembered per browser, not per world: they are about the player, so a second world does
 // not teach the same things again. Storage can be missing (private windows); then lessons
 // are simply shown again next time.
-const KEY = 'inkbloom:hints';
-const SIGHTS_KEY = 'inkbloom:traveller-sights';
-const REALMS_KEY = 'inkbloom:realms';
-const INK_ONBOARD_KEY = 'inkbloom:ink-onboarding';
-const INK_CAPTURES_KEY = 'inkbloom:ink-captures';
+const KEY = 'miralan:hints';
+const SIGHTS_KEY = 'miralan:traveller-sights';
+const REALMS_KEY = 'miralan:realms';
+const INK_ONBOARD_KEY = 'miralan:ink-onboarding';
+const INK_CAPTURES_KEY = 'miralan:ink-captures';
 const MAX_SIGHT_WORLDS = 20;
 
 let inkOnboardCache: Record<string, boolean> | null = null;

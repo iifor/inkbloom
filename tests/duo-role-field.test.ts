@@ -41,7 +41,7 @@ describe('朱棠 · ranged impact field', () => {
     h.spawn(1.5);
     h.spawn(2.5);
     h.ctx.events.on('monster:died', () => h.spawn(-1));
-    const shot = h.combat.shoot(eye, forward, 10, 80, { field: roleArea('inkbloom/Zhutang', 'follow') });
+    const shot = h.combat.shoot(eye, forward, 10, 80, { field: roleArea('miralan/Zhutang', 'follow') });
     expect(shot.killed).toBe(true);
     expect(h.hits).toEqual([[1.5, 44]]);
     expect(h.count('shot:hit')).toBe(1);

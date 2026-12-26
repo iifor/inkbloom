@@ -91,7 +91,7 @@ func TestEinoOneTurnAndCancellation(t *testing.T) {
 }
 
 func TestStoreIsolationRevisionAndClear(t *testing.T) {
-	dsn := os.Getenv("INKBLOOM_TEST_DATABASE_URL")
+	dsn := os.Getenv("MIRALAN_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL database")
 	}

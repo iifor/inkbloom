@@ -1,4 +1,4 @@
-// Preview actors in the live renderer with window.inkbloom.lineup().
+// Preview actors in the live renderer with window.miralan.lineup().
 // In the attack cycle, each character demonstrates a different equipped action.
 import * as THREE from 'three';
 import { CHARACTERS, defaultLook } from '@/content/characters';

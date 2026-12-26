@@ -11,8 +11,8 @@ export function travellerModel(
   env: NodeJS.ProcessEnv,
   request: typeof fetch = fetch,
 ): ChooseStop | undefined {
-  const base = env.INKBLOOM_AI_BASE_URL?.replace(/\/+$/, '');
-  const model = env.INKBLOOM_AI_MODEL;
+  const base = env.MIRALAN_AI_BASE_URL?.replace(/\/+$/, '');
+  const model = env.MIRALAN_AI_MODEL;
   if (!base || !model) return;
   let availableAt = 0;
   let busy = false;
@@ -28,7 +28,7 @@ export function travellerModel(
         redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
-          ...(env.INKBLOOM_AI_API_KEY ? { Authorization: 'Bearer ' + env.INKBLOOM_AI_API_KEY } : {}),
+          ...(env.MIRALAN_AI_API_KEY ? { Authorization: 'Bearer ' + env.MIRALAN_AI_API_KEY } : {}),
         },
         body: JSON.stringify({
           model,

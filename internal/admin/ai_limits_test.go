@@ -1,7 +1,7 @@
 package admin
 
 import (
-	"inkbloom/internal/traveller"
+	"miralan/internal/traveller"
 	"io"
 	"net/http"
 	"net/http/httptest"

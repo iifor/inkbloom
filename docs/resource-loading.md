@@ -11,7 +11,7 @@
 
 正式构建会为每个 `.glb` 生成无损 gzip 压缩的 `.glbz`（`scripts/compress-models.ts`），游戏下载后自行解压，结果与原文件逐字节相同，不依赖服务器压缩设置。开发服务器仍直接读取 `.glb`。`dist` 中保留原始 `.glb`，供不支持 `DecompressionStream` 的浏览器和仍在运行旧版本的标签页使用；离线缓存只收录 `.glbz`。
 
-代码、样式和网页在构建时另存 `.br` 与 `.gz` 两份（`scripts/compress-text.ts`），Go 服务器按浏览器支持的格式发送（`cmd/inkbloom/static.go`）。浏览器只在 HTTPS 或本机地址下接受 Brotli，局域网 HTTP 走 gzip。`assets/` 下的文件名带内容哈希，缓存一年；网页和 `offline-worker.js` 每次都向服务器核对。模型、贴图、声音的文件名不带哈希，缓存策略不变。前面有反向代理时，代理需要保留 `Content-Encoding`、`Vary` 和 `Cache-Control`。
+代码、样式和网页在构建时另存 `.br` 与 `.gz` 两份（`scripts/compress-text.ts`），Go 服务器按浏览器支持的格式发送（`cmd/miralan/static.go`）。浏览器只在 HTTPS 或本机地址下接受 Brotli，局域网 HTTP 走 gzip。`assets/` 下的文件名带内容哈希，缓存一年；网页和 `offline-worker.js` 每次都向服务器核对。模型、贴图、声音的文件名不带哈希，缓存策略不变。前面有反向代理时，代理需要保留 `Content-Encoding`、`Vary` 和 `Cache-Control`。
 
 两种界面字体（马善政、站酷小薇，SIL OFL 1.1）随游戏发布，不再请求 Google Fonts。`tools/build_fonts.py` 把每种字体切成三类：加载页用字 `boot`（预载）、游戏文案用字 `core`、其余字符的分片（玩家名、AI 对话里出现时才下载）。新增文案不重跑也能显示，重跑后会归入 `core`。站酷小薇原版里“回徊圃圄圊崮痼蛔”画成了黑块，已剔除，由系统宋体补上。
 

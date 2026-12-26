@@ -13,7 +13,7 @@ import (
 )
 
 func TestConcurrentRoomBudgetTransaction(t *testing.T) {
-	dsn := os.Getenv("INKBLOOM_TEST_DATABASE_URL")
+	dsn := os.Getenv("MIRALAN_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires disposable database")
 	}

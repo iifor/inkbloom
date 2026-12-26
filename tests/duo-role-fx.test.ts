@@ -32,7 +32,7 @@ function release(model: ModelKey, variant?: MoveVariant, seconds = 0.095) {
 }
 
 it('narrows the sword arc to a thrust and opens the charged sweep beyond either edge', () => {
-  const model = 'inkbloom/Yanzhou';
+  const model = 'miralan/Yanzhou';
   const cut = release(model), thrust = release(model, 'follow'), sweep = release(model, 'heavy');
   expect(cut.extent).toBeGreaterThan(0.6);
   expect(thrust.extent).toBeLessThan(0.45);
@@ -52,7 +52,7 @@ it('keeps violet and blue echoes close on the thrust and doubles the slash on th
 });
 
 it('gives the mage a pinpoint shot and a wider petal field on each stronger cast', () => {
-  const model = 'inkbloom/Zhutang';
+  const model = 'miralan/Zhutang';
   expect(release(model).extent).toBeLessThan(0.3);
   for (const variant of ['follow', 'heavy'] as const) {
     const bloom = release(model, variant, 0.135);
@@ -106,7 +106,7 @@ it('shows the gold and teal wave only after the charged arrow arrives', () => {
   }
 });
 
-it.each(['inkbloom/Zhutang', 'archer'] as const)('%s never creates fields on air, simulated shots or extra contacts', model => {
+it.each(['miralan/Zhutang', 'archer'] as const)('%s never creates fields on air, simulated shots or extra contacts', model => {
   const { ctx } = headless();
   const miss = sample(0.405, fx => {
     ctx.events.on('role:stroke', event => fx.add(event));

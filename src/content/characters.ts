@@ -125,10 +125,10 @@ export const PLAYER_PACK_NAMES = {
 } as const;
 
 export const CHARACTERS = [
-  { key: 'yanzhou', name: '砚舟', model: 'inkbloom/Yanzhou', blurb: '化形为枝角墨兽涌潮',
+  { key: 'yanzhou', name: '砚舟', model: 'miralan/Yanzhou', blurb: '化形为枝角墨兽涌潮',
     colors: { coat: 'teal', trousers: 'charcoal', boots: 'brown' },
     defaults: { skin: 1, hair: 0, accent: 'orange' } },
-  { key: 'zhutang', name: '朱棠', model: 'inkbloom/Zhutang', blurb: '化形为三尾墨兽绯翎',
+  { key: 'zhutang', name: '朱棠', model: 'miralan/Zhutang', blurb: '化形为三尾墨兽绯翎',
     colors: { coat: 'red', trousers: 'charcoal', boots: 'brown' },
     defaults: { skin: 0, hair: 1, accent: 'teal' } },
   { key: 'knight', name: '守卫', model: 'kaykit:knight', blurb: '披甲执勤的明澜守卫',
@@ -392,13 +392,13 @@ export function characterDef(key: CharacterKey): CharacterDef {
 export function characterModel(key: CharacterKey): string | undefined {
   // Native duo actors have no modular courier skeleton or sleeve rig.
   const model = characterDef(key).model;
-  return model?.startsWith('inkbloom/') ? undefined : model;
+  return model?.startsWith('miralan/') ? undefined : model;
 }
 
 export function characterModelPath(key: CharacterKey): string | undefined {
   const model = characterDef(key).model;
   if (!model) return undefined;
-  if (model.startsWith('inkbloom/')) return `models/${model}.glb`;
+  if (model.startsWith('miralan/')) return `models/${model}.glb`;
   if (key.startsWith('kenney/')) return `models/kenney/players/${key.slice(7)}.glb`;
   if (playerPack(key) !== 'classic') return `models/quaternius/players/${model}.glb`;
   return model.startsWith('kaykit:')

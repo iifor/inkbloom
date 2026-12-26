@@ -5,8 +5,8 @@ import { TUNING } from '@/content/tuning';
 // These rigs already move the planted ankle at constant speed. Match their
 // measured cycle at 1.65 m, independently of the combat movement speed cap.
 const plantedWalkMetres: Partial<Record<ModelKey, number>> = {
-  'inkbloom/Yanzhou': TUNING.player.walkCycleMetres.yanzhou,
-  'inkbloom/Zhutang': TUNING.player.walkCycleMetres.zhutang,
+  'miralan/Yanzhou': TUNING.player.walkCycleMetres.yanzhou,
+  'miralan/Zhutang': TUNING.player.walkCycleMetres.zhutang,
 };
 
 // Net travel of the supporting ankle in one planted walk cycle, in character heights.
@@ -14,8 +14,8 @@ const plantedWalkMetres: Partial<Record<ModelKey, number>> = {
 const strideByModel: Record<ModelKey, number> = {
   assassin: 0.69178,
   archer: 0.69178,
-  'inkbloom/Yanzhou': 0.69178,
-  'inkbloom/Zhutang': 0.69178,
+  'miralan/Yanzhou': 0.69178,
+  'miralan/Zhutang': 0.69178,
   yongchao: 0.69,
   feiling: 0.69,
   rogue: 0.32463,

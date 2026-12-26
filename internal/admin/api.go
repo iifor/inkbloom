@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"inkbloom/internal/multiplayer"
-	"inkbloom/internal/traveller"
+	"miralan/internal/multiplayer"
+	"miralan/internal/traveller"
 )
 
 type API struct {

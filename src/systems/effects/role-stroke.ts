@@ -25,7 +25,7 @@ export function roleStroke(ctx: GameContext, model: ModelKey, stage: Stroke['sta
   const limit = wall?.dist ?? attack.range;
   const end = endpoint ? new THREE.Vector3().copy(endpoint) : origin.clone().addScaledVector(dir, limit);
   // A cast into open sky or a vertical wall dissipates at the hand, without a fake floor target.
-  const field = model === 'rpg/Wizard' || (model === 'inkbloom/Zhutang' && !!variant) ||
+  const field = model === 'rpg/Wizard' || (model === 'miralan/Zhutang' && !!variant) ||
     (model === 'archer' && isHeavy(variant));
   const missedField = field && !endpoint && (!wall || wall.normal.y <= 0.35);
   ctx.events.emit('role:stroke', { model, stage, at: origin, local: at === ctx.player.eye, direction: dir, end, variant, missedField });
@@ -133,7 +133,7 @@ export class RoleStrokes {
       const above = beside.clone().cross(shot);
       const atHand = (x: number, y: number, z: number) => start.clone()
         .addScaledVector(beside, x * scale).addScaledVector(above, y * scale).addScaledVector(shot, z * scale);
-      if (event.model === 'inkbloom/Zhutang') {
+      if (event.model === 'miralan/Zhutang') {
         flowerRelease({ from: atHand, add }, start, end, beside, above,
           event.variant, simulatedProjectile, !!event.missedField);
         return;
@@ -159,7 +159,7 @@ export class RoleStrokes {
       else if (!event.missedField) starfall(add, end, event.variant);
       return;
     }
-    if (event.model === 'inkbloom/Yanzhou') {
+    if (event.model === 'miralan/Yanzhou') {
       brushRelease({ from, add }, event.variant, tint, width);
       return;
     }
@@ -317,7 +317,7 @@ export class RoleStrokes {
       right.normalize();
       const vertical = this.chargeUp.crossVectors(right, forward);
       const accent = charge.model === 'archer' ? color('teal') : charge.model === 'assassin' ? color('sky')
-        : charge.model === 'inkbloom/Zhutang' ? color('yellow') : color('cream');
+        : charge.model === 'miralan/Zhutang' ? color('yellow') : color('cream');
       for (let arc = 0; arc < 2; arc++) {
         this.pigment.setRGB(arc ? accent : motion.tint, 0, 0);
         for (let j = 0; j <= SEGMENTS; j++) {

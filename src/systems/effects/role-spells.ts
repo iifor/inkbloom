@@ -72,7 +72,7 @@ export function flowerRelease({ from, add }: StrokePen, start: Vector3, end: Vec
   const lift = Math.min(heavy ? 0.29 : 0.13, start.distanceTo(end) * 0.028);
   add(t => start.clone().lerp(end, t).addScaledVector(above, lift * Math.sin(Math.PI * t))
     .addScaledVector(beside, lift * 0.45 * Math.sin(tau * t)), red, heavy ? 0.032 : 0.022, 0.18, 0, 16);
-  const radius = roleArea('inkbloom/Zhutang', variant)?.radius;
+  const radius = roleArea('miralan/Zhutang', variant)?.radius;
   if (missed || !radius) return;
   // Twin half circles indicate the exact game radius. Each petal curls up from its centre.
   for (const side of [-1, 1]) {

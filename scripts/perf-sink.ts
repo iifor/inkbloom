@@ -21,7 +21,7 @@ export function perfSink(): Plugin {
   let dir = '';
   const started = new Set<string>();
   return {
-    name: 'inkbloom-perf-sink',
+    name: 'miralan-perf-sink',
     apply: 'serve',
     configResolved(config) {
       dir = resolve(config.root, 'artifacts/perf');
